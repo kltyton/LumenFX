@@ -134,6 +134,7 @@ public final class EffectJson {
         var rootIndirect = rootRender != null ? SceneIndirectLightingJson.read(rootRender)
                 : com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting.NONE;
         Map<String, MaterialDefinition> materials = new LinkedHashMap<>();
+        if (root.has("materials") && root.get("materials").isJsonObject())
         for (var entry : root.getAsJsonObject("materials").entrySet()) {
             JsonObject value = entry.getValue().getAsJsonObject();
             JsonObject rendering = value.has("render") ? value.getAsJsonObject("render")
@@ -227,8 +228,10 @@ public final class EffectJson {
                     integer(value, "automatic_sprite_coverage_channels",
                             com.kltyton.lumenfx.effect.render.SpriteCoverage.legacyAutomaticChannels(blend))));
         }
+        var niagaraRoot = jsonObject(root, "niagara");
         List<EmitterDefinition> emitters = new ArrayList<>();
         Map<String, UnityRendererBinding> unityRenderers = new LinkedHashMap<>();
+        if (root.has("emitters") && root.get("emitters").isJsonArray())
         for (JsonElement element : root.getAsJsonArray("emitters")) {
             JsonObject value = element.getAsJsonObject();
             String name = value.get("name").getAsString();
@@ -244,11 +247,19 @@ public final class EffectJson {
                             ? VolumeRendererJson.read(value.getAsJsonObject("volume")) : null,
                     value.has("splat") && !value.get("splat").isJsonNull()
                             ? SplatRendererJson.read(value.getAsJsonObject("splat")) : null);
-            emitters.add(EffectEmitterJson.read(value, vectorFields, meshes, shapeTextures, metadata));
+            EmitterDefinition emitterDef = EffectEmitterJson.read(value, vectorFields, meshes, shapeTextures, metadata);
+            if (niagaraRoot == null
+                    && emitterDef.renderer() == EmitterDefinition.Renderer.MESH
+                    && emitterDef.integration() == EmitterDefinition.Integration.ANALYTIC
+                    && !unityRenderers.containsKey(name)) {
+                JsonObject defaultUnity = new JsonObject();
+                defaultUnity.add("mesh_motion", new JsonObject());
+                unityRenderers.put(name, UnityEmitterJson.renderer(defaultUnity, meshes));
+            }
+            emitters.add(emitterDef);
         }
         var primitiveLighting = jsonObject(root, "primitive_lighting");
         var customDepth = jsonObject(root, "custom_depth");
-        var niagaraRoot = jsonObject(root, "niagara");
         var rendererObjects = jsonObject(root, "renderer_objects");
         var renderRoot = jsonObject(root, "render");
         return new EffectDefinition(materials, emitters, niagaraRoot != null

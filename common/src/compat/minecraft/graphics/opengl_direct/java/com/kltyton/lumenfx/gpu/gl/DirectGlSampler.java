@@ -8,9 +8,13 @@ import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
-import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GLCapabilities;
 
-/** Direct OpenGL 3.3+ sampler object implementation of {@link LumenGpuSampler}. */
+/**
+ * Direct OpenGL 3.2–4.6 sampler implementation of {@link LumenGpuSampler}.
+ * Uses GL 3.3 / {@code GL_ARB_sampler_objects} when available and falls back cleanly
+ * to texture-bound parameter application on bare OpenGL 3.2 contexts.
+ */
 public final class DirectGlSampler implements LumenGpuSampler {
     private final int glId;
     private final LumenAddressMode addressU;
@@ -19,6 +23,10 @@ public final class DirectGlSampler implements LumenGpuSampler {
     private final LumenFilterMode magFilter;
     private final int maxAnisotropy;
     private final OptionalDouble maxLod;
+    private final int glWrapS;
+    private final int glWrapT;
+    private final int glMinFilter;
+    private final int glMagFilter;
     private boolean closed;
 
     public DirectGlSampler(LumenAddressMode addressU, LumenAddressMode addressV,
@@ -30,25 +38,48 @@ public final class DirectGlSampler implements LumenGpuSampler {
         this.magFilter = magFilter;
         this.maxAnisotropy = Math.max(1, maxAnisotropy);
         this.maxLod = maxLod;
-        this.glId = GL33C.glGenSamplers();
-
-        GL33C.glSamplerParameteri(glId, GL11C.GL_TEXTURE_WRAP_S, toGlWrap(addressU));
-        GL33C.glSamplerParameteri(glId, GL11C.GL_TEXTURE_WRAP_T, toGlWrap(addressV));
-        GL33C.glSamplerParameteri(glId, GL12C.GL_TEXTURE_WRAP_R, toGlWrap(addressU));
-
+        this.glWrapS = toGlWrap(addressU);
+        this.glWrapT = toGlWrap(addressV);
         boolean useMips = maxLod.isEmpty() || maxLod.getAsDouble() > 0.0;
-        int glMin = useMips
+        this.glMinFilter = useMips
                 ? (minFilter == LumenFilterMode.NEAREST ? GL11C.GL_NEAREST_MIPMAP_NEAREST : GL11C.GL_LINEAR_MIPMAP_LINEAR)
                 : (minFilter == LumenFilterMode.NEAREST ? GL11C.GL_NEAREST : GL11C.GL_LINEAR);
-        int glMag = magFilter == LumenFilterMode.NEAREST ? GL11C.GL_NEAREST : GL11C.GL_LINEAR;
-        GL33C.glSamplerParameteri(glId, GL11C.GL_TEXTURE_MIN_FILTER, glMin);
-        GL33C.glSamplerParameteri(glId, GL11C.GL_TEXTURE_MAG_FILTER, glMag);
-        if (maxLod.isPresent()) {
-            GL33C.glSamplerParameterf(glId, GL12C.GL_TEXTURE_MAX_LOD, (float) maxLod.getAsDouble());
+        this.glMagFilter = magFilter == LumenFilterMode.NEAREST ? GL11C.GL_NEAREST : GL11C.GL_LINEAR;
+
+        GLCapabilities caps = GL.getCapabilities();
+        this.glId = DirectGlDispatch.genSampler(caps);
+        if (this.glId != 0) {
+            DirectGlDispatch.samplerParameteri(caps, glId, GL11C.GL_TEXTURE_WRAP_S, glWrapS);
+            DirectGlDispatch.samplerParameteri(caps, glId, GL11C.GL_TEXTURE_WRAP_T, glWrapT);
+            DirectGlDispatch.samplerParameteri(caps, glId, GL12C.GL_TEXTURE_WRAP_R, glWrapS);
+            DirectGlDispatch.samplerParameteri(caps, glId, GL11C.GL_TEXTURE_MIN_FILTER, glMinFilter);
+            DirectGlDispatch.samplerParameteri(caps, glId, GL11C.GL_TEXTURE_MAG_FILTER, glMagFilter);
+            if (maxLod.isPresent()) {
+                DirectGlDispatch.samplerParameterf(caps, glId, GL12C.GL_TEXTURE_MAX_LOD, (float) maxLod.getAsDouble());
+            }
+            if (this.maxAnisotropy > 1 && (caps.OpenGL46 || caps.GL_EXT_texture_filter_anisotropic)) {
+                float hwMax = GL11C.glGetFloat(EXTTextureFilterAnisotropic.GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+                DirectGlDispatch.samplerParameterf(caps, glId, EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT,
+                        Math.min(this.maxAnisotropy, hwMax));
+            }
         }
-        if (this.maxAnisotropy > 1 && (GL.getCapabilities().OpenGL46 || GL.getCapabilities().GL_EXT_texture_filter_anisotropic)) {
+    }
+
+    /** Fallback for bare OpenGL 3.2 contexts without {@code GL_ARB_sampler_objects}. */
+    void applyToBoundTexture(int target, GLCapabilities caps) {
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_S, glWrapS);
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_T, glWrapT);
+        if (target != GL11C.GL_TEXTURE_2D) {
+            GL11C.glTexParameteri(target, GL12C.GL_TEXTURE_WRAP_R, glWrapS);
+        }
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_MIN_FILTER, glMinFilter);
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_MAG_FILTER, glMagFilter);
+        if (maxLod.isPresent()) {
+            GL11C.glTexParameterf(target, GL12C.GL_TEXTURE_MAX_LOD, (float) maxLod.getAsDouble());
+        }
+        if (this.maxAnisotropy > 1 && (caps.OpenGL46 || caps.GL_EXT_texture_filter_anisotropic)) {
             float hwMax = GL11C.glGetFloat(EXTTextureFilterAnisotropic.GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-            GL33C.glSamplerParameterf(glId, EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT,
+            GL11C.glTexParameterf(target, EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT,
                     Math.min(this.maxAnisotropy, hwMax));
         }
     }
@@ -69,6 +100,8 @@ public final class DirectGlSampler implements LumenGpuSampler {
     public void close() {
         if (closed) return;
         closed = true;
-        GL33C.glDeleteSamplers(glId);
+        if (glId != 0) {
+            DirectGlDispatch.deleteSampler(GL.getCapabilities(), glId);
+        }
     }
 }

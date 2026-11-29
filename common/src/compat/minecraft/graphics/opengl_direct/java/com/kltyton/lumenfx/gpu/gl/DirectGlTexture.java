@@ -57,13 +57,14 @@ public final class DirectGlTexture implements LumenGpuTexture {
             GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
             GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
 
-            boolean immutable = GL.getCapabilities().OpenGL42 || GL.getCapabilities().GL_ARB_texture_storage;
+            org.lwjgl.opengl.GLCapabilities caps = GL.getCapabilities();
+            boolean immutable = DirectGlDispatch.textureStorageRoute(caps) != DirectGlDispatch.Route.FALLBACK;
             int internal = format.glInternalFormat();
             if (immutable) {
                 if (array) {
-                    GL42C.glTexStorage3D(target, mipLevels, internal, width, height, depthOrLayers);
+                    DirectGlDispatch.texStorage3D(caps, target, mipLevels, internal, width, height, depthOrLayers);
                 } else {
-                    GL42C.glTexStorage2D(target, mipLevels, internal, width, height);
+                    DirectGlDispatch.texStorage2D(caps, target, mipLevels, internal, width, height);
                 }
             } else {
                 int external = format.glExternalFormat();

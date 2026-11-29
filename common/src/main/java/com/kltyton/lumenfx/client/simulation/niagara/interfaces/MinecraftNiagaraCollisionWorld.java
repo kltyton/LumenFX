@@ -1,6 +1,8 @@
 package com.kltyton.lumenfx.client.simulation.niagara.interfaces;
 
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld;
+import com.kltyton.lumenfx.client.scene.physics.MinecraftChaosBridge;
+import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
 import com.lowdragmc.photon.client.collision.CollisionQuery;
 import com.lowdragmc.photon.client.collision.Contact;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -51,7 +53,18 @@ public record MinecraftNiagaraCollisionWorld(ClientLevel level) implements Niaga
                 entity -> matchesEntity(entity, sourceChannel), contact)) {
             var position = new Vec3(contact.px, contact.py, contact.pz);
             if (closest == null || start.distanceToSqr(position) < start.distanceToSqr(closest.position())) {
-                return new Hit(position, new Vec3(contact.nx, contact.ny, contact.nz), contact.rayStartedInside, 0f, 0f, 0);
+                closest = new Hit(position, new Vec3(contact.nx, contact.ny, contact.nz), contact.rayStartedInside, 0f, 0f, 0);
+            }
+        }
+        if (sourceChannel == WORLD_DYNAMIC || sourceChannel == VISIBILITY
+                || sourceChannel == PHYSICS_BODY || sourceChannel == VEHICLE) {
+            var rigidBodies = MinecraftChaosBridge.latestInterop(level).rigidBodies();
+            if (!rigidBodies.isEmpty()) {
+                var bodyHit = PhysicsModInterop.raycastRigidBodies(rigidBodies, start, end, sourceChannel == VEHICLE);
+                if (bodyHit != null && (closest == null
+                        || start.distanceToSqr(bodyHit.position()) < start.distanceToSqr(closest.position()))) {
+                    closest = bodyHit;
+                }
             }
         }
         return closest;

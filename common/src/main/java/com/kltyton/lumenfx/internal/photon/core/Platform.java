@@ -9,8 +9,7 @@ import java.nio.file.Path;
 
 /** Embedded minimal LDLib2 Platform shim for loaders without external LDLib2. */
 public final class Platform {
-    private static final RegistryAccess FROZEN_FALLBACK =
-            RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+    private static volatile RegistryAccess frozenFallback;
 
     private Platform() { }
 
@@ -33,6 +32,16 @@ public final class Platform {
             }
         } catch (Throwable ignored) {
         }
-        return FROZEN_FALLBACK;
+        RegistryAccess cached = frozenFallback;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            cached = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        } catch (Throwable ignored) {
+            cached = RegistryAccess.EMPTY;
+        }
+        frozenFallback = cached;
+        return cached;
     }
 }

@@ -12,13 +12,23 @@ public final class NiagaraPhysicsFieldWorlds {
     private NiagaraPhysicsFieldWorlds() { }
 
     public static void publish(ClientLevel level, @Nullable NiagaraPhysicsField field) {
-        if (field == null) FIELDS.remove(level);
-        else FIELDS.put(level, field);
+        if (field == null) {
+            FIELDS.remove(level);
+            MinecraftPhysicsFieldBridge.remove(level);
+        } else {
+            FIELDS.put(level, field);
+        }
     }
 
     public static @Nullable NiagaraPhysicsField snapshot(@Nullable ClientLevel level) {
-        return level == null ? null : FIELDS.get(level);
+        if (level == null) return null;
+        NiagaraPhysicsField published = FIELDS.get(level);
+        if (published != null) return published;
+        return MinecraftPhysicsFieldBridge.snapshot(level);
     }
 
-    public static void clear() { FIELDS.clear(); }
+    public static void clear() {
+        FIELDS.clear();
+        MinecraftPhysicsFieldBridge.clear();
+    }
 }

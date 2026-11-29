@@ -28,6 +28,7 @@ public final class LumenFxFabric1211ClientMod implements ClientModInitializer {
     public void onInitializeClient() {
         DirectGlHostRuntime.ensureInitialized();
         PreparableReloadListener effectReload = DirectGlHostRuntime.createEffectReloadListener();
+        PreparableReloadListener photonAssetReload = DirectGlHostRuntime.createPhotonAssetReloadListener();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new IdentifiableResourceReloadListener() {
                     @Override public ResourceLocation getFabricId() { return LumenFx.id("effects"); }
@@ -36,6 +37,16 @@ public final class LumenFxFabric1211ClientMod implements ClientModInitializer {
                                                           ProfilerFiller prepareProfiler, ProfilerFiller applyProfiler,
                                                           Executor bgExecutor, Executor gameExecutor) {
                         return effectReload.reload(barrier, manager, prepareProfiler, applyProfiler, bgExecutor, gameExecutor);
+                    }
+                });
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                new IdentifiableResourceReloadListener() {
+                    @Override public ResourceLocation getFabricId() { return LumenFx.id("photon_asset_library"); }
+                    @Override
+                    public CompletableFuture<Void> reload(PreparationBarrier barrier, ResourceManager manager,
+                                                          ProfilerFiller prepareProfiler, ProfilerFiller applyProfiler,
+                                                          Executor bgExecutor, Executor gameExecutor) {
+                        return photonAssetReload.reload(barrier, manager, prepareProfiler, applyProfiler, bgExecutor, gameExecutor);
                     }
                 });
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(

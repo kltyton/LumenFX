@@ -70,21 +70,27 @@ public final class LumenVertexFormat {
         }
 
         public Builder addAttribute(String name, LumenGpuFormat format) {
-            return addAttribute(name, 0, offset, format, 0);
+            return addAttribute(name, offset, format.blockSize(), format, 1);
         }
 
-        public Builder addAttribute(String name, int prePadding, LumenGpuFormat format) {
-            return addAttribute(name, prePadding, offset, format, 0);
+        public Builder addAttribute(String name, int stride, LumenGpuFormat format) {
+            return addAttribute(name, offset, stride, format, 1);
         }
 
-        public Builder addAttribute(String name, LumenGpuFormat format, int postPadding) {
-            return addAttribute(name, 0, offset, format, postPadding);
+        public Builder addAttribute(String name, LumenGpuFormat format, int columns) {
+            return addAttribute(name, offset, format.blockSize(), format, columns);
         }
 
-        public Builder addAttribute(String name, int prePadding, int explicitOffset, LumenGpuFormat format, int postPadding) {
-            int aligned = explicitOffset + prePadding;
-            elements.add(new LumenVertexFormatElement(name, aligned, format));
-            offset = aligned + format.blockSize() + postPadding;
+        public Builder addAttribute(String name, int startOffset, int columnStride, LumenGpuFormat format, int columns) {
+            if (columns < 0) {
+                throw new IllegalArgumentException("Vertex attribute columns must be >= 0: " + columns);
+            }
+            int curOffset = startOffset;
+            for (int c = 0; c < columns; c++) {
+                elements.add(new LumenVertexFormatElement(name, curOffset, format));
+                curOffset += columnStride;
+            }
+            offset = Math.max(offset, curOffset);
             return this;
         }
 

@@ -146,7 +146,11 @@ public final class FXData {
     public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag, Collection<Identifier> as) {
         objects.clear();
         var baked = InstanceBaker.hasInstances(tag) ? FXInstances.bake(as, tag) : null;
-        var list = com.kltyton.lumenfx.host.LumenMcCompat.getListOrEmpty((baked == null ? tag : baked.fxData()), "fxObjects");
+        CompoundTag source = baked == null ? tag : baked.fxData();
+        var list = com.kltyton.lumenfx.host.LumenMcCompat.getListOrEmpty(source, "fxObjects");
+        if (list.isEmpty()) {
+            list = com.kltyton.lumenfx.host.LumenMcCompat.getListOrEmpty(source, "objects");
+        }
         for (var nbt : list) {
             if (nbt instanceof CompoundTag data) {
                 var fxObject = IFXObject.deserializeWrapper(data);

@@ -306,8 +306,9 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
                                      int dstX, int dstY, int srcX, int srcY, int width, int height) {
         int srcTarget = source instanceof DirectGlTexture glSrc ? glSrc.glTarget() : GL11C.GL_TEXTURE_2D;
         int dstTarget = destination instanceof DirectGlTexture glDst ? glDst.glTarget() : GL11C.GL_TEXTURE_2D;
-        if (GL.getCapabilities().OpenGL43 || GL.getCapabilities().GL_ARB_copy_image) {
-            GL43C.glCopyImageSubData(source.glHandle(), srcTarget, mipLevel, srcX, srcY, 0,
+        org.lwjgl.opengl.GLCapabilities caps = GL.getCapabilities();
+        if (DirectGlDispatch.copyImageRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
+            DirectGlDispatch.copyImageSubData(caps, source.glHandle(), srcTarget, mipLevel, srcX, srcY, 0,
                     destination.glHandle(), dstTarget, mipLevel, dstX, dstY, 0, width, height, 1);
             return;
         }
@@ -326,9 +327,10 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             GL30C.glBlitFramebuffer(srcX, srcY, srcX + width, srcY + height,
                     dstX, dstY, dstX + width, dstY + height, mask, GL11C.GL_NEAREST);
         } finally {
-            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, 0, 0);
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, 0, 0);
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFbo);
+            GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, 0, 0);
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, prevRead);
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, prevDraw);
         }

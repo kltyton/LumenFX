@@ -68,7 +68,15 @@ public final class EffectEmitterJson {
         var customData = jsonArray(value, "custom_data");
         if (customData != null) for (JsonElement field : customData) custom.add(scalar(field));
         else for (int i = 0; i < 4; i++) custom.add(ScalarFunction.constant(0));
-        var shapeSize = vector(shape, "size", Vec3.ZERO);
+        var shapeType = EmitterDefinition.ShapeType.valueOf(string(shape, "type", "point").toUpperCase(Locale.ROOT));
+        var shapeSize = shape.has("size")
+                ? vector(shape, "size", Vec3.ZERO)
+                : (shape.has("radius") ? new Vec3(Math.max(0.0, number(shape, "radius", 0.0)), 0.0, 0.0) : Vec3.ZERO);
+        double rawShapeAngle = number(shape, "angle", 0);
+        double shapeAngle = (shapeType == EmitterDefinition.ShapeType.CONE
+                && Math.abs(rawShapeAngle) >= Math.PI * 0.5 && Math.abs(rawShapeAngle) < 90.0)
+                ? Math.toRadians(rawShapeAngle)
+                : rawShapeAngle;
         return new EmitterDefinition(value.get("name").getAsString(),
                 EmitterDefinition.Renderer.valueOf(value.get("renderer").getAsString().toUpperCase(Locale.ROOT)),
                 string(value, "material", ""), bool(value, "local_space", false),
@@ -80,8 +88,8 @@ public final class EffectEmitterJson {
                 vector(value, "velocity_min", Vec3.ZERO), vector(value, "velocity_max", Vec3.ZERO),
                 vector(value, "acceleration", Vec3.ZERO), scalar(value, "drag", 0),
                 components(value, "velocity_over_life", 3), components(value, "force_over_life", 3),
-                new EmitterDefinition.Shape(EmitterDefinition.ShapeType.valueOf(string(shape, "type", "point").toUpperCase(Locale.ROOT)),
-                        shapeSize, bool(shape, "surface", false), number(shape, "angle", 0),
+                new EmitterDefinition.Shape(shapeType,
+                        shapeSize, bool(shape, "surface", false), shapeAngle,
                         UnityEmitterJson.shape(jsonObject(shape, "unity"), meshes, shapeTextures, shapeSize)),
                 scalar(value, "size_over_life", 1), color(value, "color"), custom,
                 new EmitterDefinition.Noise(vector(noise, "strength", Vec3.ZERO), number(noise, "frequency", 1), vector(noise, "scroll", Vec3.ZERO),

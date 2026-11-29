@@ -48,7 +48,8 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable {
 
     @Nullable
     static IFXObject deserializeWrapper(Tag tag) {
-        return CODEC.parse(NbtOps.INSTANCE, tag).result().orElse(null);
+        Tag normalized = LegacyPhotonNbtNormalizer.normalizeFxObjectTag(tag);
+        return CODEC.parse(NbtOps.INSTANCE, normalized).result().orElse(null);
     }
 
     /** This object's registry type name (from its {@link FXObjectType}). */
@@ -251,6 +252,9 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable {
         setLevel(effect.getLevel());
         if (this instanceof Particle particle) {
             Minecraft.getInstance().particleEngine.add(particle);
+            if (this instanceof FXObject fxObject) {
+                com.lowdragmc.photon.client.render.PhotonFXRenderState.onObjectEmitted(fxObject);
+            }
         }
     }
 

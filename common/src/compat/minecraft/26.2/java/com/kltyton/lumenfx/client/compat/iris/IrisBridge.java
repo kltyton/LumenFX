@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.compat.iris;
 import com.kltyton.lumenfx.client.compat.shaderpack.FrameListener;
 import com.kltyton.lumenfx.client.compat.shaderpack.FrameOwnership;
 import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContextProvider;
+import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackInteropCapabilities;
 
 public final class IrisBridge {
     private IrisBridge() {
@@ -18,6 +19,26 @@ public final class IrisBridge {
 
     public static boolean isShaderPackInUse() {
         return IrisCompat.isShaderPackInUse();
+    }
+
+    public static boolean isRenderingShadowPass() {
+        return IrisCompat.isRenderingShadowPass();
+    }
+
+    public static ShaderpackInteropCapabilities capabilities() {
+        if (!IrisCompat.isActive()) {
+            return ShaderpackInteropCapabilities.NONE;
+        }
+        boolean inUse = IrisCompat.isShaderPackInUse();
+        return new ShaderpackInteropCapabilities(
+                true,
+                "Iris",
+                inUse,
+                inUse,
+                inUse,
+                inUse,
+                isRenderingShadowPass()
+        );
     }
 
     public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {

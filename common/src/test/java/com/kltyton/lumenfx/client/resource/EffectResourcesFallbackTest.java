@@ -116,7 +116,7 @@ final class EffectResourcesFallbackTest {
                   ]
                 }
                 """));
-        // Regression for invalid {"stops": [...]} color schema that previously aborted reload.
+        // Regression for invalid color schema (wrong component count) that must not abort sibling valid effects.
         files.put(Identifier.parse("test:lumenfx/effects/broken_color_stops.json"), utf8Resource("""
                 {
                   "format_version": 1,
@@ -133,7 +133,7 @@ final class EffectResourcesFallbackTest {
                       "material": "spark",
                       "rate": 10,
                       "lifetime": 1.0,
-                      "color": { "stops": [ { "time": 0.0, "color": [1, 1, 1, 1] } ] }
+                      "color": [1, 1]
                     }
                   ]
                 }

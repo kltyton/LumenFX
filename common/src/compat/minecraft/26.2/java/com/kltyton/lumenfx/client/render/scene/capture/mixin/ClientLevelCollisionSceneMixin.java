@@ -14,6 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ClientLevelCollisionSceneMixin {
     @Inject(method = "setBlocksDirty", at = @At("RETURN"))
     private void lumenfx$invalidateDistanceField(BlockPos position, BlockState oldState, BlockState newState, CallbackInfo callback) {
-        VfxEngine.INSTANCE.distanceFieldBlockChanged((ClientLevel)(Object)this, position);
+        ClientLevel level = (ClientLevel)(Object)this;
+        VfxEngine.INSTANCE.distanceFieldBlockChanged(level, position);
+        if (!oldState.isAir() && newState.isAir()) {
+            VfxEngine.INSTANCE.recordBlockBreak(level, position, oldState);
+        }
     }
 }

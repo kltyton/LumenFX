@@ -38,7 +38,7 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
         GLCapabilities caps = GL.getCapabilities();
         boolean wantPersistent = (usage & (USAGE_MAP_WRITE | USAGE_MAP_READ)) != 0
                 && (usage & USAGE_HINT_CLIENT_STORAGE) != 0
-                && (caps.OpenGL44 || caps.GL_ARB_buffer_storage);
+                && DirectGlDispatch.bufferStorageRoute(caps) != DirectGlDispatch.Route.FALLBACK;
 
         int prev = GL15C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, glId);
@@ -49,9 +49,9 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
                 if ((usage & USAGE_MAP_READ) != 0) storageFlags |= GL30C.GL_MAP_READ_BIT;
                 if ((usage & USAGE_COPY_DST) != 0) storageFlags |= GL44C.GL_DYNAMIC_STORAGE_BIT;
                 if (initialData != null) {
-                    GL44C.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, initialData, storageFlags);
+                    DirectGlDispatch.bufferStorage(caps, GL31C.GL_COPY_WRITE_BUFFER, initialData, storageFlags);
                 } else {
-                    GL44C.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, this.size, storageFlags);
+                    DirectGlDispatch.bufferStorage(caps, GL31C.GL_COPY_WRITE_BUFFER, this.size, storageFlags);
                 }
                 int mapFlags = GL44C.GL_MAP_PERSISTENT_BIT | GL44C.GL_MAP_COHERENT_BIT;
                 if ((usage & USAGE_MAP_WRITE) != 0) mapFlags |= GL30C.GL_MAP_WRITE_BIT;
@@ -103,8 +103,8 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
         GL15C.glBindTexture(GL31C.GL_TEXTURE_BUFFER, texelBufferTexture);
         boolean subrange = clampedOffset > 0L || clampedLength < size;
         GLCapabilities caps = GL.getCapabilities();
-        if (subrange && (caps.OpenGL43 || caps.GL_ARB_texture_buffer_range)) {
-            GL43C.glTexBufferRange(GL31C.GL_TEXTURE_BUFFER, glInternalFormat, glId, clampedOffset, clampedLength);
+        if (subrange && DirectGlDispatch.texBufferRangeRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
+            DirectGlDispatch.texBufferRange(caps, GL31C.GL_TEXTURE_BUFFER, glInternalFormat, glId, clampedOffset, clampedLength);
         } else {
             GL31C.glTexBuffer(GL31C.GL_TEXTURE_BUFFER, glInternalFormat, glId);
         }

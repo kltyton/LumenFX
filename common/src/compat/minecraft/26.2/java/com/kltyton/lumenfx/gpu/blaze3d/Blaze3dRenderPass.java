@@ -58,13 +58,13 @@ public final class Blaze3dRenderPass implements LumenRenderPass {
     }
 
     @Override
-    public void draw(int firstVertex, int vertexCount, int firstInstance, int instanceCount) {
-        delegate.draw(firstVertex, vertexCount, firstInstance, instanceCount);
+    public void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance) {
+        delegate.draw(vertexCount, instanceCount, firstVertex, firstInstance);
     }
 
     @Override
-    public void drawIndexed(int baseVertex, int firstIndex, int indexCount, int firstInstance, int instanceCount) {
-        delegate.drawIndexed(baseVertex, firstIndex, indexCount, firstInstance, instanceCount);
+    public void drawIndexed(int indexCount, int instanceCount, int firstIndex, int baseVertex, int firstInstance) {
+        delegate.drawIndexed(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
 
     @Override

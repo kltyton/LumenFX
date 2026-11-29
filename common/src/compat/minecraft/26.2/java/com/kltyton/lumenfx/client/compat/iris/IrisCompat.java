@@ -72,6 +72,10 @@ public final class IrisCompat {
         return IrisApi.getInstance().isShaderPackInUse();
     }
 
+    public static boolean isRenderingShadowPass() {
+        return active && IrisApi.getInstance().isRenderingShadowPass();
+    }
+
     public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
         if (!active) return null;
         final WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();

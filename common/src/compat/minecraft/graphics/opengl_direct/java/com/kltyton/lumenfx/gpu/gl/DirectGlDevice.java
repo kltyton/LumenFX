@@ -135,10 +135,15 @@ public final class DirectGlDevice implements LumenGpuDevice {
     @Override
     public LumenGpuTextureView createSrgbTextureView(LumenGpuTexture texture, int baseMipLevel, int mipLevels, boolean cube) {
         DirectGlTexture glTex = (DirectGlTexture) texture;
+        GLCapabilities caps = GL.getCapabilities();
+        if (DirectGlDispatch.textureViewRoute(caps) == DirectGlDispatch.Route.FALLBACK) {
+            throw new UnsupportedOperationException("sRGB storage view requires OpenGL 4.3 or GL_ARB_texture_view");
+        }
         int id = GL11C.glGenTextures();
         try {
             while (GL11C.glGetError() != GL11C.GL_NO_ERROR) { }
-            org.lwjgl.opengl.GL43C.glTextureView(
+            DirectGlDispatch.textureView(
+                    caps,
                     id,
                     cube ? org.lwjgl.opengl.GL13C.GL_TEXTURE_CUBE_MAP : GL11C.GL_TEXTURE_2D,
                     glTex.glHandle(),
@@ -162,10 +167,15 @@ public final class DirectGlDevice implements LumenGpuDevice {
     @Override
     public LumenGpuTextureView createLayerTextureView(LumenGpuTexture texture, int baseMipLevel, int mipLevels, int layer) {
         DirectGlTexture glTex = (DirectGlTexture) texture;
+        GLCapabilities caps = GL.getCapabilities();
+        if (DirectGlDispatch.textureViewRoute(caps) == DirectGlDispatch.Route.FALLBACK) {
+            throw new UnsupportedOperationException("OpenGL image layer view requires OpenGL 4.3 or GL_ARB_texture_view");
+        }
         int id = GL11C.glGenTextures();
         try {
             while (GL11C.glGetError() != GL11C.GL_NO_ERROR) { }
-            org.lwjgl.opengl.GL43C.glTextureView(
+            DirectGlDispatch.textureView(
+                    caps,
                     id,
                     GL11C.GL_TEXTURE_2D,
                     glTex.glHandle(),

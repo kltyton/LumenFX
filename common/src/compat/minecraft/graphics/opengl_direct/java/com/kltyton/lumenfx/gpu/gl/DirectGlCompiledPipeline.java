@@ -143,13 +143,16 @@ public final class DirectGlCompiledPipeline implements LumenCompiledPipeline {
 
         List<VertexAttributeBinding> attrs = new ArrayList<>();
         LumenVertexFormat[] formats = pipeline.getVertexFormatBindings();
+        Map<String, Integer> columnCounts = new HashMap<>();
         for (int slot = 0; slot < formats.length; slot++) {
             LumenVertexFormat fmt = formats[slot];
             if (fmt == null) continue;
             for (LumenVertexFormatElement el : fmt.getElements()) {
-                int loc = GL20C.glGetAttribLocation(program, el.name());
-                if (loc >= 0) {
-                    attrs.add(new VertexAttributeBinding(loc, slot, el.offset(), fmt.getVertexSize(),
+                int baseLoc = GL20C.glGetAttribLocation(program, el.name());
+                if (baseLoc >= 0) {
+                    int colIdx = columnCounts.getOrDefault(el.name(), 0);
+                    columnCounts.put(el.name(), colIdx + 1);
+                    attrs.add(new VertexAttributeBinding(baseLoc + colIdx, slot, el.offset(), fmt.getVertexSize(),
                             fmt.getStepRate(), el.format()));
                 }
             }

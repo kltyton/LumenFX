@@ -8,7 +8,11 @@ import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.Pooling;
 
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField;
 import com.kltyton.lumenfx.api.client.physics.AuthoredPhysicsFieldComponent;
+import com.kltyton.lumenfx.client.scene.physics.MinecraftChaosBridge;
+import com.kltyton.lumenfx.client.scene.physics.MinecraftPhysicsFieldBridge;
 import com.kltyton.lumenfx.client.scene.physics.NiagaraPhysicsFieldWorlds;
+import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
+import com.kltyton.lumenfx.client.scene.water.MinecraftWaterSceneBridge;
 import com.kltyton.lumenfx.client.scene.water.NiagaraWaterWorlds;
 import com.kltyton.lumenfx.client.scene.physics.NiagaraChaosWorlds;
 import com.kltyton.lumenfx.api.client.physics.NiagaraChaosScene;
@@ -1284,7 +1288,19 @@ public final class VfxEngine {
 
     public PreparedNiagaraShaders niagaraShaders(Identifier id) { return resources.niagaraShaders().get(id); }
     public NiagaraGpuPrograms niagaraPrograms() { return niagaraPrograms; }
-    public void distanceFieldBlockChanged(ClientLevel level, BlockPos position) { worldDistanceField.blockChanged(level, position); }
+    public void distanceFieldBlockChanged(ClientLevel level, BlockPos position) {
+        worldDistanceField.blockChanged(level, position);
+        MinecraftWaterSceneBridge.onBlockChanged(level, position);
+    }
+
+    public void recordBlockBreak(ClientLevel level, BlockPos position, net.minecraft.world.level.block.state.BlockState brokenState) {
+        MinecraftChaosBridge.recordBlockBreak(level, position, brokenState);
+        MinecraftWaterSceneBridge.onBlockChanged(level, position);
+    }
+
+    public void recordExplosion(ClientLevel level, Vec3 centerMc, float radiusMeters, float strengthMps) {
+        MinecraftChaosBridge.recordExplosion(level, centerMc, radiusMeters, strengthMps);
+    }
     public void publishPhysicsField(ClientLevel level, @Nullable NiagaraPhysicsField field) {
         requireClientThread();
         if (Minecraft.getInstance().level != level) throw new IllegalArgumentException("Physics field belongs to a different level");
@@ -1349,6 +1365,7 @@ public final class VfxEngine {
     }
     public void distanceFieldChunkChanged(ClientLevel level, ChunkPos position) {
         worldDistanceField.chunkChanged(level, position);
+        MinecraftWaterSceneBridge.onChunkChanged(level, position);
     }
 
     public void requestNanitePages(ClientLevel level, int[] packedStream) {
@@ -2796,6 +2813,7 @@ public final class VfxEngine {
                 NiagaraPhysicsFieldWorlds.publish(previousLevel, null);
                 NiagaraWaterWorlds.publish(previousLevel, null);
                 NiagaraChaosWorlds.remove(previousLevel);
+                PhysicsModInterop.onLevelUnload(previousLevel);
                 NiagaraParameterCollections.clearWorld(previousLevel); MaterialCollectionWorlds.clearWorld(previousLevel);
                 NiagaraGpuParticleExportReadbacks.clear(previousLevel);
                 NiagaraGpuCacheReadbacks.clear(previousLevel);
@@ -2880,6 +2898,9 @@ public final class VfxEngine {
 
     public void finishClientTick(ClientLevel level) {
         requireClientThread();
+        MinecraftWaterSceneBridge.tick(level);
+        var interop = MinecraftChaosBridge.tickAndCollectInterop(level);
+        MinecraftPhysicsFieldBridge.tick(level, interop);
         playback.afterParticleTick(level);
     }
 
