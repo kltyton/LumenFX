@@ -155,7 +155,7 @@ public final class IrisMaterialCapture {
 
     public static void resolveProjectedDecalMaterials(net.irisshaders.iris.targets.RenderTargets targets,
             java.util.Set<Integer> flipped, ShaderpackMaterialSurfaces surfaces,
-            com.mojang.blaze3d.textures.GpuTextureView depth,
+            com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView depth,
             com.kltyton.lumenfx.client.render.decal.DecalBuffers.Frame decals) {
         DECAL_RECEIVERS.resolve(targets, flipped, surfaces, depth, decals);
     }
@@ -167,10 +167,13 @@ public final class IrisMaterialCapture {
     public static @Nullable ShaderpackMaterialSurfaces surfaces(ShaderpackMaterialSurfaces.RawSpecularEncoding encoding,
                                                                @Nullable Matrix4fc materialProjection) {
         if (!written || baseDepth == null) return null;
-        return new ShaderpackMaterialSurfaces(baseDepth.getColorTextureView(), geometry.getColorTextureView(),
-                material.getColorTextureView(), lightingWritten ? lightingParameters.getColorTextureView() : null,
+        return new ShaderpackMaterialSurfaces(
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(baseDepth.getColorTextureView()),
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(geometry.getColorTextureView()),
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(material.getColorTextureView()),
+                lightingWritten ? new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(lightingParameters.getColorTextureView()) : null,
                 encoding, baseDepth.width, baseDepth.height, materialProjection, specularSource, null,
-                diffuseWritten ? diffuseResponse.getColorTextureView() : null);
+                diffuseWritten ? new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(diffuseResponse.getColorTextureView()) : null);
     }
 
     public static void release(IrisRenderingPipeline pipeline) { if (owner == pipeline) close(); }

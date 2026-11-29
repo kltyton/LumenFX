@@ -53,7 +53,7 @@ final class CaptureCamera {
         new Matrix4f(state.viewRotationMatrix).transpose().getNormalizedRotation(state.orientation);
         var direction = state.orientation.transform(new Vector3f(0, 0, -1));
         state.yRot = (float)Math.toDegrees(Math.atan2(-direction.x, direction.z));
-        state.xRot = (float)Math.toDegrees(Math.asin(-Math.clamp(direction.y, -1f, 1f)));
+        state.xRot = (float)Math.toDegrees(Math.asin(-com.kltyton.lumenfx.compat.LumenMath.clamp(direction.y, -1f, 1f)));
         var fullClip = new Matrix4f().m22(2).m32(-1).mul(reverseZ);
         state.projectionMatrix.set(zeroToOne ? reverseZ : fullClip);
         state.cullFrustum = new Frustum(state.viewRotationMatrix, fullClip);

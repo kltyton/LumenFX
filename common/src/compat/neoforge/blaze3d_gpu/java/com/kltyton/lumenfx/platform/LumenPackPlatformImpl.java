@@ -55,4 +55,18 @@ final class LumenPackPlatformImpl {
     static Pack.Metadata createHiddenBuiltinPackMetadata(Component title) {
         return new Pack.Metadata(title, PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), List.of(), true);
     }
+
+    static Pack createFilePack(String id, String name, Path file) {
+        var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
+        return new Pack(location, new net.minecraft.server.packs.FilePackResources.FileResourcesSupplier(file),
+                createHiddenBuiltinPackMetadata(Component.literal(name)),
+                new net.minecraft.server.packs.PackSelectionConfig(true, Pack.Position.BOTTOM, true));
+    }
+
+    static Pack createDirPack(String id, String name, Path directory) {
+        var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
+        return new Pack(location, new net.minecraft.server.packs.PathPackResources.PathResourcesSupplier(directory),
+                createHiddenBuiltinPackMetadata(Component.literal(name)),
+                new net.minecraft.server.packs.PackSelectionConfig(true, Pack.Position.BOTTOM, true));
+    }
 }

@@ -1,12 +1,12 @@
 package com.kltyton.lumenfx.client.render.compute;
 
 import com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
 import com.mojang.blaze3d.vulkan.VulkanDevice;
 import com.mojang.blaze3d.vulkan.VulkanGpuBuffer;
@@ -95,7 +95,7 @@ final class VulkanComputeKernel extends ComputeKernel {
     }
 
     @Override
-    protected void dispatchIndirectInternal(final ComputeBindings bindings, final GpuBufferSlice args) {
+    protected void dispatchIndirectInternal(final ComputeBindings bindings, final LumenGpuBufferSlice args) {
         if (this.closed) {
             throw new IllegalStateException("Compute kernel is closed: " + this.program().name());
         }
@@ -105,7 +105,7 @@ final class VulkanComputeKernel extends ComputeKernel {
             recordBindings(commandBuffer, bindings, stack);
             VK12.vkCmdDispatchIndirect(
                     commandBuffer,
-                    ((VulkanGpuBuffer) args.buffer()).vkBuffer(),
+                    ((VulkanGpuBuffer) args.buffer().nativeHandle()).vkBuffer(),
                     args.offset()
             );
             VulkanCommandEncoder.memoryBarrier(commandBuffer, stack);
@@ -197,13 +197,13 @@ final class VulkanComputeKernel extends ComputeKernel {
         switch (binding) {
             case ShaderBinding.UniformBuffer uniform -> {
                 final ComputeBindings.Uniform value = require(bindings.uniform(uniform.name()), uniform.name());
-                final GpuBufferSlice slice = value.slice();
+                final LumenGpuBufferSlice slice = value.slice();
                 checkSlice(slice, uniform.name());
-                if ((slice.buffer().usage() & GpuBuffer.USAGE_UNIFORM) == 0) {
+                if ((slice.buffer().usage() & LumenGpuBuffer.USAGE_UNIFORM) == 0) {
                     throw new IllegalArgumentException("Buffer lacks USAGE_UNIFORM for " + uniform.name());
                 }
                 final VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
-                info.buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer());
+                info.buffer(((VulkanGpuBuffer) slice.buffer().nativeHandle()).vkBuffer());
                 info.offset(slice.offset());
                 info.range(slice.length());
                 final VkWriteDescriptorSet set = writeSet(
@@ -216,7 +216,7 @@ final class VulkanComputeKernel extends ComputeKernel {
             case ShaderBinding.SampledTexture texture -> {
                 final ComputeBindings.Sampled value = require(bindings.sampled(texture.name()), texture.name());
                 final long imageView;
-                final GpuSampler sampler;
+                final LumenGpuSampler sampler;
                 final long volumeSampler;
                 switch (value) {
                     case ComputeBindings.Texture host -> {
@@ -224,9 +224,9 @@ final class VulkanComputeKernel extends ComputeKernel {
                             throw new IllegalStateException("Closed texture view for " + texture.name());
                         }
                         final boolean cube = (host.view().texture().usage()
-                                & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0;
+                                & LumenGpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0;
                         final boolean cubeArray = SampledTextureStorage.isCubeArray(host.view().texture());
-                        final boolean resourceVolume = host.view().texture() instanceof VolumeGpuTexture;
+                        final boolean resourceVolume = host.view().texture().isVolume();
                         final boolean resourceArray = cubeArray || !resourceVolume && !cube && host.view().texture().getDepthOrLayers() > 1;
                         if (resourceVolume != texture.volume() || resourceArray != texture.array()
                                 || texture.cube() && !cube || cubeArray && !texture.cube()) {
@@ -243,7 +243,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.describe(host.view().texture())
                             );
                         }
-                        imageView = ((VulkanGpuTextureView) host.view()).vkImageView();
+                        imageView = host.view().vkImageViewHandle();
                         sampler = host.sampler();
                         volumeSampler = 0;
                     }
@@ -252,9 +252,9 @@ final class VulkanComputeKernel extends ComputeKernel {
                             throw new IllegalStateException("Closed texture view for " + texture.name());
                         }
                         final boolean cube = (host.view().texture().usage()
-                                & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0;
+                                & LumenGpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0;
                         final boolean cubeArray = SampledTextureStorage.isCubeArray(host.view().texture());
-                        final boolean resourceVolume = host.view().texture() instanceof VolumeGpuTexture;
+                        final boolean resourceVolume = host.view().texture().isVolume();
                         final boolean resourceArray = cubeArray || !resourceVolume && !cube && host.view().texture().getDepthOrLayers() > 1;
                         if (resourceVolume != texture.volume() || resourceArray != texture.array()
                                 || texture.cube() && !cube || cubeArray && !texture.cube()) {
@@ -271,7 +271,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.describe(host.view().texture())
                             );
                         }
-                        imageView = ((VulkanGpuTextureView) host.view()).vkImageView();
+                        imageView = host.view().vkImageViewHandle();
                         sampler = null;
                         volumeSampler = 0;
                     }
@@ -355,7 +355,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                 if (sampler == null && volumeSampler == 0) {
                     throw new IllegalArgumentException("Missing sampler for " + texture.name());
                 }
-                final long samplerHandle = sampler == null ? volumeSampler : ((VulkanGpuSampler) sampler).vkSampler();
+                final long samplerHandle = sampler == null ? volumeSampler : ((VulkanGpuSampler) sampler.nativeHandle()).vkSampler();
 
                 if (texture.form() == ShaderBinding.DescriptorForm.COMBINED_IMAGE_SAMPLER) {
                     final VkDescriptorImageInfo.Buffer info = VkDescriptorImageInfo.calloc(1, stack);
@@ -436,7 +436,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                                     + storage.access() + ", resource declares " + value.access()
                     );
                 }
-                final GpuBufferSlice slice = value.slice();
+                final LumenGpuBufferSlice slice = value.slice();
                 checkSlice(slice, storage.name());
                 if ((slice.buffer().usage() & ComputeUsage.STORAGE_BUFFER) == 0) {
                     throw new IllegalArgumentException(
@@ -444,7 +444,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                     );
                 }
                 final VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
-                info.buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer());
+                info.buffer(((VulkanGpuBuffer) slice.buffer().nativeHandle()).vkBuffer());
                 info.offset(slice.offset());
                 info.range(slice.length());
                 final VkWriteDescriptorSet set = writeSet(
@@ -509,7 +509,7 @@ final class VulkanComputeKernel extends ComputeKernel {
         writes.position(0);
     }
 
-    private static void checkSlice(final GpuBufferSlice slice, final String name) {
+    private static void checkSlice(final LumenGpuBufferSlice slice, final String name) {
         if (slice.length() <= 0L) {
             throw new IllegalArgumentException("Empty buffer slice for " + name);
         }

@@ -33,8 +33,15 @@ abstract class WorldRenderCaptureMixin {
         long previousBoundary = VfxEngine.INSTANCE.beginSceneFrame();
         var previousEffects = com.kltyton.lumenfx.client.event.ClientVfxEvents.beginSceneEffects();
         try {
-            capture.begin(mainRenderTarget, VfxEngine.INSTANCE.viewSettings(), fogRenderer.getBuffer(FogRenderer.FogMode.WORLD));
-            capture.captureFirstPersonView(((GameRenderer)(Object)this).gameRenderState());
+            capture.begin(new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget(mainRenderTarget),
+                    VfxEngine.INSTANCE.viewSettings(),
+                    com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(fogRenderer.getBuffer(FogRenderer.FogMode.WORLD)));
+            var gameState = ((GameRenderer)(Object)this).gameRenderState();
+            var camState = gameState.levelRenderState.cameraRenderState;
+            var winState = gameState.windowRenderState;
+            capture.captureFirstPersonView(camState.hudFov, winState.width, winState.height,
+                    camState.projectionMatrix, camState.viewRotationMatrix,
+                    gameState.optionsRenderState.cameraType.isFirstPerson() && !camState.isPanoramicMode);
             original.call();
         } finally {
             try { capture.end(); }

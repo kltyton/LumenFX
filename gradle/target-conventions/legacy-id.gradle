@@ -1,0 +1,66 @@
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.regex.Pattern
+
+/**
+ * Deterministic MC 26.x Identifier -> MC 1.20.1 / 1.21.1 ResourceLocation source remapper.
+ * Keeps common/src/main 100% single-source-of-truth while delivering zero-allocation native
+ * ResourceLocation public APIs on 1.20.1 and 1.21.1 and native Identifier APIs on 26.1.2 / 26.2 / 26.3.
+ */
+class LegacyIdRemapper {
+    private static final Pattern IMPORT_ID = Pattern.compile('(?<![A-Za-z0-9_$.])net\\.minecraft\\.resources\\.Identifier(?![A-Za-z0-9_])')
+    private static final Pattern INTERNAL_ID = Pattern.compile('(?:(?<=L)|(?<![A-Za-z0-9_$/]))net/minecraft/resources/Identifier(?![A-Za-z0-9_])')
+    private static final Pattern SIMPLE_ID = Pattern.compile('(?<![A-Za-z0-9_$.])Identifier(?![A-Za-z0-9_])')
+    private static final Pattern UTIL_IMPORT = Pattern.compile('(?<![A-Za-z0-9_$.])net\\.minecraft\\.util\\.Util(?![A-Za-z0-9_])')
+    private static final Pattern RL_FROM_NS = Pattern.compile('ResourceLocation\\.fromNamespaceAndPath\\(')
+    private static final Pattern RL_PARSE = Pattern.compile('ResourceLocation\\.parse\\(')
+    private static final Pattern RL_DEFAULT = Pattern.compile('ResourceLocation\\.withDefaultNamespace\\(')
+
+    static String remapSource(String text, boolean is1201) {
+        String out = text
+        if (out.contains('net.minecraft.util.Util')) {
+            out = UTIL_IMPORT.matcher(out).replaceAll('net.minecraft.Util')
+        }
+        if (out.contains('Identifier')) {
+            boolean importsMcId = out.contains('net.minecraft.resources.Identifier') || out.contains('net/minecraft/resources/Identifier')
+            out = IMPORT_ID.matcher(out).replaceAll('net.minecraft.resources.ResourceLocation')
+            out = INTERNAL_ID.matcher(out).replaceAll('net/minecraft/resources/ResourceLocation')
+            if (importsMcId) {
+                out = SIMPLE_ID.matcher(out).replaceAll('ResourceLocation')
+            }
+        }
+        if (is1201 && out.contains('ResourceLocation.')) {
+            out = RL_FROM_NS.matcher(out).replaceAll('com.kltyton.lumenfx.host.LumenIdCompat.fromNamespaceAndPath(')
+            out = RL_PARSE.matcher(out).replaceAll('com.kltyton.lumenfx.host.LumenIdCompat.parse(')
+            out = RL_DEFAULT.matcher(out).replaceAll('com.kltyton.lumenfx.host.LumenIdCompat.withDefaultNamespace(')
+        }
+        return out
+    }
+
+    static void remapTrees(List<File> sourceDirs, Set<String> excludedRelativePaths, File outputDir, boolean is1201) {
+        if (outputDir.exists()) outputDir.deleteDir()
+        outputDir.mkdirs()
+        Set<String> written = new HashSet<>()
+        // Higher-priority source directories win (last directory in sourceDirs overrides earlier ones)
+        for (int i = sourceDirs.size() - 1; i >= 0; i--) {
+            File dir = sourceDirs.get(i)
+            if (!dir.isDirectory()) continue
+            Path base = dir.toPath()
+            dir.eachFileRecurse { File file ->
+                if (!file.isFile() || !file.name.endsWith('.java')) return
+                String rel = base.relativize(file.toPath()).toString().replace('\\', '/')
+                if (excludedRelativePaths.contains(rel) || !written.add(rel)) return
+                String src = Files.readString(file.toPath(), StandardCharsets.UTF_8)
+                String remapped = remapSource(src, is1201)
+                File dst = new File(outputDir, rel)
+                dst.parentFile.mkdirs()
+                Files.writeString(dst.toPath(), remapped, StandardCharsets.UTF_8)
+            }
+        }
+    }
+}
+
+ext.lumenfxRemapLegacyIdSources = { List<File> sourceDirs, Set<String> excludedRelativePaths, File outputDir, boolean is1201 ->
+    LegacyIdRemapper.remapTrees(sourceDirs, excludedRelativePaths, outputDir, is1201)
+}

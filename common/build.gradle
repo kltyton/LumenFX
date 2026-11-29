@@ -30,12 +30,27 @@ def hasKilaGraph = loader == 'neoforge' && usesBlaze3dGpu
 if (usesRenderPearl) {
     apply from: new File(templeRoot, 'gradle/target-conventions/renderpearl-263.gradle')
 }
+if (!usesIdentifier) {
+    apply from: new File(templeRoot, 'gradle/target-conventions/legacy-id.gradle')
+}
 
 def layers = [
         new File(commonRoot, 'src/main'),
-        new File(commonRoot, "src/compat/minecraft/graphics/${usesBlaze3dGpu ? 'blaze3d_gpu' : 'opengl_direct'}"),
-        new File(commonRoot, "src/compat/minecraft/id/${usesIdentifier ? 'identifier' : 'resource_location'}")
+        new File(commonRoot, 'src/compat/java/17')
 ]
+if (javaVersion >= 21) {
+    layers.add(new File(commonRoot, 'src/compat/java/21'))
+}
+if (javaVersion >= 25) {
+    layers.add(new File(commonRoot, 'src/compat/java/25'))
+}
+if (!usesRenderPearl) {
+    layers.add(new File(commonRoot, 'src/compat/minecraft/noise/legacy'))
+}
+def mcCompatTier = minecraft == '1.20.1' ? 'mc1201' : (minecraft == '1.21.1' ? 'mc1211' : (minecraft == '26.1.2' ? 'mc2612' : 'modern'))
+layers.add(new File(commonRoot, "src/compat/minecraft/mc/${mcCompatTier}"))
+layers.add(new File(commonRoot, "src/compat/minecraft/graphics/${usesBlaze3dGpu ? 'blaze3d_gpu' : 'opengl_direct'}"))
+layers.add(new File(commonRoot, "src/compat/minecraft/id/${usesIdentifier ? 'identifier' : 'resource_location'}"))
 if (usesBlaze3dGpu) {
     layers.add(new File(commonRoot, 'src/compat/minecraft/26.2'))
 }
@@ -136,6 +151,18 @@ def prepareRenderPearlTestSources = tasks.register('prepareRenderPearlTestSource
     }
 }
 
+def legacyIdOutDir = new File(layout.buildDirectory.get().asFile, 'generated/sources/legacyid')
+def legacyIdScript = new File(templeRoot, 'gradle/target-conventions/legacy-id.gradle')
+def prepareLegacyIdSources = tasks.register('prepareLegacyIdSources') {
+    enabled = !usesIdentifier
+    inputs.file(legacyIdScript)
+    inputs.files(javaDirectories.collect { fileTree(it) { include '**/*.java' } })
+    outputs.dir(legacyIdOutDir)
+    doLast {
+        lumenfxRemapLegacyIdSources(javaDirectories, Collections.emptySet(), legacyIdOutDir, minecraft == '1.20.1')
+    }
+}
+
 sourceSets {
     main {
         java.setSrcDirs(active ? javaDirectories + [constants] : [])
@@ -151,6 +178,9 @@ tasks.named('compileJava', JavaCompile) {
     if (usesRenderPearl) {
         dependsOn prepareRenderPearlSources
         source = files(renderPearlOutDir, native263Dirs, constants)
+    } else if (!usesIdentifier) {
+        dependsOn prepareLegacyIdSources
+        source = files(legacyIdOutDir, constants)
     } else {
         source = files(javaSourceTrees, constants)
     }
@@ -176,18 +206,7 @@ tasks.named('processResources', ProcessResources) {
     exclude 'assets/lumenfx/shaders/fog/integrate.comp'
     exclude 'assets/lumenfx/shaders/compute/volume/preshaded.csh'
     exclude 'META-INF/licenses/**'
-    if (usesBlaze3dGpu) {
-        exclude 'assets/lumenfx/shaders/compute/**'
-    } else {
-        // Resource-pack materials import these shared GLSL includes on every backend.
-        exclude { entry ->
-            def path = entry.relativePath.pathString
-            path.startsWith('assets/lumenfx/shaders/') &&
-                    path != 'assets/lumenfx/shaders/include' &&
-                    !path.startsWith('assets/lumenfx/shaders/include/')
-        }
-        exclude 'assets/photon/**'
-    }
+    exclude 'assets/lumenfx/shaders/compute/**'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 tasks.named('processTestResources', ProcessResources) {
@@ -203,6 +222,9 @@ tasks.named('sourcesJar', Jar) {
         dependsOn prepareRenderPearlSources
         from renderPearlOutDir
         from native263Dirs
+    } else if (!usesIdentifier) {
+        dependsOn prepareLegacyIdSources
+        from legacyIdOutDir
     } else {
         from javaSourceTrees
     }
@@ -238,5 +260,6 @@ tasks.named('test', Test) {
 }
 ext.templeResourceDirectories = resourceDirectories
 ext.templeSourceDirectories = javaDirectories + [constants]
-ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants] : javaSourceTrees + [constants]
+ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants]
+        : (!usesIdentifier ? [files(legacyIdOutDir) { builtBy prepareLegacyIdSources }, constants] : javaSourceTrees + [constants])
 apply from: new File(templeRoot, 'gradle/target-conventions/ide-sources.gradle')

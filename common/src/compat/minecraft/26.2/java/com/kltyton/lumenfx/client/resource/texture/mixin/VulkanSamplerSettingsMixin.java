@@ -31,7 +31,15 @@ abstract class VulkanSamplerSettingsMixin {
     @ModifyArg(method = "<init>", at = @At(value = "INVOKE",
             target = "Lorg/lwjgl/vulkan/VK12;vkCreateSampler(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkSamplerCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;Ljava/nio/LongBuffer;)I"), index = 1)
     private VkSamplerCreateInfo lumenfx$sourceAddressW(VkSamplerCreateInfo original) {
-        return EffectSamplerFactory.vulkanSamplerAddressW(original);
+        var creation = EffectSamplerFactory.activeCreation();
+        if (creation == null) return original;
+        int mode = switch (creation.addressZ()) {
+            case WRAP -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_REPEAT;
+            case CLAMP -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            case MIRROR -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case MIRROR_ONCE -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+        };
+        return original.addressModeW(mode);
     }
 
     @ModifyArg(method = "<init>", at = @At(value = "INVOKE",

@@ -11,6 +11,7 @@
     "main": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabric2612Mod"],
     "client": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabric2612ClientMod"]
   },
+  "accessWidener": "lumenfx.accesswidener",
   "mixins": [
     "lumenfx.keyframe.mixins.json"
   ],

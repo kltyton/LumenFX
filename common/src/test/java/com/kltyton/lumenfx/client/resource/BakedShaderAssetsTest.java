@@ -586,7 +586,7 @@ public final class BakedShaderAssetsTest {
         String translucentTail = (String) tailMethod.invoke(null, false, false, false);
         assertFalse(translucentTail.contains("lfxMotionShader_motionOffset"),
                 "Translucent particle motion tail must NOT declare or write location 2 offset attachment");
-        assertEquals(com.mojang.blaze3d.GpuFormat.RGBA16_UNORM,
+        assertEquals(com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.RGBA16_UNORM,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderLayout.MOTION_OFFSET_FORMAT);
 
         // Issue 14: Translucent Substrate Slab anisotropic GGX and Charlie Sheen forward lighting includes exist.
@@ -617,27 +617,28 @@ public final class BakedShaderAssetsTest {
         assertTrue(adapted150.contains("layout(location=1) out vec4 lfxPhotonMask_coverage;"));
         assertTrue(adapted150.contains("lfxPhotonMask_coverage = vec4(1.0, 0.0, 0.0, 1.0);"));
         var writesMaskMethod = com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture.class
-                .getDeclaredMethod("writesOpaqueMask", com.mojang.blaze3d.pipeline.RenderPipeline.class);
+                .getDeclaredMethod("writesOpaqueMask", com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.class);
         writesMaskMethod.setAccessible(true);
         var testTarget = new com.mojang.blaze3d.pipeline.ColorTargetState(
                 java.util.Optional.empty(), com.mojang.blaze3d.GpuFormat.RGBA16_FLOAT, com.mojang.blaze3d.pipeline.ColorTargetState.WRITE_ALL);
-        var maskWriteOnPipeline = com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+        var halMaskTarget = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(testTarget);
+        var maskWriteOnPipeline = com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
                 .withLocation(com.kltyton.lumenfx.LumenFx.id("test/photon_mask_on"))
                 .withVertexShader(com.kltyton.lumenfx.LumenFx.id("post/fullscreen"))
                 .withFragmentShader(com.kltyton.lumenfx.LumenFx.id("core/color"))
-                .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES)
-                .withColorTargetState(0, testTarget)
-                .withDepthStencilState(new com.mojang.blaze3d.pipeline.DepthStencilState(
-                        com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, true))
+                .withPrimitiveTopology(com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology.TRIANGLES)
+                .withColorTargetState(0, halMaskTarget)
+                .withDepthStencilState(new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(
+                        com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, true))
                 .build();
-        var maskWriteOffPipeline = com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+        var maskWriteOffPipeline = com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
                 .withLocation(com.kltyton.lumenfx.LumenFx.id("test/photon_mask_off"))
                 .withVertexShader(com.kltyton.lumenfx.LumenFx.id("post/fullscreen"))
                 .withFragmentShader(com.kltyton.lumenfx.LumenFx.id("core/color"))
-                .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES)
-                .withColorTargetState(0, testTarget)
-                .withDepthStencilState(new com.mojang.blaze3d.pipeline.DepthStencilState(
-                        com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, false))
+                .withPrimitiveTopology(com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology.TRIANGLES)
+                .withColorTargetState(0, halMaskTarget)
+                .withDepthStencilState(new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(
+                        com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, false))
                 .build();
         assertTrue((boolean) writesMaskMethod.invoke(null, maskWriteOnPipeline),
                 "Issue 20: depthMask=true Photon pipeline must write opaque coverage mask (handles nearer and equal depth)");
@@ -654,18 +655,18 @@ public final class BakedShaderAssetsTest {
                 "Issue 20: Mismatched viewport dimensions must NOT be expanded");
         assertNotNull(com.kltyton.lumenfx.client.render.scene.surface.OpaqueParticleSurfaces.class.getDeclaredMethod(
                 "beginStandalone",
-                com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 boolean.class, boolean.class, boolean.class, int.class));
         assertNotNull(com.kltyton.lumenfx.client.render.niagara.gpu.scene.NiagaraSceneGBuffer.class.getDeclaredMethod(
                 "resolveShaderpack",
-                com.mojang.blaze3d.systems.CommandEncoder.class,
+                com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
                 com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackMaterialSurfaces.class,
                 org.joml.Matrix4fc.class,
                 com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding.class,
                 com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs.class,
                 com.kltyton.lumenfx.client.render.scene.surface.OpaqueParticleSurfaces.Frame.class,
-                com.mojang.blaze3d.textures.GpuTextureView.class));
+                com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod("externalPhotonOpaqueMask"));
         var reusableMethod = com.kltyton.lumenfx.client.render.niagara.gpu.scene.NiagaraSceneGBuffer.class
                 .getDeclaredMethod("targetsReusable", boolean.class, boolean.class);
@@ -677,7 +678,7 @@ public final class BakedShaderAssetsTest {
         assertFalse((boolean) reusableMethod.invoke(null, false, true),
                 "Issue 22: RGBA8_UNORM targets must NOT be reused when RGBA32_FLOAT is requested");
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
-                "syncExternalMotionDepth", com.mojang.blaze3d.textures.GpuTexture.class));
+                "syncExternalMotionDepth", com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
                 "particleMotionVectorWorldOffset"));
 
@@ -796,8 +797,8 @@ public final class BakedShaderAssetsTest {
                 "Issue 26 control: normal LESS_EQUAL depth-writing Opaque material must still write velocity");
         assertTrue(com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.needsPreviousPayload(opaqueZWriteOn));
         assertFalse((boolean) requiresReplayMethod.invoke(null, opaqueZWriteOn));
-        var normalOpaqueDepthState = (com.mojang.blaze3d.pipeline.DepthStencilState) motionDepthStateMethod.invoke(null, opaqueZWriteOn, false);
-        assertEquals(com.mojang.blaze3d.platform.CompareOp.EQUAL, normalOpaqueDepthState.depthTest());
+        var normalOpaqueDepthState = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState) motionDepthStateMethod.invoke(null, opaqueZWriteOn, false);
+        assertEquals(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, normalOpaqueDepthState.depthTest());
         assertFalse(normalOpaqueDepthState.writeDepth());
         assertFalse(opaqueNever.writesVelocity(),
                 "Issue 26: Opaque Compare.NEVER material must NOT enter velocity pass");
@@ -824,12 +825,12 @@ public final class BakedShaderAssetsTest {
             assertEquals(expectedReplay, (boolean) requiresReplayMethod.invoke(null, opaqueMat),
                     "Issue 26: strict opaque replay mismatch for " + compare);
             if (expectedReplay) {
-                var replayState = (com.mojang.blaze3d.pipeline.DepthStencilState) motionDepthStateMethod.invoke(null, opaqueMat, true);
+                var replayState = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState) motionDepthStateMethod.invoke(null, opaqueMat, true);
                 assertTrue(replayState.writeDepth(), "Strict opaque velocity replay must write its private replay depth");
                 var expectedOp = switch (compare) {
-                    case LESS -> com.mojang.blaze3d.platform.CompareOp.GREATER_THAN;
-                    case GREATER -> com.mojang.blaze3d.platform.CompareOp.LESS_THAN;
-                    case NOT_EQUAL -> com.mojang.blaze3d.platform.CompareOp.NOT_EQUAL;
+                    case LESS -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN;
+                    case GREATER -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.LESS_THAN;
+                    case NOT_EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.NOT_EQUAL;
                     default -> throw new AssertionError();
                 };
                 assertEquals(expectedOp, replayState.depthTest());
@@ -855,8 +856,8 @@ public final class BakedShaderAssetsTest {
                 com.kltyton.lumenfx.effect.RenderSettings.STANDARD, com.kltyton.lumenfx.effect.render.MaterialFog.NONE,
                 com.kltyton.lumenfx.effect.render.TranslucencyPass.AFTER_DOF, 0, false, false, false, false, "",
                 true, false);
-        var translucentLessEqualState = (com.mojang.blaze3d.pipeline.DepthStencilState) motionDepthStateMethod.invoke(null, translucentLessEqual, false);
-        assertEquals(com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, translucentLessEqualState.depthTest());
+        var translucentLessEqualState = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState) motionDepthStateMethod.invoke(null, translucentLessEqual, false);
+        assertEquals(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, translucentLessEqualState.depthTest());
         assertTrue(translucentLessEqualState.writeDepth());
         var translucentDisabled = new com.kltyton.lumenfx.effect.MaterialDefinition(
                 com.kltyton.lumenfx.LumenFx.id("core/color"), Map.of(),
@@ -866,15 +867,15 @@ public final class BakedShaderAssetsTest {
                 com.kltyton.lumenfx.effect.RenderSettings.STANDARD, com.kltyton.lumenfx.effect.render.MaterialFog.NONE,
                 com.kltyton.lumenfx.effect.render.TranslucencyPass.AFTER_DOF, 0, false, false, false, false, "",
                 true, false);
-        var translucentDisabledState = (com.mojang.blaze3d.pipeline.DepthStencilState) motionDepthStateMethod.invoke(null, translucentDisabled, false);
-        assertEquals(com.mojang.blaze3d.platform.CompareOp.ALWAYS_PASS, translucentDisabledState.depthTest());
+        var translucentDisabledState = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState) motionDepthStateMethod.invoke(null, translucentDisabled, false);
+        assertEquals(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.ALWAYS_PASS, translucentDisabledState.depthTest());
         assertTrue(translucentDisabledState.writeDepth());
         assertNotNull(com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.class.getDeclaredMethod(
-                "coverage", com.mojang.blaze3d.pipeline.RenderPipeline.class,
+                "coverage", com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.class,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderSet.class,
                 net.minecraft.resources.Identifier.class,
-                com.mojang.blaze3d.pipeline.BindGroupLayout.class,
-                boolean.class, com.mojang.blaze3d.pipeline.DepthStencilState.class, boolean.class));
+                com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.class,
+                boolean.class, com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState.class, boolean.class));
 
         // Issue 27: Native decal receiver pre-pass must split strict-compare opaque batches (LESS/GREATER/NOT_EQUAL),
         // snapshot decal depth strictly BEFORE drawing, and replay velocity against that pre-batch snapshot so a
@@ -887,7 +888,7 @@ public final class BakedShaderAssetsTest {
                 false, new float[]{0, 0, 0, 0},
                 com.kltyton.lumenfx.effect.RenderSettings.STANDARD, com.kltyton.lumenfx.effect.render.MaterialFog.NONE,
                 com.kltyton.lumenfx.effect.render.TranslucencyPass.AFTER_DOF);
-        java.util.function.BiPredicate<Float, java.util.Map.Entry<com.mojang.blaze3d.platform.CompareOp, Float>> passReverseZ =
+        java.util.function.BiPredicate<Float, java.util.Map.Entry<com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp, Float>> passReverseZ =
                 (fragZ, opAndBuf) -> switch (opAndBuf.getKey()) {
                     case GREATER_THAN_OR_EQUAL -> fragZ >= opAndBuf.getValue();
                     case GREATER_THAN -> fragZ > opAndBuf.getValue();
@@ -918,8 +919,8 @@ public final class BakedShaderAssetsTest {
                     for (var d : group) {
                         decalEvents.add("DECAL_RASTER:" + d.name());
                         var authorOp = switch (d.material().depth().compare()) {
-                            case LESS_EQUAL -> com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL;
-                            case LESS -> com.mojang.blaze3d.platform.CompareOp.GREATER_THAN;
+                            case LESS_EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL;
+                            case LESS -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN;
                             default -> throw new AssertionError();
                         };
                         if (passReverseZ.test(d.deviceZ(), java.util.Map.entry(authorOp, decalDepthBuf[0]))) {
@@ -930,7 +931,7 @@ public final class BakedShaderAssetsTest {
                     for (var d : group) {
                         decalEvents.add("DECAL_MOTION:" + d.name() + ":replay=" + snapshotPrePassDepth);
                         try {
-                            var state = (com.mojang.blaze3d.pipeline.DepthStencilState)
+                            var state = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState)
                                     motionDepthStateMethod.invoke(null, d.material(), snapshotPrePassDepth);
                             float[] motionDepthRef = snapshotPrePassDepth ? replaySnapshot : decalDepthBuf;
                             if (passReverseZ.test(d.deviceZ(), java.util.Map.entry(state.depthTest(), motionDepthRef[0]))) {
@@ -994,8 +995,8 @@ public final class BakedShaderAssetsTest {
                     () -> {
                         transEvents.add("COLOR_RASTER");
                         var colorOp = mat.depth().compare() == com.kltyton.lumenfx.effect.render.MaterialDepth.Compare.LESS
-                                ? com.mojang.blaze3d.platform.CompareOp.GREATER_THAN
-                                : com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL;
+                                ? com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN
+                                : com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL;
                         if (passReverseZ.test(draw.deviceZ(), java.util.Map.entry(colorOp, stageDepthBuf[0]))) {
                             stageDepthBuf[0] = draw.deviceZ(); // depth_write=true updates stage depth!
                         }
@@ -1006,7 +1007,7 @@ public final class BakedShaderAssetsTest {
                         assertFalse(opaqueReplay);
                         assertTrue(particleMotionDepthCopied[0], "Issue 28: ParticleMotionDepth must already be seeded before color pass");
                         try {
-                            var state = (com.mojang.blaze3d.pipeline.DepthStencilState)
+                            var state = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState)
                                     motionDepthStateMethod.invoke(null, mat, false);
                             if (passReverseZ.test(draw.deviceZ(), java.util.Map.entry(state.depthTest(), particleMotionDepthBuf[0]))) {
                                 if (state.writeDepth()) particleMotionDepthBuf[0] = draw.deviceZ();
@@ -1107,9 +1108,9 @@ public final class BakedShaderAssetsTest {
                 && zeroTail.contains("lfxMotionShader_motionOffset = vec4(0.0);"),
                 "Issue 31: Opaque zero-clear shader must preserve original main/discard and clear all 3 velocity attachments");
         assertNotNull(com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.class.getDeclaredMethod(
-                "zeroOpaqueCoverage", com.mojang.blaze3d.pipeline.RenderPipeline.class,
+                "zeroOpaqueCoverage", com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.class,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderSet.class,
-                net.minecraft.resources.Identifier.class, com.mojang.blaze3d.pipeline.DepthStencilState.class));
+                net.minecraft.resources.Identifier.class, com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState.class));
 
         record TwoPixelDraw(String name, com.kltyton.lumenfx.effect.MaterialDefinition material,
                             float deviceZ, float velocityX, boolean coversPixel0, boolean coversPixel1, boolean discardsPixel0) {
@@ -1119,16 +1120,16 @@ public final class BakedShaderAssetsTest {
             }
             boolean covers(int pixel) { return pixel == 0 ? (coversPixel0 && !discardsPixel0) : coversPixel1; }
         }
-        java.util.function.Function<com.kltyton.lumenfx.effect.render.MaterialDepth.Compare, com.mojang.blaze3d.platform.CompareOp> compareOf =
+        java.util.function.Function<com.kltyton.lumenfx.effect.render.MaterialDepth.Compare, com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp> compareOf =
                 c -> switch (c) {
-                    case LESS_EQUAL -> com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL;
-                    case LESS -> com.mojang.blaze3d.platform.CompareOp.GREATER_THAN;
-                    case DISABLED, ALWAYS -> com.mojang.blaze3d.platform.CompareOp.ALWAYS_PASS;
-                    case NEVER -> com.mojang.blaze3d.platform.CompareOp.NEVER_PASS;
-                    case EQUAL -> com.mojang.blaze3d.platform.CompareOp.EQUAL;
-                    case GREATER -> com.mojang.blaze3d.platform.CompareOp.LESS_THAN;
-                    case NOT_EQUAL -> com.mojang.blaze3d.platform.CompareOp.NOT_EQUAL;
-                    case GREATER_EQUAL -> com.mojang.blaze3d.platform.CompareOp.LESS_THAN_OR_EQUAL;
+                    case LESS_EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL;
+                    case LESS -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN;
+                    case DISABLED, ALWAYS -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.ALWAYS_PASS;
+                    case NEVER -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.NEVER_PASS;
+                    case EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL;
+                    case GREATER -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.LESS_THAN;
+                    case NOT_EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.NOT_EQUAL;
+                    case GREATER_EQUAL -> com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.LESS_THAN_OR_EQUAL;
                 };
         // Execute translucent stages sharing ONE frame-persistent ParticleMotionDepth + previousNdc + coverageDepth,
         // applying BOTH pre-color depth merge (30a/30c) AND LfxMotionColorDepthSampler guard (30b).
@@ -1354,7 +1355,7 @@ public final class BakedShaderAssetsTest {
                         for (var d : group) {
                             if (!com.kltyton.lumenfx.client.render.EffectFrame.writesOpaqueDepth(d.material())) continue;
                             try {
-                                var state = (com.mojang.blaze3d.pipeline.DepthStencilState)
+                                var state = (com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState)
                                         motionDepthStateMethod.invoke(null, d.material(), snapshotPrePassDepth);
                                 float[] motionDepthRef = snapshotPrePassDepth ? replaySnapshot : depthBuf;
                                 if (passReverseZ.test(d.deviceZ(), java.util.Map.entry(state.depthTest(), motionDepthRef[0]))) {
@@ -1397,65 +1398,65 @@ public final class BakedShaderAssetsTest {
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod("preColorView"));
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod("clearPreColorCapture"));
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod(
-                "snapshotPreColorDepth", com.mojang.blaze3d.systems.CommandEncoder.class, com.mojang.blaze3d.pipeline.RenderTarget.class));
+                "snapshotPreColorDepth", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class, com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class));
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod(
-                "executeTranslucentMotionLog", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                "executeTranslucentMotionLog", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets.class,
-                com.mojang.blaze3d.systems.ScissorState.class, java.util.List.class, long.class,
+                com.kltyton.lumenfx.gpu.LumenScissorState.class, java.util.List.class, long.class,
                 java.util.function.BiConsumer.class, java.util.function.Consumer.class));
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod(
-                "beginTranslucentStepReplay", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class));
+                "beginTranslucentStepReplay", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class));
         assertNotNull(com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth.class.getDeclaredMethod(
-                "runTranslucentStepPrimitive", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                "runTranslucentStepPrimitive", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets.class,
                 com.kltyton.lumenfx.effect.render.MaterialDepth.Compare.class, boolean.class,
-                int.class, int.class, boolean.class, com.mojang.blaze3d.systems.ScissorState.class,
+                int.class, int.class, boolean.class, com.kltyton.lumenfx.gpu.LumenScissorState.class,
                 java.util.function.BiConsumer.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod("hasParticleMotionDepth"));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod("translucentMotionPreColorDepth"));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod("clearTranslucentMotionPreColorDepth"));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
-                "snapshotTranslucentMotionPreColorDepth", com.mojang.blaze3d.systems.CommandEncoder.class, com.mojang.blaze3d.pipeline.RenderTarget.class));
+                "snapshotTranslucentMotionPreColorDepth", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class, com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
-                "executeTranslucentMotionLog", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                "executeTranslucentMotionLog", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets.class,
-                com.mojang.blaze3d.systems.ScissorState.class, java.util.List.class, long.class,
+                com.kltyton.lumenfx.gpu.LumenScissorState.class, java.util.List.class, long.class,
                 java.util.function.BiConsumer.class, java.util.function.Consumer.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
-                "beginTranslucentStepReplay", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class));
+                "beginTranslucentStepReplay", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class));
         assertNotNull(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.class.getDeclaredMethod(
-                "runTranslucentStepPrimitive", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                "runTranslucentStepPrimitive", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets.class,
                 com.kltyton.lumenfx.effect.render.MaterialDepth.Compare.class, boolean.class,
-                int.class, int.class, boolean.class, com.mojang.blaze3d.systems.ScissorState.class,
+                int.class, int.class, boolean.class, com.kltyton.lumenfx.gpu.LumenScissorState.class,
                 java.util.function.BiConsumer.class));
         assertNotNull(com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.class.getDeclaredMethod(
-                "translucentMotionLog", com.mojang.blaze3d.pipeline.RenderPipeline.class,
+                "translucentMotionLog", com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.class,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderSet.class,
-                net.minecraft.resources.Identifier.class, com.mojang.blaze3d.pipeline.BindGroupLayout.class,
+                net.minecraft.resources.Identifier.class, com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.class,
                 boolean.class));
         assertNotNull(com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.class.getDeclaredMethod(
-                "translucentStepCapture", com.mojang.blaze3d.pipeline.RenderPipeline.class,
+                "translucentStepCapture", com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.class,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderSet.class,
-                net.minecraft.resources.Identifier.class, com.mojang.blaze3d.pipeline.BindGroupLayout.class,
-                com.mojang.blaze3d.pipeline.DepthStencilState.class, boolean.class, boolean.class));
+                net.minecraft.resources.Identifier.class, com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.class,
+                com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState.class, boolean.class, boolean.class));
         assertNotNull(com.kltyton.lumenfx.client.render.EffectGpuRenderer.class.getDeclaredMethod(
                 "computeMaxTranslucentPrimitives", java.util.List.class));
         assertNotNull(com.kltyton.lumenfx.client.render.EffectGpuRenderer.class.getDeclaredMethod(
-                "drawTranslucentStepReplay", com.mojang.blaze3d.systems.CommandEncoder.class,
-                com.mojang.blaze3d.pipeline.RenderTarget.class,
+                "drawTranslucentStepReplay", com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,
+                com.kltyton.lumenfx.gpu.texture.LumenRenderTarget.class,
                 com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets.class,
-                java.util.List.class, com.mojang.blaze3d.buffers.GpuBufferSlice.class,
-                com.mojang.blaze3d.buffers.GpuBufferSlice.class, int.class,
-                com.mojang.blaze3d.buffers.GpuBufferSlice.class, com.mojang.blaze3d.textures.GpuSampler.class,
-                net.minecraft.client.Minecraft.class, com.mojang.blaze3d.buffers.GpuBuffer.class,
-                com.mojang.blaze3d.IndexType.class, com.mojang.blaze3d.systems.ScissorState.class));
+                java.util.List.class, com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice.class,
+                com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice.class, int.class,
+                com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice.class, com.kltyton.lumenfx.gpu.texture.LumenGpuSampler.class,
+                net.minecraft.client.Minecraft.class, com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.class,
+                com.kltyton.lumenfx.gpu.pipeline.LumenIndexType.class, com.kltyton.lumenfx.gpu.LumenScissorState.class));
         String vtFeedbackShader = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "common/src/main/resources/assets/lumenfx/shaders/include/material_virtual_texture_feedback.glsl"));
         assertTrue(vtFeedbackShader.contains("!LFX_PARTICLE_MOTION && !LFX_SUBSTRATE_COVERAGE_REPLAY && !LFX_NANITE_RASTER_MATERIAL && !LFX_MOTION_AUXILIARY_PASS"),
@@ -1915,9 +1916,10 @@ public final class BakedShaderAssetsTest {
         var fragMaskedId = com.kltyton.lumenfx.LumenFx.id("test/ue_mesh_masked_f");
         var fragOpaquePdoId = com.kltyton.lumenfx.LumenFx.id("test/ue_mesh_opaque_pdo_f");
         var fragDualId = com.kltyton.lumenfx.LumenFx.id("test/ue_mesh_dual_f");
-        com.mojang.blaze3d.shaders.ShaderSource ueSources = (id, type) -> {
-            if (type == com.mojang.blaze3d.shaders.ShaderType.VERTEX && id.equals(vtxId)) return minimalVertex;
-            if (type == com.mojang.blaze3d.shaders.ShaderType.FRAGMENT) {
+        var halTestTarget = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(testTarget);
+        com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource ueSources = (id, type) -> {
+            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.VERTEX && id.equals(vtxId)) return minimalVertex;
+            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT) {
                 if (id.equals(fragNoPdoId)) return ueTranslucentNoPdoMeshFrag;
                 if (id.equals(fragPdoId)) return ueTranslucentWithPdoMeshFrag;
                 if (id.equals(fragMaskedId)) return ueMaskedMeshFrag;
@@ -1927,26 +1929,26 @@ public final class BakedShaderAssetsTest {
             return null;
         };
         var adapter = new com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter(ueSources);
-        java.util.function.BiFunction<net.minecraft.resources.Identifier, Boolean, com.mojang.blaze3d.pipeline.RenderPipeline> makeMeshPipeline =
-                (fragId, nanite) -> com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+        java.util.function.BiFunction<net.minecraft.resources.Identifier, Boolean, com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline> makeMeshPipeline =
+                (fragId, nanite) -> com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
                         .withLocation(com.kltyton.lumenfx.LumenFx.id("test/pipe_" + fragId.getPath() + (nanite ? "_nanite" : "_ord")))
                         .withVertexShader(vtxId)
                         .withFragmentShader(fragId)
-                        .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES)
+                        .withPrimitiveTopology(com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology.TRIANGLES)
                         .withShaderDefine("LFX_NANITE_MATERIAL", nanite ? 1 : 0)
                         .withShaderDefine("LFX_PARTICLE_POINT_SHADOW", 0)
                         .withShaderDefine("LFX_PARTICLE_CUSTOM_DEPTH", 0)
                         .withShaderDefine("LFX_SUBSTRATE_DUAL_SOURCE", fragId.equals(fragDualId) ? 1 : 0)
-                        .withColorTargetState(0, testTarget)
-                        .withDepthStencilState(new com.mojang.blaze3d.pipeline.DepthStencilState(
-                                com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, true))
+                        .withColorTargetState(0, halTestTarget)
+                        .withDepthStencilState(new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(
+                                com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, true))
                         .build();
 
         // 33a: Ordinary translucent UE Mesh WITHOUT PDO must NOT read undefined gl_FragDepth in guard or coverage depth!
         var noPdoOrdPipe = makeMeshPipeline.apply(fragNoPdoId, false);
         var noPdoSet = adapter.particleCoverage(noPdoOrdPipe, false, false,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_LESS);
-        String noPdoAdapted = noPdoSet.source().get(noPdoSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String noPdoAdapted = noPdoSet.source().get(noPdoSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertNotNull(noPdoAdapted);
         String noPdoTail = noPdoAdapted.substring(noPdoAdapted.indexOf("#undef main"));
         assertFalse(noPdoTail.contains("gl_FragDepth"),
@@ -1957,8 +1959,8 @@ public final class BakedShaderAssetsTest {
         // Post-GlslPreprocessor.injectDefines sanity check matching GlDevice.compileShader
         var noPdoMotionPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.coverage(
                 noPdoOrdPipe, noPdoSet, com.kltyton.lumenfx.LumenFx.id("test/motion_no_pdo"), null, true,
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.LESS_THAN, true), false);
-        String noPdoInjected = com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(noPdoAdapted, noPdoMotionPipe.getShaderDefines());
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.LESS_THAN, true), false);
+        String noPdoInjected = com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(noPdoAdapted, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(noPdoMotionPipe.getShaderDefines()));
         var noPdoPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
                 noPdoInjected, noPdoMotionPipe.getShaderDefines());
         assertTrue(noPdoAdapted.contains("#define main lfxMotionShader_originalMain") && noPdoAdapted.contains("#undef main"));
@@ -1972,7 +1974,7 @@ public final class BakedShaderAssetsTest {
         var pdoOrdPipe = makeMeshPipeline.apply(fragPdoId, false);
         var pdoSet = adapter.particleCoverage(pdoOrdPipe, false, false,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_GREATER);
-        String pdoAdapted = pdoSet.source().get(pdoSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String pdoAdapted = pdoSet.source().get(pdoSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         String pdoTail = pdoAdapted.substring(pdoAdapted.indexOf("#undef main"));
         assertTrue(pdoTail.contains("gl_FragDepth = gl_FragCoord.z;")
                 && pdoTail.contains("float lfxMotionFragDepth = gl_FragDepth;")
@@ -1984,7 +1986,7 @@ public final class BakedShaderAssetsTest {
         var maskedNanitePipe = makeMeshPipeline.apply(fragMaskedId, true);
         var maskedOrdSet = adapter.particleCoverage(maskedOrdPipe, false, true,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE);
-        String maskedOrdFrag = maskedOrdSet.source().get(maskedOrdSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String maskedOrdFrag = maskedOrdSet.source().get(maskedOrdSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(maskedOrdFrag.contains("vec4 fragColor;") && !maskedOrdFrag.contains("out vec4 fragColor;"),
                 "Issue 33b: Masked ordinary Mesh must demote conditional fragColor output");
         assertTrue(maskedOrdFrag.contains("if (opacity < 0.3333) discard;"),
@@ -1992,21 +1994,21 @@ public final class BakedShaderAssetsTest {
         assertFalse(maskedOrdFrag.substring(maskedOrdFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Issue 33a+33b: Masked ordinary Mesh without PDO must use gl_FragCoord.z");
         var maskedNaniteSet = adapter.naniteCoverage(maskedNanitePipe);
-        String maskedNaniteFrag = maskedNaniteSet.source().get(maskedNaniteSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String maskedNaniteFrag = maskedNaniteSet.source().get(maskedNaniteSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(maskedNaniteFrag.contains("vec4 fragColor;") && !maskedNaniteFrag.contains("out vec4 fragColor;"));
         assertTrue(maskedNaniteFrag.substring(maskedNaniteFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Issue 33b: Masked Nanite Mesh writes gl_FragDepth under LFX_NANITE_MATERIAL=1 and must read it in nanite tail");
         var maskedZeroSet = adapter.zeroOpaqueCoverage(maskedOrdPipe);
-        String maskedZeroFrag = maskedZeroSet.source().get(maskedZeroSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String maskedZeroFrag = maskedZeroSet.source().get(maskedZeroSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(maskedZeroFrag.contains("vec4 fragColor;") && !maskedZeroFrag.contains("out vec4 fragColor;")
                 && maskedZeroFrag.contains("lfxMotionShader_motionOffset = vec4(0.0);"),
                 "Issue 31+33b: Masked zeroOpaqueCoverage must adapt cleanly and clear all 3 attachments after discard");
         // Verify post-injectDefines compiled scan for Masked ordinary + Nanite + zero-clear
         var maskedOrdMotionPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.coverage(
                 maskedOrdPipe, maskedOrdSet, com.kltyton.lumenfx.LumenFx.id("test/motion_masked_ord"), null, true,
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.EQUAL, false), true);
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, false), true);
         var maskedOrdPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(maskedOrdFrag, maskedOrdMotionPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(maskedOrdFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(maskedOrdMotionPipe.getShaderDefines())),
                 maskedOrdMotionPipe.getShaderDefines());
         assertEquals(2, maskedOrdPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_motionClip", "lfxMotionShader_motionDepth", "lfxMotionShader_motionOffset"),
@@ -2014,15 +2016,15 @@ public final class BakedShaderAssetsTest {
                 "Opaque motion must emit 3 attachments with fragColor demoted");
         var maskedZeroPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.zeroOpaqueCoverage(
                 maskedOrdPipe, maskedZeroSet, com.kltyton.lumenfx.LumenFx.id("test/zero_masked"),
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.EQUAL, false));
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, false));
         var maskedZeroPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(maskedZeroFrag, maskedZeroPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(maskedZeroFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(maskedZeroPipe.getShaderDefines())),
                 maskedZeroPipe.getShaderDefines());
         assertEquals(2, maskedZeroPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_motionClip", "lfxMotionShader_motionDepth", "lfxMotionShader_motionOffset"),
                 maskedZeroPostScan.outputs().stream().map(com.kltyton.lumenfx.client.resource.shader.glsl.GlslOutputDeclaration::name).toList());
         // Nanite hardware programmable raster defines scan on same Masked shader
-        var naniteRasterDefines = net.minecraft.client.renderer.ShaderDefines.builder()
+        var naniteRasterDefines = com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines.builder()
                 .define("LFX_NANITE_MATERIAL", 1).define("LFX_NANITE_RASTER_MATERIAL", 1).build();
         var maskedRasterScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
                 ueMaskedMeshFrag, naniteRasterDefines);
@@ -2035,26 +2037,26 @@ public final class BakedShaderAssetsTest {
         var opaquePdoNanitePipe = makeMeshPipeline.apply(fragOpaquePdoId, true);
         var opaquePdoOrdSet = adapter.particleCoverage(opaquePdoOrdPipe, false, true,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE);
-        String opaquePdoOrdFrag = opaquePdoOrdSet.source().get(opaquePdoOrdSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String opaquePdoOrdFrag = opaquePdoOrdSet.source().get(opaquePdoOrdSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(opaquePdoOrdFrag.substring(opaquePdoOrdFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Issue 33a+33b: Opaque UE Mesh with PDO must preserve gl_FragDepth on ordinary Mesh pipeline");
         var opaquePdoNaniteSet = adapter.naniteCoverage(opaquePdoNanitePipe);
-        assertNotNull(opaquePdoNaniteSet.source().get(opaquePdoNaniteSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT));
+        assertNotNull(opaquePdoNaniteSet.source().get(opaquePdoNaniteSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT));
         var opaquePdoZeroSet = adapter.zeroOpaqueCoverage(opaquePdoOrdPipe);
-        assertNotNull(opaquePdoZeroSet.source().get(opaquePdoZeroSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT));
+        assertNotNull(opaquePdoZeroSet.source().get(opaquePdoZeroSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT));
 
         // 32+33: ColoredTransmittance dual-source shader through BOTH particleCoverage AND translucentMotionLog!
         var dualPipe = makeMeshPipeline.apply(fragDualId, false);
         var dualMotionSet = adapter.particleCoverage(dualPipe, false, false,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE);
-        String dualMotionFrag = dualMotionSet.source().get(dualMotionSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String dualMotionFrag = dualMotionSet.source().get(dualMotionSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertFalse(dualMotionFrag.substring(dualMotionFrag.indexOf("#undef main")).contains("gl_FragDepth"));
         var dualLogSet = adapter.translucentMotionLog(dualPipe, true);
-        String dualLogFrag = dualLogSet.source().get(dualLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String dualLogFrag = dualLogSet.source().get(dualLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var dualLogPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentMotionLog(
                 dualPipe, dualLogSet, com.kltyton.lumenfx.LumenFx.id("test/dual_log"), null, true);
         var dualLogPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(dualLogFrag, dualLogPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(dualLogFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(dualLogPipe.getShaderDefines())),
                 dualLogPipe.getShaderDefines());
         assertEquals(2, dualLogPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_logDummy"),
@@ -2195,9 +2197,9 @@ public final class BakedShaderAssetsTest {
         var fullOpaquePdoId = com.kltyton.lumenfx.LumenFx.id("test/full_ue_opaque_pdo");
         var fullLegacyId = com.kltyton.lumenfx.LumenFx.id("test/full_ue_legacy_translucent");
         var fullVtId = com.kltyton.lumenfx.LumenFx.id("test/full_ue_vt_feedback");
-        com.mojang.blaze3d.shaders.ShaderSource fullUeSources = (id, type) -> {
-            if (type == com.mojang.blaze3d.shaders.ShaderType.VERTEX && id.equals(vtxId)) return minimalVertex;
-            if (type == com.mojang.blaze3d.shaders.ShaderType.FRAGMENT) {
+        com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource fullUeSources = (id, type) -> {
+            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.VERTEX && id.equals(vtxId)) return minimalVertex;
+            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT) {
                 if (id.equals(fullNoPdoId)) return realUeTranslucentNoPdo;
                 if (id.equals(fullPdoId)) return realUeTranslucentPdo;
                 if (id.equals(fullMaskedId)) return realUeMasked;
@@ -2208,12 +2210,12 @@ public final class BakedShaderAssetsTest {
             return null;
         };
         var fullAdapter = new com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter(fullUeSources);
-        java.util.function.BiFunction<net.minecraft.resources.Identifier, Boolean, com.mojang.blaze3d.pipeline.RenderPipeline> makeFullUePipe =
-                (fragId, nanite) -> com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+        java.util.function.BiFunction<net.minecraft.resources.Identifier, Boolean, com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline> makeFullUePipe =
+                (fragId, nanite) -> com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
                         .withLocation(com.kltyton.lumenfx.LumenFx.id("test/full_pipe_" + fragId.getPath() + (nanite ? "_nanite" : "_ord")))
                         .withVertexShader(vtxId)
                         .withFragmentShader(fragId)
-                        .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES)
+                        .withPrimitiveTopology(com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology.TRIANGLES)
                         .withShaderDefine("LFX_NANITE_MATERIAL", nanite ? 1 : 0)
                         .withShaderDefine("LFX_PARTICLE_POINT_SHADOW", 0)
                         .withShaderDefine("LFX_PARTICLE_CUSTOM_DEPTH", 0)
@@ -2225,21 +2227,21 @@ public final class BakedShaderAssetsTest {
                         .withShaderDefine("LFX_MACRO_UV", 0)
                         .withShaderDefine("LFX_DEPTH_PROJECTION", fragId.equals(fullPdoId) || fragId.equals(fullOpaquePdoId) ? 1 : 0)
                         .withShaderDefine("LFX_SUBSTRATE_DUAL_SOURCE", 0)
-                        .withColorTargetState(0, testTarget)
-                        .withDepthStencilState(new com.mojang.blaze3d.pipeline.DepthStencilState(
-                                com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, true))
+                        .withColorTargetState(0, halTestTarget)
+                        .withDepthStencilState(new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(
+                                com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, true))
                         .build();
 
         // Full UE 33a + 34: M_TranslucentNoPdo (no-PDO ordinary Mesh) for non-replay, colorReplay, AND NOT_EQUAL passCount!
         var fullNoPdoOrdPipe = makeFullUePipe.apply(fullNoPdoId, false);
         var fullNoPdoReplaySet = fullAdapter.particleCoverage(fullNoPdoOrdPipe, false, false,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE, true);
-        String fullNoPdoReplayFrag = fullNoPdoReplaySet.source().get(fullNoPdoReplaySet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullNoPdoReplayFrag = fullNoPdoReplaySet.source().get(fullNoPdoReplaySet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var fullNoPdoReplayPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.coverage(
                 fullNoPdoOrdPipe, fullNoPdoReplaySet, com.kltyton.lumenfx.LumenFx.id("test/full_no_pdo_replay"), null, true,
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.NOT_EQUAL, true), false, true);
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.NOT_EQUAL, true), false, true);
         var fullNoPdoReplayPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoReplayFrag, fullNoPdoReplayPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoReplayFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullNoPdoReplayPipe.getShaderDefines())),
                 fullNoPdoReplayPipe.getShaderDefines());
         assertEquals(2, fullNoPdoReplayPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_motionClip", "lfxMotionShader_motionDepth"),
@@ -2251,12 +2253,12 @@ public final class BakedShaderAssetsTest {
                 "Full UE M_TranslucentNoPdo colorReplay must evaluate lfxMotionVelocityEligible without velocity discard");
         assertTrue(fullNoPdoReplayFrag.contains("lfxMotionShader_motionDepth = vec2(0.0, -2.0);"));
         var fullNoPdoLogSet = fullAdapter.translucentMotionLog(fullNoPdoOrdPipe, true);
-        String fullNoPdoLogFrag = fullNoPdoLogSet.source().get(fullNoPdoLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullNoPdoLogFrag = fullNoPdoLogSet.source().get(fullNoPdoLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullNoPdoLogFrag.trim().startsWith("#version 430"), "Translucent motion log shader must upgrade to #version 430 for SSBO");
         var fullNoPdoLogPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentMotionLog(
                 fullNoPdoOrdPipe, fullNoPdoLogSet, com.kltyton.lumenfx.LumenFx.id("test/full_no_pdo_log"), null, true);
         var fullNoPdoLogPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoLogFrag, fullNoPdoLogPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoLogFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullNoPdoLogPipe.getShaderDefines())),
                 fullNoPdoLogPipe.getShaderDefines());
         assertEquals(2, fullNoPdoLogPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_logDummy"),
@@ -2267,11 +2269,11 @@ public final class BakedShaderAssetsTest {
                 && fullNoPdoLogFrag.contains("LfxTranslucentMotionLog")
                 && fullNoPdoLogFrag.contains("lfxMotionShader_instanceId"));
         var fullNoPdoDepthOnlyLogSet = fullAdapter.translucentMotionLog(fullNoPdoOrdPipe, false);
-        String fullNoPdoDepthOnlyLogFrag = fullNoPdoDepthOnlyLogSet.source().get(fullNoPdoDepthOnlyLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullNoPdoDepthOnlyLogFrag = fullNoPdoDepthOnlyLogSet.source().get(fullNoPdoDepthOnlyLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var fullNoPdoDepthOnlyLogPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentMotionLog(
                 fullNoPdoOrdPipe, fullNoPdoDepthOnlyLogSet, com.kltyton.lumenfx.LumenFx.id("test/full_no_pdo_depth_log"), null, false);
         var fullNoPdoDepthOnlyPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoDepthOnlyLogFrag, fullNoPdoDepthOnlyLogPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullNoPdoDepthOnlyLogFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullNoPdoDepthOnlyLogPipe.getShaderDefines())),
                 fullNoPdoDepthOnlyLogPipe.getShaderDefines());
         assertEquals(2, fullNoPdoDepthOnlyPostScan.mains().size());
         assertFalse(fullNoPdoDepthOnlyPostScan.identifiers().contains("gl_FragDepth"));
@@ -2282,15 +2284,15 @@ public final class BakedShaderAssetsTest {
         var fullPdoOrdPipe = makeFullUePipe.apply(fullPdoId, false);
         var fullPdoReplaySet = fullAdapter.particleCoverage(fullPdoOrdPipe, false, false,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE, true);
-        String fullPdoReplayFrag = fullPdoReplaySet.source().get(fullPdoReplaySet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullPdoReplayFrag = fullPdoReplaySet.source().get(fullPdoReplaySet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullPdoReplayFrag.substring(fullPdoReplayFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Full UE M_TranslucentPdo must preserve gl_FragDepth in velocity replay tail");
         var fullPdoLogSet = fullAdapter.translucentMotionLog(fullPdoOrdPipe, true);
-        String fullPdoLogFrag = fullPdoLogSet.source().get(fullPdoLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullPdoLogFrag = fullPdoLogSet.source().get(fullPdoLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullPdoLogFrag.substring(fullPdoLogFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Full UE M_TranslucentPdo must preserve gl_FragDepth in translucent motion log capture tail");
         var fullPdoDepthLogSet = fullAdapter.translucentMotionLog(fullPdoOrdPipe, false);
-        String fullPdoDepthLogFrag = fullPdoDepthLogSet.source().get(fullPdoDepthLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullPdoDepthLogFrag = fullPdoDepthLogSet.source().get(fullPdoDepthLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullPdoDepthLogFrag.substring(fullPdoDepthLogFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                 "Full UE M_TranslucentPdo must preserve gl_FragDepth in non-velocity depth-sync log capture tail");
 
@@ -2299,12 +2301,12 @@ public final class BakedShaderAssetsTest {
         var fullMaskedNanitePipe = makeFullUePipe.apply(fullMaskedId, true);
         var fullMaskedOrdSet = fullAdapter.particleCoverage(fullMaskedOrdPipe, false, true,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE);
-        String fullMaskedOrdFrag = fullMaskedOrdSet.source().get(fullMaskedOrdSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullMaskedOrdFrag = fullMaskedOrdSet.source().get(fullMaskedOrdSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var fullMaskedOrdMotionPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.coverage(
                 fullMaskedOrdPipe, fullMaskedOrdSet, com.kltyton.lumenfx.LumenFx.id("test/full_masked_ord"), null, true,
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.EQUAL, false), true);
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, false), true);
         var fullMaskedOrdPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullMaskedOrdFrag, fullMaskedOrdMotionPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullMaskedOrdFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullMaskedOrdMotionPipe.getShaderDefines())),
                 fullMaskedOrdMotionPipe.getShaderDefines());
         assertEquals(2, fullMaskedOrdPostScan.mains().size());
         assertEquals(java.util.List.of("lfxMotionShader_motionClip", "lfxMotionShader_motionDepth", "lfxMotionShader_motionOffset"),
@@ -2314,15 +2316,15 @@ public final class BakedShaderAssetsTest {
         assertTrue(fullMaskedOrdPostScan.identifiers().contains("discard"),
                 "Full UE M_MaskedMesh on ordinary Mesh pipeline must keep real Masked discard active");
         var fullMaskedNaniteSet = fullAdapter.naniteCoverage(fullMaskedNanitePipe);
-        String fullMaskedNaniteFrag = fullMaskedNaniteSet.source().get(fullMaskedNaniteSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullMaskedNaniteFrag = fullMaskedNaniteSet.source().get(fullMaskedNaniteSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullMaskedNaniteFrag.substring(fullMaskedNaniteFrag.indexOf("#undef main")).contains("gl_FragDepth"));
         var fullMaskedZeroSet = fullAdapter.zeroOpaqueCoverage(fullMaskedOrdPipe);
-        String fullMaskedZeroFrag = fullMaskedZeroSet.source().get(fullMaskedZeroSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullMaskedZeroFrag = fullMaskedZeroSet.source().get(fullMaskedZeroSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var fullMaskedZeroPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.zeroOpaqueCoverage(
                 fullMaskedOrdPipe, fullMaskedZeroSet, com.kltyton.lumenfx.LumenFx.id("test/full_masked_zero"),
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.EQUAL, false));
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, false));
         var fullMaskedZeroPostScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullMaskedZeroFrag, fullMaskedZeroPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(fullMaskedZeroFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullMaskedZeroPipe.getShaderDefines())),
                 fullMaskedZeroPipe.getShaderDefines());
         assertEquals(2, fullMaskedZeroPostScan.mains().size());
         assertEquals(3, fullMaskedZeroPostScan.outputs().size());
@@ -2336,45 +2338,45 @@ public final class BakedShaderAssetsTest {
         var fullOpaquePdoNanitePipe = makeFullUePipe.apply(fullOpaquePdoId, true);
         var fullOpaquePdoOrdSet = fullAdapter.particleCoverage(fullOpaquePdoOrdPipe, false, true,
                 com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE);
-        String fullOpaquePdoOrdFrag = fullOpaquePdoOrdSet.source().get(fullOpaquePdoOrdSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullOpaquePdoOrdFrag = fullOpaquePdoOrdSet.source().get(fullOpaquePdoOrdSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullOpaquePdoOrdFrag.substring(fullOpaquePdoOrdFrag.indexOf("#undef main")).contains("gl_FragDepth"));
         assertNotNull(fullAdapter.naniteCoverage(fullOpaquePdoNanitePipe).source().get(
-                fullAdapter.naniteCoverage(fullOpaquePdoNanitePipe).fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT));
+                fullAdapter.naniteCoverage(fullOpaquePdoNanitePipe).fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT));
         assertNotNull(fullAdapter.zeroOpaqueCoverage(fullOpaquePdoOrdPipe).source().get(
-                fullAdapter.zeroOpaqueCoverage(fullOpaquePdoOrdPipe).fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT));
+                fullAdapter.zeroOpaqueCoverage(fullOpaquePdoOrdPipe).fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT));
 
         // Issue 34: Legacy already-baked translucent shader rewrite + RVT feedback side-effect gating!
         var fullLegacyPipe = makeFullUePipe.apply(fullLegacyId, false);
         var fullLegacyLogSet = fullAdapter.translucentMotionLog(fullLegacyPipe, true);
-        String fullLegacyLogFrag = fullLegacyLogSet.source().get(fullLegacyLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String fullLegacyLogFrag = fullLegacyLogSet.source().get(fullLegacyLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(fullLegacyLogFrag.contains("lfxMotionVelocityEligible = (opacity - 1.0 / 255.0 - 0.3333) >= 0.0;"),
                 "Issue 34 legacy fallback: Already-baked translucent shader must rewrite velocity cutoff to eligibility flag in translucentMotionLog");
         var fullVtPipe = makeFullUePipe.apply(fullVtId, false);
         var vtColorScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(realUeWithVtFeedback, fullVtPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(realUeWithVtFeedback, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(fullVtPipe.getShaderDefines())),
                 fullVtPipe.getShaderDefines());
         assertTrue(vtColorScan.identifiers().contains("atomicAdd")
                 && vtColorScan.identifiers().contains("lfxVtRequestCount"),
                 "Issue 34 RVT feedback: Real color pass must retain atomicAdd virtual texture feedback");
         for (boolean hasVel : new boolean[]{true, false}) {
             var vtLogSet = fullAdapter.translucentMotionLog(fullVtPipe, hasVel);
-            String vtLogFrag = vtLogSet.source().get(vtLogSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+            String vtLogFrag = vtLogSet.source().get(vtLogSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
             var vtLogPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentMotionLog(
                     fullVtPipe, vtLogSet, com.kltyton.lumenfx.LumenFx.id("test/full_vt_log_" + hasVel), null, hasVel);
             String vtLogMaterialPart = vtLogFrag.substring(0, vtLogFrag.indexOf("#undef main"));
             var vtLogMaterialScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                    com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(vtLogMaterialPart, vtLogPipe.getShaderDefines()),
+                    com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(vtLogMaterialPart, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(vtLogPipe.getShaderDefines())),
                     vtLogPipe.getShaderDefines());
             assertFalse(vtLogMaterialScan.identifiers().contains("atomicAdd"),
                     "Issue 34 RVT feedback: Translucent motion log capture (hasVelocity=" + hasVel + ") must NOT emit duplicate atomicAdd RVT feedback");
         }
         var vtZeroSet = fullAdapter.zeroOpaqueCoverage(fullVtPipe);
-        String vtZeroFrag = vtZeroSet.source().get(vtZeroSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String vtZeroFrag = vtZeroSet.source().get(vtZeroSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         var vtZeroPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.zeroOpaqueCoverage(
                 fullVtPipe, vtZeroSet, com.kltyton.lumenfx.LumenFx.id("test/full_vt_zero"),
-                new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.EQUAL, false));
+                new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.EQUAL, false));
         var vtZeroScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(vtZeroFrag, vtZeroPipe.getShaderDefines()),
+                com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(vtZeroFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(vtZeroPipe.getShaderDefines())),
                 vtZeroPipe.getShaderDefines());
         assertFalse(vtZeroScan.identifiers().contains("atomicAdd"),
                 "Issue 34 RVT feedback: Auxiliary opaque zero-clear pass must NOT emit duplicate atomicAdd feedback");
@@ -2745,7 +2747,7 @@ public final class BakedShaderAssetsTest {
             if (!m.name.startsWith("lambda$drawTranslucentStepReplay$")) continue;
             for (var insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                 if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call
-                        && call.owner.equals("com/mojang/blaze3d/systems/RenderPass")
+                        && call.owner.equals("com/kltyton/lumenfx/gpu/LumenRenderPass")
                         && (call.name.equals("draw") || call.name.equals("drawIndexed"))) {
                     stepDrawCalls++;
                     // For RenderPass.draw(int count, int instances, int firstVertex, int firstInstance) -> count is 4th arg from top;
@@ -2807,17 +2809,17 @@ public final class BakedShaderAssetsTest {
         for (boolean hasVel : new boolean[]{true, false}) {
             for (boolean indirectGuard : new boolean[]{false, true}) {
                 var stepNoPdoSet = fullAdapter.translucentStepCapture(fullNoPdoOrdPipe, false, hasVel, indirectGuard);
-                String stepNoPdoFrag = stepNoPdoSet.source().get(stepNoPdoSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+                String stepNoPdoFrag = stepNoPdoSet.source().get(stepNoPdoSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
                 assertTrue(stepNoPdoFrag.trim().startsWith("#version 330"), "Step capture shader must stay #version 330");
                 String stepNoPdoTail = stepNoPdoFrag.substring(stepNoPdoFrag.indexOf("#undef main"));
                 assertFalse(stepNoPdoTail.contains("gl_PrimitiveID") || stepNoPdoTail.contains("std430")
                         || stepNoPdoTail.contains("LfxTranslucentMotionLog"));
                 var stepNoPdoPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentStepCapture(
                         fullNoPdoOrdPipe, stepNoPdoSet, com.kltyton.lumenfx.LumenFx.id("test/step_no_pdo_" + hasVel + "_" + indirectGuard),
-                        null, new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.NOT_EQUAL, true),
+                        null, new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.NOT_EQUAL, true),
                         hasVel, indirectGuard);
                 var stepNoPdoScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                        com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(stepNoPdoFrag, stepNoPdoPipe.getShaderDefines()),
+                        com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(stepNoPdoFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(stepNoPdoPipe.getShaderDefines())),
                         stepNoPdoPipe.getShaderDefines());
                 assertEquals(2, stepNoPdoScan.mains().size());
                 assertEquals(java.util.List.of("lfxMotionShader_motionClip", "lfxMotionShader_motionDepth"),
@@ -2829,23 +2831,23 @@ public final class BakedShaderAssetsTest {
                         "Active preprocessed translucentStepCapture must NOT reference gl_PrimitiveID or SSBO log");
             }
             var stepPdoSet = fullAdapter.translucentStepCapture(fullPdoOrdPipe, false, hasVel, false);
-            String stepPdoFrag = stepPdoSet.source().get(stepPdoSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+            String stepPdoFrag = stepPdoSet.source().get(stepPdoSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
             assertTrue(stepPdoFrag.substring(stepPdoFrag.indexOf("#undef main")).contains("gl_FragDepth"),
                     "PDO translucentStepCapture (hasVelocity=" + hasVel + ") must preserve gl_FragDepth");
             var stepVtSet = fullAdapter.translucentStepCapture(fullVtPipe, false, hasVel, false);
-            String stepVtFrag = stepVtSet.source().get(stepVtSet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+            String stepVtFrag = stepVtSet.source().get(stepVtSet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
             var stepVtPipe = com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.translucentStepCapture(
                     fullVtPipe, stepVtSet, com.kltyton.lumenfx.LumenFx.id("test/step_vt_" + hasVel),
-                    null, new com.mojang.blaze3d.pipeline.DepthStencilState(com.mojang.blaze3d.platform.CompareOp.GREATER_THAN_OR_EQUAL, true),
+                    null, new com.kltyton.lumenfx.gpu.pipeline.LumenDepthStencilState(com.kltyton.lumenfx.gpu.pipeline.LumenCompareOp.GREATER_THAN_OR_EQUAL, true),
                     hasVel, false);
             var stepVtScan = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.scan(
-                    com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(stepVtFrag, stepVtPipe.getShaderDefines()),
+                    com.mojang.blaze3d.preprocessor.GlslPreprocessor.injectDefines(stepVtFrag, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(stepVtPipe.getShaderDefines())),
                     stepVtPipe.getShaderDefines());
             assertFalse(stepVtScan.identifiers().contains("atomicAdd"),
                     "RVT feedback must stay suppressed in translucentStepCapture (hasVelocity=" + hasVel + ")");
         }
         var stepLegacySet = fullAdapter.translucentStepCapture(fullLegacyPipe, false, true, false);
-        String stepLegacyFrag = stepLegacySet.source().get(stepLegacySet.fragmentShader(), com.mojang.blaze3d.shaders.ShaderType.FRAGMENT);
+        String stepLegacyFrag = stepLegacySet.source().get(stepLegacySet.fragmentShader(), com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT);
         assertTrue(stepLegacyFrag.contains("lfxMotionVelocityEligible = (opacity - 1.0 / 255.0 - 0.3333) >= 0.0;"),
                 "Legacy baked translucent shader must rewrite cutoff to lfxMotionVelocityEligible in translucentStepCapture");
         // Bit-for-bit parity between TranslucentMotionReplayLog.resolvePixel and TranslucentMotionStepReplay.applyPrimitiveStep on 40-layer overdraw!

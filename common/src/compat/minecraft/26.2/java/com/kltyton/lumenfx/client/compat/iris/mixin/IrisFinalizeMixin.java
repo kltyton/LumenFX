@@ -24,7 +24,8 @@ abstract class IrisFinalizeMixin {
         IrisMaterialCapture.begin(self);
         var targets = ((IrisRenderingPipelineAccessor)(Object)self).lumenfx$renderTargets();
         if (targets != null) {
-            com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.syncExternalMotionDepth(targets.getDepthTexture());
+            com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.syncExternalMotionDepth(
+                    new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture()));
         }
     }
 

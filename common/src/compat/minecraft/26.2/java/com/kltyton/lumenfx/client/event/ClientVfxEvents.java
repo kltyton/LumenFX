@@ -18,9 +18,9 @@ import com.lowdragmc.photon.client.render.PhotonFXRenderState;
 import com.lowdragmc.photon.client.render.PhotonRenderOutput;
 import com.lowdragmc.photon.client.render.PhotonStage;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import java.nio.ByteOrder;
 import java.util.EnumSet;
 import net.minecraft.client.DeltaTracker;
@@ -81,7 +81,7 @@ public final class ClientVfxEvents {
     }
 
     public static LevelFrame beginLevelFrame(LevelRenderState state, Matrix4fc modelView) {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         LevelFrame previous = levelFrame;
         VfxEngine.FrameInput frame = LumenClientPlatform.getFrameInput(state);
         var capture = WorldHdrCapture.INSTANCE;
@@ -107,7 +107,7 @@ public final class ClientVfxEvents {
         LevelFrame current = levelFrame;
         if (current == null || WorldHdrCapture.INSTANCE.externalSceneOwner()) return;
         VfxEngine.INSTANCE.dispatchNativeGpuStage(current.input(), current.modelView(),
-                Minecraft.getInstance().gameRenderer.mainRenderTarget(), stage);
+                com.kltyton.lumenfx.gpu.LumenGpu.mainRenderTarget(), stage);
     }
 
     public static void endLevelFrame(LevelFrame previous) {
@@ -163,7 +163,7 @@ public final class ClientVfxEvents {
     }
 
     private static void drawNativeOpaque() {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         LevelFrame current = levelFrame;
         var capture = WorldHdrCapture.INSTANCE;
         if (current == null || sceneEffects != null || !capture.capturingNative()
@@ -218,7 +218,7 @@ public final class ClientVfxEvents {
     }
 
     private static void drawShaderpackFrame(ShaderpackFrame frame, EnumSet<TranslucencyPass> immediateStages, boolean moreStagesFollow) {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         LevelFrame current = levelFrame;
         if (current == null || current.identity() != frame.hostFrameIdentity()
                 || current.input().level() != frame.worldIdentity())
@@ -256,7 +256,7 @@ public final class ClientVfxEvents {
     }
 
     private static void drawShaderpackDeferredStage(ShaderpackFrame frame, EnumSet<TranslucencyPass> stages, boolean finalStage) {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         LevelFrame current = levelFrame;
         if (current == null || current.identity() != frame.hostFrameIdentity()
                 || current.input().level() != frame.worldIdentity())
@@ -268,7 +268,7 @@ public final class ClientVfxEvents {
     }
 
     private static void drawOpaqueShaderpackFrame(ShaderpackFrame frame) {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         LevelFrame current = levelFrame;
         if (current == null || current.identity() != frame.hostFrameIdentity() || current.input().level() != frame.worldIdentity())
             throw new IllegalStateException("The opaque shaderpack callback does not belong to the current level frame");
@@ -307,29 +307,30 @@ public final class ClientVfxEvents {
 
     private static void withCapturedProjection(Runnable draw) {
         var capture = WorldHdrCapture.INSTANCE;
-        var previousProjection = RenderSystem.getProjectionMatrixBuffer();
-        var previousType = RenderSystem.getProjectionType();
+        var previousProjection = LumenGpu.getProjectionMatrixBuffer();
+        var previousType = LumenGpu.getProjectionType();
         if (previousProjection == null) throw new IllegalStateException("The shaderpack callback has no host projection buffer");
-        var device = RenderSystem.getDevice();
-        com.mojang.blaze3d.buffers.GpuBufferSlice capturedProjection;
+        var device = LumenGpu.getDevice();
+        com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice capturedProjection;
         try (var projection = device.createCommandEncoder().transientMemory().allocateGpuMapped(
-                64, device.getDeviceInfo().limits().minUniformOffsetAlignment(), GpuBuffer.USAGE_UNIFORM)) {
+                64, device.getDeviceInfo().limits().minUniformOffsetAlignment(), LumenGpuBuffer.USAGE_UNIFORM)) {
             Matrix4f sourceProjection = new Matrix4f();
             capture.copyProjection(sourceProjection);
             sourceProjection.get(projection.data().order(ByteOrder.nativeOrder()));
             capturedProjection = projection.slice();
         }
-        RenderSystem.setProjectionMatrix(capturedProjection, ProjectionType.PERSPECTIVE);
+        LumenGpu.setProjectionMatrix(capturedProjection, LumenProjectionType.PERSPECTIVE);
         try {
             draw.run();
         } finally {
-            RenderSystem.setProjectionMatrix(previousProjection, previousType);
+            LumenGpu.setProjectionMatrix(previousProjection, previousType);
         }
     }
 
     public static void onExtractLevelRenderState(ClientLevel level, LevelRenderState state, DeltaTracker deltaTracker) {
         double time = (state.gameTime + deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0;
-        LumenClientPlatform.setFrameInput(state, VfxEngine.INSTANCE.capture(level, state.cameraRenderState, time));
+        LumenClientPlatform.setFrameInput(state, VfxEngine.INSTANCE.capture(level,
+                com.kltyton.lumenfx.host.LumenCameraBridge.fromNative(state.cameraRenderState), time));
     }
 
     public static void onAfterLevel(LevelRenderState state, Matrix4fc modelView) {
@@ -346,7 +347,7 @@ public final class ClientVfxEvents {
         SceneEffects prepared = sceneEffects;
         if (frame != null && prepared == null && capture.composing()) capture.prepareFogView(modelView, frame.camera(), frame.level(),
                 Minecraft.getInstance().gameRenderer.mainCamera().entity());
-        var target = capture.composing() ? capture.linearTarget() : Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        var target = capture.composing() ? capture.linearTarget() : com.kltyton.lumenfx.gpu.LumenGpu.mainRenderTarget();
         if (prepared != null) {
             if (prepared.input() != frame) throw new IllegalStateException("Native effects belong to a different level frame");
             if (prepared.effects() != null) {

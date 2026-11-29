@@ -68,7 +68,7 @@ final class IrisMotionBindings {
             throw new IllegalStateException("Iris motion shader has no free texture units for history");
         GL41C.glProgramUniform1i(id, vertexMap, mapUnit);
         GL41C.glProgramUniform1i(id, previousAtlas, atlasUnit);
-        uniforms.add(new Uniform.Utb(mapUnit, MotionShaderLayout.VERTEX_MAP_FORMAT));
+        uniforms.add(new Uniform.Utb(mapUnit, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(MotionShaderLayout.VERTEX_MAP_FORMAT)));
         uniforms.add(new Uniform.Sampler(atlasUnit));
     }
 }

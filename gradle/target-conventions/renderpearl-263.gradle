@@ -29,6 +29,9 @@ class RenderPearl263Remapper {
             'com.mojang.blaze3d.systems.GpuDeviceLossException'   : 'com.mojang.renderpearl.api.device.GpuDeviceLossException',
             'com.mojang.blaze3d.systems.GpuOutOfMemoryException'  : 'com.mojang.renderpearl.api.device.GpuOutOfMemoryException',
             'com.mojang.blaze3d.systems.GpuDevice'                : 'com.mojang.renderpearl.api.device.GpuDevice',
+            'com.mojang.blaze3d.systems.DeviceInfo'               : 'com.mojang.renderpearl.api.device.DeviceInfo',
+            'com.mojang.blaze3d.systems.DeviceFeatures'           : 'com.mojang.renderpearl.api.device.DeviceFeatures',
+            'com.mojang.blaze3d.systems.DeviceLimits'             : 'com.mojang.renderpearl.api.device.DeviceLimits',
             'com.mojang.blaze3d.systems.GpuBackend'               : 'com.mojang.renderpearl.api.device.GpuBackend',
             'com.mojang.blaze3d.systems.GpuSurfaceBackend'        : 'com.mojang.renderpearl.backend.api.GpuSurfaceBackend',
             'com.mojang.blaze3d.systems.GpuSurface'               : 'com.mojang.renderpearl.api.device.GpuSurface',
@@ -44,6 +47,7 @@ class RenderPearl263Remapper {
             'com.mojang.blaze3d.pipeline.CompiledRenderPipeline'  : 'com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline',
             'com.mojang.blaze3d.pipeline.DepthStencilState'       : 'com.mojang.renderpearl.api.pipeline.DepthStencilState',
             'com.mojang.blaze3d.pipeline.PolygonMode'             : 'com.mojang.renderpearl.api.pipeline.PolygonMode',
+            'com.mojang.blaze3d.platform.PolygonMode'             : 'com.mojang.renderpearl.api.pipeline.PolygonMode',
             'com.mojang.blaze3d.pipeline.RenderPipeline'          : 'com.mojang.renderpearl.api.pipeline.RenderPipeline',
             'com.mojang.blaze3d.platform.BlendFactor'             : 'com.mojang.renderpearl.api.pipeline.BlendFactor',
             'com.mojang.blaze3d.platform.BlendOp'                 : 'com.mojang.renderpearl.api.pipeline.BlendOp',
@@ -120,7 +124,7 @@ class RenderPearl263Remapper {
     private static final Pattern BIND_TEXTURE_PATTERN =
             Pattern.compile('\\.bindTexture\\(')
     private static final Pattern WITH_SAMPLER_PATTERN =
-            Pattern.compile('\\.withSampler\\(([^()]+(?:\\([^()]*\\)[^()]*)*)\\)')
+            Pattern.compile('(?<!\\blb)\\.withSampler\\(([^()]+(?:\\([^()]*\\)[^()]*)*)\\)')
     private static final Pattern NEW_TEXTURE_TARGET_PATTERN =
             Pattern.compile('new\\s+(?:com\\.mojang\\.blaze3d\\.pipeline\\.)?TextureTarget\\(')
     private static final Pattern NEW_SNIPPET_PATTERN =
@@ -134,15 +138,15 @@ class RenderPearl263Remapper {
     private static final Pattern CREATE_RENDER_PASS_PATTERN =
             Pattern.compile('(?<!\\.)\\b(?!this\\b|super\\b|backend\\b|delegate\\b|config\\b)([a-z][A-Za-z0-9_]*)\\.createRenderPass\\(')
     private static final Pattern GET_VERTEX_SHADER_PATTERN =
-            Pattern.compile('(?<!\\.)\\b([a-z][A-Za-z0-9_]*)\\.getVertexShader\\(\\)')
+            Pattern.compile('(?<!\\.)\\b(?!lp\\b)([a-z][A-Za-z0-9_]*)\\.getVertexShader\\(\\)')
     private static final Pattern GET_FRAGMENT_SHADER_PATTERN =
-            Pattern.compile('(?<!\\.)\\b([a-z][A-Za-z0-9_]*)\\.getFragmentShader\\(\\)')
+            Pattern.compile('(?<!\\.)\\b(?!lp\\b)([a-z][A-Za-z0-9_]*)\\.getFragmentShader\\(\\)')
     private static final Pattern GET_COLOR_TARGET_STATE_PATTERN =
-            Pattern.compile('(?<!\\.)\\b([a-z][A-Za-z0-9_]*)\\.getColorTargetState\\(\\)')
+            Pattern.compile('(?<!\\.)\\b(?!lp\\b)([a-z][A-Za-z0-9_]*)\\.getColorTargetState\\(\\)')
     private static final Pattern GET_COLOR_TARGET_STATES_PATTERN =
-            Pattern.compile('(?<!\\.)\\b([a-z][A-Za-z0-9_]*)\\.getColorTargetStates\\(\\)')
+            Pattern.compile('(?<!\\.)\\b(?!lp\\b)([a-z][A-Za-z0-9_]*)\\.getColorTargetStates\\(\\)')
     private static final Pattern GET_VERTEX_FORMAT_BINDINGS_PATTERN =
-            Pattern.compile('(?<!\\.)\\b([a-z][A-Za-z0-9_]*)\\.getVertexFormatBindings\\(\\)')
+            Pattern.compile('(?<!\\.)\\b(?!lp\\b)([a-z][A-Za-z0-9_]*)\\.getVertexFormatBindings\\(\\)')
     private static final Pattern SHADER_MANAGER_GET_SHADER_PATTERN =
             Pattern.compile('((?:Minecraft\\.getInstance\\(\\)\\.getShaderManager\\(\\)|(?<!\\.)\\b(?:shaders|manager)))\\.getShader\\(')
     private static final Pattern SOUND_RESOLVE_DECL_PATTERN =
@@ -195,47 +199,58 @@ class RenderPearl263Remapper {
         String out = text.replace(
                 'createDevice(Ljava/util/Collection;Lcom/mojang/blaze3d/vulkan/VulkanPhysicalDevice;Ljava/util/Set;)Lorg/lwjgl/vulkan/VkDevice;',
                 'createDevice(Lcom/mojang/renderpearl/backend/vulkan/init/FeatureSet;Lcom/mojang/renderpearl/backend/vulkan/VulkanPhysicalDevice;)Lorg/lwjgl/vulkan/VkDevice;')
-        if (out.contains('.backend') && !out.contains('class LumenGpuDeviceAccess')) {
+        boolean usesBlaze3d = out.contains('com.mojang.blaze3d.systems.')
+                || out.contains('com.mojang.blaze3d.pipeline.')
+                || out.contains('com.mojang.blaze3d.textures.')
+                || out.contains('com.mojang.blaze3d.buffers.')
+                || out.contains('com.mojang.blaze3d.opengl.')
+                || out.contains('com.mojang.blaze3d.vulkan.')
+                || out.contains('com.mojang.blaze3d.shaders.')
+                || out.contains('com.mojang.blaze3d.GpuFormat')
+                || out.contains('com.mojang.blaze3d.PrimitiveTopology')
+                || out.contains('com.mojang.blaze3d.IndexType')
+                || out.contains('com/mojang/blaze3d/')
+        if (usesBlaze3d && out.contains('.backend') && !out.contains('class LumenGpuDeviceAccess')) {
             out = DEVICE_BACKEND_PATTERN.matcher(out).replaceAll('com.kltyton.lumenfx.client.graphics.LumenGpuDeviceAccess.backend($1)')
         }
-        if (out.contains('.textureInitCommandBuffer()')) {
+        if (usesBlaze3d && out.contains('.textureInitCommandBuffer()')) {
             out = TEXTURE_INIT_CMD_PATTERN.matcher(out).replaceAll('.objectInitCommandBuffer()')
         }
-        if (out.contains('.bindTexture(')) {
+        if (usesBlaze3d && out.contains('.bindTexture(')) {
             out = BIND_TEXTURE_PATTERN.matcher(out).replaceAll('.setUniform(')
         }
-        if (out.contains('.withSampler(')) {
+        if (usesBlaze3d && out.contains('.withSampler(')) {
             out = WITH_SAMPLER_PATTERN.matcher(out).replaceAll('.withUniform($1, com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER)')
         }
-        if (out.contains('TextureTarget(')) {
+        if (usesBlaze3d && out.contains('TextureTarget(')) {
             out = NEW_TEXTURE_TARGET_PATTERN.matcher(out).replaceAll(COMPAT + '.textureTarget(')
         }
-        if (out.contains('RenderPipeline.Snippet(')) {
+        if (usesBlaze3d && out.contains('RenderPipeline.Snippet(')) {
             out = NEW_SNIPPET_PATTERN.matcher(out).replaceAll(COMPAT + '.snippet(')
         }
-        if (out.contains('.precompilePipeline(')) {
+        if (usesBlaze3d && out.contains('.precompilePipeline(')) {
             out = PRECOMPILE_PIPELINE_PATTERN.matcher(out).replaceAll(COMPAT + '.precompilePipeline($1, ')
         }
-        if (out.contains('.setPipeline(')) {
+        if (usesBlaze3d && out.contains('.setPipeline(')) {
             out = SET_PIPELINE_PATTERN.matcher(out).replaceAll(COMPAT + '.setPipeline($1, ')
         }
-        if (out.contains('.createRenderPass(')) {
+        if (usesBlaze3d && out.contains('.createRenderPass(')) {
             out = CREATE_RENDER_PASS_CHAIN_PATTERN.matcher(out).replaceAll(COMPAT + '.createRenderPass($1, ')
             out = CREATE_RENDER_PASS_PATTERN.matcher(out).replaceAll(COMPAT + '.createRenderPass($1, ')
         }
-        if (out.contains('.getVertexShader()')) {
+        if (usesBlaze3d && out.contains('.getVertexShader()')) {
             out = GET_VERTEX_SHADER_PATTERN.matcher(out).replaceAll(COMPAT + '.vertexShader($1)')
         }
-        if (out.contains('.getFragmentShader()')) {
+        if (usesBlaze3d && out.contains('.getFragmentShader()')) {
             out = GET_FRAGMENT_SHADER_PATTERN.matcher(out).replaceAll(COMPAT + '.fragmentShader($1)')
         }
-        if (out.contains('.getColorTargetState()')) {
+        if (usesBlaze3d && out.contains('.getColorTargetState()')) {
             out = GET_COLOR_TARGET_STATE_PATTERN.matcher(out).replaceAll(COMPAT + '.colorTargetState($1)')
         }
-        if (out.contains('.getColorTargetStates()')) {
+        if (usesBlaze3d && out.contains('.getColorTargetStates()')) {
             out = GET_COLOR_TARGET_STATES_PATTERN.matcher(out).replaceAll(COMPAT + '.colorTargetStatesArray($1)')
         }
-        if (out.contains('.getVertexFormatBindings()')) {
+        if (usesBlaze3d && out.contains('.getVertexFormatBindings()')) {
             out = GET_VERTEX_FORMAT_BINDINGS_PATTERN.matcher(out).replaceAll(COMPAT + '.vertexFormatBindingsArray($1)')
         }
         if (out.contains('.getShader(')) {

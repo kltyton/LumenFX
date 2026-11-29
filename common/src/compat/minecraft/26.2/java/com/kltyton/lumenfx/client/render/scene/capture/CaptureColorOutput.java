@@ -50,9 +50,9 @@ final class CaptureColorOutput {
             pass.setUniform("CaptureOutput", uniform);
             pass.bindTexture("CaptureColor", color, sampler);
             pass.bindTexture("CaptureDepth", source.getDepthTextureView(), sampler);
-            pass.bindTexture("CaptureBaseColor", surfaces == null ? color : surfaces.albedo(), sampler);
-            pass.bindTexture("CaptureNormal", surfaces == null ? color : surfaces.normalAmbient(), sampler);
-            pass.bindTexture("CaptureGeometry", surfaces == null ? color : surfaces.positionDepth(), sampler);
+            pass.bindTexture("CaptureBaseColor", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.albedo()), sampler);
+            pass.bindTexture("CaptureNormal", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.normalAmbient()), sampler);
+            pass.bindTexture("CaptureGeometry", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.positionDepth()), sampler);
             pass.draw(3, 1, 0, 0);
         }
     }

@@ -1,50 +1,50 @@
 package com.kltyton.lumenfx.client.render.compute;
 
-import com.mojang.blaze3d.GpuFormat;
+import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheVolumeFrame;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.systems.CommandEncoder;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureCreation;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage;
 import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
 
 import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
 import com.kltyton.lumenfx.client.resource.texture.TextureStorageFormat;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
 import com.mojang.blaze3d.vulkan.VulkanDevice;
 import com.mojang.blaze3d.vulkan.VulkanGpuBuffer;
 import com.mojang.blaze3d.vulkan.VulkanGpuSampler;
 import com.mojang.blaze3d.vulkan.VulkanUtils;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkBufferImageCopy;
-import org.lwjgl.vulkan.VkBufferMemoryBarrier;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkFormatProperties;
 import org.lwjgl.vulkan.VkImageCopy;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 import org.lwjgl.vulkan.VkImageViewUsageCreateInfo;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
-import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 
 /** Immutable 3D source image on the host Vulkan device and command stream. */
-final class VulkanComputeVolume extends ComputeVolume {
+public final class VulkanComputeVolume extends ComputeVolume {
     private final VulkanDevice device;
     private final VulkanVolumeGpuTexture hostTexture;
     private final NativeTextureStorage storage;
     private final long image, view, storageView;
     private final boolean transferSource;
-    private final GpuSampler[] samplers = new GpuSampler[8];
+    private final LumenGpuSampler[] samplers = new LumenGpuSampler[8];
 
-    static boolean supportsGridFormat(VulkanDevice device, TextureStorageFormat format) {
+    public static boolean supportsGridFormat(VulkanDevice device, TextureStorageFormat format) {
         try (var stack = MemoryStack.stackPush()) {
             var physical = device.vkDevice().getPhysicalDevice();
             var properties = VkFormatProperties.calloc(stack);
@@ -62,7 +62,7 @@ final class VulkanComputeVolume extends ComputeVolume {
             };
         }
     }
-    VulkanComputeVolume(VulkanDevice device, String label, Payload source) {
+    public VulkanComputeVolume(VulkanDevice device, String label, Payload source) {
         super(source);
         this.device = device;
         storage = source.storage();
@@ -88,7 +88,7 @@ final class VulkanComputeVolume extends ComputeVolume {
                     || sampling.xy().mip() != TextureMetadata.FilterMode.POINT)
                 required |= VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
             if (writable()) required |= VK10.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
-            if (writable() && format() == GpuFormat.R32_SINT) required |= VK10.VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT;
+            if (writable() && format() == LumenGpuFormat.R32_SINT) required |= VK10.VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT;
             if ((properties.optimalTilingFeatures() & required) != required)
                 throw new IllegalStateException("Vulkan volume sampling is unavailable for " + source.storage());
             transferSource = target != null && (properties.optimalTilingFeatures() & VK12.VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0;
@@ -97,7 +97,7 @@ final class VulkanComputeVolume extends ComputeVolume {
                     | (writable() ? VK10.VK_IMAGE_USAGE_STORAGE_BIT : 0);
             int flags = mutable ? VK12.VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK12.VK_IMAGE_CREATE_EXTENDED_USAGE_BIT : 0;
             texture = NativeTextureCreation.volume(source.storage(), depth(), usage, flags, format,
-                    () -> new VulkanVolumeGpuTexture(device, label, format(), width(), height(), depth(), mipLevels(), transferSource));
+                    () -> new VulkanVolumeGpuTexture(device, label, Blaze3dConversions.toNative(format()), width(), height(), depth(), mipLevels(), transferSource));
             imageHandle = texture.vkImage();
             viewHandle = createView(stack, imageHandle, source.storage().vkFormat(), mutable ? VK10.VK_IMAGE_USAGE_SAMPLED_BIT : 0);
             if (writable()) storageHandle = mutable ? createView(stack, imageHandle, format, VK10.VK_IMAGE_USAGE_STORAGE_BIT) : viewHandle;
@@ -105,7 +105,7 @@ final class VulkanComputeVolume extends ComputeVolume {
             var commands = encoder.textureInitCommandBuffer();
             if (target != null) {
                 var clear = VkClearColorValue.calloc(stack);
-                if (format() == GpuFormat.R32_SINT) clear.int32(0, 0);
+                if (format() == LumenGpuFormat.R32_SINT) clear.int32(0, 0);
                 else {
                     float[] color = source.targetClear();
                     for (int channel = 0; channel < 4; channel++) clear.float32(channel, color[channel]);
@@ -115,7 +115,7 @@ final class VulkanComputeVolume extends ComputeVolume {
                 VK12.vkCmdClearColorImage(commands, imageHandle, VK10.VK_IMAGE_LAYOUT_GENERAL, clear, range);
             }
             for (int mip = 0; mip < source.mips().size(); mip++) {
-                GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(), 1L, 16);
+                com.mojang.blaze3d.buffers.GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(), 1L, 16);
                 VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
                 region.bufferOffset(staging.offset()).bufferRowLength(0).bufferImageHeight(0);
                 region.imageSubresource().aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).baseArrayLayer(0).layerCount(1);
@@ -152,12 +152,12 @@ final class VulkanComputeVolume extends ComputeVolume {
     @Override int glStorageTexture() { throw new IllegalStateException("Vulkan volume has no OpenGL texture"); }
     @Override int glStorageFormat() { throw new IllegalStateException("Vulkan volume has no OpenGL format"); }
     @Override int glSampler(int axes) { throw new IllegalStateException("Vulkan volume has no OpenGL sampler"); }
-    @Override GpuTextureView createRasterView() {
+    @Override LumenGpuTextureView createRasterView() {
         if (isClosed()) throw new IllegalStateException("Volume closed");
-        if (writable() && storage.srgb()) return ComputeColorViews.colorView(hostTexture, 0, mipLevels(), true);
-        return NativeTextureCreation.create(storage, () -> RenderSystem.getDevice().createTextureView(hostTexture));
+        if (writable() && storage.srgb()) return ComputeColorViews.colorView(new Blaze3dGpuTexture(hostTexture), 0, mipLevels(), true);
+        return new Blaze3dGpuTextureView(NativeTextureCreation.create(storage, () -> RenderSystem.getDevice().createTextureView(hostTexture)));
     }
-    @Override GpuSampler samplerObject(int axes) {
+    @Override LumenGpuSampler samplerObject(int axes) {
         if (isClosed()) throw new IllegalStateException("Volume closed");
         int index = sampling == null ? java.util.Objects.checkIndex(axes, samplers.length) : 0;
         if (samplers[index] == null) samplers[index] = createSamplerObject(axes);
@@ -206,20 +206,20 @@ final class VulkanComputeVolume extends ComputeVolume {
         return storageView;
     }
     @Override long vkSampler(int axes) {
-        return ((VulkanGpuSampler)samplerObject(axes)).vkSampler();
+        return ((VulkanGpuSampler) samplerObject(axes).nativeHandle()).vkSampler();
     }
 
-    @Override void writeCacheTiles(CommandEncoder encoder, NiagaraCacheVolumeFrame frame) {
+    @Override void writeCacheTiles(LumenCommandEncoder encoder, NiagaraCacheVolumeFrame frame) {
         clearColor(frame.fallback());
         var commands = device.createCommandEncoder().textureInitCommandBuffer();
         if (frame.pages().isEmpty()) return;
         var pixels = frame.pixelData();
-        GpuBufferSlice staging;
-        try (var mapped = encoder.transientMemory().allocateGpuMapped(pixels.remaining(), 16, GpuBuffer.USAGE_COPY_SRC)) {
+        LumenGpuBufferSlice staging;
+        try (var mapped = encoder.transientMemory().allocateGpuMapped(pixels.remaining(), 16, LumenGpuBuffer.USAGE_COPY_SRC)) {
             mapped.data().put(pixels);
             staging = mapped.slice();
         }
-        var vkBuffer = (VulkanGpuBuffer)staging.buffer();
+        var vkBuffer = (VulkanGpuBuffer) staging.buffer().nativeHandle();
         int tile = NiagaraCacheVolumeFrame.TILE_SIZE;
         for (int base = 0; base < frame.pages().size(); base += 256) {
             int count = Math.min(256, frame.pages().size() - base);
@@ -239,7 +239,7 @@ final class VulkanComputeVolume extends ComputeVolume {
         try (var stack = MemoryStack.stackPush()) { VulkanCommandEncoder.memoryBarrier(commands, stack); }
     }
 
-    @Override void readCachePixels(CommandEncoder encoder, GpuBufferSlice destination) {
+    @Override void readCachePixels(LumenCommandEncoder encoder, LumenGpuBufferSlice destination) {
         if (!transferSource) throw new IllegalStateException("Niagara volume format cannot be read back on this Vulkan device");
         var commands = device.createCommandEncoder().textureInitCommandBuffer();
         try (var stack = MemoryStack.stackPush()) {
@@ -249,16 +249,16 @@ final class VulkanComputeVolume extends ComputeVolume {
             copy.imageSubresource().aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(0).baseArrayLayer(0).layerCount(1);
             copy.imageExtent().set(width(), height(), depth());
             VK12.vkCmdCopyImageToBuffer(commands, image, VK10.VK_IMAGE_LAYOUT_GENERAL,
-                    ((VulkanGpuBuffer)destination.buffer()).vkBuffer(), copy);
+                    ((VulkanGpuBuffer) destination.buffer().nativeHandle()).vkBuffer(), copy);
             VulkanCommandEncoder.memoryBarrier(commands, stack);
         }
     }
 
     @Override void releaseNative() {
-        GpuSampler[] capturedSamplers = samplers.clone();
-        GpuTextureView rasterView = detachRasterView();
+        LumenGpuSampler[] capturedSamplers = samplers.clone();
+        LumenGpuTextureView rasterView = detachRasterView();
         device.createCommandEncoder().queueForDestroy(() -> destroyViews(device, view, storageView));
-        for (GpuSampler sampler : capturedSamplers) if (sampler != null) sampler.close();
+        for (LumenGpuSampler sampler : capturedSamplers) if (sampler != null) sampler.close();
         if (rasterView != null) rasterView.close();
         hostTexture.close();
     }

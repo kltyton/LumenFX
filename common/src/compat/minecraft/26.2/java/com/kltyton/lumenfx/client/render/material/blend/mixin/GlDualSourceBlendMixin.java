@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.client.render.material.blend.mixin;
 
-import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -17,9 +17,9 @@ abstract class GlDualSourceBlendMixin {
             target = "Lcom/mojang/blaze3d/opengl/GlStateManager;_blendFuncSeparate(IIII)V"))
     private void lumenfx$dualSourceFactors(int sourceColor, int destinationColor, int sourceAlpha, int destinationAlpha,
                                            Operation<Void> original, @Local BlendFunction blend) {
-        if (blend == ParticleDualSourceBlend.SCENE || blend == ParticleDualSourceBlend.SEPARATE)
+        if (blend == Blaze3dConversions.DUAL_SOURCE_SCENE || blend == Blaze3dConversions.DUAL_SOURCE_SEPARATE)
             destinationColor = GL33C.GL_SRC1_COLOR;
-        if (blend == ParticleDualSourceBlend.SCENE) destinationAlpha = GL15.GL_SRC1_ALPHA;
+        if (blend == Blaze3dConversions.DUAL_SOURCE_SCENE) destinationAlpha = GL15.GL_SRC1_ALPHA;
         original.call(sourceColor, destinationColor, sourceAlpha, destinationAlpha);
     }
 }

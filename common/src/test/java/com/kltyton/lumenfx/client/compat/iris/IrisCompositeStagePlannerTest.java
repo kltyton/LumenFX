@@ -1109,61 +1109,61 @@ final class IrisCompositeStagePlannerTest {
 
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.NO_OP,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true, true));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true, true));
 
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.DIRECT_COPY,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
 
         // Iris depth1 lacks USAGE_COPY_SRC: must NEVER choose DIRECT_COPY (which throws IllegalArgumentException in Blaze3D).
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, false,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, false,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false, false));
 
         // External depth target lacking USAGE_COPY_DST must also bypass DIRECT_COPY.
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, false, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, false, false));
 
         // Cross-format depth copies cannot use raw copies or GL depth blits.
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_THEN_GL_BLIT,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT_S8_UINT, 854, 480, irisDepth1Usage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, irisDepth1Usage, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 1920, 1080, fullDepthUsage, true,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, true, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 1920, 1080, fullDepthUsage, true,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, true, false));
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D24_UNORM_S8_UINT, 1920, 1080, fullDepthUsage, false,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, false, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D24_UNORM_S8_UINT, 1920, 1080, fullDepthUsage, false,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, false, false));
 
         // Non-GL depth copy without copy flags and without sampling/attachment fails explicitly instead of crashing later.
         assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.UNSUPPORTED,
                 com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, copyDst, false,
-                        com.mojang.blaze3d.GpuFormat.D32_FLOAT, 854, 480, copyDst, false, false));
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false, false));
 
         // Verify the depth conversion shader asset is present with the expected GLSL interface.
         try (var stream = IrisCompositeStagePlannerTest.class.getResourceAsStream("/assets/lumenfx/shaders/post/depth/copy_depth.fsh")) {

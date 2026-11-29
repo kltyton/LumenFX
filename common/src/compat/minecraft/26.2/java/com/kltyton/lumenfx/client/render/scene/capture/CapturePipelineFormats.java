@@ -37,7 +37,7 @@ public final class CapturePipelineFormats {
             List<RenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> attachments) {
         var capture = active;
         if (capture == null || attachments.isEmpty()) return pipeline;
-        var attachment = attachments.getFirst();
+        var attachment = com.kltyton.lumenfx.compat.LumenCollections.first(attachments);
         if (attachment == null || attachment.textureView() != capture.colorView) return pipeline;
         var color = pipeline.getColorTargetState();
         var format = attachment.textureView().texture().getFormat();

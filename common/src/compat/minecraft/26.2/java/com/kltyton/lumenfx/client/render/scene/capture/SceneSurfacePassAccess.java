@@ -21,4 +21,11 @@ public interface SceneSurfacePassAccess {
         }
         return LumenFx.id(path);
     }
+
+    static Identifier derivedPipelineLocation(com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline host, String path) {
+        if (host != null && host.getLocation().getNamespace().contains("sodium")) {
+            return Identifier.fromNamespaceAndPath("lumenfx_sodium", path);
+        }
+        return LumenFx.id(path);
+    }
 }

@@ -5,7 +5,7 @@ import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContext;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackFrame;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackKind;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackMaterialSurfaces;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import java.util.Objects;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -20,8 +20,8 @@ public record IrisFrameSnapshot(
         boolean sourceJitterKnown,
         float sourceJitterNdcX,
         float sourceJitterNdcY,
-        GpuTexture depth0,
-        GpuTexture depth1,
+        LumenGpuTexture depth0,
+        LumenGpuTexture depth1,
         @Nullable ShaderpackMaterialSurfaces materialSurfaces,
         float cameraExposure,
         float @Nullable [] temporalAAParameters,
@@ -29,7 +29,7 @@ public record IrisFrameSnapshot(
 ) implements ShaderpackFrame {
     public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
             ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
-            float sourceJitterNdcX, float sourceJitterNdcY, GpuTexture depth0, GpuTexture depth1,
+            float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1,
             @Nullable ShaderpackMaterialSurfaces materialSurfaces, float cameraExposure,
             float @Nullable [] temporalAAParameters) {
         this(host, packName, packKind, colourEncoding, sceneColor, sourceJitterKnown,
@@ -39,21 +39,21 @@ public record IrisFrameSnapshot(
 
     public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
             ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
-            float sourceJitterNdcX, float sourceJitterNdcY, GpuTexture depth0, GpuTexture depth1,
+            float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1,
             @Nullable ShaderpackMaterialSurfaces materialSurfaces, float cameraExposure) {
         this(host, packName, packKind, colourEncoding, sceneColor, sourceJitterKnown,
                 sourceJitterNdcX, sourceJitterNdcY, depth0, depth1, materialSurfaces, cameraExposure, null);
     }
     public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
             ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
-            float sourceJitterNdcX, float sourceJitterNdcY, GpuTexture depth0, GpuTexture depth1) {
+            float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1) {
         this(host, packName, packKind, colourEncoding, sceneColor, sourceJitterKnown,
                 sourceJitterNdcX, sourceJitterNdcY, depth0, depth1, null, Float.NaN);
     }
 
     public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
             ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
-            float sourceJitterNdcX, float sourceJitterNdcY, GpuTexture depth0, GpuTexture depth1,
+            float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1,
             @Nullable ShaderpackMaterialSurfaces materialSurfaces) {
         this(host, packName, packKind, colourEncoding, sceneColor, sourceJitterKnown,
                 sourceJitterNdcX, sourceJitterNdcY, depth0, depth1, materialSurfaces, Float.NaN);

@@ -1,0 +1,212 @@
+package com.kltyton.lumenfx.client;
+
+import com.kltyton.lumenfx.api.client.attachment.EntityLocatorAttachments;
+import com.kltyton.lumenfx.client.audio.MinecraftNiagaraAudio;
+import com.kltyton.lumenfx.client.compat.iris.IrisBridge;
+import com.kltyton.lumenfx.client.event.WorldFxClientEvents;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.resource.EffectLoadFailureNotifier;
+import com.kltyton.lumenfx.client.resource.EffectResources;
+import com.kltyton.lumenfx.gpu.LumenGpuBootstrap;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.buffer.LumenStd140Builder;
+import com.kltyton.lumenfx.gpu.gl.DirectGlLumenGpuBackend;
+import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
+import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
+import com.kltyton.lumenfx.host.LumenCameraState;
+import com.lowdragmc.photon.client.fx.FXPreloader;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.render.PhotonDeferredLayer;
+import com.lowdragmc.photon.client.render.PhotonRenderTypes;
+import com.lowdragmc.photon.client.resource.PhotonAssetLibrary;
+import com.lowdragmc.photon.integration.PhotonLDLibPlugin;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+
+/**
+ * Unified OpenGL direct client host runtime for MC 1.20.1, 1.21.1, and 26.1.2.
+ * Drives the full shared {@link VfxEngine}, {@link WorldHdrCapture}, and Photon pipeline via {@link DirectGlLumenGpuBackend}.
+ */
+public final class DirectGlHostRuntime {
+    private static volatile boolean initialized;
+
+    private DirectGlHostRuntime() { }
+
+    public static void ensureInitialized() {
+        LumenGpuBootstrap.ensureInstalled();
+        if (initialized) return;
+        initialized = true;
+        PhotonLDLibPlugin.ensureLoaded();
+        WorldFxClientEvents.ensureInitialized();
+    }
+
+    public static PreparableReloadListener createEffectReloadListener() {
+        return new EffectResources();
+    }
+
+    public static PreparableReloadListener createPhotonAssetReloadListener() {
+        return PhotonAssetLibrary.INSTANCE;
+    }
+
+    public static void onPhotonResourcesReloaded(ResourceManager manager) {
+        ensureInitialized();
+        PhotonMeshCache.INSTANCE.onResourceManagerReload(manager);
+        PhotonRenderTypes.onResourceReload();
+        FXPreloader.onResourcesReloaded();
+    }
+
+    public static void onClientTickPost() {
+        ensureInitialized();
+        EffectLoadFailureNotifier.flushPending();
+        ClientLevel level = Minecraft.getInstance().level;
+        EntityLocatorAttachments.tickAll(level);
+        KeyframeEffectManager.onClientTick(level);
+        if (level == null) {
+            VfxEngine.INSTANCE.disconnected();
+        } else {
+            VfxEngine.INSTANCE.finishClientTick(level);
+            MinecraftNiagaraAudio.INSTANCE.tickCues();
+        }
+    }
+
+    public static void onChunkChanged(@Nullable ClientLevel level, ChunkPos pos) {
+        if (level == null) return;
+        VfxEngine.INSTANCE.distanceFieldChunkChanged(level, pos);
+        WorldFxClientEvents.onChunkChanged(level, pos);
+    }
+
+    public static void onClientTagsUpdated() {
+        WorldFxClientEvents.onClientTagsUpdated();
+    }
+
+    public static void onLevelUnload(@Nullable ClientLevel level) {
+        if (level != null) {
+            WorldFxClientEvents.onLevelUnload(level);
+        }
+        VfxEngine.INSTANCE.disconnected();
+    }
+
+    public static void renderWorld(Matrix4fc projection, Matrix4fc modelView,
+                                   double camX, double camY, double camZ,
+                                   float xRot, float yRot, float partialTick,
+                                   @Nullable Object targetRenderTarget) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc != null ? mc.level : null;
+        if (level == null || IrisBridge.isRenderingShadowPass()) {
+            return;
+        }
+        ensureInitialized();
+        DirectGlLumenGpuBackend backend = LumenGpuBootstrap.directBackend();
+        if (backend == null) {
+            return;
+        }
+
+        backend.beginFrame();
+        WorldFxClientEvents.onFrameStart();
+        VfxEngine.INSTANCE.ensureRenderResources();
+
+        LumenRenderTarget target = targetRenderTarget != null
+                ? backend.wrapMcRenderTarget(targetRenderTarget)
+                : backend.mainRenderTarget();
+        int width = Math.max(1, target.width());
+        int height = Math.max(1, target.height());
+
+        int align = backend.directDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
+        LumenGpuBufferSlice projSlice;
+        LumenGpuBufferSlice fogSlice;
+        LumenGpuBufferSlice globalsSlice;
+        double timeSec = (level.getGameTime() + partialTick) / 20.0;
+        int camBlockX = (int) Math.floor(camX);
+        int camBlockY = (int) Math.floor(camY);
+        int camBlockZ = (int) Math.floor(camZ);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var projBuf = LumenStd140Builder.onStack(stack, 64)
+                    .putMat4f(projection)
+                    .get();
+            projSlice = backend.directDevice().transientMemory().uploadGpu(projBuf, align, LumenGpuBuffer.USAGE_UNIFORM);
+
+            // Neutral non-obscuring Fog UBO matching minecraft:shaders/include/fog.glsl
+            var fogBuf = LumenStd140Builder.onStack(stack, 48)
+                    .putVec4(0f, 0f, 0f, 0f)
+                    .putFloat(1e9f)
+                    .putFloat(2e9f)
+                    .putFloat(1e9f)
+                    .putFloat(2e9f)
+                    .putFloat(2e9f)
+                    .putFloat(2e9f)
+                    .get();
+            fogSlice = backend.directDevice().transientMemory().uploadGpu(fogBuf, align, LumenGpuBuffer.USAGE_UNIFORM);
+
+            // Globals UBO matching minecraft:shaders/include/globals.glsl
+            var globalsBuf = LumenStd140Builder.onStack(stack, 64)
+                    .putIVec3(camBlockX, camBlockY, camBlockZ)
+                    .putVec3((float) (camX - camBlockX), (float) (camY - camBlockY), (float) (camZ - camBlockZ))
+                    .putVec2(width, height)
+                    .putFloat(1.0f)
+                    .putFloat((float) (timeSec / 1200.0))
+                    .putInt(0)
+                    .putInt(0)
+                    .get();
+            globalsSlice = backend.directDevice().transientMemory().uploadGpu(globalsBuf, align, LumenGpuBuffer.USAGE_UNIFORM);
+        }
+
+        backend.setProjectionMatrix(projSlice, LumenProjectionType.PERSPECTIVE);
+        backend.setShaderFog(fogSlice);
+        backend.setGlobalSettingsUniform(globalsSlice);
+        backend.setModelViewMatrix(modelView);
+
+        LumenCameraState camState = new LumenCameraState();
+        camState.pos = new Vec3(camX, camY, camZ);
+        camState.blockPos = BlockPos.containing(camX, camY, camZ);
+        camState.xRot = xRot;
+        camState.yRot = yRot;
+        camState.initialized = true;
+        camState.depthFar = 1024.0f;
+        camState.projectionMatrix.set(projection);
+        camState.viewRotationMatrix.set(modelView);
+        camState.viewRotationMatrix.m30(0f).m31(0f).m32(0f);
+        camState.viewRotationMatrix.getNormalizedRotation(camState.orientation);
+
+        long previousScene = VfxEngine.INSTANCE.beginSceneFrame();
+        WorldHdrCapture capture = WorldHdrCapture.INSTANCE;
+        VfxEngine.FrameInput frame = null;
+        try {
+            capture.beginRenderFrame();
+            capture.begin(target, VfxEngine.INSTANCE.viewSettings(), fogSlice);
+            capture.captureCameraProjection(projection);
+            frame = VfxEngine.INSTANCE.capture(level, camState, timeSec);
+            capture.beginComposition();
+            if (frame != null) {
+                VfxEngine.INSTANCE.renderVirtualTexturePages(frame);
+                if (capture.composing()) {
+                    capture.prepareFogView(modelView, frame.camera(), frame.level(), mc.getCameraEntity());
+                }
+                LumenRenderTarget drawTarget = capture.composing() ? capture.linearTarget() : target;
+                VfxEngine.INSTANCE.draw(frame, modelView, drawTarget);
+            }
+            capture.finishComposition();
+            PhotonDeferredLayer.compositePending();
+        } finally {
+            try {
+                capture.end();
+            } finally {
+                if (frame != null) {
+                    VfxEngine.INSTANCE.endNativeGpuFrame(frame);
+                }
+                VfxEngine.INSTANCE.endSceneFrame(previousScene);
+                WorldFxClientEvents.onFrameEnd();
+            }
+        }
+    }
+}

@@ -59,7 +59,7 @@ public final class KbrIrisParticleCoverage {
     }
 
     private static String addToMain(String shader, String declaration, String beforeBody, String afterBody) {
-        var main = GlslSourceScanner.functions(shader, "main").getFirst();
+        var main = com.kltyton.lumenfx.compat.LumenCollections.first(GlslSourceScanner.functions(shader, "main"));
         int header = GlslSourceScanner.header(shader).insertionIndex();
         return shader.substring(0, header) + "\nuniform int " + MODE + ";\nvec4 " + COVERED_COLOR
                 + "(vec4 value) { return " + MODE + " == 2 ? vec4(value.rgb, 1.0) : value; }\n"

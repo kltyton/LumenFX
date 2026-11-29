@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.client.render.material.blend.mixin;
 
-import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -19,7 +19,7 @@ abstract class GlDualSourceBlendMixin {
             target = "Lcom/mojang/renderpearl/backend/opengl/GlConst;toGl(Lcom/mojang/renderpearl/api/pipeline/BlendFactor;)I",
             ordinal = 1))
     private int lumenfx$dualSourceColorDst(BlendFactor factor, Operation<Integer> original, @Local BlendFunction blend) {
-        if (blend == ParticleDualSourceBlend.SCENE || blend == ParticleDualSourceBlend.SEPARATE) {
+        if (blend == Blaze3dConversions.DUAL_SOURCE_SCENE || blend == Blaze3dConversions.DUAL_SOURCE_SEPARATE) {
             return GL33C.GL_SRC1_COLOR;
         }
         return original.call(factor);
@@ -29,7 +29,7 @@ abstract class GlDualSourceBlendMixin {
             target = "Lcom/mojang/renderpearl/backend/opengl/GlConst;toGl(Lcom/mojang/renderpearl/api/pipeline/BlendFactor;)I",
             ordinal = 3))
     private int lumenfx$dualSourceAlphaDst(BlendFactor factor, Operation<Integer> original, @Local BlendFunction blend) {
-        if (blend == ParticleDualSourceBlend.SCENE) {
+        if (blend == Blaze3dConversions.DUAL_SOURCE_SCENE) {
             return GL15.GL_SRC1_ALPHA;
         }
         return original.call(factor);
