@@ -74,7 +74,12 @@ abstract class RenderPassScenePipelineMixin implements SceneSurfacePassAccess, R
         RenderPipeline source = RenderPearlCompat.sourceOf(original);
         if (source == null) return original;
         var hostAttachments = this.lumenfx$hostColorAttachments != null ? this.lumenfx$hostColorAttachments : this.colorAttachments;
-        RenderPipeline adapted = WorldShadowPassScope.pipeline(source, hostAttachments);
+        var halAttachments = hostAttachments.stream().map(a -> a == null || a.textureView() == null
+                ? null : new com.kltyton.lumenfx.gpu.LumenRenderPassDescriptor.Attachment<>(
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(a.textureView()), a.clearValue())).toList();
+        var halSource = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(source);
+        var halShadow = WorldShadowPassScope.pipeline(halSource, halAttachments);
+        RenderPipeline adapted = halShadow == halSource ? source : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(halShadow);
         adapted = CapturePipelineFormats.adapt(adapted, hostAttachments);
         if (this.lumenfx$pipelines != null) {
             adapted = this.lumenfx$pipelines.apply(adapted);

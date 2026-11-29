@@ -16,7 +16,7 @@ abstract class ParticleShaderSourcesMixin {
     @Inject(method = "getShader", at = @At("HEAD"), cancellable = true)
     private void lumenfx$particleShader(Identifier id, ShaderType type, CallbackInfoReturnable<String> callback) {
         if (!PhotonShaderSources.isAdapted(id)) return;
-        var source = PhotonShaderSources.get(id, type);
+        var source = PhotonShaderSources.get(id, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(type));
         if (source != null) callback.setReturnValue(source);
     }
 }

@@ -42,4 +42,9 @@ public final class LumenClientPlatform {
     public static RenderPipeline.Builder toBuilder(RenderPipeline pipeline) {
         return LumenClientPlatformImpl.toBuilder(pipeline);
     }
+
+    public static com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.Builder toBuilder(
+            com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline pipeline) {
+        return pipeline.toBuilder();
+    }
 }

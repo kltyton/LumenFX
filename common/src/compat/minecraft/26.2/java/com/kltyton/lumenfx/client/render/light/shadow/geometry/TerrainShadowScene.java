@@ -1,9 +1,9 @@
 package com.kltyton.lumenfx.client.render.light.shadow.geometry;
 
 import com.kltyton.lumenfx.effect.render.light.scene.ScenePointLight;
-import com.mojang.blaze3d.IndexType;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.kltyton.lumenfx.gpu.pipeline.LumenIndexType;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -19,12 +19,22 @@ import org.jspecify.annotations.Nullable;
 /** Borrows compiled opaque and cutout section geometry from the loaded view area, including off-camera casters. */
 public final class TerrainShadowScene {
     private static final ChunkSectionLayer[] LAYERS = {ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT};
-    public record Entry(ChunkSectionLayer layer, GpuBuffer vertices, @Nullable GpuBuffer indices,
-                        @Nullable IndexType indexType, int firstIndex, int indexCount, int baseVertex, Vec3 sourceOffset,
+    public record Entry(ChunkSectionLayer layer, LumenGpuBuffer vertices, @Nullable LumenGpuBuffer indices,
+                        @Nullable LumenIndexType indexType, int firstIndex, int indexCount, int baseVertex, Vec3 sourceOffset,
                         @Nullable SectionMesh geometryIdentity) {
-        public Entry(ChunkSectionLayer layer, GpuBuffer vertices, @Nullable GpuBuffer indices,
-                     @Nullable IndexType indexType, int firstIndex, int indexCount, int baseVertex, Vec3 sourceOffset) {
+        public Entry(ChunkSectionLayer layer, LumenGpuBuffer vertices, @Nullable LumenGpuBuffer indices,
+                     @Nullable LumenIndexType indexType, int firstIndex, int indexCount, int baseVertex, Vec3 sourceOffset) {
             this(layer, vertices, indices, indexType, firstIndex, indexCount, baseVertex, sourceOffset, null);
+        }
+        public com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline pipeline() {
+            return com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(layer.pipeline());
+        }
+        public boolean isConstantCoverage() {
+            return layer == ChunkSectionLayer.SOLID && geometryIdentity != null
+                    && !layer.pipeline().getShaderDefines().values().containsKey("ALPHA_CUTOUT");
+        }
+        public Object layerKey() {
+            return layer;
         }
     }
     public record Frame(List<Entry> entries, int maximumSequentialIndices) {
@@ -52,7 +62,7 @@ public final class TerrainShadowScene {
     }
 
     private static Frame collect(LevelRenderer renderer, Vec3 source, @Nullable AABB bounds, SectionCull cull) {
-        RenderSystem.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         var area = renderer.viewArea();
         var dispatcher = renderer.sectionRenderDispatcher();
         if (area == null || dispatcher == null || area.getViewDistance() <= 0) {
@@ -87,11 +97,11 @@ public final class TerrainShadowScene {
                     if (draw == null) continue;
                     var slice = dispatcher.getRenderSectionSlice(mesh, layer);
                     if (slice == null || draw.hasCustomIndexBuffer() && slice.indexBuffer() == null) continue;
-                    GpuBuffer indices = draw.hasCustomIndexBuffer() ? slice.indexBuffer() : null;
-                    IndexType type = draw.hasCustomIndexBuffer() ? draw.indexType() : null;
+                    LumenGpuBuffer indices = draw.hasCustomIndexBuffer() ? new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuBuffer(slice.indexBuffer()) : null;
+                    LumenIndexType type = draw.hasCustomIndexBuffer() ? com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(draw.indexType()) : null;
                     int first = indices == null ? 0 : Math.toIntExact(slice.indexBufferOffset() / draw.indexType().bytes);
                     int base = Math.toIntExact(slice.vertexBufferOffset() / layer.vertexFormat().getVertexSize());
-                    entries.add(new Entry(layer, slice.vertexBuffer(), indices, type, first, draw.indexCount(), base, offset, mesh));
+                    entries.add(new Entry(layer, new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuBuffer(slice.vertexBuffer()), indices, type, first, draw.indexCount(), base, offset, mesh));
                     if (indices == null) maximumIndices = Math.max(maximumIndices, draw.indexCount());
                 }
             }

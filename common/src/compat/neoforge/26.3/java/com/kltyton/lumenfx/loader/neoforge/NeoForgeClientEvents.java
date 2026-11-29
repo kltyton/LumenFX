@@ -57,8 +57,9 @@ public final class NeoForgeClientEvents {
 
     @SubscribeEvent
     public static void registerPipelines(RegisterRenderPipelinesEvent event) {
-        PhotonPipelines.register(event::registerPipeline);
-        DynamicLightRenderer.register(event::registerPipeline);
+        com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend.ensureInstalled();
+        PhotonPipelines.register(p -> event.registerPipeline(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
+        DynamicLightRenderer.register(p -> event.registerPipeline(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
     }
 
     @SubscribeEvent

@@ -95,7 +95,7 @@ final class CaptureWorldRenderer implements AutoCloseable {
             var clear = new Vector4f(fogData.color);
             clear.w = 0f;
             encoder.clearColorAndDepthTextures(scratch.getColorTexture(), clear, scratch.getDepthTexture(), 0);
-            if (captureSurfaces) surfaces.begin(scratch);
+            if (captureSurfaces) surfaces.begin(new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget(scratch));
             try {
                 pipelineFormats.draw(scratch.getColorTextureView(),
                         () -> renderScene(minecraft, level, camera, auxiliary, settings, attachment));

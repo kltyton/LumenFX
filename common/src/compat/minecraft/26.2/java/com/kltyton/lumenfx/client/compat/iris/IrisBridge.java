@@ -20,7 +20,7 @@ public final class IrisBridge {
         return IrisCompat.isShaderPackInUse();
     }
 
-    public static com.mojang.blaze3d.textures.GpuTexture activeSceneDepth() {
+    public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
         return IrisCompat.activeSceneDepth();
     }
 

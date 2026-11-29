@@ -308,7 +308,7 @@ public final class RenderPearlCompat {
 
     public static @Nullable String getShader(ShaderManager manager, Identifier id, ShaderType type) {
         if (PhotonShaderSources.isAdapted(id)) {
-            String adapted = PhotonShaderSources.get(id, type);
+            String adapted = PhotonShaderSources.get(id, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(type));
             if (adapted != null) return adapted;
         }
         ShaderSource configs = activeShaderSource(manager);

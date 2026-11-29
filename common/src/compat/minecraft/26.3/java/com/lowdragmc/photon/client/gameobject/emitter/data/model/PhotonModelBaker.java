@@ -40,6 +40,42 @@ final class PhotonModelBaker {
     private PhotonModelBaker() { }
 
     @Nullable
+    static PhotonMesh bakeMesh(Identifier modelId) {
+        if (Minecraft.getInstance().gui.overlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) {
+            return null;
+        }
+        var quads = bake(modelId);
+        if (quads == null) return null;
+        var builder = new PhotonMesh.Builder();
+        var corners = new float[4][8];
+        for (var side : com.lowdragmc.photon.client.gameobject.particle.TileParticle.MODEL_SIDES) {
+            var brightness = side == null ? 1f : switch (side) {
+                case DOWN, UP -> 0.9F;
+                case NORTH, SOUTH -> 0.8F;
+                case WEST, EAST -> 0.6F;
+            };
+            for (var quad : quads.getQuads(side)) {
+                var faceNormal = quad.direction().getUnitVec3f();
+                for (int k = 0; k < BakedQuad.VERTEX_COUNT; k++) {
+                    var corner = corners[k];
+                    var position = quad.position(k);
+                    corner[0] = position.x() - 0.5f;
+                    corner[1] = position.y() - 0.5f;
+                    corner[2] = position.z() - 0.5f;
+                    long packedUv = quad.packedUV(k);
+                    corner[3] = net.minecraft.client.model.geom.builders.UVPair.unpackU(packedUv);
+                    corner[4] = net.minecraft.client.model.geom.builders.UVPair.unpackV(packedUv);
+                    LumenClientPlatform.readCornerNormal(quad, k, faceNormal, corner);
+                }
+                var sprite = quad.materialInfo().sprite();
+                builder.quad(corners[0], corners[1], corners[2], corners[3], brightness)
+                        .sprite(sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1());
+            }
+        }
+        return builder.build();
+    }
+
+    @Nullable
     static QuadCollection bake(Identifier modelId) {
         try {
             var baker = new Baker();

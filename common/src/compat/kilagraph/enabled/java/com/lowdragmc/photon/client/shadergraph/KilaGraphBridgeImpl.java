@@ -13,11 +13,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.ShaderGraphMaterial;
 import com.lowdragmc.photon.client.render.PhotonGraphPipelines;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.lowdragmc.photon.client.render.PhotonRenderKey;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
-import com.mojang.blaze3d.PrimitiveTopology;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
@@ -53,7 +52,7 @@ public final class KilaGraphBridgeImpl implements ShaderGraphBridge {
 
     private static final class GraphState implements AutoCloseable {
         final RenderTypeGraphMaterial material;
-        final Map<PhotonPipelines.ParticlePipelineKey, RenderType> renderTypes = new HashMap<>();
+        final Map<PhotonPipelines.ParticlePipelineKey, PhotonRenderKey> renderTypes = new HashMap<>();
         private boolean closed;
 
         GraphState(RenderTypeGraphMaterial material) {
@@ -128,7 +127,7 @@ public final class KilaGraphBridgeImpl implements ShaderGraphBridge {
 
     @Override
     @Nullable
-    public RenderType getRenderType(MaterialSetting setting, PrimitiveTopology mode) {
+    public PhotonRenderKey getRenderType(MaterialSetting setting, com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology mode) {
         var e = refreshEntry();
         if (e == null || !e.isValid() || e.getCompiled() == null) return null;
         if (compiledMaterialEntry != e) {

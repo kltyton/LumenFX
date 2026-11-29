@@ -1,8 +1,8 @@
 package com.kltyton.lumenfx.client.render.texture.virtual;
 
 import com.kltyton.lumenfx.client.render.temporal.geometry.TranslucentMotionLogLayout;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.shaders.UniformType;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import java.nio.ByteBuffer;
 import java.util.List;
 import org.lwjgl.system.MemoryStack;
@@ -16,7 +16,7 @@ public final class VirtualTextureFeedbackLayout {
     public static final List<String> GRAPHICS_STORAGE_BUFFERS = List.of(NAME, TranslucentMotionLogLayout.NAME);
     private VirtualTextureFeedbackLayout() { }
 
-    public static void add(BindGroupLayout.Builder layout) { layout.withUniform(NAME, UniformType.UNIFORM_BUFFER); }
+    public static void add(LumenBindGroupLayout.Builder layout) { layout.withUniform(NAME, LumenUniformType.UNIFORM_BUFFER); }
 
     public static boolean isGraphicsStorageBuffer(String name) {
         return NAME.equals(name) || TranslucentMotionLogLayout.NAME.equals(name);

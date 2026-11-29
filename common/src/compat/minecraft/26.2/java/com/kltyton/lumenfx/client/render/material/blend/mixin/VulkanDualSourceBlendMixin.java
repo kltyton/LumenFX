@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.client.render.material.blend.mixin;
 
-import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -17,7 +17,7 @@ abstract class VulkanDualSourceBlendMixin {
             "Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;dstColorBlendFactor(I)Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;"))
     private static Buffer lumenfx$colorFactor(Buffer attachment, int factor, Operation<Buffer> original,
                                               @Local(argsOnly = true) BlendFunction blend) {
-        if (blend == ParticleDualSourceBlend.SCENE || blend == ParticleDualSourceBlend.SEPARATE)
+        if (blend == Blaze3dConversions.DUAL_SOURCE_SCENE || blend == Blaze3dConversions.DUAL_SOURCE_SEPARATE)
             factor = VK10.VK_BLEND_FACTOR_SRC1_COLOR;
         return original.call(attachment, factor);
     }
@@ -26,6 +26,6 @@ abstract class VulkanDualSourceBlendMixin {
             "Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;dstAlphaBlendFactor(I)Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;"))
     private static Buffer lumenfx$alphaFactor(Buffer attachment, int factor, Operation<Buffer> original,
                                               @Local(argsOnly = true) BlendFunction blend) {
-        return original.call(attachment, blend == ParticleDualSourceBlend.SCENE ? VK10.VK_BLEND_FACTOR_SRC1_ALPHA : factor);
+        return original.call(attachment, blend == Blaze3dConversions.DUAL_SOURCE_SCENE ? VK10.VK_BLEND_FACTOR_SRC1_ALPHA : factor);
     }
 }

@@ -18,7 +18,7 @@ abstract class VulkanPipelineColorFormatsMixin {
             "Lorg/lwjgl/vulkan/VkPipelineRenderingCreateInfoKHR;pColorAttachmentFormats(Ljava/nio/IntBuffer;)Lorg/lwjgl/vulkan/VkPipelineRenderingCreateInfoKHR;"))
     private static VkPipelineRenderingCreateInfoKHR lumenfx$colorFormats(VkPipelineRenderingCreateInfoKHR info, IntBuffer formats,
             Operation<VkPipelineRenderingCreateInfoKHR> original, @Local(argsOnly = true) RenderPipeline pipeline) {
-        NativeColorFormats.applyVulkan(pipeline, formats);
+        NativeColorFormats.applyVulkan(pipeline.getLocation(), formats);
         return original.call(info, formats);
     }
 }

@@ -11,7 +11,7 @@ import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 
 /** Uses native allocation, view counts and deferred destruction with source storage. */
-final class SourceVulkanTexture extends VulkanGpuTexture implements SampledTextureStorage {
+public final class SourceVulkanTexture extends VulkanGpuTexture implements SampledTextureStorage {
     private final NativeTextureStorage storage;
     private final boolean cubeArray;
 
@@ -23,22 +23,22 @@ final class SourceVulkanTexture extends VulkanGpuTexture implements SampledTextu
         this.cubeArray = cubeArray;
     }
 
-    static SourceVulkanTexture create(VulkanDevice device, String label, int width, int height, int layers, int mips, boolean cube,
-                                      NativeTextureStorage storage) {
+    public static SourceVulkanTexture create(VulkanDevice device, String label, int width, int height, int layers, int mips, boolean cube,
+                                             NativeTextureStorage storage) {
         return create(device, label, width, height, layers, mips, cube, false, storage);
     }
 
-    static SourceVulkanTexture create(VulkanDevice device, String label, int width, int height, int layers, int mips, boolean cube,
-                                      boolean cubeArray, NativeTextureStorage storage) {
+    public static SourceVulkanTexture create(VulkanDevice device, String label, int width, int height, int layers, int mips, boolean cube,
+                                             boolean cubeArray, NativeTextureStorage storage) {
         return NativeTextureCreation.create(storage,
                 () -> new SourceVulkanTexture(device, label, width, height, layers, mips, cube, cubeArray, storage));
     }
 
-    GpuTextureView createView(VulkanDevice device) {
+    public GpuTextureView createView(VulkanDevice device) {
         return NativeTextureCreation.create(storage, () -> device.createTextureView(this));
     }
 
-    long createArrayView(VulkanDevice device) {
+    public long createArrayView(VulkanDevice device) {
         try (var stack = MemoryStack.stackPush()) {
             var info = VkImageViewCreateInfo.calloc(stack).sType$Default();
             info.image(vkImage()).viewType(VK12.VK_IMAGE_VIEW_TYPE_2D_ARRAY).format(storage.vkFormat());

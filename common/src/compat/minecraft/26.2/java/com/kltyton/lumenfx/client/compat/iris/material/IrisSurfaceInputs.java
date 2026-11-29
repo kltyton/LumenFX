@@ -53,14 +53,14 @@ public record IrisSurfaceInputs(String fragment, GlslFunctionDefinition lighting
                         && function.parameters().subList(0, 3).stream().allMatch(parameter -> parameter.type().equals("vec3"))
                         && function.parameters().subList(3, 5).stream().allMatch(parameter -> parameter.type().equals("float")))
                 .toList();
-        return ggx.size() == 1 ? ggx.getFirst() : null;
+        return ggx.size() == 1 ? com.kltyton.lumenfx.compat.LumenCollections.first(ggx) : null;
     }
 
     public static @Nullable IrisSurfaceInputs find(String fragment) {
         if (fragment == null || !fragment.contains("DoLighting") || !fragment.contains("finalDiffuse")) return null;
         var definitions = GlslSourceScanner.functions(fragment, "DoLighting");
         if (definitions.size() != 1) return null;
-        var lighting = definitions.getFirst();
+        var lighting = com.kltyton.lumenfx.compat.LumenCollections.first(definitions);
         if (!lighting.returnType().equals("void") || lighting.parameters().size() != TYPES.length) return null;
         for (int index = 0; index < TYPES.length; index++) {
             var parameter = lighting.parameters().get(index);
@@ -72,7 +72,7 @@ public record IrisSurfaceInputs(String fragment, GlslFunctionDefinition lighting
                 || !Pattern.compile("\\bcolor\\.rgb\\s*\\+=\\s*lightHighlight\\s*;").matcher(body).find()) return null;
         var materials = GlslSourceScanner.functions(fragment, "GetCustomMaterials");
         if (materials.size() > 1) return null;
-        var custom = materials.isEmpty() ? null : materials.getFirst();
+        var custom = materials.isEmpty() ? null : com.kltyton.lumenfx.compat.LumenCollections.first(materials);
         if (custom != null) {
             String customBody = fragment.substring(custom.bodyStart(), custom.bodyEnd());
             var sample = Pattern.compile("\\bvec4\\s+specularMap\\s*=\\s*[^;]+;").matcher(customBody);
@@ -116,7 +116,7 @@ public record IrisSurfaceInputs(String fragment, GlslFunctionDefinition lighting
             if (!response.find()) throw new GlslSourceException("Iris diffuse response changed");
             edits.add(new Edit(response.end(), response.end(),
                     "\n" + PREFIX + "diffuse = vec4(finalDiffuse * pow2(1.0 - darknessLightFactor), 1.0);\n"));
-            var drawMain = source.mains().getFirst();
+            var drawMain = com.kltyton.lumenfx.compat.LumenCollections.first(source.mains());
             var puddles = PUDDLE_BLEND.matcher(fragment);
             var debug = DEBUG_COLOR.matcher(fragment);
             puddles.region(drawMain.start(), drawMain.end());

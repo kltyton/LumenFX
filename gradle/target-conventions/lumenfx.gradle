@@ -106,7 +106,7 @@ if (loader == 'neoforge') {
     }
 }
 
-// Native Windows x64 JNI math & audio DLLs (26.2+ Blaze3D GPU runtime only)
+// Native Windows x64 JNI math & audio DLLs (bundled for all 10 unified-engine targets)
 def nativeOutDir = new File(commonRoot, 'build/generated/nativeResources')
 def nativeMathDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_math.dll')
 def nativeAudioDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_audio.dll')
@@ -147,25 +147,14 @@ def nativeAudio = tasks.register('compileNativeAudio', Exec) {
     }
 }
 
-// Mixin compatibility level & refmap filtering
+// Mixin compatibility level & refmap filtering (unified engine resources on all 10 targets)
 tasks.named('processResources', ProcessResources) {
-    if (usesBlaze3dGpu) {
-        dependsOn nativeMath, nativeAudio, packComputeShaders
-        from(nativeOutDir) {
-            exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
-        }
-        from(packedShadersDir)
-        exclude 'assets/lumenfx/shaders/compute/**'
-    } else {
-        // Resource-pack materials import these shared GLSL includes on every backend.
-        exclude { entry ->
-            def path = entry.relativePath.pathString
-            path.startsWith('assets/lumenfx/shaders/') &&
-                    path != 'assets/lumenfx/shaders/include' &&
-                    !path.startsWith('assets/lumenfx/shaders/include/')
-        }
-        exclude 'assets/photon/**'
+    dependsOn nativeMath, nativeAudio, packComputeShaders
+    from(nativeOutDir) {
+        exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     }
+    from(packedShadersDir)
+    exclude 'assets/lumenfx/shaders/compute/**'
     exclude 'assets/lumenfx/shaders/fog/integrate.comp'
     exclude 'assets/lumenfx/shaders/compute/volume/preshaded.csh'
     exclude 'META-INF/licenses/**'
@@ -186,19 +175,7 @@ tasks.named('jar', Jar) {
     }
     exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     exclude 'META-INF/licenses/**'
-    if (usesBlaze3dGpu) {
-        exclude 'assets/lumenfx/shaders/compute/**'
-    } else {
-        // Resource-pack materials import these shared GLSL includes on every backend.
-        exclude { entry ->
-            def path = entry.relativePath.pathString
-            path.startsWith('assets/lumenfx/shaders/') &&
-                    path != 'assets/lumenfx/shaders/include' &&
-                    !path.startsWith('assets/lumenfx/shaders/include/')
-        }
-        exclude 'assets/photon/**'
-        exclude 'windows/x64/lumenfx/**'
-    }
+    exclude 'assets/lumenfx/shaders/compute/**'
     doLast {
         lumenfxOptimizeJarLossless(archiveFile.get().asFile)
     }

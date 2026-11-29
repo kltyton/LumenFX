@@ -1360,7 +1360,7 @@ final class UnitySimulationParityTest {
                 new com.kltyton.lumenfx.effect.curve.ColorFunction.Color(1, 1, 1, 1));
         naturalPaused.retainInRing(0L, null);
         assertEquals(1.0, naturalPaused.normalizedAge(0.03), 1e-6);
-        var pauseNoise = new net.minecraft.world.level.levelgen.synth.ImprovedNoise(net.minecraft.util.RandomSource.create(3821));
+        var pauseNoise = new com.kltyton.lumenfx.effect.noise.ImprovedNoise(net.minecraft.util.RandomSource.create(3821));
         assertEquals(0.03, naturalPaused.positionAt(0.03, childDef, pauseNoise).z, 1e-6);
         naturalPaused.recycleFromRing(0.04);
         assertEquals(0.04, naturalPaused.ringEndTime(), 1e-6);

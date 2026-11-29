@@ -35,14 +35,15 @@ public final class LumenFxFabricClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend.ensureInstalled();
         PhotonLDLibPlugin.ensureLoaded();
         WorldFxClientEvents.ensureInitialized();
         ClientVfxEvents.initializeShaderpackBridge();
 
         ParticleGroupRegistry.register(PhotonParticleRenderTypes.FX, PhotonParticleGroup::new);
         FeatureRendererRegistry.register(PhotonFeatureRenderer.TYPE, PhotonFeatureRenderer::new);
-        PhotonPipelines.register(RenderPipelines::register);
-        DynamicLightRenderer.register(RenderPipelines::register);
+        PhotonPipelines.register(p -> RenderPipelines.register(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
+        DynamicLightRenderer.register(p -> RenderPipelines.register(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
 
         var loader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
         var effects = LumenFx.id("effects");

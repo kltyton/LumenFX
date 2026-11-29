@@ -1,0 +1,487 @@
+package com.kltyton.lumenfx.internal.photon.core.utils;
+
+import com.kltyton.lumenfx.internal.photon.core.LDLib2;
+import com.kltyton.lumenfx.internal.photon.core.Platform;
+import com.kltyton.lumenfx.internal.photon.core.syncdata.annotation.PersistedSetter;
+import com.kltyton.lumenfx.internal.photon.core.syncdata.AccessorRegistries;
+import com.kltyton.lumenfx.internal.photon.core.syncdata.IPersistedSerializable;
+import com.kltyton.lumenfx.internal.photon.core.syncdata.annotation.Persisted;
+import com.kltyton.lumenfx.internal.photon.core.syncdata.annotation.ReadOnlyManaged;
+import com.lowdragmc.photon.utils.PhotonValueSerializable;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.MapCodec;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.ByteTag;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.EndTag;
+import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.ShortTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.util.ExtraCodecs;
+import com.kltyton.lumenfx.host.valueio.LumenValueInput;
+import com.kltyton.lumenfx.host.valueio.LumenValueOutput;
+import org.jetbrains.annotations.Nullable;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/** Self-contained reflection-based NBT/ValueIO serializer matching LDLib2's PersistedParser wire format. */
+public final class PersistedParser {
+    private PersistedParser() { }
+
+    @Nullable
+    public static String persistedKey(Field field) {
+        if (field.isAnnotationPresent(Persisted.class)) {
+            var p = field.getAnnotation(Persisted.class);
+            return p.key().isEmpty() ? field.getName() : p.key();
+        }
+        return null;
+    }
+
+    public static boolean isPersistedFlat(Field field) {
+        if (field.isAnnotationPresent(Persisted.class)) {
+            var p = field.getAnnotation(Persisted.class);
+            return p.subPersisted() && p.subFlattenPersisted();
+        }
+        return false;
+    }
+
+    private static boolean isSubPersisted(Field field) {
+        return field.isAnnotationPresent(Persisted.class) && field.getAnnotation(Persisted.class).subPersisted();
+    }
+
+    public static <T> Codec<T> createCodec(Supplier<T> creator) {
+        return CompoundTag.CODEC.xmap(
+                tag -> {
+                    T instance = creator.get();
+                    deserializeNBT(tag, instance, Platform.getFrozenRegistry());
+                    return instance;
+                },
+                value -> serializeNBT(value, Platform.getFrozenRegistry())
+        );
+    }
+
+    public static <T> MapCodec<T> createMapCodec(Supplier<T> creator) {
+        return createCodec(creator).fieldOf("value");
+    }
+
+    public static void serialize(Object object, LumenValueOutput output) {
+        CompoundTag tag = serializeNBT(object, Platform.getFrozenRegistry());
+        for (String key : com.kltyton.lumenfx.host.LumenMcCompat.keySet(tag)) {
+            Tag child = tag.get(key);
+            if (child != null) output.store(key, LDLibExtraCodecs.TAG, child);
+        }
+    }
+
+    public static void deserialize(Object object, LumenValueInput input) {
+        CompoundTag tag = new CompoundTag();
+        for (Field field : allPersistedFields(object.getClass())) {
+            String key = persistedKey(field);
+            if (key != null) {
+                input.read(key, LDLibExtraCodecs.TAG).ifPresent(t -> tag.put(key, t));
+            }
+            if (isPersistedFlat(field)) {
+                try {
+                    field.setAccessible(true);
+                    Object sub = field.get(object);
+                    if (sub != null) {
+                        for (Field sf : allPersistedFields(sub.getClass())) {
+                            String sk = persistedKey(sf);
+                            if (sk != null && !tag.contains(sk)) {
+                                input.read(sk, LDLibExtraCodecs.TAG).ifPresent(t -> tag.put(sk, t));
+                            }
+                        }
+                    }
+                } catch (IllegalAccessException ignored) { }
+            }
+        }
+        input.read("_additional", LDLibExtraCodecs.TAG).ifPresent(t -> tag.put("_additional", t));
+        deserializeNBT(tag, object, Platform.getFrozenRegistry());
+    }
+
+    public static CompoundTag serializeNBT(Object object, HolderLookup.Provider provider) {
+        CompoundTag root = new CompoundTag();
+        serializeObject(true, root, object.getClass(), object, provider);
+        return root;
+    }
+
+    public static void deserializeNBT(CompoundTag tag, Object object, HolderLookup.Provider provider) {
+        deserializeObject(true, tag, new HashMap<>(), object.getClass(), object, provider);
+    }
+
+    public static <T> DataResult<T> serialize(DynamicOps<T> ops, Object object, HolderLookup.Provider provider) {
+        CompoundTag tag = serializeNBT(object, provider);
+        return DataResult.success(NbtOps.INSTANCE.convertTo(ops, tag));
+    }
+
+    public static <T> void deserialize(DynamicOps<T> ops, T data, Object object, HolderLookup.Provider provider) {
+        Tag converted = ops.convertTo(NbtOps.INSTANCE, data);
+        if (converted instanceof CompoundTag compound) {
+            deserializeNBT(compound, object, provider);
+        }
+    }
+
+    public static void writeBuff(ByteBuf buf, Object object) {
+        CompoundTag tag = serializeNBT(object, Platform.getFrozenRegistry());
+        new FriendlyByteBuf(buf).writeNbt(tag);
+    }
+
+    public static void readBuff(ByteBuf buf, Object object) {
+        Tag tag = new FriendlyByteBuf(buf).readNbt();
+        if (tag instanceof CompoundTag compound) {
+            deserializeNBT(compound, object, Platform.getFrozenRegistry());
+        }
+    }
+
+    private static List<Field> allPersistedFields(Class<?> clazz) {
+        List<Field> fields = new ArrayList<>();
+        collectFields(clazz, fields);
+        return fields;
+    }
+
+    private static void collectFields(Class<?> clazz, List<Field> out) {
+        if (clazz == null || clazz == Object.class) return;
+        collectFields(clazz.getSuperclass(), out);
+        for (Field f : clazz.getDeclaredFields()) {
+            if (!Modifier.isStatic(f.getModifiers()) && persistedKey(f) != null) {
+                out.add(f);
+            }
+        }
+    }
+
+    private static void serializeObject(boolean root, CompoundTag out, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+        if (clazz == null || clazz == Object.class) return;
+        if (root && object instanceof IPersistedSerializable s) s.beforeSerialize();
+        serializeObject(false, out, clazz.getSuperclass(), object, provider);
+        for (Field field : clazz.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            String key = persistedKey(field);
+            if (key == null) continue;
+            try {
+                field.setAccessible(true);
+                Object value = field.get(object);
+                if (value == null) continue;
+                if (isSubPersisted(field)) {
+                    boolean flat = isPersistedFlat(field);
+                    CompoundTag subTag = value instanceof PhotonValueSerializable vs
+                            ? toValueTag(vs, provider)
+                            : serializeNBT(value, provider);
+                    if (flat) {
+                        for (String sk : com.kltyton.lumenfx.host.LumenMcCompat.keySet(subTag)) {
+                            Tag sv = subTag.get(sk);
+                            if (sv != null) out.put(sk, sv);
+                        }
+                    } else {
+                        out.put(key, subTag);
+                    }
+                } else {
+                    Tag encoded = encodeValue(value, field.getGenericType(), provider);
+                    if (encoded != null) out.put(key, encoded);
+                }
+            } catch (Exception e) {
+                LDLib2.LOGGER.warn("Failed to serialize field {}.{}", clazz.getSimpleName(), field.getName(), e);
+            }
+        }
+        if (root && object instanceof IPersistedSerializable s) {
+            Tag additional = s.serializeAdditionalNBT(provider);
+            if (additional != null && additional != EndTag.INSTANCE) {
+                out.put("_additional", additional);
+            }
+            s.afterSerialize();
+        }
+    }
+
+    private static void deserializeObject(boolean root, CompoundTag tag, Map<String, Method> setters,
+                                          Class<?> clazz, Object object, HolderLookup.Provider provider) {
+        if (clazz == null || clazz == Object.class) return;
+        if (root && object instanceof IPersistedSerializable s) s.beforeDeserialize();
+        for (Method m : clazz.getDeclaredMethods()) {
+            if (m.isAnnotationPresent(PersistedSetter.class)) {
+                setters.putIfAbsent(m.getAnnotation(PersistedSetter.class).field(), m);
+            }
+        }
+        deserializeObject(false, tag, setters, clazz.getSuperclass(), object, provider);
+        for (Field field : clazz.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            String key = persistedKey(field);
+            if (key == null) continue;
+            try {
+                field.setAccessible(true);
+                Tag data = tag.get(key);
+                if (isSubPersisted(field)) {
+                    Object value = field.get(object);
+                    if (value != null) {
+                        if (data instanceof CompoundTag subCompound) {
+                            if (value instanceof PhotonValueSerializable vs) fromValueTag(vs, subCompound, provider);
+                            else deserializeObject(true, subCompound, new HashMap<>(), value.getClass(), value, provider);
+                        } else if (isPersistedFlat(field)) {
+                            if (value instanceof PhotonValueSerializable vs) fromValueTag(vs, tag, provider);
+                            else deserializeObject(true, tag, new HashMap<>(), value.getClass(), value, provider);
+                        }
+                    }
+                } else if (data != null) {
+                    Object current = field.get(object);
+                    Object decoded = decodeFieldValue(object, field, current, data, provider);
+                    if (decoded != null && !Modifier.isFinal(field.getModifiers())) {
+                        field.set(object, decoded);
+                    }
+                    Method setter = setters.get(field.getName());
+                    if (setter != null) {
+                        setter.setAccessible(true);
+                        setter.invoke(object, field.get(object));
+                    }
+                }
+            } catch (Exception e) {
+                LDLib2.LOGGER.warn("Failed to deserialize field {}.{}", clazz.getSimpleName(), field.getName(), e);
+            }
+        }
+        if (root && object instanceof IPersistedSerializable s) {
+            Tag additional = tag.get("_additional");
+            if (additional != null) {
+                s.deserializeAdditionalNBT(additional, provider);
+            }
+            s.afterDeserialize();
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static @Nullable Tag encodeValue(Object value, Type genericType, HolderLookup.Provider provider) {
+        if (value == null) return null;
+        Class<?> cls = value.getClass();
+        if (value instanceof Tag t) return t.copy();
+        if (value instanceof Boolean b) return ByteTag.valueOf(b);
+        if (value instanceof Byte b) return ByteTag.valueOf(b);
+        if (value instanceof Short s) return ShortTag.valueOf(s);
+        if (value instanceof Integer i) return IntTag.valueOf(i);
+        if (value instanceof Long l) return LongTag.valueOf(l);
+        if (value instanceof Float f) return FloatTag.valueOf(f);
+        if (value instanceof Double d) return DoubleTag.valueOf(d);
+        if (value instanceof String s) return StringTag.valueOf(s);
+        if (value instanceof Enum<?> e) return StringTag.valueOf(e.name());
+        Codec codec = AccessorRegistries.findCodec(cls);
+        if (codec != null) {
+            return (Tag) codec.encodeStart(NbtOps.INSTANCE, value).result().orElse(null);
+        }
+        if (value instanceof PhotonValueSerializable vs) {
+            return toValueTag(vs, provider);
+        }
+        if (value instanceof Collection<?> col) {
+            ListTag list = new ListTag();
+            Type elemType = genericType instanceof ParameterizedType pt && pt.getActualTypeArguments().length > 0
+                    ? pt.getActualTypeArguments()[0] : Object.class;
+            for (Object elem : col) {
+                Tag t = encodeValue(elem, elemType, provider);
+                if (t != null) list.add(t);
+            }
+            return list;
+        }
+        if (cls.isArray()) {
+            ListTag list = new ListTag();
+            int len = Array.getLength(value);
+            Class<?> comp = cls.getComponentType();
+            for (int i = 0; i < len; i++) {
+                Tag t = encodeValue(Array.get(value, i), comp, provider);
+                if (t != null) list.add(t);
+            }
+            return list;
+        }
+        if (value instanceof Map<?, ?> map) {
+            CompoundTag ct = new CompoundTag();
+            Type valType = genericType instanceof ParameterizedType pt && pt.getActualTypeArguments().length > 1
+                    ? pt.getActualTypeArguments()[1] : Object.class;
+            for (var entry : map.entrySet()) {
+                Tag vt = encodeValue(entry.getValue(), valType, provider);
+                if (vt != null && entry.getKey() != null) ct.put(entry.getKey().toString(), vt);
+            }
+            return ct;
+        }
+        return serializeNBT(value, provider);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static @Nullable Object decodeFieldValue(Object owner, Field field, @Nullable Object current,
+                                                     Tag data, HolderLookup.Provider provider) throws Exception {
+        ReadOnlyManaged rom = field.getAnnotation(ReadOnlyManaged.class);
+        if (rom != null && Collection.class.isAssignableFrom(field.getType())) {
+            Tag listData = data;
+            Tag uidTag = null;
+            if (data instanceof CompoundTag ct) {
+                // Photon exports use payload. Accept the earlier LumenFX reader's d and plain lists too.
+                listData = com.kltyton.lumenfx.host.LumenMcCompat.getListOptional(ct, "payload")
+                    .or(() -> com.kltyton.lumenfx.host.LumenMcCompat.getListOptional(ct, "d")).orElse(null);
+                uidTag = ct.get("uid");
+            }
+            if (listData instanceof ListTag listTag) {
+                Collection col = null;
+                if (uidTag != null || !rom.deserializeMethod().isEmpty()) {
+                    Tag arg = uidTag != null ? uidTag : IntTag.valueOf(listTag.size());
+                    Method m = findMethod(owner.getClass(), rom.deserializeMethod(), arg.getClass());
+                    if (m != null) {
+                        m.setAccessible(true);
+                        col = (Collection) m.invoke(owner, arg);
+                    }
+                }
+                if (col == null) {
+                    col = current instanceof Collection existing ? existing : new ArrayList();
+                    col.clear();
+                }
+                Type elemType = field.getGenericType() instanceof ParameterizedType pt && pt.getActualTypeArguments().length > 0
+                        ? pt.getActualTypeArguments()[0] : Object.class;
+                if (col instanceof List list && list.size() == listTag.size()) {
+                    for (int i = 0; i < listTag.size(); i++) {
+                        Object existing = list.get(i);
+                        Object decoded = decodeValue(existing, elemType, listTag.get(i), provider);
+                        if (decoded != null) list.set(i, decoded);
+                    }
+                } else {
+                    col.clear();
+                    for (int i = 0; i < listTag.size(); i++) {
+                        Object decoded = decodeValue(null, elemType, listTag.get(i), provider);
+                        if (decoded != null) col.add(decoded);
+                    }
+                }
+                return col;
+            }
+        }
+        return decodeValue(current, field.getGenericType(), data, provider);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static @Nullable Object decodeValue(@Nullable Object current, Type targetType, Tag data,
+                                                HolderLookup.Provider provider) {
+        if (data == null) return current;
+        Class<?> raw = rawClass(targetType);
+        if (raw == boolean.class || raw == Boolean.class) return data instanceof NumericTag nt && com.kltyton.lumenfx.host.LumenMcCompat.numericByteValue(nt) != 0;
+        if (raw == byte.class || raw == Byte.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericByteValue(nt) : (byte) 0;
+        if (raw == short.class || raw == Short.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericShortValue(nt) : (short) 0;
+        if (raw == int.class || raw == Integer.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericIntValue(nt) : 0;
+        if (raw == long.class || raw == Long.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericLongValue(nt) : 0L;
+        if (raw == float.class || raw == Float.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericFloatValue(nt) : 0f;
+        if (raw == double.class || raw == Double.class) return data instanceof NumericTag nt ? com.kltyton.lumenfx.host.LumenMcCompat.numericDoubleValue(nt) : 0d;
+        if (raw == String.class) return data instanceof StringTag st ? com.kltyton.lumenfx.host.LumenMcCompat.stringValue(st) : data.toString();
+        if (Tag.class.isAssignableFrom(raw)) return data.copy();
+        if (raw.isEnum()) {
+            Object[] constants = raw.getEnumConstants();
+            if (data instanceof StringTag st) {
+                for (Object c : constants) if (((Enum<?>) c).name().equalsIgnoreCase(com.kltyton.lumenfx.host.LumenMcCompat.stringValue(st))) return c;
+            } else if (data instanceof NumericTag nt) {
+                int ord = com.kltyton.lumenfx.host.LumenMcCompat.numericIntValue(nt);
+                if (ord >= 0 && ord < constants.length) return constants[ord];
+            }
+            return current;
+        }
+        Codec<Object> codec = AccessorRegistries.findCodec(raw);
+        if (codec != null) {
+            return codec.parse(NbtOps.INSTANCE, data).result().orElse(current);
+        }
+        if (PhotonValueSerializable.class.isAssignableFrom(raw) && data instanceof CompoundTag ct) {
+            Object target = current != null ? current : tryInstantiate(raw);
+            if (target instanceof PhotonValueSerializable vs) {
+                fromValueTag(vs, ct, provider);
+                return target;
+            }
+        }
+        if (Collection.class.isAssignableFrom(raw) && data instanceof ListTag listTag) {
+            Collection col = current instanceof Collection c ? c : (Set.class.isAssignableFrom(raw) ? new LinkedHashSet() : new ArrayList());
+            col.clear();
+            Type elemType = targetType instanceof ParameterizedType pt && pt.getActualTypeArguments().length > 0
+                    ? pt.getActualTypeArguments()[0] : Object.class;
+            for (int i = 0; i < listTag.size(); i++) {
+                Object elem = decodeValue(null, elemType, listTag.get(i), provider);
+                if (elem != null) col.add(elem);
+            }
+            return col;
+        }
+        if (raw.isArray() && data instanceof ListTag listTag) {
+            Class<?> comp = raw.getComponentType();
+            Object arr = Array.newInstance(comp, listTag.size());
+            for (int i = 0; i < listTag.size(); i++) {
+                Object elem = decodeValue(null, comp, listTag.get(i), provider);
+                if (elem != null) Array.set(arr, i, elem);
+            }
+            return arr;
+        }
+        if (Map.class.isAssignableFrom(raw) && data instanceof CompoundTag ct) {
+            Map map = current instanceof Map m ? m : new LinkedHashMap();
+            map.clear();
+            Type valType = targetType instanceof ParameterizedType pt && pt.getActualTypeArguments().length > 1
+                    ? pt.getActualTypeArguments()[1] : Object.class;
+            for (String k : com.kltyton.lumenfx.host.LumenMcCompat.keySet(ct)) {
+                Object v = decodeValue(null, valType, ct.get(k), provider);
+                if (v != null) map.put(k, v);
+            }
+            return map;
+        }
+        if (data instanceof CompoundTag ct) {
+            Object target = current != null ? current : tryInstantiate(raw);
+            if (target != null) {
+                deserializeObject(true, ct, new HashMap<>(), target.getClass(), target, provider);
+                return target;
+            }
+        }
+        return current;
+    }
+
+    private static Class<?> rawClass(Type type) {
+        if (type instanceof Class<?> c) return c;
+        if (type instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> c) return c;
+        return Object.class;
+    }
+
+    private static @Nullable Object tryInstantiate(Class<?> raw) {
+        if (raw.isInterface() || Modifier.isAbstract(raw.getModifiers())) return null;
+        try {
+            var ctor = raw.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            return ctor.newInstance();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable Method findMethod(Class<?> clazz, String name, Class<?> paramType) {
+        for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (m.getName().equals(name) && m.getParameterCount() == 1
+                        && m.getParameterTypes()[0].isAssignableFrom(paramType)) {
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static CompoundTag toValueTag(PhotonValueSerializable vs, HolderLookup.Provider provider) {
+        var out = LumenValueOutput.create();
+        vs.serialize(out);
+        return out.buildResult();
+    }
+
+    private static void fromValueTag(PhotonValueSerializable vs, CompoundTag tag, HolderLookup.Provider provider) {
+        vs.deserialize(LumenValueInput.of(tag));
+    }
+}

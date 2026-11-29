@@ -5,15 +5,14 @@ import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackMaterialSurfaces;
 import com.kltyton.lumenfx.client.render.decal.DecalBuffers;
 import com.kltyton.lumenfx.client.render.hdr.external.GlSceneTransfer;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
+import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenColorTargetState;
+import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
+import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.opengl.GlTexture;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import java.util.Optional;
 import java.util.Set;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
@@ -29,15 +28,15 @@ import static com.kltyton.lumenfx.effect.render.decal.DecalMaterialSettings.NORM
 
 /** Resolves decal attributes into the active Complementary deferred terrain inputs before Iris uses them. */
 public final class IrisDecalReceiverTargets implements AutoCloseable {
-    private static final BindGroupLayout BINDINGS = BindGroupLayout.builder()
+    private static final LumenBindGroupLayout BINDINGS = LumenBindGroupLayout.builder()
             .withSampler("LfxOriginal").withSampler("LfxDecal").withSampler("LfxCapturedDepth")
             .withSampler("LfxCurrentDepth").withSampler("LfxReceiverKind").build();
     private final GlSceneTransfer rgbTransfer = new GlSceneTransfer();
-    private final TargetPair material = new TargetPair(GpuFormat.RGBA8_UNORM, false);
-    private final TargetPair normal = new TargetPair(GpuFormat.RGBA8_SNORM, true);
+    private final TargetPair material = new TargetPair(LumenGpuFormat.RGBA8_UNORM, false);
+    private final TargetPair normal = new TargetPair(LumenGpuFormat.RGBA8_SNORM, true);
 
     public void resolve(RenderTargets targets, Set<Integer> flipped, ShaderpackMaterialSurfaces surfaces,
-                        GpuTextureView depth, DecalBuffers.Frame decals) {
+                        LumenGpuTextureView depth, DecalBuffers.Frame decals) {
         var receiver = surfaces.diffuseResponse();
         if (receiver == null) return;
         var materialTarget = (decals.outputs() & MATERIAL) == 0 ? null : targets.get(6);
@@ -56,12 +55,12 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
                 && target.getWidth() == decals.width() && target.getHeight() == decals.height();
     }
 
-    private static RenderPipeline pipeline(GpuFormat format, boolean normal) {
+    private static LumenRenderPipeline pipeline(LumenGpuFormat format, boolean normal) {
         return PhotonFullscreenPass.builder(LumenFx.id("post/iris_projected_material"))
                 .withLocation(LumenFx.id(normal ? "pipeline/iris_projected_normal" : "pipeline/iris_projected_roughness"))
                 .withShaderDefine("LFX_PROJECT_NORMAL", normal ? 1 : 0)
                 .withBindGroupLayout(BINDINGS)
-                .withColorTargetState(new ColorTargetState(Optional.empty(), format, 15))
+                .withColorTargetState(new LumenColorTargetState(Optional.empty(), format, 15))
                 .build();
     }
 
@@ -72,18 +71,18 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
     }
 
     private static final class TargetPair implements AutoCloseable {
-        private final GpuFormat format;
+        private final LumenGpuFormat format;
         private final boolean normal;
         private @Nullable OwnedColorTarget source, resolved;
-        private @Nullable RenderPipeline pipeline;
+        private @Nullable LumenRenderPipeline pipeline;
 
-        private TargetPair(GpuFormat format, boolean normal) {
+        private TargetPair(LumenGpuFormat format, boolean normal) {
             this.format = format;
             this.normal = normal;
         }
 
-        private void resolve(RenderTarget target, boolean alt, GpuTextureView capturedDepth,
-                             GpuTextureView currentDepth, GpuTextureView receiver, GpuTextureView decal,
+        private void resolve(RenderTarget target, boolean alt, LumenGpuTextureView capturedDepth,
+                             LumenGpuTextureView currentDepth, LumenGpuTextureView receiver, LumenGpuTextureView decal,
                              @Nullable GlSceneTransfer transfer) {
             int width = target.getWidth(), height = target.getHeight();
             ensureTargets(width, height);
@@ -93,10 +92,10 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
                 // Blaze3D doesn't allocate RGB8. Its RGBA8 attachment preserves the same three unorm channels.
                 transfer.importColor(texture, width, height, source.getColorTexture());
             } else {
-                copy(texture, ((GlTexture) source.getColorTexture()).glId(), width, height);
-                copy(texture, ((GlTexture) resolved.getColorTexture()).glId(), width, height);
+                copy(texture, source.getColorTexture().glHandle(), width, height);
+                copy(texture, resolved.getColorTexture().glHandle(), width, height);
             }
-            var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
             boolean previousBypass = ImmediateState.bypass;
             ImmediateState.bypass = true;
             try {
@@ -111,7 +110,7 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
                 ImmediateState.bypass = previousBypass;
             }
             if (transfer != null) transfer.exportColor(resolved.getColorTexture(), texture, width, height);
-            else copy(((GlTexture) resolved.getColorTexture()).glId(), texture, width, height);
+            else copy(resolved.getColorTexture().glHandle(), texture, width, height);
         }
 
         private void ensureTargets(int width, int height) {

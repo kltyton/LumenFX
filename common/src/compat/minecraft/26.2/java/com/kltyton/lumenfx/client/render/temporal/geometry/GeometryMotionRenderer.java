@@ -12,6 +12,15 @@ import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderAdapter;
 import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderContractException;
 import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderLayout;
 import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderSet;
+import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
+import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.LumenRenderPass;
+import com.kltyton.lumenfx.gpu.LumenScissorState;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
+import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
@@ -54,7 +63,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     private static final BindGroupLayout COVERAGE_BINDINGS = BindGroupLayout.builder()
             .withUniform(MotionShaderLayout.ATLAS_BLOCK, UniformType.UNIFORM_BUFFER)
             .withUniform(MotionShaderLayout.VERTEX_MAP, UniformType.TEXEL_BUFFER,
-                    MotionShaderLayout.VERTEX_MAP_FORMAT)
+                    Blaze3dConversions.toNative(MotionShaderLayout.VERTEX_MAP_FORMAT))
             .withSampler(MotionShaderLayout.PREVIOUS_CLIP_ATLAS)
             .build();
     private static final int MAP_SLOTS = 3;
@@ -75,9 +84,9 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     private @Nullable TextureTarget coverageDepthTarget;
     private @Nullable TextureTarget motionOffsetTarget;
     private @Nullable TextureTarget emptyClipTarget;
-    private @Nullable GpuTextureView framePreviousNdc;
-    private @Nullable GpuTextureView frameCoverageDepth;
-    private @Nullable GpuTextureView frameMotionOffset;
+    private @Nullable LumenGpuTextureView framePreviousNdc;
+    private @Nullable LumenGpuTextureView frameCoverageDepth;
+    private @Nullable LumenGpuTextureView frameMotionOffset;
     private @Nullable GpuTextureView atlasCurrent;
     private @Nullable GpuTextureView atlasPrevious;
     private VertexClipAtlas.@Nullable Layout atlasCurrentLayout;
@@ -117,12 +126,12 @@ public final class GeometryMotionRenderer implements AutoCloseable {
 
     public void prepare(
             List<DrawMotion> draws,
-            RenderTarget scene,
+            LumenRenderTarget scene,
             Object world,
             Object cameraOwner,
             long cutVersion) {
         Objects.requireNonNull(scene, "scene");
-        GpuTextureView depth = scene.getDepthTextureView();
+        LumenGpuTextureView depth = scene.getDepthTextureView();
         if (depth == null) {
             throw new IllegalArgumentException("Geometry motion coverage requires the real scene depth texture");
         }
@@ -131,7 +140,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
 
     public void prepare(
             List<DrawMotion> draws,
-            GpuTextureView depth,
+            LumenGpuTextureView depth,
             int width,
             int height,
             Object world,
@@ -187,12 +196,12 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         this.plans.clear();
         this.plans.putAll(byDraw);
         this.ensureTargets(width, height);
-        this.sceneDepth = depth;
+        this.sceneDepth = Blaze3dConversions.toNative(depth);
         this.sceneWidth = width;
         this.sceneHeight = height;
-        this.framePreviousNdc = this.requireColorView(this.previousNdcTarget);
-        this.frameCoverageDepth = this.requireColorView(this.coverageDepthTarget);
-        this.frameMotionOffset = this.requireColorView(this.motionOffsetTarget);
+        this.framePreviousNdc = new Blaze3dGpuTextureView(this.requireColorView(this.previousNdcTarget));
+        this.frameCoverageDepth = new Blaze3dGpuTextureView(this.requireColorView(this.coverageDepthTarget));
+        this.frameMotionOffset = new Blaze3dGpuTextureView(this.requireColorView(this.motionOffsetTarget));
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.clearColorTexture(this.requireColorTexture(this.previousNdcTarget), CLEAR);
@@ -206,8 +215,8 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         this.frameOpen = true;
         this.particleHistoryValid = false;
         this.particleDepth.beginFrame();
-        this.atlasCurrent = frame.current();
-        this.atlasPrevious = frame.previous();
+        this.atlasCurrent = frame.current() == null ? null : Blaze3dConversions.toNative(frame.current());
+        this.atlasPrevious = frame.previous() == null ? null : Blaze3dConversions.toNative(frame.previous());
         this.atlasCurrentLayout = frame.currentLayout();
         this.atlasPreviousLayout = frame.previousLayout();
         this.historyValid = frame.historyValid() && frame.previousLayout().vertexCount() > 0;
@@ -221,11 +230,11 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         }
     }
 
-    public void updateSceneDepth(GpuTextureView depth) {
+    public void updateSceneDepth(LumenGpuTextureView depth) {
         RenderSystem.assertOnRenderThread();
         if (!this.frameOpen || depth == null) return;
         if (depth.getWidth(0) == this.sceneWidth && depth.getHeight(0) == this.sceneHeight) {
-            this.sceneDepth = depth;
+            this.sceneDepth = Blaze3dConversions.toNative(depth);
         }
     }
 
@@ -361,15 +370,15 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         }
     }
 
-    public @Nullable GpuTextureView previousNdc() {
+    public @Nullable LumenGpuTextureView previousNdc() {
         return this.framePreviousNdc;
     }
 
-    public @Nullable GpuTextureView coverageDepth() {
+    public @Nullable LumenGpuTextureView coverageDepth() {
         return this.frameCoverageDepth;
     }
 
-    public @Nullable GpuTextureView motionOffset() {
+    public @Nullable LumenGpuTextureView motionOffset() {
         return this.frameMotionOffset;
     }
 
@@ -382,49 +391,49 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         particleHistoryValid |= valid;
     }
 
-    public record CoverageTargets(GpuTextureView previousNdc, GpuTextureView depthCoverage,
-                                  @Nullable GpuTextureView motionOffset, int width, int height) {
-        public CoverageTargets(GpuTextureView previousNdc, GpuTextureView depthCoverage, int width, int height) {
+    public record CoverageTargets(LumenGpuTextureView previousNdc, LumenGpuTextureView depthCoverage,
+                                  @Nullable LumenGpuTextureView motionOffset, int width, int height) {
+        public CoverageTargets(LumenGpuTextureView previousNdc, LumenGpuTextureView depthCoverage, int width, int height) {
             this(previousNdc, depthCoverage, null, width, height);
         }
     }
-    public GpuTextureView particleDepth(CommandEncoder encoder, RenderTarget scene) {
+    public LumenGpuTextureView particleDepth(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         return particleDepth.attachment(encoder, scene);
     }
     public boolean hasParticleDepth() { return frameOpen && particleDepth.isActive(); }
-    public void snapshotTranslucentPreColorDepth(CommandEncoder encoder, RenderTarget scene) {
+    public void snapshotTranslucentPreColorDepth(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (frameOpen && particleDepth.isActive()) particleDepth.snapshotPreColorDepth(encoder, scene);
     }
-    public @Nullable GpuTextureView translucentPreColorDepth() {
+    public @Nullable LumenGpuTextureView translucentPreColorDepth() {
         return frameOpen && particleDepth.isActive() ? particleDepth.preColorView() : null;
     }
     public void clearTranslucentPreColorDepth() { particleDepth.clearPreColorCapture(); }
     public boolean executeTranslucentMotionLog(
-            CommandEncoder encoder, RenderTarget scene, CoverageTargets targets,
-            com.mojang.blaze3d.systems.@Nullable ScissorState scissor,
+            LumenCommandEncoder encoder, LumenRenderTarget scene, CoverageTargets targets,
+            @Nullable LumenScissorState scissor,
             List<TranslucentMotionReplayLog.DrawSpec> draws, long maxPrimitives,
-            java.util.function.BiConsumer<RenderPass, TranslucentMotionReplayLog.DrawCursor> captureDrawer,
-            java.util.function.Consumer<com.mojang.blaze3d.systems.ScissorState> singlePixelOverflowFallback) {
+            java.util.function.BiConsumer<LumenRenderPass, TranslucentMotionReplayLog.DrawCursor> captureDrawer,
+            java.util.function.Consumer<LumenScissorState> singlePixelOverflowFallback) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         return particleDepth.executeTranslucentMotionLog(encoder, scene, targets, scissor, draws,
                 maxPrimitives, captureDrawer, singlePixelOverflowFallback);
     }
-    public void beginTranslucentStepReplay(CommandEncoder encoder, RenderTarget scene) {
+    public void beginTranslucentStepReplay(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         particleDepth.beginTranslucentStepReplay(encoder, scene);
     }
     public void runTranslucentStepPrimitive(
-            CommandEncoder encoder, RenderTarget scene, CoverageTargets targets,
+            LumenCommandEncoder encoder, LumenRenderTarget scene, CoverageTargets targets,
             com.kltyton.lumenfx.effect.render.MaterialDepth.Compare compare, boolean writesColorDepth,
             int instanceBase, int indirectOffsetUints, boolean indirectGuard,
-            com.mojang.blaze3d.systems.@Nullable ScissorState scissor,
-            java.util.function.BiConsumer<RenderPass, GpuBufferSlice> drawPrimitive) {
+            @Nullable LumenScissorState scissor,
+            java.util.function.BiConsumer<LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         particleDepth.runTranslucentStepPrimitive(encoder, scene, targets, compare, writesColorDepth,
                 instanceBase, indirectOffsetUints, indirectGuard, scissor, drawPrimitive);
     }
-    public GpuTextureView velocityDepth(GpuTextureView opaqueDepth) { return particleDepth.resolveDepth(opaqueDepth); }
+    public LumenGpuTextureView velocityDepth(LumenGpuTextureView opaqueDepth) { return particleDepth.resolveDepth(opaqueDepth); }
     public @Nullable CoverageTargets coverageTargets() {
         return framePreviousNdc == null || frameCoverageDepth == null ? null
                 : new CoverageTargets(framePreviousNdc, frameCoverageDepth, frameMotionOffset, sceneWidth, sceneHeight);
@@ -446,19 +455,19 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     private void ensureTargets(int width, int height) {
         if (this.previousNdcTarget == null) {
             this.previousNdcTarget = new TextureTarget(
-                    "LumenFX motion previous NDC", width, height, false, MotionShaderLayout.MOTION_CLIP_FORMAT);
+                    "LumenFX motion previous NDC", width, height, false, Blaze3dConversions.toNative(MotionShaderLayout.MOTION_CLIP_FORMAT));
         } else if (this.previousNdcTarget.width != width || this.previousNdcTarget.height != height) {
             this.previousNdcTarget.resize(width, height);
         }
         if (this.coverageDepthTarget == null) {
             this.coverageDepthTarget = new TextureTarget(
-                    "LumenFX motion coverage depth", width, height, false, MotionShaderLayout.MOTION_DEPTH_FORMAT);
+                    "LumenFX motion coverage depth", width, height, false, Blaze3dConversions.toNative(MotionShaderLayout.MOTION_DEPTH_FORMAT));
         } else if (this.coverageDepthTarget.width != width || this.coverageDepthTarget.height != height) {
             this.coverageDepthTarget.resize(width, height);
         }
         if (this.motionOffsetTarget == null) {
             this.motionOffsetTarget = new TextureTarget(
-                    "LumenFX motion vector world offset", width, height, false, MotionShaderLayout.MOTION_OFFSET_FORMAT);
+                    "LumenFX motion vector world offset", width, height, false, Blaze3dConversions.toNative(MotionShaderLayout.MOTION_OFFSET_FORMAT));
         } else if (this.motionOffsetTarget.width != width || this.motionOffsetTarget.height != height) {
             this.motionOffsetTarget.resize(width, height);
         }
@@ -509,13 +518,16 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         Variant cached = this.variants.get(host);
         if (cached == null) {
             MotionShaderAdapter adapter = this.adapter();
-            MotionShaderSet pointSet = adapter.pointCapture(host);
+            var defines = Blaze3dConversions.fromNative(host.getShaderDefines());
+            MotionShaderSet pointSet = adapter.pointCapture(
+                    host.getVertexShader(), host.getFragmentShader(), host.getLocation(), defines);
             RenderPipeline point = this.buildPointPipeline(host, pointSet);
             MotionShaderSet coverageSet = null;
             RenderPipeline coverage = null;
             DepthStencilState depth = host.getDepthStencilState();
             if (depth != null && depth.writeDepth()) {
-                coverageSet = adapter.motionCoverage(host);
+                coverageSet = adapter.motionCoverage(
+                        host.getVertexShader(), host.getFragmentShader(), host.getLocation(), defines);
                 coverage = this.buildCoveragePipeline(host, coverageSet);
             }
             cached = new Variant(point, coverage, pointSet, coverageSet);
@@ -528,20 +540,19 @@ public final class GeometryMotionRenderer implements AutoCloseable {
 
     private MotionShaderAdapter adapter() {
         if (this.shaderAdapter == null) {
-            this.shaderAdapter = new MotionShaderAdapter(
-                    (id, type) -> Minecraft.getInstance().getShaderManager().getShader(id, type));
+            this.shaderAdapter = new MotionShaderAdapter(LumenGpu.defaultShaderSource());
         }
         return this.shaderAdapter;
     }
 
     private static void ensureCompiled(Variant variant) {
         GpuDevice device = RenderSystem.getDevice();
-        if (!device.precompilePipeline(variant.point(), variant.pointSet().source()).isValid()) {
+        if (!device.precompilePipeline(variant.point(), Blaze3dConversions.toNative(variant.pointSet().source())).isValid()) {
             throw new MotionShaderContractException(
                     "Point capture pipeline failed to compile: " + variant.point().getLocation());
         }
         if (variant.coverage() != null && variant.coverageSet() != null
-                && !device.precompilePipeline(variant.coverage(), variant.coverageSet().source()).isValid()) {
+                && !device.precompilePipeline(variant.coverage(), Blaze3dConversions.toNative(variant.coverageSet().source())).isValid()) {
             throw new MotionShaderContractException(
                     "Coverage pipeline failed to compile: " + variant.coverage().getLocation());
         }
@@ -556,7 +567,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
                 .withCull(host.isCull())
                 .withPolygonMode(host.getPolygonMode())
                 .withColorTargetState(new ColorTargetState(
-                        Optional.empty(), MotionShaderLayout.POINT_CLIP_FORMAT, ColorTargetState.WRITE_ALL))
+                        Optional.empty(), Blaze3dConversions.toNative(MotionShaderLayout.POINT_CLIP_FORMAT), ColorTargetState.WRITE_ALL))
                 .withDepthStencilState(Optional.empty());
         copyBindings(builder, host, POINT_BINDINGS);
         copyVertexFormats(builder, host);
@@ -564,8 +575,22 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     }
 
     private RenderPipeline buildCoveragePipeline(RenderPipeline host, MotionShaderSet set) {
-        return com.kltyton.lumenfx.client.render.motion.shader.MotionPipelineFactory.coverage(host, set,
-                LumenFx.id("pipeline/motion/coverage/" + pipelineSequence++), COVERAGE_BINDINGS, false);
+        RenderPipeline.Builder builder = builderWithDefines(host.getShaderDefines());
+        builder.withLocation(LumenFx.id("pipeline/motion/coverage/" + pipelineSequence++))
+                .withVertexShader(set.vertexShader())
+                .withFragmentShader(set.fragmentShader())
+                .withPrimitiveTopology(host.getPrimitiveTopology())
+                .withCull(host.isCull())
+                .withPolygonMode(host.getPolygonMode())
+                .withColorTargetState(0, new ColorTargetState(
+                        Optional.empty(), Blaze3dConversions.toNative(MotionShaderLayout.MOTION_CLIP_FORMAT), ColorTargetState.WRITE_ALL))
+                .withColorTargetState(1, new ColorTargetState(
+                        Optional.empty(), Blaze3dConversions.toNative(MotionShaderLayout.MOTION_DEPTH_FORMAT),
+                        ColorTargetState.WRITE_RED | ColorTargetState.WRITE_GREEN))
+                .withDepthStencilState(new DepthStencilState(CompareOp.EQUAL, false));
+        copyBindings(builder, host, COVERAGE_BINDINGS);
+        copyVertexFormats(builder, host);
+        return builder.build();
     }
 
     private static RenderPipeline.Builder builderWithDefines(ShaderDefines defines) {
@@ -641,8 +666,8 @@ public final class GeometryMotionRenderer implements AutoCloseable {
             CapturePlan plan,
             Variant variant) {
         GpuTextureView depth = Objects.requireNonNull(this.sceneDepth, "scene depth texture");
-        GpuTextureView previousNdc = Objects.requireNonNull(this.framePreviousNdc, "previous NDC target");
-        GpuTextureView coverage = Objects.requireNonNull(this.frameCoverageDepth, "coverage depth target");
+        GpuTextureView previousNdc = Blaze3dConversions.toNative(Objects.requireNonNull(this.framePreviousNdc, "previous NDC target"));
+        GpuTextureView coverage = Blaze3dConversions.toNative(Objects.requireNonNull(this.frameCoverageDepth, "coverage depth target"));
         if (depth.getWidth(0) != this.sceneWidth || depth.getHeight(0) != this.sceneHeight) {
             throw new IllegalStateException("Scene depth changed after geometry motion prepare");
         }
@@ -706,7 +731,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     private GpuTextureView emptyClip() {
         if (this.emptyClipTarget == null) {
             this.emptyClipTarget = new TextureTarget(
-                    "LumenFX empty previous clip", 1, 1, false, MotionShaderLayout.PREVIOUS_CLIP_ATLAS_FORMAT);
+                    "LumenFX empty previous clip", 1, 1, false, Blaze3dConversions.toNative(MotionShaderLayout.PREVIOUS_CLIP_ATLAS_FORMAT));
             RenderSystem.getDevice().createCommandEncoder()
                     .clearColorTexture(this.requireColorTexture(this.emptyClipTarget), CLEAR);
         }

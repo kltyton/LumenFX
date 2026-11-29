@@ -1,7 +1,13 @@
 package com.kltyton.lumenfx.client.render.compute;
 
 import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -30,7 +36,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkImageViewUsageCreateInfo;
 
 /** Vulkan compute runtime. Uses the host device, host command encoder and push descriptors. */
-final class VulkanComputeRuntime extends ComputeRuntime {
+public final class VulkanComputeRuntime extends ComputeRuntime {
     private final GpuDevice device;
     private final VulkanDevice vk;
     private final int maxTexture2D;
@@ -39,9 +45,9 @@ final class VulkanComputeRuntime extends ComputeRuntime {
     private final long maxTexelBufferElements;
     private final long storageBufferAlignment;
     private final int[] maxWorkGroups = new int[3];
-    private final java.util.Map<GpuFormat, Boolean> colorImageStores = new java.util.EnumMap<>(GpuFormat.class);
+    private final java.util.Map<LumenGpuFormat, Boolean> colorImageStores = new java.util.EnumMap<>(LumenGpuFormat.class);
 
-    VulkanComputeRuntime(final GpuDevice device, final VulkanDevice vk) {
+    public VulkanComputeRuntime(final GpuDevice device, final VulkanDevice vk) {
         this.device = device;
         this.vk = vk;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -64,19 +70,19 @@ final class VulkanComputeRuntime extends ComputeRuntime {
     @Override public long storageBufferAlignment() { return storageBufferAlignment; }
     @Override public int maxWorkGroups(int axis) { return maxWorkGroups[java.util.Objects.checkIndex(axis, 3)]; }
 
-    @Override public boolean supportsColorImageStores(GpuFormat format) {
+    @Override public boolean supportsColorImageStores(LumenGpuFormat format) {
         RenderSystem.assertOnRenderThread();
         if (!com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(format)) return false;
         return colorImageStores.computeIfAbsent(format, value -> {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 var properties = VkFormatProperties.calloc(stack);
-                VK12.vkGetPhysicalDeviceFormatProperties(vk.vkDevice().getPhysicalDevice(), VulkanConst.toVk(value), properties);
+                VK12.vkGetPhysicalDeviceFormatProperties(vk.vkDevice().getPhysicalDevice(), VulkanConst.toVk(Blaze3dConversions.toNative(value)), properties);
                 return (properties.optimalTilingFeatures() & VK10.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
             }
         });
     }
 
-    @Override public boolean supportsGridArrayFormat(GpuFormat format) {
+    @Override public boolean supportsGridArrayFormat(LumenGpuFormat format) {
         RenderSystem.assertOnRenderThread();
         return VulkanComputeVolume.supportsGridFormat(vk, TextureStorageFormat.forRenderTarget(format));
     }
@@ -100,7 +106,7 @@ final class VulkanComputeRuntime extends ComputeRuntime {
             var color = VkClearColorValue.calloc(stack).int32(0, value);
             var range = VkImageSubresourceRange.calloc(stack).aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT)
                     .baseMipLevel(0).levelCount(1).baseArrayLayer(0).layerCount(1);
-            VK12.vkCmdClearColorImage(command, ((VulkanGpuTexture)texture.texture()).vkImage(),
+            VK12.vkCmdClearColorImage(command, ((VulkanGpuTexture)texture.texture().nativeHandle()).vkImage(),
                     VK10.VK_IMAGE_LAYOUT_GENERAL, color, range);
             VulkanCommandEncoder.memoryBarrier(command, stack);
         }
@@ -118,17 +124,17 @@ final class VulkanComputeRuntime extends ComputeRuntime {
             for (int channel = 0; channel < 4; channel++) color.float32(channel, values[channel]);
             var range = VkImageSubresourceRange.calloc(stack).aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT)
                     .baseMipLevel(0).levelCount(texture.mips()).baseArrayLayer(0).layerCount(layers);
-            VK12.vkCmdClearColorImage(command, ((VulkanGpuTexture)texture.texture()).vkImage(),
+            VK12.vkCmdClearColorImage(command, ((VulkanGpuTexture)texture.texture().nativeHandle()).vkImage(),
                     VK10.VK_IMAGE_LAYOUT_GENERAL, color, range);
             VulkanCommandEncoder.memoryBarrier(command, stack);
         }
     }
 
-    @Override protected void clearBufferInternal(GpuBufferSlice slice, int value) {
+    @Override protected void clearBufferInternal(LumenGpuBufferSlice slice, int value) {
         VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
-            VK12.vkCmdFillBuffer(command, ((VulkanGpuBuffer)slice.buffer()).vkBuffer(),
+            VK12.vkCmdFillBuffer(command, ((VulkanGpuBuffer)slice.buffer().nativeHandle()).vkBuffer(),
                     slice.offset(), slice.length(), value);
             VulkanCommandEncoder.memoryBarrier(command, stack);
         }
@@ -137,7 +143,7 @@ final class VulkanComputeRuntime extends ComputeRuntime {
     @Override
     protected ComputeTexture createTextureInternal(
             final String label,
-            final GpuFormat format,
+            final LumenGpuFormat halFormat,
             final int width,
             final int height,
             final boolean array,
@@ -146,7 +152,8 @@ final class VulkanComputeRuntime extends ComputeRuntime {
             final boolean renderAttachment,
             final boolean storageWritable
     ) {
-        verifyTextureArgs(label, format, width, height, array, layers, mips);
+        verifyTextureArgs(label, halFormat, width, height, array, layers, mips);
+        final GpuFormat format = Blaze3dConversions.toNative(halFormat);
         if (storageWritable) verifyStorageFormat(this.vk, format);
         verifyExtents(width, height, layers);
 
@@ -172,17 +179,18 @@ final class VulkanComputeRuntime extends ComputeRuntime {
                     mips
             );
             try {
+                final Blaze3dGpuTexture wrappedTex = new Blaze3dGpuTexture(texture);
                 final GpuTextureView view = this.device.createTextureView(texture);
                 final long imageView = ((VulkanGpuTextureView) view).vkImageView();
-                final GpuTextureView sampled;
+                final LumenGpuTextureView wrappedView = new Blaze3dGpuTextureView(view);
+                final LumenGpuTextureView sampled;
                 try {
-                    sampled = srgb ? com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.vulkanView(
-                            this.vk, (VulkanGpuTexture)texture, mips) : view;
+                    sampled = srgb ? LumenGpu.getDevice().createSrgbTextureView(wrappedTex, 0, mips, false) : wrappedView;
                 } catch (RuntimeException | Error error) { view.close(); throw error; }
                 return new ComputeTexture(
-                        texture,
+                        wrappedTex,
                         sampled,
-                        format,
+                        halFormat,
                         width,
                         height,
                         false,
@@ -215,7 +223,7 @@ final class VulkanComputeRuntime extends ComputeRuntime {
                         viewDestroyer,
                         null,
                         () -> {
-                            if (sampled != view) sampled.close();
+                            if (sampled != wrappedView) sampled.close();
                             view.close();
                             texture.close();
                         }
@@ -236,9 +244,9 @@ final class VulkanComputeRuntime extends ComputeRuntime {
             throw error;
         }
         return new ComputeTexture(
-                texture,
+                new Blaze3dGpuTexture(texture),
                 null,
-                format,
+                halFormat,
                 width,
                 height,
                 true,
@@ -280,7 +288,7 @@ final class VulkanComputeRuntime extends ComputeRuntime {
     @Override
     protected ComputeTexture createZeroTextureInternal(
             final String label,
-            final GpuFormat format,
+            final LumenGpuFormat format,
             final boolean array
     ) {
         final ComputeTexture texture = createTextureInternal(label, format, 1, 1, array, 1, 1, false);
@@ -300,7 +308,7 @@ final class VulkanComputeRuntime extends ComputeRuntime {
                 range.layerCount(1);
                 VK12.vkCmdClearColorImage(
                         commandBuffer,
-                        ((VulkanGpuTexture) texture.texture()).vkImage(),
+                        ((VulkanGpuTexture) texture.texture().nativeHandle()).vkImage(),
                         VK10.VK_IMAGE_LAYOUT_GENERAL,
                         clearColor,
                         range
@@ -349,9 +357,9 @@ final class VulkanComputeRuntime extends ComputeRuntime {
 
             VK12.vkCmdCopyImage(
                     commandBuffer,
-                    ((VulkanGpuTexture) source.texture()).vkImage(),
+                    ((VulkanGpuTexture) source.texture().nativeHandle()).vkImage(),
                     VK10.VK_IMAGE_LAYOUT_GENERAL,
-                    ((VulkanGpuTexture) destination.texture()).vkImage(),
+                    ((VulkanGpuTexture) destination.texture().nativeHandle()).vkImage(),
                     VK10.VK_IMAGE_LAYOUT_GENERAL,
                     region
             );

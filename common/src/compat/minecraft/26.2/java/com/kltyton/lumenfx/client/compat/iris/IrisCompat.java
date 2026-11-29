@@ -72,12 +72,14 @@ public final class IrisCompat {
         return IrisApi.getInstance().isShaderPackInUse();
     }
 
-    public static com.mojang.blaze3d.textures.GpuTexture activeSceneDepth() {
+    public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
         if (!active) return null;
         final WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();
         if (!(pipeline instanceof IrisRenderingPipeline irisPipeline)) return null;
         final RenderTargets targets = ((IrisRenderingPipelineAccessor) (Object) irisPipeline).lumenfx$renderTargets();
-        return targets == null ? null : targets.getDepthTexture();
+        if (targets == null) return null;
+        var depth = targets.getDepthTexture();
+        return depth == null ? null : new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(depth);
     }
 
     public static String inactiveReason() {
@@ -244,8 +246,8 @@ public final class IrisCompat {
                     ? pipeline.getFlippedAfterPrepare().contains(0)
                     : (pipeline.getFlippedAfterTranslucent().contains(0) ^ compositePreFlip);
             final int colorTexture = altSide ? color.getAltTexture() : color.getMainTexture();
-            final GpuTexture depth0 = targets.getDepthTexture();
-            final GpuTexture depth1 = targets.getDepthTextureNoTranslucents();
+            final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth0 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture());
+            final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth1 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents());
             final String packName = Iris.getCurrentPackName();
             final IrisShaderProfile profile = profile(pack, programs, color.getInternalFormat());
             final IrisSceneColor sceneColor = new IrisSceneColor(
@@ -418,8 +420,8 @@ public final class IrisCompat {
                 base.sourceJitterKnown(),
                 base.sourceJitterNdcX(),
                 base.sourceJitterNdcY(),
-                targets.getDepthTexture(),
-                targets.getDepthTextureNoTranslucents(),
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture()),
+                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents()),
                 base.materialSurfaces(),
                 base.cameraExposure(),
                 base.temporalAAParameters(),

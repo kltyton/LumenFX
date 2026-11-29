@@ -21,7 +21,7 @@ abstract class VulkanPipelineColorFormatsMixin {
             VkPipelineRenderingCreateInfoKHR info, IntBuffer formats, Operation<VkPipelineRenderingCreateInfoKHR> original,
             @Local(argsOnly = true) BackendRenderPipeline.CreateInfo createInfo) {
         var pipeline = RenderPearlCompat.getSource(createInfo);
-        if (pipeline != null) NativeColorFormats.applyVulkan(pipeline, formats);
+        if (pipeline != null) NativeColorFormats.applyVulkan(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(pipeline), formats);
         return original.call(info, formats);
     }
 }

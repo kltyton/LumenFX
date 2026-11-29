@@ -36,7 +36,7 @@ public final class PhotonFXRenderState implements ParticleGroupRenderState {
     /** Snapshot the extracted work before the engine clears or reuses the particle group state. */
     @Nullable
     public PhotonWorldRenderState.Frame frame(CameraRenderState camera) {
-        return tasks.isEmpty() ? null : new PhotonWorldRenderState.Frame(List.copyOf(tasks), camera, partialTick);
+        return tasks.isEmpty() ? null : new PhotonWorldRenderState.Frame(List.copyOf(tasks), com.kltyton.lumenfx.host.LumenCameraBridge.fromNative(camera), partialTick);
     }
 
     @Override
