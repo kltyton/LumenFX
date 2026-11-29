@@ -34,6 +34,8 @@ public final class LumenFxFabric1211ClientMod implements ClientModInitializer {
                 lastLevel = client.level;
             }
             if (client.level != null) DirectVfxEngine.INSTANCE.tickClient();
+            else DirectVfxEngine.INSTANCE.flushPendingLoadFailureToast();
+            com.kltyton.lumenfx.api.client.attachment.EntityLocatorAttachments.tickAll(client.level);
             com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(client.level);
         });
         WorldRenderEvents.AFTER_TRANSLUCENT.register(context -> {

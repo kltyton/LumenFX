@@ -128,9 +128,23 @@ public final class DirectGlHdrBloomPipeline {
     private int emptyVao;
 
     private int prefilterProg;
+    private int prefilterSourceLoc = -1;
+    private int prefilterThresholdLoc = -1;
+    private int prefilterKneeLoc = -1;
     private int downsampleProg;
+    private int downSourceLoc = -1;
+    private int downTexelLoc = -1;
     private int upsampleProg;
+    private int upSourceLoc = -1;
+    private int upTexelLoc = -1;
+    private int upRadiusLoc = -1;
     private int compositeProg;
+    private int compHdrLoc = -1;
+    private int compBloomLoc = -1;
+    private int compStrengthLoc = -1;
+    private int sharedDepthFbo;
+    private int sharedDepthAttachedTex;
+    private int sharedDepthAttachPoint;
 
     private int width;
     private int height;
@@ -147,32 +161,78 @@ public final class DirectGlHdrBloomPipeline {
     public void setBloomStrength(float value) { this.bloomStrength = Math.max(0f, Math.min(4f, value)); }
     public void setThreshold(float value) { this.threshold = Math.max(0.05f, value); }
 
+    public boolean beginHdrPass(int targetDrawFbo, int vpWidth, int vpHeight) {
+        return beginHdrPass(targetDrawFbo, vpWidth, vpHeight, null, true);
+    }
+
     /**
      * Begins an offscreen HDR accumulation pass sharing the scene's depth buffer.
-     * Returns true if the HDR FBO is active and caller should call {@link #endAndComposite} after drawing HDR effects.
+     * When {@code anyHdrWritesDepth} is false and the source FBO exposes a non-MSAA 2D depth texture,
+     * attaches that texture read-only directly to a shared FBO to eliminate the full-screen depth blit.
      */
-    public boolean beginHdrPass(int targetDrawFbo, int vpWidth, int vpHeight) {
+    public boolean beginHdrPass(int targetDrawFbo, int vpWidth, int vpHeight,
+                                DirectGlSceneDepthCapture depthCache, boolean anyHdrWritesDepth) {
         if (!supported || vpWidth < 16 || vpHeight < 16) return false;
-        int srcDepthFormat = DirectGlSceneDepthCapture.queryDepthInternalFormat(targetDrawFbo);
-        if (!ensureResources(vpWidth, vpHeight, srcDepthFormat)) {
+        DirectGlSceneDepthCapture.DepthAttachmentInfo srcInfo = depthCache != null
+                ? depthCache.queryCachedDepthAttachment(targetDrawFbo, vpWidth, vpHeight)
+                : DirectGlSceneDepthCapture.queryDepthAttachment(targetDrawFbo);
+        if (!ensureResources(vpWidth, vpHeight, srcInfo.internalFormat())) {
             supported = false;
             return false;
         }
         savedTargetFbo = targetDrawFbo;
-        // Copy scene depth from Minecraft's active FBO into our HDR FBO so HDR effects occlude accurately
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, targetDrawFbo);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, hdrFbo);
-        while (GL11C.glGetError() != GL11C.GL_NO_ERROR) { }
-        GL30C.glBlitFramebuffer(0, 0, vpWidth, vpHeight, 0, 0, vpWidth, vpHeight,
-                GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
-        while (GL11C.glGetError() != GL11C.GL_NO_ERROR) { }
 
-        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, hdrFbo);
+        int activeFbo = hdrFbo;
+        boolean usedZeroCopyDepth = false;
+        if (!anyHdrWritesDepth && targetDrawFbo != 0
+                && srcInfo.objectType() == GL11C.GL_TEXTURE
+                && srcInfo.textureTarget() == GL11C.GL_TEXTURE_2D
+                && !srcInfo.isMultisampled()
+                && srcInfo.objectName() != 0) {
+            if (ensureSharedDepthFbo(srcInfo.objectName(), srcInfo.textureLevel(), srcInfo.internalFormat())) {
+                activeFbo = sharedDepthFbo;
+                usedZeroCopyDepth = true;
+            }
+        }
+        if (!usedZeroCopyDepth) {
+            // Copy scene depth from Minecraft's active FBO into our HDR FBO so HDR effects occlude accurately
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, targetDrawFbo);
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, hdrFbo);
+            GL30C.glBlitFramebuffer(0, 0, vpWidth, vpHeight, 0, 0, vpWidth, vpHeight,
+                    GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
+        }
+
+        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, activeFbo);
         GL11C.glViewport(0, 0, vpWidth, vpHeight);
         GL11C.glColorMask(true, true, true, true);
         GL11C.glClearColor(0f, 0f, 0f, 0f);
         GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT);
         activePass = true;
+        return true;
+    }
+
+    private boolean ensureSharedDepthFbo(int depthTexId, int mipLevel, int internalFormat) {
+        int attachPoint = DirectGlSceneDepthCapture.isDepthStencilFormat(internalFormat)
+                ? GL30C.GL_DEPTH_STENCIL_ATTACHMENT : GL30C.GL_DEPTH_ATTACHMENT;
+        if (sharedDepthFbo != 0 && sharedDepthAttachedTex == depthTexId && sharedDepthAttachPoint == attachPoint) {
+            return true;
+        }
+        if (sharedDepthFbo == 0) sharedDepthFbo = GL30C.glGenFramebuffers();
+        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, sharedDepthFbo);
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
+                GL11C.GL_TEXTURE_2D, hdrColorTex, 0);
+        if (sharedDepthAttachPoint != 0 && sharedDepthAttachPoint != attachPoint) {
+            GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, sharedDepthAttachPoint, GL11C.GL_TEXTURE_2D, 0, 0);
+        }
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, attachPoint,
+                GL11C.GL_TEXTURE_2D, depthTexId, mipLevel);
+        if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+            sharedDepthAttachedTex = 0;
+            sharedDepthAttachPoint = 0;
+            return false;
+        }
+        sharedDepthAttachedTex = depthTexId;
+        sharedDepthAttachPoint = attachPoint;
         return true;
     }
 
@@ -193,15 +253,13 @@ public final class DirectGlHdrBloomPipeline {
         GL11C.glViewport(0, 0, mipW[0], mipH[0]);
         GL20C.glUseProgram(prefilterProg);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, hdrColorTex);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(prefilterProg, "uSource"), 0);
-        GL20C.glUniform1f(GL20C.glGetUniformLocation(prefilterProg, "uThreshold"), threshold);
-        GL20C.glUniform1f(GL20C.glGetUniformLocation(prefilterProg, "uKnee"), knee);
+        GL20C.glUniform1i(prefilterSourceLoc, 0);
+        GL20C.glUniform1f(prefilterThresholdLoc, threshold);
+        GL20C.glUniform1f(prefilterKneeLoc, knee);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
 
         // 2. Downsample mip 0 -> 1 -> ... -> MIP_LEVELS-1
         GL20C.glUseProgram(downsampleProg);
-        int downSourceLoc = GL20C.glGetUniformLocation(downsampleProg, "uSource");
-        int downTexelLoc = GL20C.glGetUniformLocation(downsampleProg, "uTexelSize");
         GL20C.glUniform1i(downSourceLoc, 0);
         for (int i = 1; i < MIP_LEVELS; i++) {
             GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, mipFbos[i]);
@@ -216,9 +274,6 @@ public final class DirectGlHdrBloomPipeline {
         GL20C.glBlendEquationSeparate(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
         GL14C.glBlendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
         GL20C.glUseProgram(upsampleProg);
-        int upSourceLoc = GL20C.glGetUniformLocation(upsampleProg, "uSource");
-        int upTexelLoc = GL20C.glGetUniformLocation(upsampleProg, "uTexelSize");
-        int upRadiusLoc = GL20C.glGetUniformLocation(upsampleProg, "uRadius");
         GL20C.glUniform1i(upSourceLoc, 0);
         GL20C.glUniform1f(upRadiusLoc, bloomRadius);
         for (int i = MIP_LEVELS - 1; i > 0; i--) {
@@ -236,11 +291,11 @@ public final class DirectGlHdrBloomPipeline {
         GL20C.glUseProgram(compositeProg);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, hdrColorTex);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(compositeProg, "uHdrColor"), 0);
+        GL20C.glUniform1i(compHdrLoc, 0);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE1);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, mipTex[0]);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(compositeProg, "uBloom"), 1);
-        GL20C.glUniform1f(GL20C.glGetUniformLocation(compositeProg, "uBloomStrength"), bloomStrength);
+        GL20C.glUniform1i(compBloomLoc, 1);
+        GL20C.glUniform1f(compStrengthLoc, bloomStrength);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
 
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
@@ -250,9 +305,20 @@ public final class DirectGlHdrBloomPipeline {
     private boolean ensureResources(int w, int h, int targetDepthFormat) {
         if (prefilterProg == 0) {
             prefilterProg = link(FULLSCREEN_VERT, PREFILTER_FRAG);
+            prefilterSourceLoc = GL20C.glGetUniformLocation(prefilterProg, "uSource");
+            prefilterThresholdLoc = GL20C.glGetUniformLocation(prefilterProg, "uThreshold");
+            prefilterKneeLoc = GL20C.glGetUniformLocation(prefilterProg, "uKnee");
             downsampleProg = link(FULLSCREEN_VERT, DOWNSAMPLE_FRAG);
+            downSourceLoc = GL20C.glGetUniformLocation(downsampleProg, "uSource");
+            downTexelLoc = GL20C.glGetUniformLocation(downsampleProg, "uTexelSize");
             upsampleProg = link(FULLSCREEN_VERT, UPSAMPLE_FRAG);
+            upSourceLoc = GL20C.glGetUniformLocation(upsampleProg, "uSource");
+            upTexelLoc = GL20C.glGetUniformLocation(upsampleProg, "uTexelSize");
+            upRadiusLoc = GL20C.glGetUniformLocation(upsampleProg, "uRadius");
             compositeProg = link(FULLSCREEN_VERT, COMPOSITE_FRAG);
+            compHdrLoc = GL20C.glGetUniformLocation(compositeProg, "uHdrColor");
+            compBloomLoc = GL20C.glGetUniformLocation(compositeProg, "uBloom");
+            compStrengthLoc = GL20C.glGetUniformLocation(compositeProg, "uBloomStrength");
             emptyVao = GL30C.glGenVertexArrays();
         }
         if (w == width && h == height && targetDepthFormat == depthInternalFormat && hdrFbo != 0) return true;
@@ -343,6 +409,9 @@ public final class DirectGlHdrBloomPipeline {
     }
 
     private void disposeFramebuffers() {
+        if (sharedDepthFbo != 0) { GL30C.glDeleteFramebuffers(sharedDepthFbo); sharedDepthFbo = 0; }
+        sharedDepthAttachedTex = 0;
+        sharedDepthAttachPoint = 0;
         if (hdrFbo != 0) { GL30C.glDeleteFramebuffers(hdrFbo); hdrFbo = 0; }
         if (hdrColorTex != 0) { GL11C.glDeleteTextures(hdrColorTex); hdrColorTex = 0; }
         if (hdrDepthRbo != 0) { GL30C.glDeleteRenderbuffers(hdrDepthRbo); hdrDepthRbo = 0; }

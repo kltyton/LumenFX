@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.runtime.gl.DirectGlMeshCache.GpuMesh;
 import com.kltyton.lumenfx.runtime.gl.depth.DirectGlSceneDepthCapture;
 import com.kltyton.lumenfx.runtime.gl.groom.DirectGlGroomRenderer;
 import com.kltyton.lumenfx.runtime.gl.hdr.DirectGlHdrBloomPipeline;
+import com.kltyton.lumenfx.runtime.gl.json.DirectGlJsonGpuEngine;
 import com.kltyton.lumenfx.runtime.gl.material.DirectGlCustomMaterialCompiler;
 import com.kltyton.lumenfx.runtime.gl.material.DirectGlCustomMaterialCompiler.CompiledMaterial;
 import com.kltyton.lumenfx.runtime.gl.nanite.DirectGlNaniteRenderer;
@@ -48,6 +49,7 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
+import org.lwjgl.opengl.GL40C;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
@@ -79,6 +81,12 @@ public final class DirectGlEffectRenderer {
     private final DirectGlGroomRenderer groomRenderer = new DirectGlGroomRenderer();
     private final DirectGlVolumeAndLightRenderer volumeLightRenderer = new DirectGlVolumeAndLightRenderer();
     private final DirectGlRuntimeVirtualTexture rvt = new DirectGlRuntimeVirtualTexture();
+    private final DirectGlJsonGpuEngine jsonGpuEngine = new DirectGlJsonGpuEngine();
+    private final Map<MaterialModel, List<UnityEmitterRuntime>> cpuSpriteBatchMap = new LinkedHashMap<>();
+    private final Map<MaterialModel, List<UnityEmitterRuntime>> cpuRibbonBatchMap = new LinkedHashMap<>();
+    private final List<List<UnityEmitterRuntime>> cpuListPool = new ArrayList<>();
+    private int cpuListPoolUsed;
+    private final List<MaterialModel> customShaderMaterials = new ArrayList<>();
 
     private int quadVao;
     private int quadVbo;
@@ -135,6 +143,7 @@ public final class DirectGlEffectRenderer {
     public DirectGlHdrBloomPipeline hdrBloom() { return hdrBloom; }
     public DirectGlNaniteRenderer naniteRenderer() { return naniteRenderer; }
     public DirectGlNiagaraDirectRenderer niagaraDirectRenderer() { return niagaraDirectRenderer; }
+    public DirectGlJsonGpuEngine jsonGpuEngine() { return jsonGpuEngine; }
 
     public void render(List<EffectRuntimeInstance> instances, Matrix4f projection, Matrix4f modelView,
                        double camX, double camY, double camZ, float partialTick,
@@ -150,19 +159,27 @@ public final class DirectGlEffectRenderer {
         boolean needsDepth = false;
         boolean needsColor = false;
         boolean hasHdr = false;
+        boolean anyHdrWritesDepth = false;
         boolean usesRvt = false;
+        customShaderMaterials.clear();
         int textureUnits = GlStateGuard.MATERIAL_TEXTURE_START;
-        for (EffectRuntimeInstance inst : instances) {
+        for (int i = 0, n = instances.size(); i < n; i++) {
+            EffectRuntimeInstance inst = instances.get(i);
             EffectModel em = inst.model();
             if (!em.volumes().isEmpty() || !em.decals().isEmpty() || !em.lights().isEmpty()) {
                 needsDepth = true;
             }
             if (!em.rvtMaterials().isEmpty()) usesRvt = true;
-            for (UnityEmitterRuntime u : inst.unityEmitters()) {
-                MaterialModel m = u.spec.material();
-                if (m.hdr()) hasHdr = true;
-                if (m.softParticles() || m.hasCustomShader()) needsDepth = true;
-                if (m.refraction() || m.hasCustomShader()) needsColor = true;
+            List<UnityEmitterRuntime> uList = inst.unityEmitters();
+            for (int j = 0, un = uList.size(); j < un; j++) {
+                MaterialModel m = uList.get(j).spec.material();
+                if (m.hdr()) {
+                    hasHdr = true;
+                    if (m.depthWrite()) anyHdrWritesDepth = true;
+                }
+                if (m.softParticles()) needsDepth = true;
+                if (m.refraction()) needsColor = true;
+                if (m.hasCustomShader()) customShaderMaterials.add(m);
                 textureUnits = Math.max(textureUnits, materialTextureUnits(m));
                 if (m.rvt()) usesRvt = true;
             }
@@ -170,9 +187,13 @@ public final class DirectGlEffectRenderer {
             if (nr != null) {
                 for (NiagaraSystemRuntime.EmitterState e : nr.emitters()) {
                     MaterialModel m = e.material;
-                    if (m.hdr()) hasHdr = true;
-                    if (m.softParticles() || m.hasCustomShader()) needsDepth = true;
-                    if (m.refraction() || m.hasCustomShader()) needsColor = true;
+                    if (m.hdr()) {
+                        hasHdr = true;
+                        if (m.depthWrite()) anyHdrWritesDepth = true;
+                    }
+                    if (m.softParticles()) needsDepth = true;
+                    if (m.refraction()) needsColor = true;
+                    if (m.hasCustomShader()) customShaderMaterials.add(m);
                     textureUnits = Math.max(textureUnits, materialTextureUnits(m));
                     if (m.rvt()) usesRvt = true;
                     RendererKind rk = e.primaryRenderer.kind();
@@ -184,10 +205,15 @@ public final class DirectGlEffectRenderer {
             PhotonFxRuntime pr = inst.photonRuntime();
             if (pr != null) {
                 for (PhotonFxRuntime.ObjectRuntime o : pr.objects()) {
-                    textureUnits = Math.max(textureUnits, materialTextureUnits(o.spec.material()));
+                    MaterialModel m = o.spec.material();
+                    textureUnits = Math.max(textureUnits, materialTextureUnits(m));
+                    if (m.hasCustomShader()) customShaderMaterials.add(m);
                     PhotonFxModel.PhysicsExtras ex = o.spec.extras();
                     if (ex != null) {
-                        if (ex.hdr()) hasHdr = true;
+                        if (ex.hdr()) {
+                            hasHdr = true;
+                            if (m.depthWrite()) anyHdrWritesDepth = true;
+                        }
                         if (ex.softParticles()) needsDepth = true;
                     }
                 }
@@ -204,6 +230,24 @@ public final class DirectGlEffectRenderer {
             camRight.set(modelView.m00(), modelView.m10(), modelView.m20()).normalize();
             camUp.set(modelView.m01(), modelView.m11(), modelView.m21()).normalize();
             camForward.set(-modelView.m02(), -modelView.m12(), -modelView.m22()).normalize();
+
+            // Resolve custom shader sampler requirements precisely so shaders that do not sample
+            // uSceneDepth / uSceneColor never trigger redundant full-screen depth or color blits.
+            if (!customShaderMaterials.isEmpty() && (!needsDepth || !needsColor)) {
+                for (int i = 0, cn = customShaderMaterials.size(); i < cn; i++) {
+                    CompiledMaterial cm = customMaterials.resolve(customShaderMaterials.get(i), bridge);
+                    if (cm != null) {
+                        if (cm.sceneDepthLoc() >= 0) needsDepth = true;
+                        if (cm.sceneColorLoc() >= 0) needsColor = true;
+                        if (needsDepth && needsColor) break;
+                    }
+                }
+            }
+            customShaderMaterials.clear();
+
+            // Execute unified 3-dispatch OpenGL 4.3+ GPU JSON particle compute pipeline (no-op on GL < 4.3)
+            List<DirectGlJsonGpuEngine.GpuDrawBatch> jsonGpuBatches = jsonGpuEngine.stepAndEmit(
+                    instances, camX, camY, camZ, camRight, camUp, camForward, frameTimeSeconds);
 
             if (needsDepth) {
                 sceneDepthCapture.captureFromActiveFbo(guard.drawFramebuffer(), activeVpWidth, activeVpHeight,
@@ -222,14 +266,15 @@ public final class DirectGlEffectRenderer {
 
             // Pass 1: Standard (non-HDR) effects + attachments (Volumes, Decals, Lights, Groom, 3D Gaussian Splats)
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
-            renderInstancesPass(instances, false, projection, modelView, camX, camY, camZ, partialTick, bridge);
+            renderInstancesPass(instances, jsonGpuBatches, false, projection, modelView, camX, camY, camZ, partialTick, bridge);
             renderAttachments(instances, projection, modelView, camX, camY, camZ, bridge);
 
             // Pass 2: Offscreen RGBA16F HDR Bloom pass + ACES composite
             if (hasHdr) {
-                boolean inHdrFbo = hdrBloom.beginHdrPass(guard.drawFramebuffer(), activeVpWidth, activeVpHeight);
+                boolean inHdrFbo = hdrBloom.beginHdrPass(guard.drawFramebuffer(), activeVpWidth, activeVpHeight,
+                        sceneDepthCapture, anyHdrWritesDepth);
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
-                renderInstancesPass(instances, true, projection, modelView, camX, camY, camZ, partialTick, bridge);
+                renderInstancesPass(instances, jsonGpuBatches, true, projection, modelView, camX, camY, camZ, partialTick, bridge);
                 if (inHdrFbo) {
                     hdrBloom.endAndComposite();
                 }
@@ -241,15 +286,36 @@ public final class DirectGlEffectRenderer {
         return GlStateGuard.MATERIAL_TEXTURE_START + (material.hasCustomShader() ? material.textures().size() : 0);
     }
 
-    private void renderInstancesPass(List<EffectRuntimeInstance> instances, boolean hdrPass,
-                                     Matrix4f projection, Matrix4f modelView,
+    private void renderInstancesPass(List<EffectRuntimeInstance> instances,
+                                     List<DirectGlJsonGpuEngine.GpuDrawBatch> jsonGpuBatches,
+                                     boolean hdrPass, Matrix4f projection, Matrix4f modelView,
                                      double camX, double camY, double camZ, float partialTick,
                                      @Nullable McResourceBridge bridge) {
-        for (EffectRuntimeInstance inst : instances) {
+        if (!jsonGpuBatches.isEmpty()) {
+            drawJsonGpuBatches(jsonGpuBatches, hdrPass, bridge);
+        }
+
+        cpuSpriteBatchMap.clear();
+        cpuRibbonBatchMap.clear();
+        cpuListPoolUsed = 0;
+
+        for (int i = 0, n = instances.size(); i < n; i++) {
+            EffectRuntimeInstance inst = instances.get(i);
             EffectHandle.Snapshot snap = inst.handle().snapshot();
-            for (UnityEmitterRuntime u : inst.unityEmitters()) {
-                if (u.spec.material().hdr() != hdrPass) continue;
-                renderUnityEmitter(u, hdrPass, camX, camY, camZ, partialTick, bridge);
+            List<UnityEmitterRuntime> uList = inst.unityEmitters();
+            for (int j = 0, un = uList.size(); j < un; j++) {
+                UnityEmitterRuntime u = uList.get(j);
+                if (u.isGpuManaged() || u.particles.isEmpty()) continue;
+                MaterialModel mat = u.spec.material();
+                if (mat.hdr() != hdrPass) continue;
+                if (u.spec.renderer() == UnityEmitterModel.RendererKind.MESH
+                        && u.spec.meshEntry() != null && u.spec.meshEntry().mesh() != null) {
+                    renderUnityEmitter(u, hdrPass, camX, camY, camZ, partialTick, bridge);
+                } else if (u.spec.renderer() == UnityEmitterModel.RendererKind.RIBBON) {
+                    addToCpuBatchMap(cpuRibbonBatchMap, mat, u);
+                } else {
+                    addToCpuBatchMap(cpuSpriteBatchMap, mat, u);
+                }
             }
             NiagaraSystemRuntime niagara = inst.niagaraRuntime();
             if (niagara != null) {
@@ -260,6 +326,114 @@ public final class DirectGlEffectRenderer {
                 renderPhoton(photon, snap, hdrPass, camX, camY, camZ, partialTick, bridge);
             }
         }
+
+        flushBatchedCpuUnityEmitters(cpuSpriteBatchMap, false, hdrPass, camX, camY, camZ, partialTick, bridge);
+        flushBatchedCpuUnityEmitters(cpuRibbonBatchMap, true, hdrPass, camX, camY, camZ, partialTick, bridge);
+        cpuSpriteBatchMap.clear();
+        cpuRibbonBatchMap.clear();
+    }
+
+    private void addToCpuBatchMap(Map<MaterialModel, List<UnityEmitterRuntime>> map,
+                                  MaterialModel mat, UnityEmitterRuntime emitter) {
+        List<UnityEmitterRuntime> bucket = map.get(mat);
+        if (bucket == null) {
+            if (cpuListPoolUsed < cpuListPool.size()) {
+                bucket = cpuListPool.get(cpuListPoolUsed++);
+                bucket.clear();
+            } else {
+                bucket = new ArrayList<>(16);
+                cpuListPool.add(bucket);
+                cpuListPoolUsed++;
+            }
+            map.put(mat, bucket);
+        }
+        bucket.add(emitter);
+    }
+
+    private void flushBatchedCpuUnityEmitters(Map<MaterialModel, List<UnityEmitterRuntime>> map, boolean ribbon,
+                                              boolean hdrPass, double camX, double camY, double camZ,
+                                              float pt, @Nullable McResourceBridge bridge) {
+        if (map.isEmpty()) return;
+        for (Map.Entry<MaterialModel, List<UnityEmitterRuntime>> entry : map.entrySet()) {
+            MaterialModel mat = entry.getKey();
+            List<UnityEmitterRuntime> emitters = entry.getValue();
+            applyMaterialState(mat, hdrPass);
+            int tex = resolvePrimaryTexture(mat, bridge);
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, tex);
+
+            vertexBuf.clear();
+            int verts = 0;
+            for (int e = 0, en = emitters.size(); e < en; e++) {
+                UnityEmitterRuntime u = emitters.get(e);
+                if (ribbon) {
+                    int est = Math.max(0, u.particles.size() - 1) * 6;
+                    if (verts > 0 && verts + est > MAX_BATCH_VERTICES) {
+                        flushParticles(verts, mat, bridge);
+                        vertexBuf.clear();
+                        verts = 0;
+                    }
+                    verts = appendRibbonStrips(u.particles, u.spec.ribbonConfig(), false, camX, camY, camZ, pt, verts);
+                } else {
+                    boolean stretched = u.spec.stretchedBillboard();
+                    boolean trailEnabled = u.spec.trail().enabled();
+                    int atlasRows = u.spec.atlasRows();
+                    int atlasCols = u.spec.atlasColumns();
+                    for (int pIdx = 0, pn = u.particles.size(); pIdx < pn; pIdx++) {
+                        ParticleInstance p = u.particles.get(pIdx);
+                        if (verts + 6 > MAX_BATCH_VERTICES) {
+                            flushParticles(verts, mat, bridge);
+                            vertexBuf.clear();
+                            verts = 0;
+                        }
+                        verts = appendBillboard(p, stretched, mat, atlasRows, atlasCols, camX, camY, camZ, pt, verts);
+                        if (trailEnabled && p.trailCount >= 2) {
+                            if (verts + (p.trailCount - 1) * 6 > MAX_BATCH_VERTICES) {
+                                flushParticles(verts, mat, bridge);
+                                vertexBuf.clear();
+                                verts = 0;
+                            }
+                            verts = appendParticleTrail(p, camX, camY, camZ, verts);
+                        }
+                    }
+                }
+            }
+            if (verts > 0) {
+                flushParticles(verts, mat, bridge);
+            }
+        }
+    }
+
+    private void drawJsonGpuBatches(List<DirectGlJsonGpuEngine.GpuDrawBatch> batches,
+                                    boolean hdrPass, @Nullable McResourceBridge bridge) {
+        int indirectBuf = jsonGpuEngine.drawIndirectBuffer();
+        if (indirectBuf == 0) return;
+
+        boolean boundIndirect = false;
+        int lastVao = 0;
+        for (int i = 0, n = batches.size(); i < n; i++) {
+            DirectGlJsonGpuEngine.GpuDrawBatch batch = batches.get(i);
+            if (batch.hdr() != hdrPass) continue;
+
+            if (!boundIndirect) {
+                GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, indirectBuf);
+                boundIndirect = true;
+            }
+            MaterialModel mat = batch.material();
+            applyMaterialState(mat, hdrPass);
+            int tex = resolvePrimaryTexture(mat, bridge);
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, tex);
+            bindParticleProgramAndUniforms(mat, bridge);
+
+            if (batch.vao() != lastVao) {
+                GL30C.glBindVertexArray(batch.vao());
+                lastVao = batch.vao();
+            }
+            GL40C.glDrawArraysIndirect(GL11C.GL_TRIANGLES, batch.indirectByteOffset());
+        }
+        if (lastVao != 0) GL30C.glBindVertexArray(0);
+        if (boundIndirect) GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, 0);
     }
 
     private void renderAttachments(List<EffectRuntimeInstance> instances, Matrix4f projection, Matrix4f modelView,
@@ -918,10 +1092,7 @@ public final class DirectGlEffectRenderer {
                 .put(u1).put(v1);
     }
 
-    private void flushParticles(int verts, MaterialModel mat, @Nullable McResourceBridge bridge) {
-        if (verts <= 0) return;
-        vertexBuf.flip();
-
+    private void bindParticleProgramAndUniforms(MaterialModel mat, @Nullable McResourceBridge bridge) {
         float hdr = mat.hdr() ? Math.max(1.5f, mat.emissiveScale()) : 1.0f;
         float softFade = (activeSceneDepthTex != 0 && mat.softParticles()) ? mat.softFadeDistance() : 0f;
 
@@ -974,6 +1145,12 @@ public final class DirectGlEffectRenderer {
             GL20C.glUniform2f(shaders.particleNearFarLoc, activeNear, activeFar);
             GL20C.glUniform2f(shaders.particleInvViewportLoc, 1f / activeVpWidth, 1f / activeVpHeight);
         }
+    }
+
+    private void flushParticles(int verts, MaterialModel mat, @Nullable McResourceBridge bridge) {
+        if (verts <= 0) return;
+        vertexBuf.flip();
+        bindParticleProgramAndUniforms(mat, bridge);
 
         GL30C.glBindVertexArray(quadVao);
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, quadVbo);
@@ -1048,6 +1225,8 @@ public final class DirectGlEffectRenderer {
         naniteRenderer.clear();
         rvt.clear();
         niagaraGpuRunner.clear();
+        jsonGpuEngine.clear();
+        sceneDepthCapture.invalidateCache();
     }
 
     public void dispose() {
@@ -1062,6 +1241,7 @@ public final class DirectGlEffectRenderer {
         volumeLightRenderer.dispose();
         rvt.dispose();
         niagaraGpuRunner.shutdown();
+        jsonGpuEngine.dispose();
         if (effectFrameUbo != 0) {
             GL15C.glDeleteBuffers(effectFrameUbo);
             effectFrameUbo = 0;

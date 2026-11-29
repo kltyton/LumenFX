@@ -69,6 +69,11 @@ public final class DirectGlSceneDepthCapture {
     private int depthInternalFormat;
     private float nearPlane = 0.05f;
     private float farPlane = 256.0f;
+    private int cachedFbo = -1;
+    private int cachedW = -1;
+    private int cachedH = -1;
+    private DepthAttachmentInfo cachedInfo = DepthAttachmentInfo.DEFAULT;
+    private boolean fastBlitVerified;
 
     public int depthTextureId() { return depthTex; }
     public int colorTextureId() { return colorTex; }
@@ -77,13 +82,32 @@ public final class DirectGlSceneDepthCapture {
     public float nearPlane() { return nearPlane; }
     public float farPlane() { return farPlane; }
 
+    public DepthAttachmentInfo queryCachedDepthAttachment(int sourceDrawFbo, int vpWidth, int vpHeight) {
+        if (sourceDrawFbo == cachedFbo && vpWidth == cachedW && vpHeight == cachedH) {
+            return cachedInfo;
+        }
+        cachedInfo = queryDepthAttachment(sourceDrawFbo);
+        cachedFbo = sourceDrawFbo;
+        cachedW = vpWidth;
+        cachedH = vpHeight;
+        fastBlitVerified = false;
+        return cachedInfo;
+    }
+
+    public void invalidateCache() {
+        cachedFbo = -1;
+        cachedW = -1;
+        cachedH = -1;
+        fastBlitVerified = false;
+    }
+
     public void captureFromActiveFbo(int sourceDrawFbo, int vpWidth, int vpHeight,
                                      Matrix4f projection, boolean captureColor) {
         if (vpWidth <= 0 || vpHeight <= 0) return;
         extractNearFar(projection);
         int prevRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         int prevDraw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
-        DepthAttachmentInfo srcInfo = queryDepthAttachment(sourceDrawFbo);
+        DepthAttachmentInfo srcInfo = queryCachedDepthAttachment(sourceDrawFbo, vpWidth, vpHeight);
         ensureTextures(vpWidth, vpHeight, srcInfo.internalFormat(), captureColor);
 
         try {
@@ -93,12 +117,17 @@ public final class DirectGlSceneDepthCapture {
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
                 GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, depthTex);
                 GL11C.glCopyTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, vpWidth, vpHeight);
+            } else if (fastBlitVerified) {
+                GL30C.glBlitFramebuffer(0, 0, vpWidth, vpHeight, 0, 0, vpWidth, vpHeight,
+                        GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
             } else {
                 // Drain prior errors so format/MSAA fallbacks react strictly to this blit.
                 while (GL11C.glGetError() != GL11C.GL_NO_ERROR) { }
                 GL30C.glBlitFramebuffer(0, 0, vpWidth, vpHeight, 0, 0, vpWidth, vpHeight,
                         GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
-                if (GL11C.glGetError() != GL11C.GL_NO_ERROR) {
+                if (GL11C.glGetError() == GL11C.GL_NO_ERROR) {
+                    fastBlitVerified = true;
+                } else {
                     if (srcInfo.objectType() == GL11C.GL_TEXTURE
                             && (srcInfo.textureTarget() == GL32C.GL_TEXTURE_2D_MULTISAMPLE
                             || srcInfo.textureTarget() == GL32C.GL_TEXTURE_2D_MULTISAMPLE_ARRAY)) {

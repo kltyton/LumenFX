@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.Optional;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -105,5 +107,46 @@ public final class McLegacyResourceBridge implements McResourceBridge {
     @Override
     public boolean isChunkRendererModLoaded() {
         return LumenPlatform.isModLoaded("sodium") || LumenPlatform.isModLoaded("embeddium");
+    }
+
+    @Override
+    public void showEffectLoadFailureToast(int failedCount, String sampleEffectId) {
+        if (failedCount <= 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return;
+        Runnable display = () -> {
+            try {
+                Object toasts = mc.getToasts();
+                if (toasts == null) return;
+                Component title = Component.translatable("lumenfx.toast.load_failed.title");
+                Component body = failedCount == 1
+                        ? Component.translatable("lumenfx.toast.load_failed.single", sampleEffectId)
+                        : Component.translatable("lumenfx.toast.load_failed.multiple", failedCount, sampleEffectId);
+                Object toastId = resolveLegacyPackFailureToastId();
+                if (toastId == null) return;
+                for (var method : SystemToast.class.getMethods()) {
+                    if (!"addOrUpdate".equals(method.getName()) || method.getParameterCount() != 4) continue;
+                    Class<?>[] params = method.getParameterTypes();
+                    if (params[0].isInstance(toasts) && params[1].isInstance(toastId)) {
+                        method.invoke(null, toasts, toastId, title, body);
+                        return;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        };
+        if (mc.isSameThread()) display.run();
+        else mc.execute(display);
+    }
+
+    private static @Nullable Object resolveLegacyPackFailureToastId() {
+        for (Class<?> nested : SystemToast.class.getDeclaredClasses()) {
+            try {
+                var field = nested.getField("PACK_LOAD_FAILURE");
+                return field.get(null);
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return null;
     }
 }

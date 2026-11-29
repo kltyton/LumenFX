@@ -35,8 +35,9 @@ public final class LumenFxNeoForge2612Mod {
                             (ResourceManagerReloadListener) manager -> DirectVfxEngine.INSTANCE.reloadResources()));
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
                 DirectVfxEngine.INSTANCE.tickClient();
-                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(
-                        Minecraft.getInstance().level);
+                var clientLevel = Minecraft.getInstance().level;
+                com.kltyton.lumenfx.api.client.attachment.EntityLocatorAttachments.tickAll(clientLevel);
+                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(clientLevel);
             });
             NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
                 if (event.getLevel().isClientSide()) DirectVfxEngine.INSTANCE.clearLevel();

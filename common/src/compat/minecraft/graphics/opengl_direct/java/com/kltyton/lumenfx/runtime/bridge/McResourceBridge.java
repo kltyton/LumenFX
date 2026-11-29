@@ -37,4 +37,8 @@ public interface McResourceBridge {
 
     /** Returns true when a chunk renderer replacement (Sodium / Embeddium) is installed. */
     boolean isChunkRendererModLoaded();
+
+    /** Displays a non-blocking Minecraft system toast when one or more effects fail to load during reload. */
+    default void showEffectLoadFailureToast(int failedCount, String sampleEffectId) {
+    }
 }
