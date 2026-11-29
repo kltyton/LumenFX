@@ -86,6 +86,8 @@ public final class WorldHdrCapture {
     private final com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy materialSceneColor =
             new com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy();
     private boolean materialSceneColorReady;
+    private boolean linearDepthReady;
+    private int translucencyDepthInitialized;
     private boolean motionFrameOpen, geometryPrepared;
     private boolean temporalParticleMotion;
     private FrameOwnership frameOwnership = FrameOwnership.inactive();
@@ -723,19 +725,32 @@ public final class WorldHdrCapture {
         surfaceCapture.end();
         capturingNative = false;
         composing = true;
+        linearDepthReady = false;
         decodeWorld(output, 1);
+    }
+
+    /** Lazily copies the native output depth into {@code linearWorld} only when a pass reads or writes it. */
+    public void ensureLinearDepth() {
+        RenderSystem.assertOnRenderThread();
+        if (linearDepthReady || !composing || linearWorld == null || output == null || shaderpackFrame != null) return;
+        linearDepthReady = true;
         copyDepth(output, linearWorld);
     }
 
     /** Preserves the first opaque depth stage before geometry from partial-depth readers writes its depth. */
     public void capturePartialDepth(CommandEncoder encoder, RenderTarget target) {
+        if (target == linearWorld) ensureLinearDepth();
         partialDepth = Objects.requireNonNull(niagaraPartialDepth.copyOf(encoder,
                 Objects.requireNonNull(target.getDepthTextureView())), "Cannot copy the native opaque depth attachment");
     }
 
     public @Nullable GpuTextureView partialDepth(RenderTarget target) {
         if (target != linearWorld || !composing) return null;
-        return partialDepth == null ? target.getDepthTextureView() : partialDepth;
+        if (partialDepth == null) {
+            ensureLinearDepth();
+            return target.getDepthTextureView();
+        }
+        return partialDepth;
     }
 
     private void decodeWorld(RenderTarget source, int encoding) {
@@ -947,6 +962,7 @@ public final class WorldHdrCapture {
         decodeWorld(encodedWorld, encoding);
         if (importDepth) {
             copyDepth(frame.depth0(), linearWorld.getDepthTexture());
+            linearDepthReady = true;
         }
     }
 
@@ -1021,21 +1037,62 @@ public final class WorldHdrCapture {
         RenderSystem.assertOnRenderThread();
         if (!composing || externalSceneOwner()) throw new IllegalStateException("Native transparency requires the current native opaque scene");
         encodeNativeScene(linearWorld, output);
-        copyDepth(linearWorld, output);
+        if (linearDepthReady) {
+            copyDepth(linearWorld, output);
+        }
         composing = false;
         capturingNative = true;
     }
 
-    public RenderTarget beginTranslucency(boolean sceneDepthChanged, boolean useSceneDepth, TranslucencyPass stage) {
+    public record TranslucencyPassTarget(RenderTarget colorTarget, @Nullable GpuTextureView readOnlyDepth) {
+    }
+
+    public TranslucencyPassTarget beginTranslucencyTarget(boolean sceneDepthChanged, boolean useSceneDepth,
+                                                          boolean needsOwnedDepth, TranslucencyPass stage) {
         RenderSystem.assertOnRenderThread();
         if (!composing) throw new IllegalStateException("Separate translucency requires an active linear scene");
-        TextureTarget layer = layer(stage);
+        TextureTarget layer = ensureTranslucencyLayer(stage);
         boolean ready = layerReady(stage);
+        int stageBit = 1 << stage.ordinal();
+        if (!needsOwnedDepth && !sceneDepthChanged && !useSceneDepth
+                && !opaqueParticleDepthWritten && translucencyWrittenDepth == null && shaderpackFrame == null
+                && output != null && output.getDepthTextureView() != null) {
+            var sharedOpaqueDepth = OpaqueDepthCapture.view(output.getDepthTextureView());
+            if (sharedOpaqueDepth != null
+                    && sharedOpaqueDepth.texture().getWidth(0) == layer.width
+                    && sharedOpaqueDepth.texture().getHeight(0) == layer.height) {
+                if (!ready) {
+                    RenderSystem.getDevice().createCommandEncoder().clearColorTexture(layer.getColorTexture(), TRANSLUCENCY_CLEAR);
+                    markLayerReady(stage);
+                }
+                return new TranslucencyPassTarget(layer, sharedOpaqueDepth);
+            }
+        }
+        if (!ready) {
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(layer.getColorTexture(), TRANSLUCENCY_CLEAR);
+            copyTranslucencyDepth(layer, stage, useSceneDepth);
+            translucencyDepthInitialized |= stageBit;
+            markLayerReady(stage);
+        } else if ((translucencyDepthInitialized & stageBit) == 0 || sceneDepthChanged || useSceneDepth) {
+            copyTranslucencyDepth(layer, stage, useSceneDepth);
+            translucencyDepthInitialized |= stageBit;
+        }
+        return new TranslucencyPassTarget(layer, null);
+    }
+
+    public RenderTarget beginTranslucency(boolean sceneDepthChanged, boolean useSceneDepth, TranslucencyPass stage) {
+        return beginTranslucencyTarget(sceneDepthChanged, useSceneDepth, true, stage).colorTarget();
+    }
+
+    private TextureTarget ensureTranslucencyLayer(TranslucencyPass stage) {
+        TextureTarget layer = layer(stage);
         GpuFormat format = linearWorld.getColorTexture().getFormat();
+        int stageBit = 1 << stage.ordinal();
         if (layer != null && layer.getColorTexture().getFormat() != format) {
             layer.destroyBuffers();
             layer = null;
-            ready = false;
+            clearLayerReady(stage);
+            translucencyDepthInitialized &= ~stageBit;
         }
         if (layer == null) {
             layer = new TextureTarget("LumenFX " + stage + " translucency", linearWorld.width, linearWorld.height,
@@ -1047,18 +1104,26 @@ public final class WorldHdrCapture {
             }
         } else if (layer.width != linearWorld.width || layer.height != linearWorld.height) {
             layer.resize(linearWorld.width, linearWorld.height);
-            ready = false;
+            clearLayerReady(stage);
+            translucencyDepthInitialized &= ~stageBit;
         }
-        if (!ready) {
-            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(layer.getColorTexture(), TRANSLUCENCY_CLEAR);
-            copyTranslucencyDepth(layer, stage, useSceneDepth);
-            switch (stage) {
-                case BEFORE_DOF -> beforeDofReady = true;
-                case AFTER_DOF -> translucencyReady = true;
-                case AFTER_MOTION_BLUR -> afterMotionBlurReady = true;
-            }
-        } else if (sceneDepthChanged || useSceneDepth) copyTranslucencyDepth(layer, stage, useSceneDepth);
         return layer;
+    }
+
+    private void markLayerReady(TranslucencyPass stage) {
+        switch (stage) {
+            case BEFORE_DOF -> beforeDofReady = true;
+            case AFTER_DOF -> translucencyReady = true;
+            case AFTER_MOTION_BLUR -> afterMotionBlurReady = true;
+        }
+    }
+
+    private void clearLayerReady(TranslucencyPass stage) {
+        switch (stage) {
+            case BEFORE_DOF -> beforeDofReady = false;
+            case AFTER_DOF -> translucencyReady = false;
+            case AFTER_MOTION_BLUR -> afterMotionBlurReady = false;
+        }
     }
 
     public RenderTarget beginTranslucencyModulation(TranslucencyPass stage, RenderTarget colorLayer) {
@@ -1078,6 +1143,7 @@ public final class WorldHdrCapture {
         }
         if (useSceneDepth || opaqueParticleDepthWritten) {
             // A layer that can publish depth must begin with every write already made to the host target.
+            ensureLinearDepth();
             copyDepth(Objects.requireNonNull(linearWorld.getDepthTexture()),
                     Objects.requireNonNull(target.getDepthTexture()));
             return;
@@ -1093,6 +1159,7 @@ public final class WorldHdrCapture {
             var opaque = OpaqueDepthCapture.view(output.getDepthTextureView());
             if (opaque != null) return opaque;
         }
+        ensureLinearDepth();
         return Objects.requireNonNull(linearWorld.getDepthTextureView());
     }
 
@@ -1184,6 +1251,7 @@ public final class WorldHdrCapture {
         encodeNativeScene(scene);
         outputFrameIndex++;
         if (translucencyWrittenDepth != null || opaqueParticleDepthWritten) {
+            if (translucencyWrittenDepth == null) ensureLinearDepth();
             copyDepth(finalDepth(), output);
         }
         decalNormals.finish(sceneSurfaces(), viewPaused);
@@ -1215,10 +1283,11 @@ public final class WorldHdrCapture {
         surfaceCapture.end();
         closeMotionFrame(false);
         MotionHistory.INSTANCE.endFrame();
-        capturingNative = false; composing = false; output = null; settings = null; worldFog = null;
+        capturingNative = false; composing = false; linearDepthReady = false; output = null; settings = null; worldFog = null;
         projectionCaptured = false; nearClipCaptured = false; translucencyReady = false;
         firstPersonMaterialView = null;
         beforeDofReady = afterMotionBlurReady = false;
+        translucencyDepthInitialized = 0;
         translucencyWrittenDepth = null;
         translucencyDepthStages.clear();
         opaqueParticleDepthWritten = false;

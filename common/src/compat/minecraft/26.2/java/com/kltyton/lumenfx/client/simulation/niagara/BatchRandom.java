@@ -32,5 +32,7 @@ public final class BatchRandom {
         }
     }
 
+    int[] stateWords() { return words; }
+
     private static native void initialize(int[] words);
 }

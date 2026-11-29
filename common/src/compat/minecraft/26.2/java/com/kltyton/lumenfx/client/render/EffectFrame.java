@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.render;
 
 import java.util.List;
+import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuDrawBatch;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame;
@@ -21,14 +22,23 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
                           @Nullable Snapshot motionView, List<ParticleLight> lights,
                           List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals,
                           List<ScenePointLight> pointLights, List<NiagaraVolumeInstance> volumes,
-                          List<SceneDirectionalLight> directionalLights) {
+                          List<SceneDirectionalLight> directionalLights,
+                          List<JsonGpuDrawBatch> jsonGpuBatches) {
+    public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
+                       List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
+                       List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
+                       List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals, List<ScenePointLight> pointLights,
+                       List<NiagaraVolumeInstance> volumes, List<SceneDirectionalLight> directionalLights) {
+        this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
+                lights, decals, pointLights, volumes, directionalLights, List.of());
+    }
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
                        List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
                        List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals, List<ScenePointLight> pointLights,
                        List<NiagaraVolumeInstance> volumes) {
         this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
-                lights, decals, pointLights, volumes, List.of());
+                lights, decals, pointLights, volumes, List.of(), List.of());
     }
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
@@ -68,6 +78,7 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
         pointLights = List.copyOf(pointLights);
         volumes = List.copyOf(volumes);
         directionalLights = List.copyOf(directionalLights);
+        jsonGpuBatches = List.copyOf(jsonGpuBatches);
     }
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime) {
@@ -88,7 +99,8 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
         return meshes.stream().anyMatch(mesh -> writesOpaqueDepth(mesh.key().material()))
                 || gpuSprites.stream().anyMatch(sprite -> writesOpaqueDepth(sprite.material()))
                 || gpuRibbons.stream().anyMatch(ribbon -> writesOpaqueDepth(ribbon.material()))
-                || gpuMeshes.stream().anyMatch(mesh -> writesOpaqueDepth(mesh.material()));
+                || gpuMeshes.stream().anyMatch(mesh -> writesOpaqueDepth(mesh.material()))
+                || jsonGpuBatches.stream().anyMatch(batch -> writesOpaqueDepth(batch.material()));
     }
 
     public static boolean writesOpaqueDepth(MaterialDefinition material) {
@@ -106,7 +118,7 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
     }
 
     public boolean hasGeometry() {
-        return !meshes.isEmpty() || !gpuSprites.isEmpty() || !gpuRibbons.isEmpty() || !gpuMeshes.isEmpty();
+        return !meshes.isEmpty() || !gpuSprites.isEmpty() || !gpuRibbons.isEmpty() || !gpuMeshes.isEmpty() || !jsonGpuBatches.isEmpty();
     }
 
     public EffectFrame mainPassGeometry() {
@@ -119,14 +131,15 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
                 gpuSprites.stream().filter(sprite -> MaterialPrimitiveFrame.drawsInMainPass(sprite.materialPrimitive())).toList(),
                 gpuRibbons.stream().filter(ribbon -> MaterialPrimitiveFrame.drawsInMainPass(ribbon.materialPrimitive())).toList(),
                 deltaTime, gpuMeshes.stream().filter(mesh -> MaterialPrimitiveFrame.drawsInMainPass(mesh.materialPrimitive())).toList(),
-                motionView, lights, decals, pointLights, volumes, directionalLights);
+                motionView, lights, decals, pointLights, volumes, directionalLights, jsonGpuBatches);
     }
 
     public boolean readsOpaqueSceneColor() {
         return meshes.stream().anyMatch(mesh -> readsOpaqueSceneColor(mesh.key().material()))
                 || gpuSprites.stream().anyMatch(sprite -> readsOpaqueSceneColor(sprite.material()))
                 || gpuRibbons.stream().anyMatch(ribbon -> readsOpaqueSceneColor(ribbon.material()))
-                || gpuMeshes.stream().anyMatch(mesh -> readsOpaqueSceneColor(mesh.material()));
+                || gpuMeshes.stream().anyMatch(mesh -> readsOpaqueSceneColor(mesh.material()))
+                || jsonGpuBatches.stream().anyMatch(batch -> readsOpaqueSceneColor(batch.material()));
     }
 
     public static boolean readsOpaqueSceneColor(MaterialDefinition material) {
@@ -145,34 +158,38 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
                 deltaTime,
                 gpuMeshes.stream().filter(mesh -> (mesh.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
                 motionView, opaque ? lights : List.of(), opaque ? decals : List.of(),
-                opaque ? pointLights : List.of(), opaque ? volumes : List.of(), directionalLights);
+                opaque ? pointLights : List.of(), opaque ? volumes : List.of(), directionalLights,
+                jsonGpuBatches.stream().filter(batch -> (batch.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList());
     }
 
     public EffectFrame withPointLights(List<ScenePointLight> values) {
         return new EffectFrame(generation, time, engineTime, realTime, meshes, gpuSprites, gpuRibbons, deltaTime,
-                gpuMeshes, motionView, lights, decals, values, volumes, directionalLights);
+                gpuMeshes, motionView, lights, decals, values, volumes, directionalLights, jsonGpuBatches);
     }
 
     public boolean needsSceneColor() {
         return meshes.stream().anyMatch(mesh -> mesh.key().material().sceneColor())
-                || gpuSprites.stream().anyMatch(mesh -> mesh.material().sceneColor())
-                || gpuRibbons.stream().anyMatch(mesh -> mesh.material().sceneColor())
+                || gpuSprites.stream().anyMatch(sprite -> sprite.material().sceneColor())
+                || gpuRibbons.stream().anyMatch(ribbon -> ribbon.material().sceneColor())
                 || gpuMeshes.stream().anyMatch(mesh -> mesh.material().sceneColor())
-                || volumes.stream().anyMatch(volume -> volume.material().sceneColor());
+                || volumes.stream().anyMatch(volume -> volume.material().sceneColor())
+                || jsonGpuBatches.stream().anyMatch(batch -> batch.material().sceneColor());
     }
 
     public boolean usesTranslucencyVolume() {
         return meshes.stream().anyMatch(mesh -> mesh.material().usesTranslucencyVolume())
                 || gpuSprites.stream().anyMatch(sprite -> sprite.material().usesTranslucencyVolume())
                 || gpuRibbons.stream().anyMatch(ribbon -> ribbon.material().usesTranslucencyVolume())
-                || gpuMeshes.stream().anyMatch(mesh -> mesh.material().usesTranslucencyVolume());
+                || gpuMeshes.stream().anyMatch(mesh -> mesh.material().usesTranslucencyVolume())
+                || jsonGpuBatches.stream().anyMatch(batch -> batch.material().usesTranslucencyVolume());
     }
 
     public boolean usesForwardTranslucency() {
         return meshes.stream().anyMatch(mesh -> mesh.material().usesForwardTranslucency())
                 || gpuSprites.stream().anyMatch(sprite -> sprite.material().usesForwardTranslucency())
                 || gpuRibbons.stream().anyMatch(ribbon -> ribbon.material().usesForwardTranslucency())
-                || gpuMeshes.stream().anyMatch(mesh -> mesh.material().usesForwardTranslucency());
+                || gpuMeshes.stream().anyMatch(mesh -> mesh.material().usesForwardTranslucency())
+                || jsonGpuBatches.stream().anyMatch(batch -> batch.material().usesForwardTranslucency());
     }
 
     public boolean usesVolumeSceneLighting() {
@@ -180,7 +197,8 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
                 || gpuSprites.stream().anyMatch(sprite -> usesLitVolumeFog(sprite.material()))
                 || gpuRibbons.stream().anyMatch(ribbon -> usesLitVolumeFog(ribbon.material()))
                 || gpuMeshes.stream().anyMatch(mesh -> usesLitVolumeFog(mesh.material()))
-                || volumes.stream().anyMatch(volume -> litVolumeFog(volume.material()));
+                || volumes.stream().anyMatch(volume -> litVolumeFog(volume.material()))
+                || jsonGpuBatches.stream().anyMatch(batch -> usesLitVolumeFog(batch.material()));
     }
 
     public static boolean usesLitVolumeFog(MaterialDefinition material) {

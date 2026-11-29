@@ -94,8 +94,12 @@ public final class VfxFrameExecutor implements AutoCloseable {
 
     private static int computeMaximumWorkers() {
         int cpus = Runtime.getRuntime().availableProcessors();
+        int override = Integer.getInteger("lumenfx.maxWorkers", 0);
+        if (override > 0) return Math.min(override, Math.max(1, cpus));
         if (cpus <= 2) return 1;
-        return Math.max(1, Math.min(6, cpus / 2));
+        if (cpus <= 4) return cpus - 1;
+        // Leave 2 hardware threads for Minecraft's server thread, audio, and GPU driver while scaling to all remaining cores.
+        return Math.max(2, Math.min(24, cpus - 2));
     }
 
     public int maximumWorkers() { return maximumWorkers; }
@@ -105,13 +109,15 @@ public final class VfxFrameExecutor implements AutoCloseable {
     }
 
     /**
-     * Workload-aware partition count: parallelizes smaller emitter counts when aggregate particle work is
-     * substantial, while keeping trivial batches single-threaded to avoid thread wakeup overhead.
+     * Workload-aware partition count: keeps trivial batches single-threaded to avoid thread wakeup overhead,
+     * and smoothly scales up to all available worker threads as emitter count and aggregate particle work grow.
      */
     public int partitions(int effects, int estimatedWork) {
         if (effects <= 1 || maximumWorkers <= 1) return 1;
-        if (effects >= 8 || estimatedWork >= 64) return Math.min(maximumWorkers, effects);
-        return 1;
+        if (effects < 8 && estimatedWork < 64) return 1;
+        int workBound = Math.max(2, estimatedWork / 24);
+        int desired = effects >= 16 ? Math.max(effects / 2, workBound) : workBound;
+        return Math.min(maximumWorkers, Math.min(effects, desired));
     }
 
     /** Advance disjoint contiguous ranges and join before the caller publishes the results. */

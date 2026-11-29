@@ -60,6 +60,7 @@ public final class VectorMachine {
     }
 
     private static final float EPSILON = 1.e-8f;
+    private static final boolean NATIVE_VM_ENABLED = !Boolean.getBoolean("lumenfx.disableNativeVm");
     private static final class Register {
         int[] words;
         int offset, stride = 4;
@@ -67,6 +68,9 @@ public final class VectorMachine {
         void set(int index, int value) { words[offset + index] = value; }
         void bind(int[] words, int offset, int stride) { this.words = words; this.offset = offset; this.stride = stride; }
     }
+
+    private record NativeBlock(int startInstruction, int endInstruction, int[] bytecode, int instructionCount,
+                               boolean usesRandom, int[] writtenOutputs) { }
 
     private final VectorProgram program;
     private final NiagaraInterfaces interfaces;
@@ -80,12 +84,25 @@ public final class VectorMachine {
     private final int[] instructionInputCounts;
     private final int[] instructionDatasets;
     private final int[][] instructionRegisters;
+    private final @Nullable NativeBlock[] nativeBlocks;
+    private final boolean hasNativeBlocks;
+    private final boolean[] inputUsedByNative;
+    private final boolean[] outputUsedByNative;
+    private final int tempCount;
+    private final int inputCount;
+    private final int outputCount;
+    private final int inputBase;
+    private final int outputBase;
+    private final int[] regOffsets;
+    private final int[] regStrides;
+    private int[] slab = new int[0];
     private final int constantBytes;
     private final int[][] temporary;
     private final int[][] constant;
     private @Nullable int[][] rowConstants;
     private record SharedRows(List<VectorMachine> owners, List<byte[]> constants, int[] outputs) { }
     private final int[][] masks;
+    private final boolean[] contiguousAlive;
     private final int[] alive, totals;
     private final boolean randomInstructions;
     private int[] nativeResult = new int[16], nativeSecondary = new int[16];
@@ -205,12 +222,137 @@ public final class VectorMachine {
             }
         }
         Arrays.setAll(registers, i -> new Register());
-        temporary = new int[program.temporaryRegisters()][];
+        tempCount = program.temporaryRegisters();
+        inputCount = program.inputs().size();
+        outputCount = program.outputs().size();
+        inputBase = tempCount + constantSlots.length;
+        outputBase = inputBase + inputCount * 2;
+        regOffsets = new int[registers.length];
+        regStrides = new int[registers.length];
+        inputUsedByNative = new boolean[inputCount];
+        outputUsedByNative = new boolean[outputCount];
+        temporary = new int[tempCount][];
         constant = new int[constantSlots.length][4];
         masks = new int[program.maxOutputDatasets()][];
+        contiguousAlive = new boolean[masks.length];
         alive = new int[masks.length];
         totals = new int[masks.length];
         randomInstructions = hasRandom;
+        nativeBlocks = new NativeBlock[instructionCount];
+        hasNativeBlocks = compileNativeBlocks();
+    }
+
+    private boolean compileNativeBlocks() {
+        boolean any = false;
+        int i = 0;
+        int registerLimit = registers.length;
+        while (i < instructions.length) {
+            int start = i;
+            boolean blockRandom = false;
+            int count = 0;
+            while (i < instructions.length) {
+                Opcode op = instructionOpcodes[i];
+                int nativeOp = NativeVectorMath.nativeOpcode(op);
+                if (nativeOp < 0 || !registersValidForNative(op, instructionInputCounts[i], instructionRegisters[i], registerLimit)) {
+                    break;
+                }
+                if (op == Opcode.RANDOM || op == Opcode.RANDOMI || op == Opcode.RANDOM_ADD || op == Opcode.RANDOM_2X) {
+                    blockRandom = true;
+                }
+                count++;
+                i++;
+            }
+            if (count > 0) {
+                int[] bytecode = new int[count * NativeVectorMath.INSTR_WORDS];
+                int[] writtenOutFlags = outputCount == 0 ? null : new int[outputCount];
+                int writtenOutCount = 0;
+                for (int k = 0; k < count; k++) {
+                    int idx = start + k;
+                    Opcode op = instructionOpcodes[idx];
+                    int n = instructionInputCounts[idx];
+                    int[] args = instructionRegisters[idx];
+                    int base = k * NativeVectorMath.INSTR_WORDS;
+                    bytecode[base] = NativeVectorMath.nativeOpcode(op);
+                    int dst0, dst1 = -1;
+                    int argCount = n;
+                    if (op == Opcode.SIN_COS) {
+                        dst0 = args[1];
+                        dst1 = args[2];
+                        argCount = 1;
+                    } else if (op == Opcode.MUL_2X || op == Opcode.B2I_2X || op == Opcode.RANDOM_2X) {
+                        dst0 = args[n];
+                        dst1 = args[n + 1];
+                    } else if (op == Opcode.EXEC_INDEX || op == Opcode.EXEC_INDEXF) {
+                        dst0 = args[args.length - 1];
+                        argCount = 0;
+                    } else if (op == Opcode.EXEC_INDEX_ADDI) {
+                        dst0 = args[args.length - 1];
+                        argCount = 1;
+                    } else {
+                        dst0 = args[n];
+                    }
+                    bytecode[base + 1] = dst0;
+                    bytecode[base + 2] = dst1;
+                    markRegisterUsed(dst0, true, writtenOutFlags);
+                    if (dst1 >= 0) markRegisterUsed(dst1, true, writtenOutFlags);
+                    for (int a = 0; a < 5; a++) {
+                        int reg = a < argCount ? args[a] : -1;
+                        bytecode[base + 3 + a] = reg;
+                        if (reg >= 0) markRegisterUsed(reg, false, writtenOutFlags);
+                    }
+                }
+                int[] writtenOutputs = new int[0];
+                if (writtenOutFlags != null) {
+                    for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutCount++;
+                    if (writtenOutCount > 0) {
+                        writtenOutputs = new int[writtenOutCount];
+                        int p = 0;
+                        for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutputs[p++] = o;
+                    }
+                }
+                nativeBlocks[start] = new NativeBlock(start, start + count, bytecode, count, blockRandom, writtenOutputs);
+                any = true;
+            } else {
+                i++;
+            }
+        }
+        return any;
+    }
+
+    private static boolean registersValidForNative(Opcode op, int n, int[] args, int registerLimit) {
+        if (op == Opcode.SIN_COS) {
+            return args.length >= 3 && validReg(args[0], registerLimit) && validReg(args[1], registerLimit) && validReg(args[2], registerLimit);
+        }
+        if (op == Opcode.MUL_2X || op == Opcode.B2I_2X || op == Opcode.RANDOM_2X) {
+            if (args.length < n + 2) return false;
+            for (int k = 0; k < n + 2; k++) if (!validReg(args[k], registerLimit)) return false;
+            return true;
+        }
+        if (op == Opcode.EXEC_INDEX || op == Opcode.EXEC_INDEXF) {
+            return args.length >= 1 && validReg(args[args.length - 1], registerLimit);
+        }
+        if (op == Opcode.EXEC_INDEX_ADDI) {
+            return args.length >= 2 && validReg(args[0], registerLimit) && validReg(args[args.length - 1], registerLimit);
+        }
+        if (n > 5 || args.length <= n) return false;
+        for (int k = 0; k <= n; k++) if (!validReg(args[k], registerLimit)) return false;
+        return true;
+    }
+
+    private static boolean validReg(int reg, int limit) {
+        return reg >= 0 && reg < limit;
+    }
+
+    private void markRegisterUsed(int reg, boolean write, int @Nullable [] writtenOutFlags) {
+        if (reg >= inputBase && reg < outputBase) {
+            int idx = reg - inputBase;
+            if (idx >= inputCount) idx -= inputCount;
+            inputUsedByNative[idx] = true;
+        } else if (reg >= outputBase && reg < outputBase + outputCount) {
+            int outIdx = reg - outputBase;
+            outputUsedByNative[outIdx] = true;
+            if (write && writtenOutFlags != null) writtenOutFlags[outIdx] = 1;
+        }
     }
 
     /** Context Tick resolves the function table before ParameterStore.Tick consumes the DI dirty flag. */
@@ -348,6 +490,22 @@ public final class VectorMachine {
 
     private void execute(int instances, VectorDataSet[] inputs, int[] inputOffsets, VectorDataSet[] outputs, int[] outputOffsets,
                          byte[] constants, @Nullable BatchRandom suppliedRandom, PersistentParticleIds[] ids, @Nullable SharedRows rows) {
+        executeInternal(instances, inputs, inputOffsets, outputs, outputOffsets, constants, suppliedRandom, ids, rows,
+                NATIVE_VM_ENABLED && hasNativeBlocks);
+    }
+
+    void executeForTest(int instances, VectorDataSet[] inputs, VectorDataSet[] outputs, int outputOffset,
+                        byte[] constants, @Nullable BatchRandom suppliedRandom, boolean useNative) {
+        if (defaultInputOffsets.length != inputs.length) defaultInputOffsets = new int[inputs.length];
+        if (defaultOutputOffsets.length != outputs.length) defaultOutputOffsets = new int[outputs.length];
+        Arrays.fill(defaultOutputOffsets, outputOffset);
+        executeInternal(instances, inputs, defaultInputOffsets, outputs, defaultOutputOffsets, constants, suppliedRandom, null, null,
+                useNative && hasNativeBlocks);
+    }
+
+    private void executeInternal(int instances, VectorDataSet[] inputs, int[] inputOffsets, VectorDataSet[] outputs, int[] outputOffsets,
+                                 byte[] constants, @Nullable BatchRandom suppliedRandom, PersistentParticleIds[] ids,
+                                 @Nullable SharedRows rows, boolean useNative) {
         if (instances == 0) return;
         if (instances < 0 || inputOffsets.length != inputs.length || outputOffsets.length != outputs.length
                 || constants.length != constantBytes)
@@ -365,11 +523,33 @@ public final class VectorMachine {
         var platform = owner.interfaces == null ? NiagaraPlatforms.snapshot() : owner.interfaces.platformEnvironment();
         int maxChunk = chunkCapacity(instances, platform.vectorVmPageBytes());
         if (externalRandom != null) externalRandom.begin(rows == null ? Math.min(maxChunk, instances) : 1);
+        if (useNative) NativeVectorMath.initialize();
         for (int start = 0; start < instances; start += maxChunk) {
             int count = Math.min(maxChunk, instances - start), padded = (count + 3) & ~3;
-            prepareRegisters(inputs, inputOffsets, outputs, outputOffsets, start, padded, rows);
+            prepareRegisters(inputs, inputOffsets, outputs, outputOffsets, start, padded, rows, useNative);
             Arrays.fill(alive, 0);
+            Arrays.fill(contiguousAlive, false);
+            int execBase = padded == 4 ? 0 : start;
             for (int instructionIndex = 0; instructionIndex < instructions.length; instructionIndex++) {
+                NativeBlock block = useNative ? nativeBlocks[instructionIndex] : null;
+                if (block != null && (block.instructionCount() >= 2 || padded >= 8 || block.writtenOutputs().length != 0)) {
+                    NativeVectorMath.executeBlock(slab, regOffsets, regStrides, block.bytecode(),
+                            block.instructionCount(), padded, execBase, block.usesRandom(),
+                            block.usesRandom() ? Objects.requireNonNull(random).stateWords() : null);
+                    int[] writtenOutputs = block.writtenOutputs();
+                    if (writtenOutputs.length != 0) {
+                        for (int outIdx : writtenOutputs) {
+                            var output = program.outputs().get(outIdx);
+                            if (output.component() != 0xffff) {
+                                int[] targetWords = outputs[output.dataset()].component(output.type(), output.component());
+                                int targetOff = outputOffsets[output.dataset()] + totals[output.dataset()];
+                                System.arraycopy(slab, regOffsets[outputBase + outIdx], targetWords, targetOff, count);
+                            }
+                        }
+                    }
+                    instructionIndex = block.endInstruction() - 1;
+                    continue;
+                }
                 Instruction instruction = instructions[instructionIndex];
                 Opcode opcode = instructionOpcodes[instructionIndex];
                 int[] args = instructionRegisters[instructionIndex];
@@ -381,7 +561,8 @@ public final class VectorMachine {
                         int[] cWords = cond.words;
                         int cOff = cond.offset;
                         int[] maskOut = masks[dataset];
-                        int liveCount = alive[dataset];
+                        int startLive = alive[dataset];
+                        int liveCount = startLive;
                         if (cond.stride == 0) {
                             if (cWords[cOff] < 0) {
                                 for (int i = 0; i < count; i++) maskOut[liveCount++] = i;
@@ -390,6 +571,7 @@ public final class VectorMachine {
                             for (int i = 0; i < count; i++) if (cWords[cOff + i] < 0) maskOut[liveCount++] = i;
                         }
                         alive[dataset] = liveCount;
+                        contiguousAlive[dataset] = startLive == 0 && liveCount == count;
                     }
                     case ACQUIRE_ID -> {
                         PersistentParticleIds table = ids[instructionDatasets[instructionIndex]];
@@ -416,6 +598,7 @@ public final class VectorMachine {
                         int dataset = instructionDatasets[instructionIndex], n = instructionInputCounts[instructionIndex];
                         int liveCount = alive[dataset];
                         int[] maskRows = masks[dataset];
+                        boolean contiguous = contiguousAlive[dataset];
                         for (int column = 0; column < n; column++) {
                             int sourceIndex = args[column];
                             Register source = registers[sourceIndex], destination = registers[args[n + column]];
@@ -430,15 +613,31 @@ public final class VectorMachine {
                                 if (opcode == Opcode.OUTPUTDATA_HALF) value = halfBits(value);
                                 Arrays.fill(dWords, dOff, dOff + liveCount, value);
                             } else if (!widen && opcode != Opcode.OUTPUTDATA_HALF) {
-                                for (int i = 0; i < liveCount; i++) {
-                                    dWords[dOff + i] = sWords[sOff + maskRows[i]];
+                                if (contiguous) {
+                                    System.arraycopy(sWords, sOff, dWords, dOff, liveCount);
+                                } else {
+                                    for (int i = 0; i < liveCount; i++) {
+                                        dWords[dOff + i] = sWords[sOff + maskRows[i]];
+                                    }
                                 }
                             } else {
                                 for (int i = 0; i < liveCount; i++) {
-                                    int value = sWords[sOff + maskRows[i]];
+                                    int value = sWords[sOff + (contiguous ? i : maskRows[i])];
                                     if (widen) value = bits(Float.float16ToFloat((short) value));
                                     if (opcode == Opcode.OUTPUTDATA_HALF) value = halfBits(value);
                                     dWords[dOff + i] = value;
+                                }
+                            }
+                            if (useNative) {
+                                int destReg = args[n + column];
+                                int outIdx = destReg - outputBase;
+                                if (outIdx >= 0 && outIdx < outputCount && outputUsedByNative[outIdx]) {
+                                    var output = program.outputs().get(outIdx);
+                                    if (output.component() != 0xffff) {
+                                        int[] targetWords = outputs[output.dataset()].component(output.type(), output.component());
+                                        int targetOff = outputOffsets[output.dataset()] + totals[output.dataset()];
+                                        System.arraycopy(dWords, dOff, targetWords, targetOff, liveCount);
+                                    }
                                 }
                             }
                         }
@@ -498,51 +697,158 @@ public final class VectorMachine {
     }
 
     private void prepareRegisters(VectorDataSet[] inputs, int[] inputOffsets, VectorDataSet[] outputs, int[] outputOffsets,
-                                  int start, int padded, @Nullable SharedRows rows) {
-        int cursor = 0;
-        for (int i = 0; i < temporary.length; i++) {
-            if (temporary[i] == null || temporary[i].length < padded) temporary[i] = new int[padded];
-            registers[cursor++].bind(temporary[i], 0, 4);
-        }
-        if (rows == null) for (int[] values : constant) registers[cursor++].bind(values, 0, 0);
-        else {
-            var laneConstants = rowConstants;
-            if (laneConstants == null) rowConstants = laneConstants = new int[constant.length][];
-            for (int slot = 0; slot < constantSlots.length; slot++) {
-                if (laneConstants[slot] == null || laneConstants[slot].length < padded) laneConstants[slot] = new int[padded];
-                int offset = Math.multiplyExact(constantSlots[slot], Integer.BYTES);
-                for (int lane = 0; lane < padded; lane++) {
-                    byte[] source = rows.constants().get(Math.min(start + lane, rows.constants().size() - 1));
-                    laneConstants[slot][lane] = Byte.toUnsignedInt(source[offset]) | Byte.toUnsignedInt(source[offset + 1]) << 8
-                            | Byte.toUnsignedInt(source[offset + 2]) << 16 | source[offset + 3] << 24;
+                                  int start, int padded, @Nullable SharedRows rows, boolean useNative) {
+        if (!useNative) {
+            int cursor = 0;
+            for (int i = 0; i < temporary.length; i++) {
+                if (temporary[i] == null || temporary[i].length < padded) temporary[i] = new int[padded];
+                registers[cursor++].bind(temporary[i], 0, 4);
+            }
+            if (rows == null) for (int[] values : constant) registers[cursor++].bind(values, 0, 0);
+            else {
+                var laneConstants = rowConstants;
+                if (laneConstants == null) rowConstants = laneConstants = new int[constant.length][];
+                for (int slot = 0; slot < constantSlots.length; slot++) {
+                    if (laneConstants[slot] == null || laneConstants[slot].length < padded) laneConstants[slot] = new int[padded];
+                    int offset = Math.multiplyExact(constantSlots[slot], Integer.BYTES);
+                    for (int lane = 0; lane < padded; lane++) {
+                        byte[] source = rows.constants().get(Math.min(start + lane, rows.constants().size() - 1));
+                        laneConstants[slot][lane] = Byte.toUnsignedInt(source[offset]) | Byte.toUnsignedInt(source[offset + 1]) << 8
+                                | Byte.toUnsignedInt(source[offset + 2]) << 16 | source[offset + 3] << 24;
+                    }
+                    registers[cursor++].bind(laneConstants[slot], 0, 4);
                 }
-                registers[cursor++].bind(laneConstants[slot], 0, 4);
+            }
+            int localInputBase = cursor;
+            for (var input : program.inputs()) {
+                int[] words = inputs[input.dataset()].component(input.type(), input.component());
+                if (input.constant() && rows == null) {
+                    Register register = registers[cursor++];
+                    if (register.words == null || register.words.length != 4) register.words = new int[4];
+                    Arrays.fill(register.words, words[inputOffsets[input.dataset()]]);
+                    register.offset = 0; register.stride = 0;
+                } else {
+                    registers[cursor++].bind(words, inputOffsets[input.dataset()] + start, 4);
+                }
+            }
+            for (int i = 0; i < program.inputs().size(); i++) {
+                Register input = registers[localInputBase + i];
+                registers[cursor++].bind(input.words, input.offset, input.stride);
+            }
+            for (var output : program.outputs()) {
+                if (output.component() == 0xffff) {
+                    Register register = registers[cursor++];
+                    if (register.words == null || register.words.length < padded) register.words = new int[padded];
+                    register.offset = 0; register.stride = 4;
+                } else registers[cursor++].bind(outputs[output.dataset()].component(output.type(), output.component()),
+                        outputOffsets[output.dataset()] + totals[output.dataset()], 4);
+            }
+            return;
+        }
+
+        // Compute contiguous flat register slab size so native SIMD blocks execute with a single pinned array.
+        int slabPos = tempCount * padded;
+        slabPos += constantSlots.length * (rows == null ? 4 : padded);
+        var programInputs = program.inputs();
+        for (int i = 0; i < inputCount; i++) {
+            if (!inputUsedByNative[i]) continue;
+            slabPos += (programInputs.get(i).constant() && rows == null) ? 4 : padded;
+        }
+        var programOutputs = program.outputs();
+        for (int o = 0; o < outputCount; o++) {
+            if (outputUsedByNative[o] || programOutputs.get(o).component() == 0xffff) slabPos += padded;
+        }
+        int trailingOutputs = registers.length - (outputBase + outputCount);
+        if (trailingOutputs > 0) slabPos += trailingOutputs * padded;
+        if (slab.length < slabPos) slab = new int[Math.max(slabPos, slab.length * 2)];
+        int[] s = slab;
+
+        int off = 0;
+        int cursor = 0;
+        for (int i = 0; i < tempCount; i++) {
+            regOffsets[cursor] = off;
+            regStrides[cursor] = 4;
+            registers[cursor++].bind(s, off, 4);
+            off += padded;
+        }
+        if (rows == null) {
+            for (int i = 0; i < constant.length; i++) {
+                int v = constant[i][0];
+                s[off] = v; s[off + 1] = v; s[off + 2] = v; s[off + 3] = v;
+                regOffsets[cursor] = off;
+                regStrides[cursor] = 0;
+                registers[cursor++].bind(s, off, 0);
+                off += 4;
+            }
+        } else {
+            int rowLimit = rows.constants().size() - 1;
+            for (int slot = 0; slot < constantSlots.length; slot++) {
+                int byteOffset = Math.multiplyExact(constantSlots[slot], Integer.BYTES);
+                for (int lane = 0; lane < padded; lane++) {
+                    byte[] source = rows.constants().get(Math.min(start + lane, rowLimit));
+                    s[off + lane] = Byte.toUnsignedInt(source[byteOffset]) | Byte.toUnsignedInt(source[byteOffset + 1]) << 8
+                            | Byte.toUnsignedInt(source[byteOffset + 2]) << 16 | source[byteOffset + 3] << 24;
+                }
+                regOffsets[cursor] = off;
+                regStrides[cursor] = 4;
+                registers[cursor++].bind(s, off, 4);
+                off += padded;
             }
         }
-        int inputBase = cursor;
-        for (var input : program.inputs()) {
+        for (int i = 0; i < inputCount; i++) {
+            var input = programInputs.get(i);
             int[] words = inputs[input.dataset()].component(input.type(), input.component());
-            if (input.constant() && rows == null) {
+            if (inputUsedByNative[i]) {
+                if (input.constant() && rows == null) {
+                    int v = words[inputOffsets[input.dataset()]];
+                    s[off] = v; s[off + 1] = v; s[off + 2] = v; s[off + 3] = v;
+                    regOffsets[cursor] = off;
+                    regStrides[cursor] = 0;
+                    registers[cursor++].bind(s, off, 0);
+                    off += 4;
+                } else {
+                    int srcOff = inputOffsets[input.dataset()] + start;
+                    int copyLen = Math.min(padded, Math.max(0, words.length - srcOff));
+                    if (copyLen > 0) System.arraycopy(words, srcOff, s, off, copyLen);
+                    if (copyLen < padded) Arrays.fill(s, off + copyLen, off + padded, 0);
+                    regOffsets[cursor] = off;
+                    regStrides[cursor] = 4;
+                    registers[cursor++].bind(s, off, 4);
+                    off += padded;
+                }
+            } else if (input.constant() && rows == null) {
                 Register register = registers[cursor++];
                 if (register.words == null || register.words.length != 4) register.words = new int[4];
                 Arrays.fill(register.words, words[inputOffsets[input.dataset()]]);
                 register.offset = 0; register.stride = 0;
             } else {
-                // Each shared lane belongs to a separate system and carries that system's broadcast value.
                 registers[cursor++].bind(words, inputOffsets[input.dataset()] + start, 4);
             }
         }
-        for (int i = 0; i < program.inputs().size(); i++) {
-            Register input = registers[inputBase + i];
+        for (int i = 0; i < inputCount; i++) {
+            int srcReg = inputBase + i;
+            Register input = registers[srcReg];
+            regOffsets[cursor] = regOffsets[srcReg];
+            regStrides[cursor] = regStrides[srcReg];
             registers[cursor++].bind(input.words, input.offset, input.stride);
         }
-        for (var output : program.outputs()) {
-            if (output.component() == 0xffff) {
-                Register register = registers[cursor++];
-                if (register.words == null || register.words.length < padded) register.words = new int[padded];
-                register.offset = 0; register.stride = 4;
-            } else registers[cursor++].bind(outputs[output.dataset()].component(output.type(), output.component()),
-                    outputOffsets[output.dataset()] + totals[output.dataset()], 4);
+        for (int o = 0; o < outputCount; o++) {
+            var output = programOutputs.get(o);
+            if (outputUsedByNative[o] || output.component() == 0xffff) {
+                regOffsets[cursor] = off;
+                regStrides[cursor] = 4;
+                registers[cursor++].bind(s, off, 4);
+                off += padded;
+            } else {
+                registers[cursor++].bind(outputs[output.dataset()].component(output.type(), output.component()),
+                        outputOffsets[output.dataset()] + totals[output.dataset()], 4);
+            }
+        }
+        while (cursor < registers.length) {
+            regOffsets[cursor] = off;
+            regStrides[cursor] = 4;
+            registers[cursor++].bind(s, off, 4);
+            off += padded;
         }
     }
 
@@ -2378,6 +2684,54 @@ public final class VectorMachine {
                 int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1, cM = rc.stride == 0 ? 0 : -1, dM = rd.stride == 0 ? 0 : -1;
                 for (int i = 0; i < padded; i++)
                     dst[dOff + i] = bits(floating(cW[cOff + (i & cM)]) * floating(dW[rdOff + (i & dM)]) + (floating(aW[aOff + (i & aM)]) * floating(bW[bOff + (i & bM)])));
+                return;
+            }
+            case MULI_ADDI -> {
+                Register ra = registers[args[0]], rb = registers[args[1]], rc = registers[args[2]];
+                int[] aW = ra.words, bW = rb.words, cW = rc.words;
+                int aOff = ra.offset, bOff = rb.offset, cOff = rc.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1, cM = rc.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = aW[aOff + (i & aM)] * bW[bOff + (i & bM)] + cW[cOff + (i & cM)];
+                return;
+            }
+            case BIT_RSHIFT -> {
+                Register ra = registers[args[0]], rb = registers[args[1]];
+                int[] aW = ra.words, bW = rb.words;
+                int aOff = ra.offset, bOff = rb.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = aW[aOff + (i & aM)] >>> bW[bOff + (i & bM)];
+                return;
+            }
+            case BIT_RSHIFT_BIT_AND -> {
+                Register ra = registers[args[0]], rb = registers[args[1]], rc = registers[args[2]];
+                int[] aW = ra.words, bW = rb.words, cW = rc.words;
+                int aOff = ra.offset, bOff = rb.offset, cOff = rc.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1, cM = rc.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = (aW[aOff + (i & aM)] >>> bW[bOff + (i & bM)]) & cW[cOff + (i & cM)];
+                return;
+            }
+            case I2F_DIV0 -> {
+                Register ra = registers[args[0]], rb = registers[args[1]];
+                int[] aW = ra.words, bW = rb.words;
+                int aOff = ra.offset, bOff = rb.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = bits(divide((float) aW[aOff + (i & aM)], floating(bW[bOff + (i & bM)])));
+                return;
+            }
+            case CMPGT_LOGIC_AND -> {
+                Register ra = registers[args[0]], rb = registers[args[1]], rc = registers[args[2]];
+                int[] aW = ra.words, bW = rb.words, cW = rc.words;
+                int aOff = ra.offset, bOff = rb.offset, cOff = rc.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1, cM = rc.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = mask(floating(aW[aOff + (i & aM)]) > floating(bW[bOff + (i & bM)])) & cW[cOff + (i & cM)];
+                return;
+            }
+            case CMPLT_LOGIC_OR -> {
+                Register ra = registers[args[0]], rb = registers[args[1]], rc = registers[args[2]];
+                int[] aW = ra.words, bW = rb.words, cW = rc.words;
+                int aOff = ra.offset, bOff = rb.offset, cOff = rc.offset;
+                int aM = ra.stride == 0 ? 0 : -1, bM = rb.stride == 0 ? 0 : -1, cM = rc.stride == 0 ? 0 : -1;
+                for (int i = 0; i < padded; i++) dst[dOff + i] = mask(floating(aW[aOff + (i & aM)]) < floating(bW[bOff + (i & bM)])) | cW[cOff + (i & cM)];
                 return;
             }
             default -> {

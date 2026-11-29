@@ -61,11 +61,14 @@ public final class EffectMesh {
     }
     private static final float[] EMPTY = new float[0];
 
-    private final Key key;
+    private Key key;
     private float[] values = EMPTY;
     private float[] extraValues = EMPTY;
     private int size;
     private double depth;
+    private float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+    private float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+    private boolean hasBounds;
     private Vec3 actorPosition = Vec3.ZERO;
     private double macroUVRadius;
     private boolean visited;
@@ -119,7 +122,50 @@ public final class EffectMesh {
     boolean needsExtra() { return key.kind() == Kind.MESH || key.particleMotion() || (key.material().dynamicSlots() & 14) != 0 || key.kind() == Kind.RIBBON && (key.material().ribbonParticleData() || needsMaterialBasis()); }
     int extraFloatCount() { return needsExtra() ? instanceCount() * extraFloatsPerInstance() : 0; }
 
-    void reset() { size = 0; visited = false; materialPrimitive = null; firstPerson = false; niagaraRenderer = false; unityRenderer = null; unityInstanceId = 0; directionalRibbonBasis = false; emitterScene = null; }
+    void reset() {
+        size = 0; visited = false; materialPrimitive = null; firstPerson = false; niagaraRenderer = false;
+        unityRenderer = null; unityInstanceId = 0; directionalRibbonBasis = false; emitterScene = null;
+        minX = minY = minZ = Float.POSITIVE_INFINITY;
+        maxX = maxY = maxZ = Float.NEGATIVE_INFINITY;
+        hasBounds = false;
+    }
+
+    void reuse(Key nextKey) {
+        this.key = nextKey;
+        reset();
+    }
+
+    boolean hasBounds() { return hasBounds; }
+    float minX() { return minX; }
+    float minY() { return minY; }
+    float minZ() { return minZ; }
+    float maxX() { return maxX; }
+    float maxY() { return maxY; }
+    float maxZ() { return maxZ; }
+
+    void includePoint(float x, float y, float z) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        if (z > maxZ) maxZ = z;
+        hasBounds = true;
+    }
+
+    void includeSphere(float x, float y, float z, float radius) {
+        float r = Math.abs(radius);
+        float lx = x - r, ly = y - r, lz = z - r;
+        float hx = x + r, hy = y + r, hz = z + r;
+        if (lx < minX) minX = lx;
+        if (ly < minY) minY = ly;
+        if (lz < minZ) minZ = lz;
+        if (hx > maxX) maxX = hx;
+        if (hy > maxY) maxY = hy;
+        if (hz > maxZ) maxZ = hz;
+        hasBounds = true;
+    }
+
     void visit() { visited = true; }
     boolean visited() { return visited; }
 
@@ -150,6 +196,32 @@ public final class EffectMesh {
         int start = appendInstance();
         System.arraycopy(instance, instanceOffset, values, start, count);
         if (extraCount != 0) System.arraycopy(extra, extraOffset, extraValues, (instanceCount() - 1) * extraCount, extraCount);
+        recordBoundsFromArray(instance, instanceOffset);
+    }
+
+    private void recordBoundsFromArray(float[] instance, int off) {
+        Kind kind = key.kind();
+        if (kind == Kind.RIBBON) {
+            int control = (int) instance[off + 44];
+            if ((control & RIBBON_EXPLICIT_CORNERS) != 0) {
+                includePoint(instance[off], instance[off + 1], instance[off + 2]);
+                includePoint(instance[off + 3], instance[off + 4], instance[off + 5]);
+                includePoint(instance[off + 6], instance[off + 7], instance[off + 8]);
+                includePoint(instance[off + 9], instance[off + 10], instance[off + 11]);
+            } else {
+                float ax = instance[off], ay = instance[off + 1], az = instance[off + 2];
+                float bx = instance[off + 3], by = instance[off + 4], bz = instance[off + 5];
+                float ox = Math.abs(instance[off + 6]), oy = Math.abs(instance[off + 7]), oz = Math.abs(instance[off + 8]);
+                float px = Math.abs(instance[off + 9]), py = Math.abs(instance[off + 10]), pz = Math.abs(instance[off + 11]);
+                includePoint(ax - ox, ay - oy, az - oz);
+                includePoint(ax + ox, ay + oy, az + oz);
+                includePoint(bx - px, by - py, bz - pz);
+                includePoint(bx + px, by + py, bz + pz);
+            }
+        } else if (kind == Kind.SPRITE) {
+            float maxDim = Math.max(Math.abs(instance[off + 3]), Math.abs(instance[off + 4]));
+            includeSphere(instance[off], instance[off + 1], instance[off + 2], maxDim * 1.5f);
+        }
     }
 
     public void appendInstance(float[] instance, float[] extra) {

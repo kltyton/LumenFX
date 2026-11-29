@@ -17,9 +17,8 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * Fenced per-frame texel buffers for Niagara material and ribbon particle attributes.
  *
- * <p>Writes directly into fenced ring buffers via {@link CommandEncoder#writeToBuffer} from a reusable
- * native staging buffer (eliminating redundant transient staging allocations and GPU-to-GPU buffer copies)
- * and batches all per-chunk {@code NiagaraExtraInfo} uniform blocks into one transient allocation.</p>
+ * <p>Packs all sprite/ribbon extra data across the frame into shared texel buffers (one upload per GPU buffer
+ * instead of one per batch) and batches all {@code NiagaraExtraInfo} uniform blocks into one transient allocation.</p>
  */
 final class NiagaraMaterialExtras implements AutoCloseable {
     private static final int RING_COUNT = 4;
@@ -33,11 +32,18 @@ final class NiagaraMaterialExtras implements AutoCloseable {
         long capacity;
     }
 
+    private record PendingWrite(EffectGpuRenderer.Batch batch, EffectMesh mesh, int batchFirstInstance,
+                                int meshFirstInstance, int instances, int stride, int componentVelocity,
+                                int basisOffset, int slotIndex, int floatOffsetInSlot) { }
+
     private final List<List<Slot>> rings;
     private @Nullable ByteBuffer staging;
     private @Nullable MemorySegment stagingSegment;
     private long maximumBytes;
     private int ring, nextSlot;
+    private final List<PendingWrite> pendingWrites = new ArrayList<>();
+    private final List<Long> slotByteSizes = new ArrayList<>();
+    private final List<Slot> frameSlots = new ArrayList<>();
 
     NiagaraMaterialExtras() {
         List<List<Slot>> list = new ArrayList<>(RING_COUNT);
@@ -57,62 +63,148 @@ final class NiagaraMaterialExtras implements AutoCloseable {
         }
     }
 
-    List<Chunk> prepare(CommandEncoder encoder, List<EffectMesh> meshes) {
-        int totalChunks = 0;
-        for (int i = 0, n = meshes.size(); i < n; i++) {
-            EffectMesh mesh = meshes.get(i);
-            int instanceCount = mesh.instanceCount();
-            if (instanceCount <= 0) continue;
-            long bytesPerInstance = (long) mesh.extraFloatsPerInstance() * Float.BYTES;
-            int maxInstances = (int) Math.min(Integer.MAX_VALUE, maximumBytes / bytesPerInstance);
-            if (maxInstances < 1) throw new IllegalStateException("Device cannot fit Niagara dynamic material data");
-            totalChunks += Math.ceilDiv(instanceCount, maxInstances);
-        }
-        if (totalChunks == 0) return List.of();
+    /** Packs extra CPU attributes for all eligible batches in the frame using shared texel buffers and one UBO. */
+    void prepareAll(CommandEncoder encoder, List<EffectGpuRenderer.Batch> drawing) {
+        pendingWrites.clear();
+        slotByteSizes.clear();
+        frameSlots.clear();
 
-        int alignment = RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
-        int infoStride = ((INFO_BYTES + alignment - 1) / alignment) * alignment;
-        List<Chunk> result = new ArrayList<>(totalChunks);
-        int batchInstance = 0;
-        int chunkIndex = 0;
+        int sharedSlotIndex = -1;
+        long sharedBytes = 0L;
 
-        try (var mappedInfo = encoder.transientMemory().allocateGpuMapped(
-                (long) totalChunks * infoStride, alignment, GpuBuffer.USAGE_UNIFORM)) {
-            ByteBuffer infoData = mappedInfo.data().order(ByteOrder.nativeOrder());
-            GpuBufferSlice infoBase = mappedInfo.slice();
-            for (int i = 0, n = meshes.size(); i < n; i++) {
-                EffectMesh mesh = meshes.get(i);
+        for (int b = 0, bn = drawing.size(); b < bn; b++) {
+            var batch = drawing.get(b);
+            if (!needsExtraCpuData(batch)) continue;
+            boolean isMesh = batch.key.kind() == EffectMesh.Kind.MESH;
+            List<EffectMesh> parts = batch.parts;
+            int batchInstance = 0;
+            for (int p = 0, pn = parts.size(); p < pn; p++) {
+                EffectMesh mesh = parts.get(p);
                 int instanceCount = mesh.instanceCount();
                 if (instanceCount <= 0) continue;
                 int stride = mesh.extraFloatsPerInstance();
                 long bytesPerInstance = (long) stride * Float.BYTES;
                 int maxInstances = (int) Math.min(Integer.MAX_VALUE, maximumBytes / bytesPerInstance);
+                if (maxInstances < 1) throw new IllegalStateException("Device cannot fit Niagara dynamic material data");
                 int componentVelocity = mesh.key().componentVelocity() ? 1 : 0;
                 int basisOffset = mesh.needsMaterialBasis() ? mesh.materialBasisOffset() : 0;
-                float[] extraValues = mesh.extraValues();
+
                 for (int first = 0; first < instanceCount; ) {
                     int count = Math.min(maxInstances, instanceCount - first);
-                    int floatCount = Math.multiplyExact(count, stride);
-                    long bytes = Math.multiplyExact((long) floatCount, Float.BYTES);
-                    Slot slot = slot(bytes);
-                    ByteBuffer uploadView = stageFloats(extraValues, first * stride, floatCount, (int) bytes);
-                    encoder.writeToBuffer(slot.buffer.slice(0, bytes), uploadView);
-
-                    long infoOffset = (long) chunkIndex * infoStride;
-                    infoData.position((int) infoOffset);
-                    infoData.putInt(0).putInt(stride).putInt(componentVelocity).putInt(basisOffset);
-                    GpuBufferSlice info = infoBase.slice(infoOffset, INFO_BYTES);
-                    result.add(new Chunk(batchInstance + first, count, slot.buffer, info, mesh));
+                    long bytes = (long) Math.multiplyExact(count, stride) * Float.BYTES;
+                    int targetSlot;
+                    int floatOffset;
+                    if (isMesh) {
+                        // niagara_mesh_main.glsl subtracts ExtraInfo.x as a base instance index, so meshes stay at 0.
+                        targetSlot = slotByteSizes.size();
+                        slotByteSizes.add(bytes);
+                        floatOffset = 0;
+                    } else {
+                        if (sharedSlotIndex < 0 || sharedBytes + bytes > maximumBytes) {
+                            sharedSlotIndex = slotByteSizes.size();
+                            slotByteSizes.add(0L);
+                            sharedBytes = 0L;
+                        }
+                        targetSlot = sharedSlotIndex;
+                        floatOffset = Math.toIntExact(sharedBytes / Float.BYTES);
+                        sharedBytes += bytes;
+                        slotByteSizes.set(sharedSlotIndex, sharedBytes);
+                    }
+                    pendingWrites.add(new PendingWrite(batch, mesh, batchInstance + first, first, count,
+                            stride, componentVelocity, basisOffset, targetSlot, floatOffset));
                     first += count;
-                    chunkIndex++;
                 }
                 batchInstance += instanceCount;
             }
         }
-        return result;
+
+        int totalChunks = pendingWrites.size();
+        if (totalChunks == 0) return;
+
+        // Allocate/acquire one GPU buffer per packed slot and upload each slot in a single writeToBuffer call.
+        int slotCount = slotByteSizes.size();
+        for (int s = 0; s < slotCount; s++) {
+            frameSlots.add(slot(slotByteSizes.get(s)));
+        }
+
+        // Pack and upload slot-by-slot (typically just 1 shared slot for the entire frame!).
+        int writeIdx = 0;
+        for (int s = 0; s < slotCount; s++) {
+            int slotBytes = Math.toIntExact(slotByteSizes.get(s));
+            ByteBuffer stageBuf = ensureStaging(slotBytes);
+            MemorySegment dstSeg = stagingSegment;
+            long curByteOff = 0L;
+            for (int w = 0; w < totalChunks; w++) {
+                var pw = pendingWrites.get(w);
+                if (pw.slotIndex != s) continue;
+                int floatCount = pw.instances * pw.stride;
+                long byteOff = (long) pw.floatOffsetInSlot * Float.BYTES;
+                MemorySegment.copy(pw.mesh.extraValues(), pw.meshFirstInstance * pw.stride,
+                        dstSeg, ValueLayout.JAVA_FLOAT_UNALIGNED, byteOff, floatCount);
+                curByteOff = Math.max(curByteOff, byteOff + (long) floatCount * Float.BYTES);
+            }
+            encoder.writeToBuffer(frameSlots.get(s).buffer.slice(0, curByteOff), stageBuf.slice(0, (int) curByteOff));
+            writeIdx++;
+        }
+        if (writeIdx == 0) return;
+
+        int alignment = RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
+        int infoStride = ((INFO_BYTES + alignment - 1) / alignment) * alignment;
+
+        // Coalesce contiguous compatible writes within the same batch & slot into a single Chunk (one draw call!).
+        var merged = new ArrayList<PendingWrite>(totalChunks);
+        for (int w = 0; w < totalChunks; w++) {
+            var pw = pendingWrites.get(w);
+            if (!merged.isEmpty()) {
+                var prev = merged.getLast();
+                if (prev.batch == pw.batch
+                        && prev.batch.key.kind() != EffectMesh.Kind.MESH
+                        && prev.slotIndex == pw.slotIndex
+                        && prev.stride == pw.stride
+                        && prev.componentVelocity == pw.componentVelocity
+                        && prev.basisOffset == pw.basisOffset
+                        && prev.batchFirstInstance + prev.instances == pw.batchFirstInstance
+                        && prev.floatOffsetInSlot + prev.instances * prev.stride == pw.floatOffsetInSlot) {
+                    merged.set(merged.size() - 1, new PendingWrite(prev.batch, prev.mesh, prev.batchFirstInstance,
+                            prev.meshFirstInstance, prev.instances + pw.instances, prev.stride,
+                            prev.componentVelocity, prev.basisOffset, prev.slotIndex, prev.floatOffsetInSlot));
+                    continue;
+                }
+            }
+            merged.add(pw);
+        }
+
+        int mergedCount = merged.size();
+        try (var mappedInfo = encoder.transientMemory().allocateGpuMapped(
+                (long) mergedCount * infoStride, alignment, GpuBuffer.USAGE_UNIFORM)) {
+            ByteBuffer infoData = mappedInfo.data().order(ByteOrder.nativeOrder());
+            GpuBufferSlice infoBase = mappedInfo.slice();
+            for (int w = 0; w < mergedCount; w++) {
+                var pw = merged.get(w);
+                long infoOffset = (long) w * infoStride;
+                infoData.position((int) infoOffset);
+                infoData.putInt(pw.floatOffsetInSlot).putInt(pw.stride)
+                        .putInt(pw.componentVelocity).putInt(pw.basisOffset);
+                GpuBufferSlice info = infoBase.slice(infoOffset, INFO_BYTES);
+                var chunk = new Chunk(pw.batchFirstInstance, pw.instances, frameSlots.get(pw.slotIndex).buffer, info, pw.mesh);
+                if (pw.batch.extraChunks.isEmpty()) pw.batch.extraChunks = new ArrayList<>(1);
+                pw.batch.extraChunks.add(chunk);
+            }
+        }
+        pendingWrites.clear();
+        slotByteSizes.clear();
+        frameSlots.clear();
     }
 
-    private ByteBuffer stageFloats(float[] source, int floatOffset, int floatCount, int byteLength) {
+    static boolean needsExtraCpuData(EffectGpuRenderer.Batch batch) {
+        return batch.jsonGpu == null && batch.gpuSprite == null && batch.gpuRibbon == null && batch.gpuMesh == null
+                && (batch.key.kind() == EffectMesh.Kind.MESH || batch.key.particleMotion()
+                || (batch.key.material().dynamicSlots() & 14) != 0
+                || batch.key.kind() == EffectMesh.Kind.RIBBON && (batch.key.material().ribbonParticleData()
+                || !batch.parts.isEmpty() && batch.parts.getFirst().needsMaterialBasis()));
+    }
+
+    private ByteBuffer ensureStaging(int byteLength) {
         ByteBuffer buffer = staging;
         if (buffer == null || buffer.capacity() < byteLength) {
             int nextCap = Math.max(byteLength, buffer == null ? 65536 : Math.min(Integer.MAX_VALUE - 16, buffer.capacity() * 2));
@@ -121,8 +213,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
             staging = buffer = replacement;
             stagingSegment = MemorySegment.ofBuffer(buffer);
         }
-        MemorySegment.copy(source, floatOffset, stagingSegment, ValueLayout.JAVA_FLOAT_UNALIGNED, 0L, floatCount);
-        return buffer.slice(0, byteLength);
+        return buffer;
     }
 
     private Slot slot(long bytes) {
@@ -151,6 +242,9 @@ final class NiagaraMaterialExtras implements AutoCloseable {
             staging = null;
             stagingSegment = null;
         }
+        pendingWrites.clear();
+        slotByteSizes.clear();
+        frameSlots.clear();
         maximumBytes = 0;
     }
 }
