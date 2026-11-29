@@ -40,8 +40,9 @@ public final class LumenFxForge1201Mod {
             MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
                 if (event.phase == TickEvent.Phase.END) {
                     DirectVfxEngine.INSTANCE.tickClient();
-                    com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(
-                            net.minecraft.client.Minecraft.getInstance().level);
+                    var clientLevel = net.minecraft.client.Minecraft.getInstance().level;
+                    com.kltyton.lumenfx.api.client.attachment.EntityLocatorAttachments.tickAll(clientLevel);
+                    com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(clientLevel);
                 }
             });
             MinecraftForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {

@@ -21,6 +21,7 @@ public final class LumenFxFabric2612ClientMod implements ClientModInitializer {
                 (ResourceManagerReloadListener) manager -> DirectVfxEngine.INSTANCE.reloadResources());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DirectVfxEngine.INSTANCE.tickClient();
+            com.kltyton.lumenfx.api.client.attachment.EntityLocatorAttachments.tickAll(client.level);
             com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(client.level);
         });
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> DirectVfxEngine.INSTANCE.clearLevel());

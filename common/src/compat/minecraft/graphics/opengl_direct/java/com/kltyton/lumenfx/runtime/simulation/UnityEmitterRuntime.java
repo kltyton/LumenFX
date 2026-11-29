@@ -35,6 +35,10 @@ public final class UnityEmitterRuntime {
     private boolean hasLastOrigin;
     private double distanceCarry;
     private final float[] tmpColor = new float[4];
+    private volatile boolean gpuManaged;
+    private double gpuMaxAliveUntil;
+    private float gpuNormalizedCycle;
+    private final float maxLifetimeUpperBound;
 
     public UnityEmitterRuntime(UnityEmitterModel spec, long seed) {
         this.spec = spec;
@@ -45,6 +49,24 @@ public final class UnityEmitterRuntime {
         UnityShapeSpec us = spec.shape().unity();
         this.unityShapeRotation = us != null
                 ? new Quaterniond(us.rotX(), us.rotY(), us.rotZ(), us.rotW()).normalize() : null;
+        float maxLife = 0.05f;
+        for (int i = 0; i <= 8; i++) {
+            float t = i / 8.0f;
+            maxLife = Math.max(maxLife, spec.lifetime().evaluate(t, 0f));
+            maxLife = Math.max(maxLife, spec.lifetime().evaluate(t, 1f));
+        }
+        this.maxLifetimeUpperBound = maxLife;
+    }
+
+    public boolean isGpuManaged() { return gpuManaged; }
+    public double gpuElapsed() { return elapsed; }
+    public float gpuNormalizedCycle() { return gpuNormalizedCycle; }
+
+    public void markGpuManaged(boolean managed) {
+        this.gpuManaged = managed;
+        if (managed && !particles.isEmpty()) {
+            particles.clear();
+        }
     }
 
     public void prewarm(EffectHandle.Snapshot snap) {
@@ -57,10 +79,99 @@ public final class UnityEmitterRuntime {
     }
 
     public boolean isDone(boolean stopping) {
+        if (gpuManaged) {
+            if (elapsed < gpuMaxAliveUntil) return false;
+            if (stopping) return true;
+            if (spec.loop()) return false;
+            return elapsed >= spec.delay() + spec.duration();
+        }
         if (!particles.isEmpty()) return false;
         if (stopping) return true;
         if (spec.loop()) return false;
         return elapsed >= spec.delay() + spec.duration();
+    }
+
+    /** Advances emission timing for GPU-resident emitters and returns how many particles to spawn this frame. */
+    public int stepGpuEmission(EffectHandle.Snapshot snap, float rawDt, boolean stopping) {
+        float dt = (float) (rawDt * spec.simulationSpeed());
+        if (dt <= 0f) return 0;
+        Vec3 origin = snap.pose().position();
+        double prevElapsed = elapsed;
+        elapsed += dt;
+        if (stopping) return 0;
+        double activeTime = elapsed - spec.delay();
+        if (activeTime < 0.0) return 0;
+        if (!spec.loop() && (prevElapsed - spec.delay()) >= spec.duration()) return 0;
+
+        double cycleTime = spec.loop() ? (activeTime % spec.duration()) : Math.min(activeTime, spec.duration());
+        float normalizedCycle = (float) Math.max(0.0, Math.min(1.0, cycleTime / spec.duration()));
+        this.gpuNormalizedCycle = normalizedCycle;
+
+        if (spec.loop() && Math.floor(activeTime / spec.duration()) > Math.floor(Math.max(0.0, prevElapsed - spec.delay()) / spec.duration())) {
+            for (int b = 0; b < burstFiredCycles.length; b++) burstFiredCycles[b] = 0;
+        }
+
+        int toSpawn = 0;
+        float rate = Math.max(0f, spec.rate().evaluate(normalizedCycle, rng.fraction()));
+        if (rate > 0f) {
+            spawnCarry += rate * dt;
+            int count = (int) Math.floor(spawnCarry);
+            if (count > 0) {
+                spawnCarry -= count;
+                toSpawn += count;
+            }
+        }
+        if (hasLastOrigin) {
+            double dx = origin.x - lastOriginX;
+            double dy = origin.y - lastOriginY;
+            double dz = origin.z - lastOriginZ;
+            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 1e-4) {
+                if (spec.rateOverDistance() != null) {
+                    float dr = Math.max(0f, spec.rateOverDistance().evaluate(normalizedCycle, rng.fraction()));
+                    if (dr > 0f) {
+                        distanceCarry += dist * dr;
+                        int dc = (int) Math.floor(distanceCarry);
+                        if (dc > 0) { distanceCarry -= dc; toSpawn += dc; }
+                    }
+                } else if (spec.distanceSpacing() > 0.0) {
+                    distanceCarry += dist / spec.distanceSpacing();
+                    int dc = (int) Math.floor(distanceCarry);
+                    if (dc > 0) { distanceCarry -= dc; toSpawn += dc; }
+                }
+            }
+        }
+        lastOriginX = origin.x; lastOriginY = origin.y; lastOriginZ = origin.z;
+        hasLastOrigin = true;
+
+        List<BurstSpec> bursts = spec.bursts();
+        for (int b = 0; b < bursts.size(); b++) {
+            BurstSpec burst = bursts.get(b);
+            while (burstFiredCycles[b] < burst.cycles()) {
+                double trigger = burst.time() + burstFiredCycles[b] * Math.max(0.0, burst.interval());
+                if (cycleTime >= trigger) {
+                    burstFiredCycles[b]++;
+                    if (burst.probability() >= 1.0 || rng.fraction() <= burst.probability()) {
+                        int count;
+                        if (burst.countCurve() != null) {
+                            count = Math.max(0, Math.round(burst.countCurve().sample(normalizedCycle, rng)));
+                        } else if (burst.maxCount() <= burst.minCount()) {
+                            count = Math.max(0, burst.minCount());
+                        } else {
+                            count = rng.rangeInt(burst.minCount(), burst.maxCount());
+                        }
+                        toSpawn += count;
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+        int clamped = Math.min(toSpawn, spec.maxParticles());
+        if (clamped > 0) {
+            gpuMaxAliveUntil = Math.max(gpuMaxAliveUntil, elapsed + maxLifetimeUpperBound);
+        }
+        return clamped;
     }
 
     public void step(EffectHandle.Snapshot snap, float rawDt, boolean stopping,
@@ -139,10 +250,6 @@ public final class UnityEmitterRuntime {
                 p.hasSubImageIndex = true;
             }
             p.setMaterialData(spec.materialData());
-
-            if (bridge != null && level != null) {
-                p.packedLight = bridge.samplePackedLight(level, p.x, p.y, p.z);
-            }
             if (spec.trail().enabled() || spec.renderer() == UnityEmitterModel.RendererKind.RIBBON) {
                 p.trailSampleAccum += dt;
                 if (p.trailSampleAccum >= 0.025f) {
@@ -301,9 +408,6 @@ public final class UnityEmitterRuntime {
             p.hasSubImageIndex = true;
         }
         p.setMaterialData(spec.materialData());
-        if (bridge != null && level != null) {
-            p.packedLight = bridge.samplePackedLight(level, p.x, p.y, p.z);
-        }
         if (spec.trail().enabled() || spec.renderer() == UnityEmitterModel.RendererKind.RIBBON) {
             p.resetTrail(p.x, p.y, p.z);
         }

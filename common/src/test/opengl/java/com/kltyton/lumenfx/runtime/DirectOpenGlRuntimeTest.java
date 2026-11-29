@@ -1783,6 +1783,105 @@ final class DirectOpenGlRuntimeTest {
         return raw.toByteArray();
     }
 
+    @Test
+    void directEngineIsolatesInvalidEffectsAndTriggersToast() {
+        int[] toastCount = {0};
+        String[] toastSample = {null};
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put("test:lumenfx/effects/valid_direct.json", """
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "glow": { "fragment_shader": "lumenfx:core/color", "blend": "additive" }
+                  },
+                  "emitters": [
+                    { "name": "sparks", "renderer": "sprite", "material": "glow", "rate": 20, "lifetime": 1.0 }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8));
+        files.put("test:lumenfx/effects/malformed_direct.json", "{ broken json".getBytes(StandardCharsets.UTF_8));
+        files.put("test:lumenfx/effects/bad_version.json", "{\"format_version\": 99}".getBytes(StandardCharsets.UTF_8));
+
+        McResourceBridge bridge = new McResourceBridge() {
+            @Override public String mcVersion() { return "test"; }
+            @Override public String loaderName() { return "junit"; }
+            @Override public Map<String, byte[]> listResources(String prefix, String suffix) {
+                return "lumenfx/effects".equals(prefix) ? files : Map.of();
+            }
+            @Override public byte[] readResource(String resourceId) { return files.get(resourceId); }
+            @Override public DecodedImage decodePng(byte[] pngBytes) { return null; }
+            @Override public boolean isSolidBlock(Object level, double x, double y, double z) { return false; }
+            @Override public int samplePackedLight(Object level, double x, double y, double z) { return 0x00F000F0; }
+            @Override public boolean isShaderModLoaded() { return false; }
+            @Override public boolean isChunkRendererModLoaded() { return false; }
+            @Override public void showEffectLoadFailureToast(int failedCount, String sampleEffectId) {
+                toastCount[0] = failedCount;
+                toastSample[0] = sampleEffectId;
+            }
+        };
+
+        DirectVfxEngine engine = DirectVfxEngine.INSTANCE;
+        McResourceBridge prev = engine.bridge();
+        try {
+            engine.attachBridge(bridge);
+            engine.reloadResources();
+            assertTrue(engine.hasEffect("test:valid_direct"));
+            assertFalse(engine.hasEffect("test:malformed_direct"));
+            assertFalse(engine.hasEffect("test:bad_version"));
+            assertTrue(engine.isEffectRejected("test:malformed_direct"));
+            assertTrue(engine.isEffectRejected("test:bad_version"));
+            assertEquals(2, engine.lastReloadFailures().size());
+            assertEquals(2, toastCount[0]);
+            assertNotNull(toastSample[0]);
+        } finally {
+            engine.attachBridge(prev);
+            engine.clearLevel();
+        }
+    }
+
+    @Test
+    void jsonGpuEligibilityAndMultithreadUnityEmitters() {
+        EffectModel normal = ProductionEffectParser.parse("test:gpu_ok", """
+                {
+                  "format_version": 1,
+                  "materials": { "m": { "fragment_shader": "lumenfx:core/color", "blend": "additive" } },
+                  "emitters": [
+                    { "name": "s", "renderer": "sprite", "material": "m", "rate": 40, "lifetime": 1.0, "max_particles": 256 },
+                    { "name": "r", "renderer": "ribbon", "material": "m", "rate": 20, "lifetime": 0.5, "max_particles": 64 }
+                  ]
+                }
+                """, null);
+        assertEquals(2, normal.emitters().size());
+        assertTrue(com.kltyton.lumenfx.runtime.gl.json.DirectGlJsonGpuEligibility.isEligible(normal.emitters().get(0)));
+        assertTrue(com.kltyton.lumenfx.runtime.gl.json.DirectGlJsonGpuEligibility.isEligible(normal.emitters().get(1)));
+
+        EffectHandle handle = new EffectHandle(Vec3.ZERO);
+        EffectRuntimeInstance inst = new EffectRuntimeInstance(normal, handle, new Object(), 42L, 1);
+        assertFalse(inst.requiresOwnerThread(new DirectoryResourceBridge()),
+                "Non-colliding JSON emitters must run on worker threads");
+
+        var rt = inst.unityEmitters().get(0);
+        rt.markGpuManaged(true);
+        int spawned = rt.stepGpuEmission(handle.snapshot(), 0.25f, false);
+        assertTrue(spawned >= 9 && spawned <= 11, "Expected ~10 spawned particles at rate 40 * 0.25s, got " + spawned);
+        assertFalse(rt.isDone(true), "Live GPU particles must keep emitter active until lifetime elapses");
+
+        EffectModel colliding = ProductionEffectParser.parse("test:colliding", """
+                {
+                  "format_version": 1,
+                  "materials": { "m": { "fragment_shader": "lumenfx:core/color", "blend": "alpha" } },
+                  "emitters": [
+                    { "name": "c", "renderer": "sprite", "material": "m", "rate": 10, "lifetime": 1.0,
+                      "collision": { "enabled": true, "bounce": 0.5 } }
+                  ]
+                }
+                """, null);
+        assertFalse(com.kltyton.lumenfx.runtime.gl.json.DirectGlJsonGpuEligibility.isEligible(colliding.emitters().get(0)));
+        EffectRuntimeInstance colInst = new EffectRuntimeInstance(colliding, new EffectHandle(Vec3.ZERO), new Object(), 7L, 1);
+        assertTrue(colInst.requiresOwnerThread(new DirectoryResourceBridge()),
+                "World-colliding emitters must remain on the owner thread");
+    }
+
     private static class DirectoryResourceBridge implements McResourceBridge {
         private final Path[] roots;
         DirectoryResourceBridge(Path... roots) { this.roots = roots; }

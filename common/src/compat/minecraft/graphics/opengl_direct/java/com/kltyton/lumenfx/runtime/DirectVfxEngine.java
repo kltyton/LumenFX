@@ -36,9 +36,14 @@ public final class DirectVfxEngine {
     public static final DirectVfxEngine INSTANCE = new DirectVfxEngine();
     private static final Logger LOGGER = LoggerFactory.getLogger("LumenFX");
 
+    public record LoadFailure(String effectId, String resourceId, String reason) { }
+
     private volatile @Nullable McResourceBridge bridge;
     private final Map<String, EffectModel> effects = new ConcurrentHashMap<>();
     private final Map<String, PhotonFxModel> photonModels = new ConcurrentHashMap<>();
+    private final java.util.Set<String> rejectedEffects = ConcurrentHashMap.newKeySet();
+    private volatile List<LoadFailure> lastReloadFailures = List.of();
+    private volatile @Nullable List<LoadFailure> pendingFailureToast;
     private final List<EffectRuntimeInstance> instances = new CopyOnWriteArrayList<>();
     private final Queue<NiagaraSystemRuntime.EmitterState> pendingGpuDisposals = new ConcurrentLinkedQueue<>();
     private final AtomicInteger resourceGeneration = new AtomicInteger(1);
@@ -53,6 +58,29 @@ public final class DirectVfxEngine {
     public boolean hasEffect(String rawId) {
         String id = canonicalId(rawId);
         return effects.containsKey(id) || photonModels.containsKey(id);
+    }
+
+    public boolean isEffectRejected(String rawId) {
+        return rejectedEffects.contains(canonicalId(rawId));
+    }
+
+    public List<LoadFailure> lastReloadFailures() {
+        return lastReloadFailures;
+    }
+
+    public static String summarizeFailure(@Nullable Throwable error) {
+        if (error == null) return "Unknown error";
+        Throwable cur = error;
+        Throwable deepestWithMessage = error;
+        int depth = 0;
+        while (cur != null && depth++ < 16) {
+            if (cur.getMessage() != null && !cur.getMessage().isBlank()) {
+                deepestWithMessage = cur;
+            }
+            cur = cur.getCause() == cur ? null : cur.getCause();
+        }
+        String msg = deepestWithMessage.getMessage();
+        return (msg == null || msg.isBlank()) ? deepestWithMessage.getClass().getSimpleName() : msg;
     }
 
     public void attachBridge(McResourceBridge bridge) { this.bridge = bridge; }
@@ -97,6 +125,9 @@ public final class DirectVfxEngine {
         com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onResourceReload();
         effects.clear();
         photonModels.clear();
+        rejectedEffects.clear();
+        lastReloadFailures = List.of();
+        pendingFailureToast = null;
         rendererResetPending.set(true);
 
         McResourceBridge b = this.bridge;
@@ -105,6 +136,7 @@ public final class DirectVfxEngine {
         int unityCount = 0;
         int niagaraCount = 0;
         int photonCount = 0;
+        List<LoadFailure> failures = new ArrayList<>();
 
         Map<String, byte[]> effectFiles = b.listResources("lumenfx/effects", ".json");
         for (Map.Entry<String, byte[]> entry : effectFiles.entrySet()) {
@@ -115,8 +147,13 @@ public final class DirectVfxEngine {
                 effects.put(effectId, parsed);
                 if (parsed.niagara() != null) niagaraCount++;
                 else unityCount++;
-            } catch (RuntimeException ex) {
-                LOGGER.warn("LumenFX failed to parse effect {}: {}", effectId, ex.getMessage());
+            } catch (VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable ex) {
+                String reason = summarizeFailure(ex);
+                rejectedEffects.add(effectId);
+                failures.add(new LoadFailure(effectId, entry.getKey(), reason));
+                LOGGER.warn("LumenFX rejected invalid effect {} ({}): {}", effectId, entry.getKey(), reason);
             }
         }
 
@@ -130,13 +167,33 @@ public final class DirectVfxEngine {
                     effects.putIfAbsent(fxId, EffectModel.fromPhoton(photon));
                     photonCount++;
                 }
-            } catch (RuntimeException ex) {
-                LOGGER.warn("LumenFX failed to parse Photon FX {}: {}", fxId, ex.getMessage());
+            } catch (VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable ex) {
+                String reason = summarizeFailure(ex);
+                rejectedEffects.add(fxId);
+                failures.add(new LoadFailure(fxId, entry.getKey(), reason));
+                LOGGER.warn("LumenFX rejected invalid Photon FX {} ({}): {}", fxId, entry.getKey(), reason);
             }
         }
 
-        LOGGER.info("LumenFX direct OpenGL runtime ({}/{}) loaded {} VFX assets (unity={}, niagara={}, photon={}, generation={})",
-                b.mcVersion(), b.loaderName(), effects.size(), unityCount, niagaraCount, photonCount, gen);
+        if (!failures.isEmpty()) {
+            List<LoadFailure> immutableFailures = List.copyOf(failures);
+            lastReloadFailures = immutableFailures;
+            pendingFailureToast = immutableFailures;
+            flushPendingLoadFailureToast();
+        }
+
+        LOGGER.info("LumenFX direct OpenGL runtime ({}/{}) loaded {} VFX assets (unity={}, niagara={}, photon={}, rejected={}, generation={})",
+                b.mcVersion(), b.loaderName(), effects.size(), unityCount, niagaraCount, photonCount, failures.size(), gen);
+    }
+
+    public void flushPendingLoadFailureToast() {
+        List<LoadFailure> pending = pendingFailureToast;
+        McResourceBridge b = this.bridge;
+        if (pending == null || pending.isEmpty() || b == null) return;
+        pendingFailureToast = null;
+        b.showEffectLoadFailureToast(pending.size(), pending.get(0).effectId());
     }
 
     public EffectHandle spawn(@Nullable Object level, String rawEffectId, Vec3 position, long seed) {
@@ -156,6 +213,7 @@ public final class DirectVfxEngine {
         String id = canonicalId(rawEffectId);
         EffectModel cached = effects.get(id);
         if (cached != null) return cached;
+        if (rejectedEffects.contains(id)) return null;
         McResourceBridge b = this.bridge;
         if (b == null) return null;
 
@@ -163,17 +221,25 @@ public final class DirectVfxEngine {
         String ns = id.substring(0, colon);
         String path = id.substring(colon + 1);
 
-        byte[] jsonBytes = b.readResource(ns + ":lumenfx/effects/" + path + ".json");
+        String jsonResource = ns + ":lumenfx/effects/" + path + ".json";
+        byte[] jsonBytes = b.readResource(jsonResource);
         if (jsonBytes != null) {
             try {
                 EffectModel parsed = ProductionEffectParser.parse(id, new String(jsonBytes, StandardCharsets.UTF_8), b);
                 effects.put(id, parsed);
                 return parsed;
-            } catch (RuntimeException ex) {
-                LOGGER.warn("LumenFX failed on-demand parse of {}: {}", id, ex.getMessage());
+            } catch (VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable ex) {
+                String reason = summarizeFailure(ex);
+                rejectedEffects.add(id);
+                LOGGER.warn("LumenFX rejected invalid effect {} ({}): {}", id, jsonResource, reason);
+                b.showEffectLoadFailureToast(1, id);
+                return null;
             }
         }
-        byte[] fxBytes = b.readResource(ns + ":fx/" + path + ".fx");
+        String fxResource = ns + ":fx/" + path + ".fx";
+        byte[] fxBytes = b.readResource(fxResource);
         if (fxBytes != null) {
             try {
                 PhotonFxModel photon = PhotonFxModel.parseNbt(id, fxBytes, b);
@@ -183,8 +249,14 @@ public final class DirectVfxEngine {
                     effects.put(id, wrapped);
                     return wrapped;
                 }
-            } catch (RuntimeException ex) {
-                LOGGER.warn("LumenFX failed on-demand parse of Photon {}: {}", id, ex.getMessage());
+            } catch (VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable ex) {
+                String reason = summarizeFailure(ex);
+                rejectedEffects.add(id);
+                LOGGER.warn("LumenFX rejected invalid Photon FX {} ({}): {}", id, fxResource, reason);
+                b.showEffectLoadFailureToast(1, id);
+                return null;
             }
         }
         return null;
@@ -195,6 +267,7 @@ public final class DirectVfxEngine {
     }
 
     public void tickClient(float dtSeconds) {
+        flushPendingLoadFailureToast();
         if (instances.isEmpty()) return;
         int gen = resourceGeneration.get();
         McResourceBridge b = this.bridge;

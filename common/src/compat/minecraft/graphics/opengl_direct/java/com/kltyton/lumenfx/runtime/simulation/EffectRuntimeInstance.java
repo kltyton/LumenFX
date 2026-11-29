@@ -73,13 +73,19 @@ public final class EffectRuntimeInstance {
 
     public boolean requiresOwnerThread(@Nullable McResourceBridge bridge) {
         if (level == null || bridge == null) return false;
-        if (!unityEmitters.isEmpty()) return true;
+        for (int i = 0, n = unityEmitters.size(); i < n; i++) {
+            UnityEmitterRuntime u = unityEmitters.get(i);
+            if (!u.isGpuManaged() && u.spec.collision().enabled()) return true;
+        }
         return photonRuntime != null && photonRuntime.requiresOwnerThread();
     }
 
     public int estimatedWorkload() {
         int sum = 4;
-        for (UnityEmitterRuntime u : unityEmitters) sum += Math.max(4, u.particles.size());
+        for (int i = 0, n = unityEmitters.size(); i < n; i++) {
+            UnityEmitterRuntime u = unityEmitters.get(i);
+            if (!u.isGpuManaged()) sum += Math.max(4, u.particles.size());
+        }
         if (niagaraRuntime != null) sum += niagaraRuntime.estimatedWorkload();
         if (photonRuntime != null) sum += Math.max(4, photonRuntime.totalParticles());
         return sum;
@@ -95,8 +101,11 @@ public final class EffectRuntimeInstance {
         boolean stopping = handle.isStopping();
         boolean anyActive = !stopping && model.hasVisualAttachments();
 
-        for (UnityEmitterRuntime u : unityEmitters) {
-            u.step(snap, dtSeconds, stopping, level, bridge);
+        for (int i = 0, n = unityEmitters.size(); i < n; i++) {
+            UnityEmitterRuntime u = unityEmitters.get(i);
+            if (!u.isGpuManaged()) {
+                u.step(snap, dtSeconds, stopping, level, bridge);
+            }
             if (!u.isDone(stopping)) anyActive = true;
         }
         if (niagaraRuntime != null) {

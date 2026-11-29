@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -101,5 +103,26 @@ public final class Mc2612ResourceBridge implements McResourceBridge {
     @Override
     public boolean isChunkRendererModLoaded() {
         return LumenPlatform.isModLoaded("sodium") || LumenPlatform.isModLoaded("embeddium");
+    }
+
+    @Override
+    public void showEffectLoadFailureToast(int failedCount, String sampleEffectId) {
+        if (failedCount <= 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return;
+        Runnable display = () -> {
+            try {
+                var toasts = mc.getToastManager();
+                if (toasts == null) return;
+                Component title = Component.translatable("lumenfx.toast.load_failed.title");
+                Component body = failedCount == 1
+                        ? Component.translatable("lumenfx.toast.load_failed.single", sampleEffectId)
+                        : Component.translatable("lumenfx.toast.load_failed.multiple", failedCount, sampleEffectId);
+                SystemToast.addOrUpdate(toasts, SystemToast.SystemToastId.PACK_LOAD_FAILURE, title, body);
+            } catch (Throwable ignored) {
+            }
+        };
+        if (mc.isSameThread()) display.run();
+        else mc.execute(display);
     }
 }
