@@ -249,7 +249,7 @@ public final class MotionHistory {
     }
 
     public boolean isCapturingVertices() {
-        return RenderSystem.isOnRenderThread() && this.enabled && this.frameOpen
+        return this.enabled && this.frameOpen && RenderSystem.isOnRenderThread()
                 && this.levelPrepareScope && !this.submitScopes.isEmpty();
     }
 

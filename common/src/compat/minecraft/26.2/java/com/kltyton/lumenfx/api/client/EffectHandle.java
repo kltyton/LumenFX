@@ -118,7 +118,8 @@ public final class EffectHandle implements AutoCloseable {
             return result;
         }
         private static Map<String, ArrayParameter> snapshot(Map<String, ArrayParameter> source) {
-            var copy = new LinkedHashMap<String, ArrayParameter>();
+            if (source.isEmpty()) return Map.of();
+            var copy = new LinkedHashMap<String, ArrayParameter>(source.size());
             source.forEach((name, value) -> copy.put(Objects.requireNonNull(name), Objects.requireNonNull(value)));
             return Collections.unmodifiableMap(copy);
         }
@@ -306,10 +307,10 @@ public final class EffectHandle implements AutoCloseable {
             if (!finite(actorPosition)) throw new IllegalArgumentException("Invalid effect actor position");
             if (ownerVelocity != null && (!Double.isFinite(ownerVelocity.x()) || !Double.isFinite(ownerVelocity.y())
                     || !Double.isFinite(ownerVelocity.z()))) throw new IllegalArgumentException("Invalid Niagara owner velocity");
-            parameters = Map.copyOf(parameters);
+            parameters = parameters.isEmpty() ? Map.of() : Map.copyOf(parameters);
             arrayParameters = ArrayParameter.snapshot(arrayParameters);
             rendererParameters = normalizeRendererParameters(rendererParameters);
-            textureParameters = Map.copyOf(textureParameters);
+            textureParameters = textureParameters.isEmpty() ? Map.of() : Map.copyOf(textureParameters);
             Objects.requireNonNull(customPrimitiveData);
             Objects.requireNonNull(niagaraTranslucencySort);
         }

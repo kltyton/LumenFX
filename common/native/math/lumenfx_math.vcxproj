@@ -36,6 +36,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="vector_math.cpp" /><ClCompile Include="curves\rich_curve.cpp" />
+    <ClCompile Include="vector_vm_sse2.cpp" />
+    <ClCompile Include="vector_vm_avx2.cpp">
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+    </ClCompile>
     <ClCompile Include="parameters\parameter_store.cpp" />
     <ClCompile Include="stateless\noise_table.cpp" /><ClCompile Include="stateless\physics.cpp" />
     <ClCompile Include="stateless\attributes.cpp" />

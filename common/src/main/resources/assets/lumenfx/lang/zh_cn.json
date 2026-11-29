@@ -1,0 +1,5 @@
+{
+  "lumenfx.toast.effect_load_failed.title": "LumenFX 特效加载失败",
+  "lumenfx.toast.effect_load_failed.single": "已拒绝加载 %s：%s",
+  "lumenfx.toast.effect_load_failed.multiple": "已拒绝加载 %s 个无效特效（如 %s），详情见日志"
+}

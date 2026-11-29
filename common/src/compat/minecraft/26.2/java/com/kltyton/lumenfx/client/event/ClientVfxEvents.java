@@ -170,6 +170,7 @@ public final class ClientVfxEvents {
                 || capture.externalSceneOwner()
                 || !VfxEngine.INSTANCE.hasActiveSceneStages() && !capture.decalNormalReprojection()) return;
         capture.beginComposition();
+        capture.ensureLinearDepth();
         capture.prepareFogView(current.modelView(), current.input().camera(), current.input().level(),
                 Minecraft.getInstance().gameRenderer.mainCamera().entity());
         var effects = VfxEngine.INSTANCE.prepareFrame(current.input(), current.modelView(), capture.linearTarget());
@@ -366,6 +367,7 @@ public final class ClientVfxEvents {
     }
 
     public static void onClientTickPost() {
+        com.kltyton.lumenfx.client.resource.EffectLoadFailureNotifier.flushPending();
         var level = Minecraft.getInstance().level;
         EntityLocatorAttachments.tickAll(level);
         com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(level);

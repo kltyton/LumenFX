@@ -86,6 +86,8 @@ public final class EffectMeshBuilder {
     }
 
     private final Map<EffectMesh.Key, EffectMesh> streams = new LinkedHashMap<>();
+    private final List<EffectMesh> uniquePool = new ArrayList<>();
+    private int uniquePoolUsed;
     private final Map<RibbonSettings.Shape, RibbonShapeGeometry> ribbonShapes = new HashMap<>();
     private final List<EffectMesh> output = new ArrayList<>();
     private final List<com.kltyton.lumenfx.effect.render.light.ParticleLight> lights = new ArrayList<>();
@@ -101,6 +103,7 @@ public final class EffectMeshBuilder {
     private boolean computeRibbonsAvailable;
     private final List<NiagaraCpuSpriteCompute.Source> computeSprites = new ArrayList<>();
     private boolean computeSortingAvailable;
+    private boolean particleMotionActive = true;
     private final MeshInstanceBuilder meshInstances = new MeshInstanceBuilder();
     private final com.kltyton.lumenfx.client.render.niagara.NiagaraComponentGeometry spriteComponent =
             new com.kltyton.lumenfx.client.render.niagara.NiagaraComponentGeometry();
@@ -112,7 +115,7 @@ public final class EffectMeshBuilder {
     private final int slot;
     private int nextPrimitive;
     private long primitive;
-    private static final long SHARED_OPAQUE_PRIMITIVE = Long.MIN_VALUE;
+    static final long SHARED_OPAQUE_PRIMITIVE = Long.MIN_VALUE;
     private final double[] position = new double[3];
     private final Vector4f atlasUv = new Vector4f();
     private final Vector3f tmpAxisX = new Vector3f(), tmpAxisY = new Vector3f(), tmpAxisZ = new Vector3f();
@@ -192,6 +195,7 @@ public final class EffectMeshBuilder {
         shurikenRibbonJoins.view(camera, right, up, forward);
         sourceViewDirection = new Vec3(forward.x, forward.y, forward.z);
         streams.values().forEach(EffectMesh::reset);
+        uniquePoolUsed = 0;
         output.clear();
         lights.clear();
         decals.clear();
@@ -204,6 +208,7 @@ public final class EffectMeshBuilder {
         computeRibbonsAvailable = false;
         computeSprites.clear();
         computeSortingAvailable = false;
+        particleMotionActive = true;
         nextPrimitive = 0;
     }
 
@@ -238,11 +243,12 @@ public final class EffectMeshBuilder {
         this.cameraVelocity = cameraVelocity;
     }
 
-    public void clear() { streams.clear(); output.clear(); lights.clear(); decals.clear(); volumes.clear(); splats.clear(); ribbonShapes.clear(); sourceStrips.clear(); nativeRibbons.clear(); pendingMeshes.clear(); sceneMeshes.clear(); shadowSources.clear(); computeRibbons.clear(); computeSprites.clear(); meshView = null; }
+    public void clear() { streams.clear(); uniquePool.clear(); uniquePoolUsed = 0; output.clear(); lights.clear(); decals.clear(); volumes.clear(); splats.clear(); ribbonShapes.clear(); sourceStrips.clear(); nativeRibbons.clear(); pendingMeshes.clear(); sceneMeshes.clear(); shadowSources.clear(); computeRibbons.clear(); computeSprites.clear(); meshView = null; }
     public List<CpuSource> shadowSources() { return shadowSources; }
     public void computeRibbonsAvailable(boolean available) { computeRibbonsAvailable = available; }
     public List<NiagaraCpuRibbonCompute.Source> computeRibbons() { return computeRibbons; }
     public void computeSortingAvailable(boolean available) { computeSortingAvailable = available; }
+    public void particleMotionActive(boolean active) { particleMotionActive = active; }
     public List<NiagaraCpuSpriteCompute.Source> computeSprites() { return computeSprites; }
     public List<CpuMeshSceneInput> sceneMeshes() { return sceneMeshes; }
     public List<com.kltyton.lumenfx.effect.render.light.ParticleLight> lights() { return lights; }
@@ -332,9 +338,9 @@ public final class EffectMeshBuilder {
                     long streamPrimitive = canShareOpaqueBatch(material, snapshot, primitiveFrame, false)
                             ? SHARED_OPAQUE_PRIMITIVE : primitive;
                     var key = new EffectMesh.Key(material, EffectMesh.Kind.SPRITE, 1, definition.sortOrder(), streamPrimitive,
-                            coverage, false, definition.spriteCutout(), null, snapshot.nativeParticles() != null,
+                            coverage, false, definition.spriteCutout(), null, particleMotionActive && snapshot.nativeParticles() != null,
                             snapshot.nativeParticles() == null || snapshot.nativeParticles().componentVelocity(), snapshot.input().receivesDecals());
-                    var spriteStream = streams.computeIfAbsent(key, EffectMesh::new);
+                    var spriteStream = acquireStream(key, streamPrimitive == SHARED_OPAQUE_PRIMITIVE);
                     spriteStream.visit();
                     spriteStream.niagaraRenderer(snapshot.nativeParticles() != null);
                     spriteStream.unityRenderer(unity);
@@ -364,9 +370,9 @@ public final class EffectMeshBuilder {
                             ? SHARED_OPAQUE_PRIMITIVE : primitive;
                     var key = new EffectMesh.Key(material, EffectMesh.Kind.RIBBON, geometry == null ? definition.widthSegments() : 1,
                             definition.sortOrder(), streamPrimitive, coverage, geometry != null && geometry.disableBackfaceCulling(), null, null,
-                            snapshot.nativeParticles() != null && settings != null,
+                            particleMotionActive && snapshot.nativeParticles() != null && settings != null,
                             snapshot.nativeParticles() == null || snapshot.nativeParticles().componentVelocity(), snapshot.input().receivesDecals());
-                    var ribbonStream = streams.computeIfAbsent(key, EffectMesh::new);
+                    var ribbonStream = acquireStream(key, streamPrimitive == SHARED_OPAQUE_PRIMITIVE);
                     ribbonStream.visit();
                     ribbonStream.niagaraRenderer(snapshot.nativeParticles() != null);
                     ribbonStream.unityRenderer(unity);
@@ -426,9 +432,23 @@ public final class EffectMeshBuilder {
                 && material.translucencyVolume() != MaterialDefinition.TranslucencyVolume.SURFACE_VOLUME;
     }
 
+    private EffectMesh acquireStream(EffectMesh.Key key, boolean shared) {
+        if (shared) return streams.computeIfAbsent(key, EffectMesh::new);
+        EffectMesh stream;
+        if (uniquePoolUsed < uniquePool.size()) {
+            stream = uniquePool.get(uniquePoolUsed++);
+            stream.reuse(key);
+        } else {
+            stream = new EffectMesh(key);
+            uniquePool.add(stream);
+            uniquePoolUsed++;
+        }
+        return stream;
+    }
+
     private EffectMesh stream(MaterialDefinition material, EffectMesh.Kind kind, int segments, int sortOrder, boolean receivesDecals) {
         var key = new EffectMesh.Key(material, kind, segments, sortOrder, primitive, coverage, false, null, null, false, true, receivesDecals);
-        var stream = streams.computeIfAbsent(key, EffectMesh::new);
+        var stream = acquireStream(key, false);
         stream.visit();
         return stream;
     }
@@ -452,6 +472,10 @@ public final class EffectMeshBuilder {
         pendingMeshes.clear();
         streams.values().removeIf(stream -> !stream.visited());
         for (var stream : streams.values()) if (stream.key().drawRun() == 0 && stream.instanceCount() != 0) output.add(stream);
+        for (int i = 0; i < uniquePoolUsed; i++) {
+            var stream = uniquePool.get(i);
+            if (stream.key().drawRun() == 0 && stream.instanceCount() != 0) output.add(stream);
+        }
         return output;
     }
 
@@ -682,72 +706,89 @@ public final class EffectMeshBuilder {
         if (nativeLinkOrder.length < count + 1) nativeLinkOrder = Arrays.copyOf(nativeLinkOrder, order.length);
         if (nativeSortKeys.length < count + 1) nativeSortKeys = Arrays.copyOf(nativeSortKeys, order.length);
         var input = snapshot.input();
+        var definition = snapshot.definition();
+        boolean sprite = definition.renderer() == EmitterDefinition.Renderer.SPRITE;
+        boolean local = definition.localSpace();
+        var sortMode = definition.sortMode();
+        boolean needWorldPos = !sprite || sortMode != EmitterDefinition.SortMode.NONE;
+        boolean needCustomSort = (sortMode == EmitterDefinition.SortMode.CUSTOM_ASCENDING || sortMode == EmitterDefinition.SortMode.CUSTOM_DESCENDING)
+                && particles.supportsSort(sortMode);
+        boolean customSortAsc = sortMode == EmitterDefinition.SortMode.CUSTOM_ASCENDING;
+        boolean isRibbon = definition.renderer() == EmitterDefinition.Renderer.RIBBON;
+        var customData = definition.customData();
+        double snapshotTime = snapshot.time();
+        float tintR = input.red(), tintG = input.green(), tintB = input.blue(), tintA = input.alpha();
+        double[] vals = raw.values;
         for (int row = 0; row < count; row++) {
             int p = row * STRIDE;
-            boolean sprite = snapshot.definition().renderer() == EmitterDefinition.Renderer.SPRITE;
-            double x, y, z;
-            if (sprite) {
-                spriteComponent.worldPosition(raw.values, p, particles.simulationPosition(row, 0), particles.simulationPosition(row, 1),
-                        particles.simulationPosition(row, 2), snapshot.definition().localSpace(), false);
-                x = raw.values[p]; y = raw.values[p + 1]; z = raw.values[p + 2];
-            } else { x = particles.x(row); y = particles.y(row); z = particles.z(row); }
-            if (snapshot.definition().localSpace() && !sprite) {
-                var pose = input.pose();
-                x *= pose.scaleX(); y *= pose.scaleY(); z *= pose.scaleZ();
-                double tx = 2 * (pose.y() * z - pose.z() * y), ty = 2 * (pose.z() * x - pose.x() * z), tz = 2 * (pose.x() * y - pose.y() * x);
-                double nextX = x + pose.w() * tx + pose.y() * tz - pose.z() * ty + pose.position().x;
-                double nextY = y + pose.w() * ty + pose.z() * tx - pose.x() * tz + pose.position().y;
-                z = z + pose.w() * tz + pose.x() * ty - pose.y() * tx + pose.position().z;
-                x = nextX; y = nextY;
+            if (needWorldPos) {
+                double x, y, z;
+                if (sprite) {
+                    spriteComponent.worldPosition(vals, p, particles.simulationPosition(row, 0), particles.simulationPosition(row, 1),
+                            particles.simulationPosition(row, 2), local, false);
+                } else {
+                    x = particles.x(row); y = particles.y(row); z = particles.z(row);
+                    if (local) {
+                        var pose = input.pose();
+                        x *= pose.scaleX(); y *= pose.scaleY(); z *= pose.scaleZ();
+                        double tx = 2 * (pose.y() * z - pose.z() * y), ty = 2 * (pose.z() * x - pose.x() * z), tz = 2 * (pose.x() * y - pose.y() * x);
+                        double nextX = x + pose.w() * tx + pose.y() * tz - pose.z() * ty + pose.position().x;
+                        double nextY = y + pose.w() * ty + pose.z() * tx - pose.x() * tz + pose.position().y;
+                        z = z + pose.w() * tz + pose.x() * ty - pose.y() * tx + pose.position().z;
+                        x = nextX; y = nextY;
+                    }
+                    vals[p + X] = x; vals[p + Y] = y; vals[p + Z] = z;
+                }
             }
-            raw.values[p + X] = x; raw.values[p + Y] = y; raw.values[p + Z] = z;
-            raw.values[p + WIDTH] = particles.width(row); raw.values[p + HEIGHT] = particles.height(row);
+            vals[p + WIDTH] = particles.width(row); vals[p + HEIGHT] = particles.height(row);
             // Source sprites rotate in UV coordinates, whose vertical axis points down.
-            raw.values[p + ROTATION] = -particles.rotation(row);
-            raw.values[p + COLOR] = particles.color(row, 0) * input.red();
-            raw.values[p + COLOR + 1] = particles.color(row, 1) * input.green();
-            raw.values[p + COLOR + 2] = particles.color(row, 2) * input.blue();
-            raw.values[p + COLOR + 3] = particles.color(row, 3) * input.alpha();
-            raw.values[p + AGE] = particles.normalizedAge(row); raw.values[p + LIFE] = particles.lifetime(row);
-            raw.values[p + RANDOM] = particles.random(row); raw.values[p + BORN] = snapshot.time() - particles.age(row);
-            raw.values[p + RIBBON_UV_DISTANCE] = particles.ribbonUvDistance(row);
-            raw.values[p + RIBBON_U0] = particles.ribbonU(row, 0); raw.values[p + RIBBON_U1] = particles.ribbonU(row, 1);
-            for (int component = 0; component < 2; component++) {
-                raw.values[p + RIBBON_V0 + component] = particles.ribbonV(row, 0, component);
-                raw.values[p + RIBBON_V1 + component] = particles.ribbonV(row, 1, component);
+            vals[p + ROTATION] = -particles.rotation(row);
+            vals[p + COLOR] = particles.color(row, 0) * tintR;
+            vals[p + COLOR + 1] = particles.color(row, 1) * tintG;
+            vals[p + COLOR + 2] = particles.color(row, 2) * tintB;
+            vals[p + COLOR + 3] = particles.color(row, 3) * tintA;
+            float normAge = particles.normalizedAge(row);
+            float rand = particles.random(row);
+            vals[p + AGE] = normAge; vals[p + LIFE] = particles.lifetime(row);
+            vals[p + RANDOM] = rand; vals[p + BORN] = snapshotTime - particles.age(row);
+            if (!sprite) {
+                vals[p + RIBBON_UV_DISTANCE] = particles.ribbonUvDistance(row);
+                vals[p + RIBBON_U0] = particles.ribbonU(row, 0); vals[p + RIBBON_U1] = particles.ribbonU(row, 1);
+                for (int component = 0; component < 2; component++) {
+                    vals[p + RIBBON_V0 + component] = particles.ribbonV(row, 0, component);
+                    vals[p + RIBBON_V1 + component] = particles.ribbonV(row, 1, component);
+                }
+                double fx = particles.ribbonFacing(row, 0), fy = particles.ribbonFacing(row, 2), fz = particles.ribbonFacing(row, 1);
+                if (local) {
+                    var pose = input.pose();
+                    fx *= pose.scaleX() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 0, false);
+                    fy *= pose.scaleY() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 1, false);
+                    fz *= pose.scaleZ() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 2, false);
+                    double tx = 2 * (pose.y() * fz - pose.z() * fy), ty = 2 * (pose.z() * fx - pose.x() * fz), tz = 2 * (pose.x() * fy - pose.y() * fx);
+                    double nextX = fx + pose.w() * tx + pose.y() * tz - pose.z() * ty;
+                    double nextY = fy + pose.w() * ty + pose.z() * tx - pose.x() * tz;
+                    fz = fz + pose.w() * tz + pose.x() * ty - pose.y() * tx;
+                    fx = nextX; fy = nextY;
+                }
+                vals[p + RIBBON_FACING] = fx; vals[p + RIBBON_FACING + 1] = fy;
+                vals[p + RIBBON_FACING + 2] = fz; vals[p + RIBBON_TWIST] = particles.ribbonTwist(row);
+                if (ribbonParticleData) {
+                    spriteVector(ribbonVelocity, 0, particles.ribbonVelocity(row, 0), particles.ribbonVelocity(row, 1), particles.ribbonVelocity(row, 2),
+                            local, input.pose());
+                    for (int axis = 0; axis < 3; axis++) vals[p + RIBBON_VELOCITY + axis] = ribbonVelocity[axis];
+                }
+                raw.ribbons[row] = particles.ribbonId(row);
+                nativeLinkOrder[row] = isRibbon ? particles.ribbonLink(row) : 0;
             }
-            double fx = particles.ribbonFacing(row, 0), fy = particles.ribbonFacing(row, 2), fz = particles.ribbonFacing(row, 1);
-            if (snapshot.definition().localSpace()) {
-                var pose = input.pose();
-                fx *= pose.scaleX() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 0, false);
-                fy *= pose.scaleY() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 1, false);
-                fz *= pose.scaleZ() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 2, false);
-                double tx = 2 * (pose.y() * fz - pose.z() * fy), ty = 2 * (pose.z() * fx - pose.x() * fz), tz = 2 * (pose.x() * fy - pose.y() * fx);
-                double nextX = fx + pose.w() * tx + pose.y() * tz - pose.z() * ty;
-                double nextY = fy + pose.w() * ty + pose.z() * tx - pose.x() * tz;
-                fz = fz + pose.w() * tz + pose.x() * ty - pose.y() * tx;
-                fx = nextX; fy = nextY;
-            }
-            raw.values[p + RIBBON_FACING] = fx; raw.values[p + RIBBON_FACING + 1] = fy;
-            raw.values[p + RIBBON_FACING + 2] = fz; raw.values[p + RIBBON_TWIST] = particles.ribbonTwist(row);
-            if (ribbonParticleData) {
-                spriteVector(ribbonVelocity, 0, particles.ribbonVelocity(row, 0), particles.ribbonVelocity(row, 1), particles.ribbonVelocity(row, 2),
-                        snapshot.definition().localSpace(), input.pose());
-                for (int axis = 0; axis < 3; axis++) raw.values[p + RIBBON_VELOCITY + axis] = ribbonVelocity[axis];
-            }
-            for (int channel = 0; channel < 4; channel++) raw.values[p + CUSTOM + channel] = particles.dynamicParameter(row, channel,
-                    (float)snapshot.definition().customData().get(channel).sample(particles.normalizedAge(row), particles.random(row)));
+            for (int channel = 0; channel < 4; channel++) vals[p + CUSTOM + channel] = particles.dynamicParameter(row, channel,
+                    (float) customData.get(channel).sample(normAge, rand));
             if (extraSlots != 0) {
                 for (int slot = 1; slot <= 3; slot++) for (int channel = 0; channel < 4; channel++)
-                    raw.values[p + EXTRA + (slot - 1) * 4 + channel] = (extraSlots & (1 << slot)) != 0
+                    vals[p + EXTRA + (slot - 1) * 4 + channel] = (extraSlots & (1 << slot)) != 0
                             ? particles.dynamicParameter(row, slot, channel) : 0;
             }
-            raw.ribbons[row] = particles.ribbonId(row); order[row] = row;
-            nativeLinkOrder[row] = snapshot.definition().renderer() == EmitterDefinition.Renderer.RIBBON ? particles.ribbonLink(row) : 0;
-            var sortMode = snapshot.definition().sortMode();
-            if ((sortMode == EmitterDefinition.SortMode.CUSTOM_ASCENDING || sortMode == EmitterDefinition.SortMode.CUSTOM_DESCENDING)
-                    && particles.supportsSort(sortMode))
-                nativeSortKeys[row] = particles.customSortKey(row, sortMode == EmitterDefinition.SortMode.CUSTOM_ASCENDING);
+            order[row] = row;
+            if (needCustomSort) nativeSortKeys[row] = particles.customSortKey(row, customSortAsc);
         }
         raw.count = count;
         return count;
@@ -921,10 +962,16 @@ public final class EffectMeshBuilder {
                 data[sub + 1] = 1;
                 data[sub + 2] = particles.uvScale(row, 0); data[sub + 3] = particles.uvScale(row, 1);
                 data[start + 47] = image;
-                int extraOffset = start / mesh.kind().floatsPerInstance() * mesh.extraFloatsPerInstance();
-                com.kltyton.lumenfx.client.render.niagara.SpriteMotionData.write(mesh.extraValues(), extraOffset + 12,
-                        particles, row, definition.localSpace(), spriteComponent);
+                if (mesh.key().particleMotion()) {
+                    int extraOffset = start / mesh.kind().floatsPerInstance() * mesh.extraFloatsPerInstance();
+                    com.kltyton.lumenfx.client.render.niagara.SpriteMotionData.write(mesh.extraValues(), extraOffset + 12,
+                            particles, row, definition.localSpace(), spriteComponent);
+                }
             }
+            float maxDim = Math.max(Math.abs(data[start + 3]), Math.abs(data[start + 4]));
+            float pivotPad = Math.max(Math.abs(data[start + 43] - 0.5f), Math.abs(data[start + 44] - 0.5f)) * maxDim;
+            float camOffPad = Math.abs(data[start + 42]);
+            mesh.includeSphere(data[start], data[start + 1], data[start + 2], maxDim * 1.5f + pivotPad + camOffPad);
         }
     }
 
@@ -1384,6 +1431,14 @@ public final class EffectMeshBuilder {
                 data[start + 9 + axis] = (float)(dense.values[b + SIDE + axis] * deltaX + dense.values[b + RIBBON_UP + axis] * deltaY);
             }
         }
+        float ax = data[start], ay = data[start + 1], az = data[start + 2];
+        float bx = data[start + 3], by = data[start + 4], bz = data[start + 5];
+        float ox = Math.abs(data[start + 6]), oy = Math.abs(data[start + 7]), oz = Math.abs(data[start + 8]);
+        float px = Math.abs(data[start + 9]), py = Math.abs(data[start + 10]), pz = Math.abs(data[start + 11]);
+        mesh.includePoint(ax - ox, ay - oy, az - oz);
+        mesh.includePoint(ax + ox, ay + oy, az + oz);
+        mesh.includePoint(bx - px, by - py, bz - pz);
+        mesh.includePoint(bx + px, by + py, bz + pz);
         double denominator = definition.uvMode() == EmitterDefinition.UvMode.DISTANCE ? definition.uvDistance() : length;
         data[start + 12] = (float)(dense.values[a + DISTANCE] / denominator); data[start + 13] = (float)(dense.values[b + DISTANCE] / denominator);
         data[start + 14] = (float)(dense.values[a + DISTANCE] / length); data[start + 15] = (float)(dense.values[b + DISTANCE] / length);

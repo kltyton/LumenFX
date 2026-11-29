@@ -2,6 +2,9 @@ package com.kltyton.lumenfx.client.simulation;
 
 import com.kltyton.lumenfx.effect.simulation.UnitySubEmitterGroup;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
+import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuEligibility;
+import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuEmitterState;
+import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuSimulationEngine;
 import com.kltyton.lumenfx.client.render.niagara.gpu.splat.NiagaraGpuSplatBuilder;
 import com.kltyton.lumenfx.client.render.niagara.splat.NiagaraGaussianSplatDraw;
 
@@ -204,6 +207,7 @@ public final class EffectInstance implements AutoCloseable {
     private int tickStepLimit = 1;
     private boolean seeking;
     private boolean packCurrentStep = true;
+    private boolean allJsonGpuActiveThisFrame;
 
     public EffectInstance(EffectDefinition definition, EffectHandle handle, long seed) {
         this(definition, handle, seed, currentClientLevel());
@@ -324,17 +328,47 @@ public final class EffectInstance implements AutoCloseable {
     private ComponentTickGroup requestedTickGroup = ComponentTickGroup.TG_LastDemotable;
 
     public void beginSimulationFrame(double now) {
+        allJsonGpuActiveThisFrame = false;
+        if (niagara == null) {
+            for (int i = 0, n = frameEmitters.size(); i < n; i++) {
+                frameEmitters.get(i).jsonGpuActiveThisFrame = false;
+            }
+            captureInput(now);
+            pendingComponentBoundsUpdate = false;
+            return;
+        }
         captureCurrentCache();
         captureInput(now);
-        if (niagara != null) {
-            var tickSettings = handle.niagaraTickSettings();
-            var behavior = tickSettings.behavior() == null ? componentDefaults.tickBehavior() : tickSettings.behavior();
-            requestedTickGroup = hostTickGroup(behavior, tickSettings);
-            selectedTickGroup = niagara.scheduleHostTickGroup(requestedTickGroup);
-        }
+        var tickSettings = handle.niagaraTickSettings();
+        var behavior = tickSettings.behavior() == null ? componentDefaults.tickBehavior() : tickSettings.behavior();
+        requestedTickGroup = hostTickGroup(behavior, tickSettings);
+        selectedTickGroup = niagara.scheduleHostTickGroup(requestedTickGroup);
         prepareComponentTimeline(false);
         beginGpuBatch();
-        pendingComponentBoundsUpdate = niagara != null && componentState != State.INACTIVE;
+        pendingComponentBoundsUpdate = componentState != State.INACTIVE;
+    }
+
+    public boolean isNiagara() { return niagara != null; }
+    public boolean isAllJsonGpuActiveThisFrame() { return allJsonGpuActiveThisFrame; }
+
+    public boolean collectJsonGpuSubmissions(JsonGpuSimulationEngine.SubmissionList out) {
+        allJsonGpuActiveThisFrame = false;
+        if (niagara != null || !handle.isAlive() || ownerViewRender != ViewRender.ALL || frameInput == null
+                || frameInput.firstPerson() || !frameInput.renderInMainPass()
+                || frameInput.customDepthStencil().enabled()) {
+            return false;
+        }
+        int eligibleCount = 0;
+        for (int i = 0, n = frameEmitters.size(); i < n; i++) {
+            EmitterFrame ef = frameEmitters.get(i);
+            if (ef.jsonGpuState != null && ef.jsonGpuMaterial != null) {
+                ef.jsonGpuActiveThisFrame = true;
+                out.add(ef.jsonGpuState, ef.jsonGpuMaterial, frameInput, frameEmitting);
+                eligibleCount++;
+            }
+        }
+        allJsonGpuActiveThisFrame = eligibleCount == frameEmitters.size();
+        return allJsonGpuActiveThisFrame;
     }
 
     public boolean beginHostSimulationFrame(double now, boolean cameraUpdated, Supplier<NiagaraTickClock.Plan> plan) {
@@ -467,22 +501,30 @@ public final class EffectInstance implements AutoCloseable {
     }
 
     private void captureInput(double now) {
-        boolean paused = definition.niagara() != null && (componentState == State.INACTIVE || handle.niagaraPaused() || scalabilityPaused());
+        if (definition.niagara() == null) {
+            setFrameInput(now, false, null);
+            return;
+        }
+        boolean paused = componentState == State.INACTIVE || handle.niagaraPaused() || scalabilityPaused();
         if (!paused) captureCollections();
         else capturePausedCacheSelection();
         setFrameInput(now, paused, handle.niagaraTickSettings());
     }
 
-    private void setFrameInput(double now, boolean paused, NiagaraComponentTickSettings tickSettings) {
+    private void setFrameInput(double now, boolean paused, @Nullable NiagaraComponentTickSettings tickSettings) {
         gpuFrameDispatched = false;
         simulationPaused = paused;
-        Boolean renderingEnabled = handle.niagaraRenderingEnabled();
-        componentRenderingEnabled = renderingEnabled == null ? componentDefaults.renderingEnabled() : renderingEnabled;
-        autoAttachment.update(handle, componentState != State.INACTIVE, componentActivation);
+        if (niagara != null) {
+            Boolean renderingEnabled = handle.niagaraRenderingEnabled();
+            componentRenderingEnabled = renderingEnabled == null ? componentDefaults.renderingEnabled() : renderingEnabled;
+            autoAttachment.update(handle, componentState != State.INACTIVE, componentActivation);
+        } else {
+            componentRenderingEnabled = componentDefaults.renderingEnabled();
+        }
         frameInput = componentRenderInput(handle.input());
         frameTime = now;
         if (niagara != null) {
-            niagara.componentTickSettings(tickSettings);
+            niagara.componentTickSettings(Objects.requireNonNull(tickSettings));
             niagara.emitterOverrides(handle.niagaraEmitterOverrides());
             niagara.ownerVelocity(handle.niagaraOwnerVelocity(frameInput));
             niagara.componentOwnerVisibility(handle);
@@ -490,7 +532,7 @@ public final class EffectInstance implements AutoCloseable {
         }
         frameAttachmentSampled = !paused && attachmentSamples.permitsEmission(frameInput.sequence(), frameInput.renderTracked(), now);
         if (niagara != null) niagara.attachmentBirthsAllowed(!frameInput.renderTracked() || frameAttachmentSampled);
-        if (definition.niagara() == null) {
+        if (definition.niagara() == null && !definition.unityRenderers().isEmpty()) {
             var attached = handle.actorComponentInputs().attached();
             var physics = attached == null ? null : attached.physicsVelocity();
             frameUnityPhysicsVelocity = physics == null ? null : new Vec3(physics.x() * .01, physics.z() * .01, physics.y() * .01);
@@ -600,6 +642,8 @@ public final class EffectInstance implements AutoCloseable {
                 niagara.prepare(now, engineTime, realTime, tickPlan.systemDelta(), frameInput, camera, frameEmitting, cameraFrame);
             else shared.prepareStep(niagara, now, engineTime, realTime, tickPlan.systemDelta(), frameInput,
                     camera, frameEmitting, cameraFrame, postActorSpawn);
+        } else if (allJsonGpuActiveThisFrame) {
+            return List.of();
         }
         return frameEmitters;
     }
@@ -1399,6 +1443,9 @@ public final class EffectInstance implements AutoCloseable {
         private int firstUnityLight;
         private final int nativeIndex;
         private final @Nullable CullProxyDrawState proxyDraw;
+        private final @Nullable JsonGpuEmitterState jsonGpuState;
+        private final @Nullable MaterialDefinition jsonGpuMaterial;
+        private boolean jsonGpuActiveThisFrame;
         private EmitterFrame(EmitterInstance emitter, @Nullable UnityRendererBinding unityRenderer,
                              @Nullable UnityRendererBinding trailRenderer,
                              List<EmitterDefinition> secondary, EmitterDefinition unityDefinition, long seed) {
@@ -1409,6 +1456,15 @@ public final class EffectInstance implements AutoCloseable {
                             unityRenderer, start, capacity));
             nativeIndex = -1;
             proxyDraw = null;
+            MaterialDefinition resolvedMat = definition.materials().get(unityDefinition.material());
+            if (unityRenderer == null && secondary.isEmpty()
+                    && JsonGpuEligibility.supportsEmitter(definition, unityDefinition, resolvedMat)) {
+                this.jsonGpuState = new JsonGpuEmitterState(unityDefinition, seed);
+                this.jsonGpuMaterial = resolvedMat;
+            } else {
+                this.jsonGpuState = null;
+                this.jsonGpuMaterial = null;
+            }
         }
         private EmitterFrame(int nativeIndex) { this(nativeIndex, null); }
         private EmitterFrame(int nativeIndex, @Nullable CullProxyDrawState proxyDraw) {
@@ -1417,6 +1473,8 @@ public final class EffectInstance implements AutoCloseable {
             unityRenderer = null;
             unity = null;
             secondary = List.of();
+            jsonGpuState = null;
+            jsonGpuMaterial = null;
         }
         public int group() {
             if (unity != null) return unity.group();
@@ -1462,6 +1520,7 @@ public final class EffectInstance implements AutoCloseable {
         }
 
         private void updateUnity(EffectMeshBuilder builder) {
+            if (jsonGpuActiveThisFrame) return;
             triggerEvents.clear();
             collisionEvents.clear();
             colliderForces.clear();
@@ -1498,6 +1557,9 @@ public final class EffectInstance implements AutoCloseable {
         }
 
         private boolean unityFinished() {
+            if (jsonGpuActiveThisFrame && jsonGpuState != null) {
+                return jsonGpuState.isFinished(frameTime, frameEmitting);
+            }
             return Objects.requireNonNull(unity).finished(frameTime, handle.stopping());
         }
 

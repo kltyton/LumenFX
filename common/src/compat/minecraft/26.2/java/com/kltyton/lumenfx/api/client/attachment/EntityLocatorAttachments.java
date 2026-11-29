@@ -119,8 +119,16 @@ public final class EntityLocatorAttachments {
             return;
         }
         if (handle == null || !handle.isAlive()) {
+            if (!VfxEffects.hasEffect(effect)) {
+                slots.effects[slot] = null;
+                return;
+            }
             long seed = host.getUUID().getLeastSignificantBits() ^ (slot + 1L) * SEED_MIX;
             handle = VfxEffects.spawn(level, effect, worldPosition, seed);
+            if (!handle.isAlive()) {
+                slots.effects[slot] = null;
+                return;
+            }
             handle.setNiagaraRandomSeedOffset(Long.hashCode(seed));
             handle.trackRenderSamples();
             slots.effects[slot] = handle;

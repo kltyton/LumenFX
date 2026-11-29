@@ -43,6 +43,10 @@ public final class ParticleCustomDepthRenderer implements AutoCloseable {
             if (mode == 1) targets.close();
             return inputs;
         }
+        var capture = WorldHdrCapture.INSTANCE;
+        if (capture.composing() && scene == capture.linearTarget()) {
+            capture.ensureLinearDepth();
+        }
         var projection = new Matrix4f();
         if (settings.temporalJitter()) WorldHdrCapture.INSTANCE.copyProjection(projection);
         else WorldHdrCapture.INSTANCE.copyUnjitteredProjection(projection);

@@ -1,0 +1,5 @@
+{
+  "lumenfx.toast.effect_load_failed.title": "LumenFX Effect Load Failed",
+  "lumenfx.toast.effect_load_failed.single": "Rejected %s: %s",
+  "lumenfx.toast.effect_load_failed.multiple": "Rejected %s invalid effects (e.g. %s). Check logs"
+}

@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.client.VfxEngine;
 import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
 import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
+import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuDrawBatch;
 import com.kltyton.lumenfx.client.render.light.subsurface.LegacySubsurfaceScattering;
 
 import com.kltyton.lumenfx.client.render.texture.virtual.MaterialVirtualTextureBindings;
@@ -135,6 +136,8 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -340,21 +343,28 @@ public final class EffectGpuRenderer implements AutoCloseable {
         }
     }
     static final class Batch {
-        final EffectMesh.Key key;
+        EffectMesh.Key key;
         final List<EffectMesh> parts = new ArrayList<>();
         int bytes, instances, offset, uniformOffset;
         DrawState state;
         @Nullable DrawState modulationState;
         double sortDistance;
         int sortLayer, sortPriority, sortQueue = 3000;
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        boolean hasBounds;
+        float screenMinX, screenMinY, screenMaxX, screenMaxY;
+        boolean screenFull;
+        boolean commutativeAdditive;
         UnityRendererBinding.@Nullable Sorting unitySort;
         long unityInstanceId;
         NiagaraGpuSpriteFrame gpuSprite;
         NiagaraGpuRibbonFrame gpuRibbon;
         NiagaraGpuMeshFrame gpuMesh;
+        @Nullable JsonGpuDrawBatch jsonGpu;
         com.kltyton.lumenfx.client.render.niagara.SpriteCutoutBuffers cutoutBuffers;
         List<? extends MeshDrawChunk> meshChunks = List.of();
-        final Map<MeshDrawChunk, GpuBuffer> reversedMeshIndices = new HashMap<>();
+        @Nullable Map<MeshDrawChunk, GpuBuffer> reversedMeshIndices;
         GpuBufferSlice meshUniforms;
         GpuBufferSlice primitiveUniforms;
         @Nullable GpuBufferSlice primitiveCapture;
@@ -367,10 +377,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
         RenderPipeline motionPipeline;
         boolean motionZeroClear;
         @Nullable GpuTextureView motionColorDepth;
-        final Map<MeshDrawChunk, GpuBufferSlice> meshCommands = new HashMap<>();
+        @Nullable Map<MeshDrawChunk, GpuBufferSlice> meshCommands;
         List<NiagaraMaterialExtras.Chunk> extraChunks = List.of();
         com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.Output meshScene;
-        final Map<NiagaraMaterialExtras.Chunk, com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.Output> meshSceneChunks = new HashMap<>();
+        @Nullable Map<NiagaraMaterialExtras.Chunk, com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.Output> meshSceneChunks;
         @Nullable GpuFormat cachedFormat;
         boolean cachedLinearTarget;
         boolean cachedStoresTransmission;
@@ -381,11 +391,56 @@ public final class EffectGpuRenderer implements AutoCloseable {
         @Nullable DrawState cachedDBufferState;
         @Nullable DrawState cachedModulationState;
         Batch(EffectMesh.Key key) { this.key = key; }
-        void reset() { parts.clear(); bytes = 0; instances = 0; gpuSprite = null; gpuRibbon = null; gpuMesh = null; modulationState = null; primitiveCapture = null; opaqueIndirectDiffuse = null; vertexTranslucencyIndirect = null; forwardTranslucencySample = null; surfaceTranslucencyEnvironment = null; unitySort = null; unityInstanceId = 0; motionColorDepth = null; meshCommands.clear(); reversedMeshIndices.clear(); extraChunks = List.of(); meshScene = null; meshSceneChunks.clear(); }
+        Map<MeshDrawChunk, GpuBuffer> reversedMeshIndicesMap() {
+            if (reversedMeshIndices == null) reversedMeshIndices = new HashMap<>(2);
+            return reversedMeshIndices;
+        }
+        GpuBuffer reversedIndicesOrDefault(MeshDrawChunk chunk, GpuBuffer fallback) {
+            return reversedMeshIndices == null ? fallback : reversedMeshIndices.getOrDefault(chunk, fallback);
+        }
+        Map<MeshDrawChunk, GpuBufferSlice> meshCommandsMap() {
+            if (meshCommands == null) meshCommands = new HashMap<>(2);
+            return meshCommands;
+        }
+        @Nullable GpuBufferSlice meshCommand(MeshDrawChunk chunk) {
+            return meshCommands == null ? null : meshCommands.get(chunk);
+        }
+        Map<NiagaraMaterialExtras.Chunk, com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.Output> meshSceneChunksMap() {
+            if (meshSceneChunks == null) meshSceneChunks = new HashMap<>(2);
+            return meshSceneChunks;
+        }
+        com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.@Nullable Output meshSceneChunk(NiagaraMaterialExtras.Chunk chunk) {
+            return meshSceneChunks == null ? null : meshSceneChunks.get(chunk);
+        }
+        void reset() { parts.clear(); bytes = 0; instances = 0; minX = minY = minZ = Float.POSITIVE_INFINITY; maxX = maxY = maxZ = Float.NEGATIVE_INFINITY; hasBounds = false; screenFull = true; commutativeAdditive = false; gpuSprite = null; gpuRibbon = null; gpuMesh = null; jsonGpu = null; modulationState = null; primitiveCapture = null; opaqueIndirectDiffuse = null; vertexTranslucencyIndirect = null; forwardTranslucencySample = null; surfaceTranslucencyEnvironment = null; unitySort = null; unityInstanceId = 0; motionColorDepth = null; if (meshCommands != null) meshCommands.clear(); if (reversedMeshIndices != null) reversedMeshIndices.clear(); extraChunks = List.of(); meshScene = null; if (meshSceneChunks != null) meshSceneChunks.clear(); }
+        void reuse(EffectMesh.Key nextKey) {
+            var prev = this.key;
+            if (prev != nextKey && (prev.material() != nextKey.material()
+                    || prev.kind() != nextKey.kind()
+                    || prev.disableCull() != nextKey.disableCull()
+                    || prev.receivesDecals() != nextKey.receivesDecals()
+                    || !Objects.equals(prev.cutout(), nextKey.cutout())
+                    || prev.mesh() != nextKey.mesh())) {
+                cachedBaseState = null;
+                cachedDBufferState = null;
+                cachedModulationState = null;
+            }
+            this.key = nextKey;
+            reset();
+        }
         void add(EffectMesh mesh) {
             parts.add(mesh);
             bytes = Math.addExact(bytes, mesh.byteSize());
             instances = Math.addExact(instances, mesh.instanceCount());
+            if (mesh.hasBounds()) {
+                if (mesh.minX() < minX) minX = mesh.minX();
+                if (mesh.minY() < minY) minY = mesh.minY();
+                if (mesh.minZ() < minZ) minZ = mesh.minZ();
+                if (mesh.maxX() > maxX) maxX = mesh.maxX();
+                if (mesh.maxY() > maxY) maxY = mesh.maxY();
+                if (mesh.maxZ() > maxZ) maxZ = mesh.maxZ();
+                hasBounds = true;
+            }
             setSortOrder(mesh.depth(), mesh.materialPrimitive());
         }
         boolean niagaraTranslucent() {
@@ -399,6 +454,19 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     && !parts.isEmpty() && parts.getFirst().unityRenderer() != null;
         }
         void setSortOrder(double distanceKey, @Nullable MaterialPrimitiveFrame primitive) {
+            if (jsonGpu != null) {
+                sortLayer = 0;
+                var b = key.material().blend();
+                boolean isAdditive = b == MaterialDefinition.Blend.ADD
+                        || b == MaterialDefinition.Blend.ADDITIVE
+                        || b == MaterialDefinition.Blend.SOFT_ADDITIVE;
+                sortQueue = isAdditive ? 3001 : 3000;
+                sortPriority = jsonGpu.sortOrder();
+                sortDistance = distanceKey;
+                unitySort = null;
+                unityInstanceId = 0;
+                return;
+            }
             boolean niagara = niagaraTranslucent();
             var sort = niagara && primitive != null ? primitive.translucencySort() : null;
             var mesh = parts.isEmpty() ? null : parts.getFirst();
@@ -427,7 +495,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
             return gpuMesh != null && gpuMesh.readsPartialDepth();
         }
         boolean firstPerson() {
-            return gpuSprite != null ? gpuSprite.firstPerson() : gpuRibbon != null ? gpuRibbon.firstPerson()
+            return jsonGpu != null ? false
+                    : gpuSprite != null ? gpuSprite.firstPerson() : gpuRibbon != null ? gpuRibbon.firstPerson()
                     : gpuMesh != null ? gpuMesh.firstPerson() : parts.getFirst().firstPerson();
         }
         int materialViewInputs() {
@@ -511,7 +580,224 @@ public final class EffectGpuRenderer implements AutoCloseable {
         }
         return result;
     }
+    private static final class FastStateKey {
+        MaterialDefinition material;
+        EffectMesh.Kind kind;
+        GpuFormat format;
+        int flags;
+        Features forwardFeatures;
+        int hash;
+
+        FastStateKey() { }
+
+        FastStateKey set(MaterialDefinition material, EffectMesh.Kind kind, GpuFormat format, boolean linearTarget,
+                         boolean storesTransmission, boolean gpuSprite, boolean gpuRibbon, boolean disableCull,
+                         boolean cutout, boolean dbufferLookup, boolean receivesDecals, boolean meshScene,
+                         boolean meshSceneCulling, boolean dynamicMesh, Features forwardFeatures, boolean hasAerialPerspective) {
+            this.material = material;
+            this.kind = kind;
+            this.format = format;
+            this.forwardFeatures = forwardFeatures;
+            int f = (linearTarget ? 1 : 0)
+                    | (storesTransmission ? 2 : 0)
+                    | (gpuSprite ? 4 : 0)
+                    | (gpuRibbon ? 8 : 0)
+                    | (disableCull ? 16 : 0)
+                    | (cutout ? 32 : 0)
+                    | (dbufferLookup ? 64 : 0)
+                    | (receivesDecals ? 128 : 0)
+                    | (meshScene ? 256 : 0)
+                    | (meshSceneCulling ? 512 : 0)
+                    | (dynamicMesh ? 1024 : 0)
+                    | (hasAerialPerspective ? 2048 : 0);
+            this.flags = f;
+            int h = System.identityHashCode(material);
+            h = 31 * h + kind.ordinal();
+            h = 31 * h + format.ordinal();
+            h = 31 * h + f;
+            h = 31 * h + forwardFeatures.hashCode();
+            this.hash = h;
+            return this;
+        }
+
+        FastStateKey copy() {
+            var copy = new FastStateKey();
+            copy.material = this.material;
+            copy.kind = this.kind;
+            copy.format = this.format;
+            copy.flags = this.flags;
+            copy.forwardFeatures = this.forwardFeatures;
+            copy.hash = this.hash;
+            return copy;
+        }
+
+        @Override public int hashCode() { return hash; }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof FastStateKey other
+                    && material == other.material
+                    && kind == other.kind
+                    && format == other.format
+                    && flags == other.flags
+                    && forwardFeatures.equals(other.forwardFeatures);
+        }
+    }
+
+    private static final class UniformSlotKey {
+        MaterialDefinition material;
+        boolean firstPerson;
+        int widthSegments;
+        SpriteCoverage coverage;
+        int hash;
+
+        UniformSlotKey() { }
+
+        UniformSlotKey set(MaterialDefinition material, boolean firstPerson, int widthSegments, SpriteCoverage coverage) {
+            this.material = material;
+            this.firstPerson = firstPerson;
+            this.widthSegments = widthSegments;
+            this.coverage = coverage;
+            int h = System.identityHashCode(material);
+            h = 31 * h + (firstPerson ? 1 : 0);
+            h = 31 * h + widthSegments;
+            h = 31 * h + coverage.hashCode();
+            this.hash = h;
+            return this;
+        }
+
+        UniformSlotKey copy() {
+            var copy = new UniformSlotKey();
+            copy.material = this.material;
+            copy.firstPerson = this.firstPerson;
+            copy.widthSegments = this.widthSegments;
+            copy.coverage = this.coverage;
+            copy.hash = this.hash;
+            return copy;
+        }
+
+        @Override public int hashCode() { return hash; }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof UniformSlotKey other
+                    && material == other.material
+                    && firstPerson == other.firstPerson
+                    && widthSegments == other.widthSegments
+                    && coverage.equals(other.coverage);
+        }
+    }
+
+    private static final class CoalesceKey {
+        @Nullable DrawState state;
+        MaterialDefinition material;
+        EffectMesh.Kind kind;
+        int widthSegments;
+        int drawRun;
+        int extraFloatsPerInstance;
+        int flags;
+        SpriteCoverage coverage;
+        com.kltyton.lumenfx.effect.render.@Nullable SpriteCutout cutout;
+        @Nullable MaterialPrimitiveFrame materialPrimitive;
+        @Nullable UnityRendererBinding unityRenderer;
+        long unityInstanceId;
+        int hash;
+
+        CoalesceKey() { }
+
+        CoalesceKey set(@Nullable DrawState state, EffectMesh.Key key, boolean firstPerson, boolean orderedMultiply,
+                        EffectMesh part, long unityInstanceId) {
+            this.state = state;
+            this.material = key.material();
+            this.kind = key.kind();
+            this.widthSegments = key.widthSegments();
+            this.drawRun = key.drawRun();
+            this.extraFloatsPerInstance = part.extraFloatsPerInstance();
+            this.coverage = key.coverage();
+            this.cutout = key.cutout();
+            this.materialPrimitive = part.materialPrimitive();
+            this.unityRenderer = part.unityRenderer();
+            this.unityInstanceId = unityInstanceId;
+            int f = (key.disableCull() ? 1 : 0)
+                    | (key.particleMotion() ? 2 : 0)
+                    | (key.componentVelocity() ? 4 : 0)
+                    | (key.receivesDecals() ? 8 : 0)
+                    | (firstPerson ? 16 : 0)
+                    | (orderedMultiply ? 32 : 0)
+                    | (part.directionalRibbonBasis() ? 64 : 0)
+                    | (part.needsMaterialBasis() ? 128 : 0)
+                    | (part.niagaraRenderer() ? 256 : 0);
+            this.flags = f;
+            int h = System.identityHashCode(state);
+            h = 31 * h + System.identityHashCode(this.material);
+            h = 31 * h + this.kind.ordinal();
+            h = 31 * h + this.widthSegments;
+            h = 31 * h + this.drawRun;
+            h = 31 * h + this.extraFloatsPerInstance;
+            h = 31 * h + f;
+            h = 31 * h + this.coverage.hashCode();
+            h = 31 * h + Objects.hashCode(this.cutout);
+            h = 31 * h + Objects.hashCode(this.materialPrimitive);
+            h = 31 * h + Objects.hashCode(this.unityRenderer);
+            h = 31 * h + Long.hashCode(unityInstanceId);
+            this.hash = h;
+            return this;
+        }
+
+        CoalesceKey copy() {
+            var copy = new CoalesceKey();
+            copy.state = this.state;
+            copy.material = this.material;
+            copy.kind = this.kind;
+            copy.widthSegments = this.widthSegments;
+            copy.drawRun = this.drawRun;
+            copy.extraFloatsPerInstance = this.extraFloatsPerInstance;
+            copy.flags = this.flags;
+            copy.coverage = this.coverage;
+            copy.cutout = this.cutout;
+            copy.materialPrimitive = this.materialPrimitive;
+            copy.unityRenderer = this.unityRenderer;
+            copy.unityInstanceId = this.unityInstanceId;
+            copy.hash = this.hash;
+            return copy;
+        }
+
+        @Override public int hashCode() { return hash; }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof CoalesceKey other
+                    && state == other.state
+                    && material == other.material
+                    && kind == other.kind
+                    && widthSegments == other.widthSegments
+                    && drawRun == other.drawRun
+                    && extraFloatsPerInstance == other.extraFloatsPerInstance
+                    && flags == other.flags
+                    && unityInstanceId == other.unityInstanceId
+                    && coverage.equals(other.coverage)
+                    && Objects.equals(cutout, other.cutout)
+                    && Objects.equals(materialPrimitive, other.materialPrimitive)
+                    && Objects.equals(unityRenderer, other.unityRenderer);
+        }
+    }
+
+    private static final int COALESCE_PASS_BUCKETS = 1 + TranslucencyPass.values().length;
+
+    private static IntArrayList[] createPassBuckets() {
+        var buckets = new IntArrayList[COALESCE_PASS_BUCKETS];
+        for (int i = 0; i < buckets.length; i++) buckets[i] = new IntArrayList(32);
+        return buckets;
+    }
+
     private final Map<Key, DrawState> states = new HashMap<>();
+    private final Map<FastStateKey, DrawState> fastStates = new HashMap<>();
+    private final FastStateKey probeFastStateKey = new FastStateKey();
+    private final Object2IntOpenHashMap<UniformSlotKey> frameUniformSlots = new Object2IntOpenHashMap<>();
+    private final UniformSlotKey probeUniformSlotKey = new UniformSlotKey();
+    private final List<Batch> uniqueUniformBatches = new ArrayList<>();
+    private final List<Batch> coalescedDrawing = new ArrayList<>();
+    private final Object2IntOpenHashMap<CoalesceKey> coalesceLastIndex = new Object2IntOpenHashMap<>();
+    private final CoalesceKey probeCoalesceKey = new CoalesceKey();
+    private final IntArrayList[] coalescePassAll = createPassBuckets();
+    private final IntArrayList[] coalescePassBlockers = createPassBuckets();
     private final Map<Key, DrawState> naniteStates = new HashMap<>();
     private final NaniteProgrammableRasterPipelines naniteProgrammable = new NaniteProgrammableRasterPipelines();
     private final MaterialVertexShaders vertexMaterials = new MaterialVertexShaders(
@@ -709,6 +995,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private static final Vector3f ZERO_VEC3 = new Vector3f();
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
     private final Map<EffectMesh.Key, Batch> batches = new LinkedHashMap<>();
+    private final List<Batch> uniqueBatchPool = new ArrayList<>();
+    private int uniqueBatchPoolUsed;
     private final List<Batch> drawing = new ArrayList<>();
     private final Map<MaterialDefinition, GpuBufferSlice> instanceParameters = new java.util.IdentityHashMap<>();
     private final Map<Integer, GpuBufferSlice> captureSelections = new HashMap<>();
@@ -724,6 +1012,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private final List<Batch> motionTranslucent = new ArrayList<>();
     private final Vector3f scratchRight = new Vector3f(), scratchUp = new Vector3f();
     private final Matrix4f scratchDepthProjection = new Matrix4f(), scratchMacroProjection = new Matrix4f(),
+            scratchCoalesceProj = new Matrix4f(), scratchCoalesceViewProj = new Matrix4f(),
             scratchTranslucencyProjection = new Matrix4f(), scratchDynamicModelView = new Matrix4f(),
             scratchUnjitteredProjection = new Matrix4f(), scratchVolumeView = new Matrix4f(),
             scratchMaterialProjection = new Matrix4f(), scratchDecalProjection = new Matrix4f(),
@@ -914,6 +1203,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             worldCapture.translucencyLocalLights(LocalLights.EMPTY);
             if ((usesForwardTranslucency || translucentLocalLights || sceneFog || opaqueDirectional)
                     && !frame.directionalLights().isEmpty()) {
+                worldCapture.ensureLinearDepth();
                 var unjittered = scratchUnjitteredProjection;
                 worldCapture.copyUnjitteredProjection(unjittered);
                 var main = SceneDirectionalLight.selectForward(frame.directionalLights());
@@ -970,7 +1260,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
         if ((sceneLighting || sceneLightFunctions) && !lateLighting)
             drawSceneLights(frame, modelView, camera, target, cameraWorldPosition, surfaces, null, 1, particleCasters,
                     translucentLocalLights, forwardLightFunctions, forwardLocalShadows, sceneInputs);
-        if (nanite == null && frame.meshes().isEmpty() && frame.gpuSprites().isEmpty() && frame.gpuRibbons().isEmpty() && frame.gpuMeshes().isEmpty()) {
+        if (nanite == null && frame.meshes().isEmpty() && frame.gpuSprites().isEmpty() && frame.gpuRibbons().isEmpty()
+                && frame.gpuMeshes().isEmpty() && frame.jsonGpuBatches().isEmpty()) {
             batches.clear(); drawing.clear();
             if (sceneOutputs && sceneTarget) finishSceneDecals(target, modelView, surfaces, null, sceneInputs, afterBaseDepth);
             if (lateLighting) drawSceneLights(frame, modelView, camera, target, cameraWorldPosition, surfaces, null, 1, particleCasters,
@@ -978,10 +1269,25 @@ public final class EffectGpuRenderer implements AutoCloseable {
             return;
         }
         for (var existing : batches.values()) existing.reset();
+        uniqueBatchPoolUsed = 0;
         drawing.clear();
         for (var mesh : frame.meshes()) {
-            var batch = batches.computeIfAbsent(mesh.key(), Batch::new);
-            if (batch.instances == 0) drawing.add(batch);
+            var meshKey = mesh.key();
+            Batch batch;
+            if (meshKey.primitive() == EffectMeshBuilder.SHARED_OPAQUE_PRIMITIVE) {
+                batch = batches.computeIfAbsent(meshKey, Batch::new);
+                if (batch.instances == 0) drawing.add(batch);
+            } else {
+                if (uniqueBatchPoolUsed < uniqueBatchPool.size()) {
+                    batch = uniqueBatchPool.get(uniqueBatchPoolUsed++);
+                    batch.reuse(meshKey);
+                } else {
+                    batch = new Batch(meshKey);
+                    uniqueBatchPool.add(batch);
+                    uniqueBatchPoolUsed++;
+                }
+                drawing.add(batch);
+            }
             batch.add(mesh);
         }
         int bytes = 0;
@@ -1009,12 +1315,11 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     && Objects.equals(batch.cachedForwardFeatures, batchForwardFeatures)) {
                 batch.state = batch.cachedBaseState;
             } else {
-                var stateKey = new Key(material, batch.key.kind(), format, linearTarget, storesTransmission, false, false,
-                        batch.key.disableCull(), batch.key.cutout() != null, dbufferLookup, batch.key.receivesDecals(),
-                        batch.needsMeshScene(), false,
-                        batch.key.mesh() != null && batch.key.mesh().geometry() instanceof NiagaraDynamicDrawGeometry,
+                boolean dynamicMesh = batch.key.mesh() != null && batch.key.mesh().geometry() instanceof NiagaraDynamicDrawGeometry;
+                batch.state = resolveDrawState(material, batch.key.kind(), format, linearTarget, storesTransmission,
+                        false, false, batch.key.disableCull(), batch.key.cutout() != null, dbufferLookup,
+                        batch.key.receivesDecals(), batch.needsMeshScene(), false, dynamicMesh,
                         batchForwardFeatures, hasAerialPerspective);
-                batch.state = states.computeIfAbsent(stateKey, this::createState);
                 batch.cachedFormat = format;
                 batch.cachedLinearTarget = linearTarget;
                 batch.cachedStoresTransmission = storesTransmission;
@@ -1036,9 +1341,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(sprite.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(sprite.material(), sceneTarget), hasForwardAtmosphere);
-            batch.state = states.computeIfAbsent(new Key(sprite.material(), EffectMesh.Kind.SPRITE, format, linearTarget,
-                    separate && isSeparateLayerSafe(sprite.material()), true, false, false, sprite.cutout() != null, hasDBuffer(sprite.material(), separate, sprite.receivesDecals()),
-                    sprite.receivesDecals(), batchForwardFeatures, hasAerialPerspective), this::createState);
+            batch.state = resolveDrawState(sprite.material(), EffectMesh.Kind.SPRITE, format, linearTarget,
+                    separate && isSeparateLayerSafe(sprite.material()), true, false, false, sprite.cutout() != null,
+                    hasDBuffer(sprite.material(), separate, sprite.receivesDecals()), sprite.receivesDecals(),
+                    false, false, false, batchForwardFeatures, hasAerialPerspective);
             drawing.add(batch);
         }
         for (var ribbon : frame.gpuRibbons()) {
@@ -1051,9 +1357,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(ribbon.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(ribbon.material(), sceneTarget), hasForwardAtmosphere);
-            batch.state = states.computeIfAbsent(new Key(ribbon.material(), EffectMesh.Kind.RIBBON, format, linearTarget,
-                    separate && isSeparateLayerSafe(ribbon.material()), false, true, ribbon.disableCull(), false, hasDBuffer(ribbon.material(), separate, ribbon.receivesDecals()),
-                    ribbon.receivesDecals(), batchForwardFeatures, hasAerialPerspective), this::createState);
+            batch.state = resolveDrawState(ribbon.material(), EffectMesh.Kind.RIBBON, format, linearTarget,
+                    separate && isSeparateLayerSafe(ribbon.material()), false, true, ribbon.disableCull(), false,
+                    hasDBuffer(ribbon.material(), separate, ribbon.receivesDecals()), ribbon.receivesDecals(),
+                    false, false, false, batchForwardFeatures, hasAerialPerspective);
             drawing.add(batch);
         }
         for (var mesh : frame.gpuMeshes()) {
@@ -1066,10 +1373,52 @@ public final class EffectGpuRenderer implements AutoCloseable {
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(mesh.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(mesh.material(), sceneTarget), hasForwardAtmosphere);
-            batch.state = states.computeIfAbsent(new Key(mesh.material(), EffectMesh.Kind.MESH, format, linearTarget,
-                    separate && isSeparateLayerSafe(mesh.material()), true, false, false, false, hasDBuffer(mesh.material(), separate, mesh.receivesDecals()),
-                    mesh.receivesDecals(), batch.needsMeshScene(), mesh.preparedScene() != null,
-                    mesh.geometry().geometry() instanceof NiagaraDynamicDrawGeometry, batchForwardFeatures, hasAerialPerspective), this::createState);
+            batch.state = resolveDrawState(mesh.material(), EffectMesh.Kind.MESH, format, linearTarget,
+                    separate && isSeparateLayerSafe(mesh.material()), true, false, false, false,
+                    hasDBuffer(mesh.material(), separate, mesh.receivesDecals()), mesh.receivesDecals(),
+                    batch.needsMeshScene(), mesh.preparedScene() != null,
+                    mesh.geometry().geometry() instanceof NiagaraDynamicDrawGeometry, batchForwardFeatures, hasAerialPerspective);
+            drawing.add(batch);
+        }
+        for (var jb : frame.jsonGpuBatches()) {
+            var key = jb.meshKey();
+            Batch batch;
+            if (uniqueBatchPoolUsed < uniqueBatchPool.size()) {
+                batch = uniqueBatchPool.get(uniqueBatchPoolUsed++);
+                batch.reuse(key);
+            } else {
+                batch = new Batch(key);
+                uniqueBatchPool.add(batch);
+                uniqueBatchPoolUsed++;
+            }
+            batch.jsonGpu = jb;
+            batch.setSortOrder(jb.sortDistance(), null);
+            var material = jb.material();
+            opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(material);
+            boolean storesTransmission = separate && isSeparateLayerSafe(material);
+            boolean dbufferLookup = hasDBuffer(material, separate, jb.receivesDecals());
+            var batchForwardFeatures = depthOnly ? Features.NONE
+                    : ForwardTranslucentLights.features(platform, materialIndirectLighting(material, sceneTarget), hasForwardAtmosphere);
+            if (batch.cachedBaseState != null && batch.cachedFormat == format && batch.cachedLinearTarget == linearTarget
+                    && batch.cachedStoresTransmission == storesTransmission && batch.cachedDBufferLookup == dbufferLookup
+                    && batch.cachedAerialPerspective == hasAerialPerspective
+                    && Objects.equals(batch.cachedForwardFeatures, batchForwardFeatures)) {
+                batch.state = batch.cachedBaseState;
+            } else {
+                batch.state = resolveDrawState(material, jb.kind(), format, linearTarget,
+                        storesTransmission, false, false, false, false,
+                        dbufferLookup, jb.receivesDecals(),
+                        false, false, false, batchForwardFeatures, hasAerialPerspective);
+                batch.cachedFormat = format;
+                batch.cachedLinearTarget = linearTarget;
+                batch.cachedStoresTransmission = storesTransmission;
+                batch.cachedDBufferLookup = dbufferLookup;
+                batch.cachedForwardFeatures = batchForwardFeatures;
+                batch.cachedAerialPerspective = hasAerialPerspective;
+                batch.cachedBaseState = batch.state;
+                batch.cachedDBufferState = null;
+                batch.cachedModulationState = null;
+            }
             drawing.add(batch);
         }
         if (drawing.isEmpty() && nanite == null) {
@@ -1104,9 +1453,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             if (batch.state.reflectionEnergy()) needsReflectionEnergy = true;
             if (!depthOnly && hasHeightFog(material)) needsHeightFog = true;
             if (batch.needsMeshScene()) needsMeshScene = true;
-            boolean cpuBatch = batch.gpuSprite == null && batch.gpuRibbon == null && batch.gpuMesh == null;
-            if (cpuBatch && (batch.key.kind() == EffectMesh.Kind.MESH || batch.key.particleMotion() || (material.dynamicSlots() & 14) != 0
-                    || batch.key.kind() == EffectMesh.Kind.RIBBON && material.ribbonParticleData())) {
+            if (NiagaraMaterialExtras.needsExtraCpuData(batch)) {
                 hasExtraCpuData = true;
             }
             if (material.depthProjection()) {
@@ -1134,13 +1481,29 @@ public final class EffectGpuRenderer implements AutoCloseable {
                         (materialViewInputs & AtmosphereMaterialLighting.VIEW_INPUT) == 0 ? null
                                 : AtmosphereMaterialLighting.resolve(atmosphere, frame.directionalLights(), platform)) : null;
         drawing.sort(DRAW_ORDER);
-        batches.values().removeIf(batch -> batch.instances == 0);
+        if (!batches.isEmpty()) batches.values().removeIf(batch -> batch.instances == 0);
+        if (!depthOnly && drawing.size() > 1 && !frame.meshes().isEmpty()) {
+            Matrix4f coalesceViewProj = null;
+            if (shadowPass != null) {
+                coalesceViewProj = scratchCoalesceViewProj.set(shadowPass.view().projection()).mul(modelView);
+            } else if (customPass != null) {
+                coalesceViewProj = scratchCoalesceViewProj.set(customPass.projection()).mul(modelView);
+            } else {
+                scratchCoalesceProj.zero();
+                capture.copyProjectionIfAvailable(scratchCoalesceProj);
+                if (scratchCoalesceProj.m00() != 0f || scratchCoalesceProj.m11() != 0f) {
+                    coalesceViewProj = scratchCoalesceViewProj.set(scratchCoalesceProj).mul(modelView);
+                }
+            }
+            coalesceSortedBatches(false, coalesceViewProj);
+        }
         int sortedOffset = 0;
         for (int i = 0, n = drawing.size(); i < n; i++) {
             var batch = drawing.get(i);
             batch.offset = sortedOffset;
             sortedOffset = Math.addExact(sortedOffset, batch.bytes);
         }
+        bytes = sortedOffset;
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         if (hasAerialPerspective && needsAerialPerspective) {
             var volume = Objects.requireNonNull(Objects.requireNonNull(atmosphere).aerialPerspective());
@@ -1187,7 +1550,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 if (batch.key.mesh().reversedIndices()) {
                     var section = geometry.sections().get(batch.key.mesh().section());
                     for (var chunk : chunks) if (chunk.section().equals(section))
-                        batch.reversedMeshIndices.put(chunk, chunk.reversedIndices(encoder, source));
+                        batch.reversedMeshIndicesMap().put(chunk, chunk.reversedIndices(encoder, source));
                 }
             }
             batch.meshUniforms = MeshRendererUniforms.write(encoder, batch.key.mesh());
@@ -1195,7 +1558,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 var section = batch.key.mesh().geometry().sections().get(batch.key.mesh().section());
                 for (var chunk : batch.meshChunks) if (chunk.section().equals(section)) {
                     var command = batch.gpuMesh.command(encoder, chunk.indexCount());
-                    if (command != null) batch.meshCommands.put(chunk, command);
+                    if (command != null) batch.meshCommandsMap().put(chunk, command);
                 }
             }
         }
@@ -1209,19 +1572,12 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 ? com.kltyton.lumenfx.client.VfxEngine.INSTANCE.meshScenePrograms() : null;
         if (meshScenePrograms != null) meshScenePrograms.beginDraw();
         if (bytes > 0) {
-            vertexStreamRing.beginDraw(frame);
+            vertexStreamRing.beginDraw(frame, encoder);
             vertices = vertexStreamRing.upload(encoder, bytes, meshScenePrograms != null, drawing);
         }
         if (hasExtraCpuData) {
             materialExtras.beginFrame();
-            for (int i = 0, n = drawing.size(); i < n; i++) {
-                var batch = drawing.get(i);
-                if (batch.gpuSprite == null && batch.gpuRibbon == null && batch.gpuMesh == null
-                        && (batch.key.kind() == EffectMesh.Kind.MESH || batch.key.particleMotion() || (batch.key.material().dynamicSlots() & 14) != 0
-                        || batch.key.kind() == EffectMesh.Kind.RIBBON && (batch.key.material().ribbonParticleData()
-                        || batch.parts.getFirst().needsMaterialBasis())))
-                    batch.extraChunks = materialExtras.prepare(encoder, batch.parts);
-            }
+            materialExtras.prepareAll(encoder, drawing);
         }
         if (meshScenePrograms != null) {
             var sceneView = new com.kltyton.lumenfx.client.render.mesh.scene.MeshSceneView(camera, cameraWorldPosition,
@@ -1234,7 +1590,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                             : meshScenePrograms.prepareGpu(encoder, batch.gpuMesh, batch.meshUniforms, sceneView,
                                     com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.needsPreviousPayload(batch.key.material()));
                 else for (var chunk : batch.extraChunks)
-                    batch.meshSceneChunks.put(chunk, meshScenePrograms.prepareCpu(encoder, batch.key.mesh(),
+                    batch.meshSceneChunksMap().put(chunk, meshScenePrograms.prepareCpu(encoder, batch.key.mesh(),
                             batch.meshUniforms, sceneView, vertices, batch.offset / Float.BYTES, chunk.buffer(),
                             chunk.firstInstance(), chunk.instances(), chunk.source().extraFloatsPerInstance(),
                             com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.needsPreviousPayload(batch.key.material()), chunk.source().emitterScene()));
@@ -1274,36 +1630,61 @@ public final class EffectGpuRenderer implements AutoCloseable {
             else capture.copyProjection(macroProjection);
         }
         if (drawing.isEmpty()) uniforms = null;
-        else try (var mapped = encoder.transientMemory().allocateGpuMapped((long)block * 2 * drawing.size(), alignment, GpuBuffer.USAGE_UNIFORM)) {
-            var data = mapped.data().order(ByteOrder.nativeOrder());
-            for (int i = 0; i < drawing.size(); i++) {
+        else {
+            frameUniformSlots.clear();
+            frameUniformSlots.defaultReturnValue(-1);
+            uniqueUniformBatches.clear();
+            for (int i = 0, n = drawing.size(); i < n; i++) {
                 var batch = drawing.get(i);
-                batch.uniformOffset = i * block * 2;
-                data.position(batch.uniformOffset);
-                data.putFloat((float)frame.time()).putFloat(materialMipBias).putFloat((float)frame.realTime()).putFloat((float)frame.engineTime());
-                batch.key.material().writeParameters(data);
-                data.putFloat(frame.deltaTime()).putFloat(resolutionFraction).putFloat(1.0f / resolutionFraction).putFloat(batch.firstPerson() ? 1 : 0);
-                data.position(batch.uniformOffset + block);
-                data.putFloat(right.x).putFloat(right.y).putFloat(right.z)
-                        .putFloat(RenderSystem.getDevice().backend instanceof GlDevice ? 1 : 0);
-                data.putFloat(up.x).putFloat(up.y).putFloat(up.z).putFloat(1f / viewportHeight);
-                var coverage = perspective ? batch.key.coverage().forMaterial(batch.key.material()) : SpriteCoverage.DISABLED;
-                data.putFloat(batch.key.widthSegments()).putFloat(coverage.channels() | (coverage.enabled() ? 16 : 0))
-                        .putFloat(coverage.blend()).putFloat(1f / viewportWidth);
-                if (batch.key.material().macroUV()) {
-                    if (batch.key.kind() == EffectMesh.Kind.MESH) data.putFloat(.5f).putFloat(.5f).putFloat(0).putFloat(0);
-                    else {
-                        if (batch.key.kind() != EffectMesh.Kind.SPRITE) throw new IllegalStateException("Macro UV data requires a sprite or mesh renderer");
-                        Vec3 actorPosition = batch.gpuSprite == null ? batch.parts.get(0).actorPosition() : batch.gpuSprite.actorPosition();
-                        double radius = batch.gpuSprite == null ? batch.parts.get(0).macroUVRadius() : batch.gpuSprite.macroUVRadius();
-                        for (float component : com.kltyton.lumenfx.client.render.niagara.ParticleMacroUV.calculate(
-                                actorPosition, cameraWorldPosition, radius, modelView, macroProjection,
-                                RenderSystem.getDevice().backend instanceof GlDevice)) data.putFloat(component);
+                var material = batch.key.material();
+                if (material.macroUV()) {
+                    batch.uniformOffset = uniqueUniformBatches.size() * block * 2;
+                    uniqueUniformBatches.add(batch);
+                } else {
+                    probeUniformSlotKey.set(material, batch.firstPerson(), batch.key.widthSegments(), batch.key.coverage());
+                    int existing = frameUniformSlots.getInt(probeUniformSlotKey);
+                    if (existing >= 0) {
+                        batch.uniformOffset = existing;
+                    } else {
+                        int offset = uniqueUniformBatches.size() * block * 2;
+                        frameUniformSlots.put(probeUniformSlotKey.copy(), offset);
+                        batch.uniformOffset = offset;
+                        uniqueUniformBatches.add(batch);
                     }
                 }
-                if (batch.key.material().depthProjection()) for (float component : depthTransform) data.putFloat(component);
             }
-            uniforms = mapped.slice();
+            boolean isGlDevice = RenderSystem.getDevice().backend instanceof GlDevice;
+            try (var mapped = encoder.transientMemory().allocateGpuMapped((long) block * 2 * uniqueUniformBatches.size(), alignment, GpuBuffer.USAGE_UNIFORM)) {
+                var data = mapped.data().order(ByteOrder.nativeOrder());
+                for (int i = 0, n = uniqueUniformBatches.size(); i < n; i++) {
+                    var batch = uniqueUniformBatches.get(i);
+                    data.position(batch.uniformOffset);
+                    data.putFloat((float) frame.time()).putFloat(materialMipBias).putFloat((float) frame.realTime()).putFloat((float) frame.engineTime());
+                    batch.key.material().writeParameters(data);
+                    data.putFloat(frame.deltaTime()).putFloat(resolutionFraction).putFloat(1.0f / resolutionFraction).putFloat(batch.firstPerson() ? 1 : 0);
+                    data.position(batch.uniformOffset + block);
+                    data.putFloat(right.x).putFloat(right.y).putFloat(right.z)
+                            .putFloat(isGlDevice ? 1 : 0);
+                    data.putFloat(up.x).putFloat(up.y).putFloat(up.z).putFloat(1f / viewportHeight);
+                    var coverage = perspective ? batch.key.coverage().forMaterial(batch.key.material()) : SpriteCoverage.DISABLED;
+                    data.putFloat(batch.key.widthSegments()).putFloat(coverage.channels() | (coverage.enabled() ? 16 : 0))
+                            .putFloat(coverage.blend()).putFloat(1f / viewportWidth);
+                    if (batch.key.material().macroUV()) {
+                        if (batch.key.kind() == EffectMesh.Kind.MESH) data.putFloat(.5f).putFloat(.5f).putFloat(0).putFloat(0);
+                        else {
+                            if (batch.key.kind() != EffectMesh.Kind.SPRITE) throw new IllegalStateException("Macro UV data requires a sprite or mesh renderer");
+                            Vec3 actorPosition = batch.gpuSprite == null ? batch.parts.get(0).actorPosition() : batch.gpuSprite.actorPosition();
+                            double radius = batch.gpuSprite == null ? batch.parts.get(0).macroUVRadius() : batch.gpuSprite.macroUVRadius();
+                            for (float component : com.kltyton.lumenfx.client.render.niagara.ParticleMacroUV.calculate(
+                                    actorPosition, cameraWorldPosition, radius, modelView, macroProjection, isGlDevice)) data.putFloat(component);
+                        }
+                    }
+                    if (batch.key.material().depthProjection()) for (float component : depthTransform) data.putFloat(component);
+                }
+                uniforms = mapped.slice();
+            }
+            frameUniformSlots.clear();
+            uniqueUniformBatches.clear();
         }
         instanceParameters.clear();
         var transform = RenderSystem.getDynamicUniforms().writeTransform(scratchDynamicModelView.set(modelView), UNIT_COLOR, ZERO_VEC3, IDENTITY_MATRIX);
@@ -1355,6 +1736,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         final List<Batch> opaque = opaqueBatches;
         Surfaces particleProjection = null;
         if (deferredDecals) {
+            capture.ensureLinearDepth();
             var world = java.util.Objects.requireNonNull(surfaces, "Particle decals require captured scene surfaces");
             receiverBatches.clear();
             boolean receiverNeedsSceneDepth = false;
@@ -1467,6 +1849,9 @@ public final class EffectGpuRenderer implements AutoCloseable {
         var instanceVertices = vertices;
         var spriteIndices = gpuIndices;
         var spriteIndexType = gpuIndexType;
+        if (!opaque.isEmpty() || nanite != null) {
+            capture.ensureLinearDepth();
+        }
         OpaqueParticleDepthPass.draw(opaque, splitOpaqueDepth, Batch::readsPartialDepth, naniteSecondDepth,
                 (stageList, secondary, finishMeshes) -> {
                     if (!stageList.isEmpty())
@@ -1525,6 +1910,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             }
         }
         if (!translucentBatches.isEmpty()) {
+            capture.ensureLinearDepth();
             drawDepthAware(encoder, "LumenFX scene-blend translucency", target, translucentBatches, vertices,
                     uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType);
             translucentBatches.clear();
@@ -1534,26 +1920,34 @@ public final class EffectGpuRenderer implements AutoCloseable {
             }
         }
 
-        if (orderedBeforeDofNeeded && drawOrderedBeforeDof(encoder, target, vertices, uniforms, block, transform,
-                legacySampler, minecraft, gpuIndices, gpuIndexType)) {
-            opaqueDepthChanged = true;
-            capture.noteOpaqueParticleDepthWrite();
+        if (orderedBeforeDofNeeded) {
+            capture.ensureLinearDepth();
+            if (drawOrderedBeforeDof(encoder, target, vertices, uniforms, block, transform,
+                    legacySampler, minecraft, gpuIndices, gpuIndexType)) {
+                opaqueDepthChanged = true;
+                capture.noteOpaqueParticleDepthWrite();
+            }
         }
         boolean sceneDepthChanged = opaqueDepthChanged;
         if (needsSceneColor)
             capture.prepareMaterialSceneColor();
+        boolean motionCaptureActive = motionUniforms != null && capture.particleMotionTargets() != null;
         for (TranslucencyPass stage : TranslucencyPass.values()) {
             if (orderedBeforeDofNeeded && stage == TranslucencyPass.BEFORE_DOF) continue;
             stageBatches.clear();
             modulationBatches.clear();
             boolean stageDepthChanged = false;
             boolean modulationDepthChanged = false;
+            boolean stageWritesAnyDepth = false;
+            boolean stageReadsSceneDepth = false;
             boolean orderedMultiply = false;
             for (int i = 0, n = drawing.size(); i < n; i++) {
                 var batch = drawing.get(i);
                 var material = batch.key.material();
                 if (material.blend() == MaterialDefinition.Blend.OPAQUE || !isSeparateLayerSafe(material)
                         || material.translucencyPass() != stage) continue;
+                if (material.depth().write()) stageWritesAnyDepth = true;
+                if (material.sceneDepth()) stageReadsSceneDepth = true;
                 boolean writesDepth = material.depth().write()
                         && material.depth().compare() != MaterialDepth.Compare.DISABLED
                         && material.depth().compare() != MaterialDepth.Compare.NEVER;
@@ -1579,14 +1973,20 @@ public final class EffectGpuRenderer implements AutoCloseable {
             if (stageBatches.isEmpty() && modulationBatches.isEmpty()) continue;
             for (int i = 0, n = stageBatches.size(); i < n; i++) prepareVolumeFog(capture, stageBatches.get(i).key.material());
             for (int i = 0, n = modulationBatches.size(); i < n; i++) prepareVolumeFog(capture, modulationBatches.get(i).key.material());
-            RenderTarget stageTarget = capture.beginTranslucency(sceneDepthChanged, stageDepthChanged || modulationDepthChanged, stage);
+            boolean needsOwnedDepth = stageWritesAnyDepth || stageReadsSceneDepth
+                    || !modulationBatches.isEmpty() || motionCaptureActive;
+            var passTarget = capture.beginTranslucencyTarget(sceneDepthChanged, stageDepthChanged || modulationDepthChanged,
+                    needsOwnedDepth, stage);
+            RenderTarget stageTarget = passTarget.colorTarget();
+            GpuTextureView readOnlyDepth = passTarget.readOnlyDepth();
             if (orderedMultiply && (stageDepthChanged || modulationDepthChanged)) {
                 drawTranslucencyWithDepth(encoder, stage, stageTarget, vertices, uniforms, block, transform,
                         legacySampler, minecraft, gpuIndices, gpuIndexType);
                 modulationBatches.removeIf(Batch::orderedMultiply);
             } else if (!stageBatches.isEmpty()) {
                 drawDepthAware(encoder, "LumenFX " + stage + " instances", stageTarget, stageBatches, vertices,
-                        uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType);
+                        uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType,
+                        false, null, readOnlyDepth);
             }
             if (!modulationBatches.isEmpty()) {
                 RenderTarget modulationTarget = capture.beginTranslucencyModulation(stage, stageTarget);
@@ -1792,6 +2192,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                                     Vec3 cameraWorldPosition, @Nullable Surfaces world, @Nullable Surfaces particleProjection,
                                     NiagaraSceneInputs sceneInputs) {
         var capture = WorldHdrCapture.INSTANCE;
+        if (capture.composing() && target == capture.linearTarget()) capture.ensureLinearDepth();
         var projection = scratchDecalProjection;
         capture.copyProjection(projection);
         var surfaces = capture.shaderpackFrame() == null
@@ -1889,6 +2290,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                                  int receiverChannels, @Nullable ParticleCasters particleCasters, boolean translucentLocalLights,
                                  boolean forwardLightFunctions, boolean forwardLocalShadows, NiagaraSceneInputs sceneInputs) {
         var capture = WorldHdrCapture.INSTANCE;
+        if (capture.composing() && target == capture.linearTarget()) capture.ensureLinearDepth();
         var projection = scratchLightProjection;
         capture.copyProjection(projection);
         var shaderpack = capture.shaderpackFrame();
@@ -2401,6 +2803,15 @@ public final class EffectGpuRenderer implements AutoCloseable {
                                 GpuBufferSlice vertices, GpuBufferSlice uniforms, int block, GpuBufferSlice transform,
                                 GpuSampler legacySampler, Minecraft minecraft, GpuBuffer gpuIndices, IndexType gpuIndexType,
                                 boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces) {
+        drawDepthAware(encoder, label, target, batches, vertices, uniforms, block, transform,
+                legacySampler, minecraft, gpuIndices, gpuIndexType, modulation, particleSurfaces, null);
+    }
+
+    private void drawDepthAware(CommandEncoder encoder, String label, RenderTarget target, List<Batch> batches,
+                                GpuBufferSlice vertices, GpuBufferSlice uniforms, int block, GpuBufferSlice transform,
+                                GpuSampler legacySampler, Minecraft minecraft, GpuBuffer gpuIndices, IndexType gpuIndexType,
+                                boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
+                                @Nullable GpuTextureView readOnlyDepth) {
         boolean uniformSurfaceCapture = particleSurfaces == null
                 || batches.stream().allMatch(batch -> writesOpaqueSurface(batch.key.material()));
         boolean needsGrouping = !uniformSurfaceCapture;
@@ -2431,7 +2842,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         }
         if (!needsGrouping) {
             drawGroup(encoder, label, target, batches, vertices, uniforms, block, transform,
-                    legacySampler, minecraft, gpuIndices, gpuIndexType, modulation, particleSurfaces);
+                    legacySampler, minecraft, gpuIndices, gpuIndexType, modulation, particleSurfaces, readOnlyDepth);
             return;
         }
         List<Batch> group = depthAwareGroup;
@@ -2459,7 +2870,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                         || strictMotionReplay || translucentMotionTransition)) {
                     drawGroup(encoder, label, target, group, vertices, uniforms, block, transform,
                             legacySampler, minecraft, gpuIndices, gpuIndexType, modulation,
-                            groupWritesSurface ? particleSurfaces : null);
+                            groupWritesSurface ? particleSurfaces : null, readOnlyDepth);
                     group.clear();
                     groupHasTranslucentVel = false;
                     groupHasTranslucentDepthSync = false;
@@ -2468,7 +2879,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     if (!group.isEmpty()) {
                         drawGroup(encoder, label, target, group, vertices, uniforms, block, transform,
                                 legacySampler, minecraft, gpuIndices, gpuIndexType, modulation,
-                                groupWritesSurface ? particleSurfaces : null);
+                                groupWritesSurface ? particleSurfaces : null, readOnlyDepth);
                         group.clear();
                         groupHasTranslucentVel = false;
                         groupHasTranslucentDepthSync = false;
@@ -2488,7 +2899,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 if (strictMotionReplay || isolateTranslucentVelDepth) {
                     drawGroup(encoder, label, target, group, vertices, uniforms, block, transform,
                             legacySampler, minecraft, gpuIndices, gpuIndexType, modulation,
-                            groupWritesSurface ? particleSurfaces : null);
+                            groupWritesSurface ? particleSurfaces : null, readOnlyDepth);
                     group.clear();
                     groupHasTranslucentVel = false;
                     groupHasTranslucentDepthSync = false;
@@ -2496,7 +2907,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             }
             if (!group.isEmpty()) drawGroup(encoder, label, target, group, vertices, uniforms, block, transform,
                     legacySampler, minecraft, gpuIndices, gpuIndexType, modulation,
-                    groupWritesSurface ? particleSurfaces : null);
+                    groupWritesSurface ? particleSurfaces : null, readOnlyDepth);
         } finally {
             group.clear();
         }
@@ -2505,7 +2916,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private void drawGroup(CommandEncoder encoder, String label, RenderTarget target, List<Batch> batches,
                            GpuBufferSlice vertices, GpuBufferSlice uniforms, int block, GpuBufferSlice transform,
                            GpuSampler legacySampler, Minecraft minecraft, GpuBuffer gpuIndices, IndexType gpuIndexType,
-                           boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces) {
+                           boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
+                           @Nullable GpuTextureView readOnlyDepth) {
         var scissor = PhotonRenderOutput.scissor(target.width, target.height);
         if (PhotonRenderOutput.isEmpty(scissor)) return;
         var capture = WorldHdrCapture.INSTANCE;
@@ -2545,13 +2957,14 @@ public final class EffectGpuRenderer implements AutoCloseable {
                         }
                     }
                     var gammaCoverage = gammaBlendTargets.coverage(target);
+                    GpuTextureView depthView = readOnlyDepth != null ? readOnlyDepth : target.getDepthTextureView();
                     try (RenderPass pass = gammaCoverage != null
                             ? ParticleRasterPass.open(encoder, RenderPassDescriptor.create(() -> label)
                                     .withColorAttachment(target.getColorTextureView()).withColorAttachment(gammaCoverage)
-                                    .withDepthAttachment(target.getDepthTextureView())
+                                    .withDepthAttachment(depthView)
                                     .withRenderArea(new RenderPass.RenderArea(0, 0, target.width, target.height)), scissor)
                             : particleSurfaces == null
-                                ? ParticleRasterPass.open(encoder, label, target.getColorTextureView(), target.getDepthTextureView(), scissor)
+                                ? ParticleRasterPass.open(encoder, label, target.getColorTextureView(), depthView, scissor)
                                 : ParticleRasterPass.open(encoder, particleSurfaces.pass(target, label), scissor)) {
                         drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType,
                                 false, modulation, particleSurfaces);
@@ -2724,7 +3137,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     long trisPerInstance = Math.max(1L, geometry.indexCount() / 3L);
                     long instanceUpperBound;
                     if (batch.gpuMesh != null) {
-                        var command = batch.meshCommands.get(geometry);
+                        var command = batch.meshCommand(geometry);
                         instanceUpperBound = command == null
                                 ? 1L
                                 : Math.max(1L, batch.gpuMesh.particles().current().stride());
@@ -2741,6 +3154,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
                         ? 1L
                         : Math.max(1L, batch.gpuSprite.maxInstances());
                 batchPrimitives = saturatingMultiply(trisPerInstance, instanceUpperBound);
+            } else if (batch.jsonGpu != null) {
+                long trisPerInstance = batch.key.kind() == EffectMesh.Kind.RIBBON
+                        ? Math.max(1L, batch.key.widthSegments() * 2L) : 2L;
+                batchPrimitives = saturatingMultiply(trisPerInstance, Math.max(1L, batch.jsonGpu.maxInstances()));
             } else if (batch.key.kind() == EffectMesh.Kind.RIBBON) {
                 batchPrimitives = saturatingMultiply(Math.max(1L, batch.key.widthSegments() * 2L), Math.max(0L, batch.instances));
             } else {
@@ -2783,9 +3200,9 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     if (!geometry.section().equals(section)) continue;
                     int triCount = geometry.indexCount() / 3;
                     if (triCount <= 0) continue;
-                    GpuBuffer indices = batch.reversedMeshIndices.getOrDefault(geometry, geometry.indices());
+                    GpuBuffer indices = batch.reversedIndicesOrDefault(geometry, geometry.indices());
                     if (batch.gpuMesh != null) {
-                        var command = batch.meshCommands.get(geometry);
+                        var command = batch.meshCommand(geometry);
                         boolean indirect = command != null;
                         RenderPipeline stepPipeline = batch.state.motionTranslucentStep(
                                 motionShaders, material, realMotion, writesDepth, indirect, nextPipeline++);
@@ -2859,7 +3276,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                                                         legacySampler, gpuIndices, gpuIndexType, true, null, null, null, null, false);
                                                 pass.setUniform("NiagaraMeshData", batch.meshUniforms);
                                                 if (batch.meshScene != null) bindMeshScene(pass, batch.meshScene);
-                                                if (batch.needsMeshScene()) bindMeshScene(pass, batch.meshSceneChunks.get(chunk));
+                                                if (batch.needsMeshScene()) bindMeshScene(pass, batch.meshSceneChunk(chunk));
                                                 pass.setVertexBuffer(0, instSlice);
                                                 if (realMotion || batch.state.extraBindings) {
                                                     pass.setUniform("NiagaraExtraData", chunk.buffer());
@@ -3058,8 +3475,15 @@ public final class EffectGpuRenderer implements AutoCloseable {
                              @Nullable ShadowDraw shadow, boolean decalDepth, @Nullable CustomDepthDraw customDepthDraw,
                              AdaptiveParticleBuffer.@Nullable Replay adaptiveReplay,
                              TranslucentMotionReplayLog.@Nullable DrawCursor motionLogCursor) {
-        for (Batch batch : batches) {
-            var capture = WorldHdrCapture.INSTANCE;
+        if (batches.isEmpty()) return;
+        RenderSystem.bindDefaultUniforms(pass);
+        pass.setUniform("DynamicTransforms", transform);
+        RenderPipeline lastPipeline = null;
+        MaterialDefinition lastMaterial = null;
+        DrawState lastDrawState = null;
+        int lastUniformOffset = Integer.MIN_VALUE;
+        for (int bi = 0, bn = batches.size(); bi < bn; bi++) {
+            Batch batch = batches.get(bi);
             boolean directionalRibbonBasis = shadow != null && shadow.directionalCaster() != null && !batch.parts.isEmpty()
                     && batch.parts.getFirst().directionalRibbonBasis();
             var drawState = modulation && batch.modulationState != null ? batch.modulationState : batch.state;
@@ -3092,7 +3516,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 pipeline = shadowPipelines.get(pipeline, winding, shadow.spotCaster() != null, shadow.directionalCaster() != null,
                         directionalRibbonBasis, batch.state.extraBindings, vertexMaterials);
             }
-            pass.setPipeline(pipeline);
+            if (pipeline != lastPipeline) {
+                pass.setPipeline(pipeline);
+                lastPipeline = pipeline;
+            }
             if (motion && motionLogCursor != null) {
                 pass.setUniform(TranslucentMotionLogLayout.NAME, motionLogCursor.logBuffer());
             }
@@ -3100,13 +3527,23 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 pass.bindTexture(MotionShaderAdapter.COLOR_DEPTH_SAMPLER, batch.motionColorDepth,
                         RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             }
+            MaterialDefinition mat = batch.key.material();
+            boolean sameMaterialAndState = mat == lastMaterial && drawState == lastDrawState;
+            boolean sameUniformSlot = sameMaterialAndState && batch.uniformOffset == lastUniformOffset;
             bindBatchCommonResources(pass, batch, drawState, vertices, uniforms, block, transform, legacySampler,
-                    gpuIndices, gpuIndexType, motion, particleSurfaces, shadow, customDepthDraw, adaptiveReplay, substrate);
+                    gpuIndices, gpuIndexType, motion, particleSurfaces, shadow, customDepthDraw, adaptiveReplay, substrate,
+                    sameMaterialAndState, sameUniformSlot);
+            lastMaterial = mat;
+            lastDrawState = drawState;
+            lastUniformOffset = batch.uniformOffset;
             boolean activeMotion = motion && !batch.motionZeroClear;
             if (batch.key.kind() == EffectMesh.Kind.MESH) drawMesh(pass, batch, vertices, activeMotion, motionLogCursor);
             else if (batch.gpuRibbon != null) {
                 if (motionLogCursor != null) motionLogCursor.bindNext(pass);
                 pass.drawIndexedIndirect(batch.gpuRibbon.drawArguments(), 1);
+            } else if (batch.jsonGpu != null) {
+                if (motionLogCursor != null) motionLogCursor.bindNext(pass);
+                pass.drawIndirect(batch.jsonGpu.drawCommand(), 1);
             } else if (batch.gpuSprite == null && batch.extraChunks.isEmpty()) {
                 if (motionLogCursor != null) motionLogCursor.bindNext(pass);
                 if (batch.cutoutBuffers == null)
@@ -3146,13 +3583,27 @@ public final class EffectGpuRenderer implements AutoCloseable {
             boolean motion, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
             @Nullable ShadowDraw shadow, @Nullable CustomDepthDraw customDepthDraw,
             AdaptiveParticleBuffer.@Nullable Replay adaptiveReplay, boolean substrate) {
+        RenderSystem.bindDefaultUniforms(pass);
+        pass.setUniform("DynamicTransforms", transform);
+        bindBatchCommonResources(pass, batch, drawState, vertices, uniforms, block, transform, legacySampler,
+                gpuIndices, gpuIndexType, motion, particleSurfaces, shadow, customDepthDraw, adaptiveReplay, substrate,
+                false, false);
+    }
+
+    private void bindBatchCommonResources(
+            RenderPass pass, Batch batch, DrawState drawState,
+            GpuBufferSlice vertices, GpuBufferSlice uniforms, int block, GpuBufferSlice transform,
+            GpuSampler legacySampler, GpuBuffer gpuIndices, IndexType gpuIndexType,
+            boolean motion, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
+            @Nullable ShadowDraw shadow, @Nullable CustomDepthDraw customDepthDraw,
+            AdaptiveParticleBuffer.@Nullable Replay adaptiveReplay, boolean substrate,
+            boolean sameMaterialAndState, boolean sameUniformSlot) {
         var capture = WorldHdrCapture.INSTANCE;
         if (adaptiveReplay == null && particleSurfaces != null)
             bindOpaqueIndirect(pass, batch.key.material(), batch.opaqueIndirectDiffuse);
         if (substrate && (adaptiveReplay == null || batch.key.material().adaptiveSubstrateWords() != 0))
             pass.setUniform("LfxSubstratePacking",
                     java.util.Objects.requireNonNull(java.util.Objects.requireNonNull(particleSurfaces).substratePacking()));
-        RenderSystem.bindDefaultUniforms(pass);
         if (customDepthDraw != null && customDepthDraw.stencil() != null)
             pass.setUniform("CustomStencilPrimitive", customDepthDraw.stencil());
         if (shadow != null) {
@@ -3179,24 +3630,29 @@ public final class EffectGpuRenderer implements AutoCloseable {
         if (!depthOnly && batch.key.material().translucencyVolume() == MaterialDefinition.TranslucencyVolume.SURFACE_VOLUME)
             Objects.requireNonNull(batch.surfaceTranslucencyEnvironment != null
                     ? batch.surfaceTranslucencyEnvironment : surfaceTranslucencyEnvironment).bind(pass, batch.primitiveCapture);
-        bindMaterialFog(pass, batch.key.material());
+        if (!sameMaterialAndState) bindMaterialFog(pass, batch.key.material());
         if (batch.state.key.material().usesAerialPerspective()) Objects.requireNonNull(aerialPerspective).bind(pass);
-        pass.setUniform("DynamicTransforms", transform);
-        pass.setUniform("EffectFrame", uniforms.slice(batch.uniformOffset, 48));
-        if (batch.instanceUniforms != null) pass.setUniform("MaterialInstance", batch.instanceUniforms);
-        MaterialCollectionUniforms.bind(pass, batch.collectionUniforms);
-        if (batch.needsMaterialView()) pass.setUniform("MaterialView", java.util.Objects.requireNonNull(materialViewUniforms));
+        if (!sameUniformSlot) {
+            pass.setUniform("EffectFrame", uniforms.slice(batch.uniformOffset, 48));
+            pass.setUniform("EffectView", uniforms.slice(batch.uniformOffset + block,
+                    48 + (batch.key.material().macroUV() ? 16 : 0) + (batch.key.material().depthProjection() ? 16 : 0)));
+        }
+        if (!sameMaterialAndState) {
+            if (batch.instanceUniforms != null) pass.setUniform("MaterialInstance", batch.instanceUniforms);
+            MaterialCollectionUniforms.bind(pass, batch.collectionUniforms);
+            if (batch.needsMaterialView()) pass.setUniform("MaterialView", java.util.Objects.requireNonNull(materialViewUniforms));
+        }
         if (batch.primitiveUniforms != null) pass.setUniform("MaterialPrimitive", batch.primitiveUniforms);
-        pass.setUniform("EffectView", uniforms.slice(batch.uniformOffset + block,
-                48 + (batch.key.material().macroUV() ? 16 : 0) + (batch.key.material().depthProjection() ? 16 : 0)));
-        if (batch.key.material().sceneDepth())
-            pass.bindTexture("SceneDepthSampler", shadow == null ? sceneDepth.view()
-                    : java.util.Objects.requireNonNull(shadowSceneTexture).getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-        if (batch.key.material().sceneColor())
-            pass.bindTexture("LfxSceneColor", shadow != null ? java.util.Objects.requireNonNull(shadowSceneTexture).getColorTextureView()
-                            : batch.state.storesTransmission ? capture.materialSceneColor() : isolatedSceneColor.view(),
-                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-        bindMaterialSceneBuffers(pass, batch.key.material(), batch.state.dbufferLookup);
+        if (!sameMaterialAndState) {
+            if (batch.key.material().sceneDepth())
+                pass.bindTexture("SceneDepthSampler", shadow == null ? sceneDepth.view()
+                        : java.util.Objects.requireNonNull(shadowSceneTexture).getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            if (batch.key.material().sceneColor())
+                pass.bindTexture("LfxSceneColor", shadow != null ? java.util.Objects.requireNonNull(shadowSceneTexture).getColorTextureView()
+                                : batch.state.storesTransmission ? capture.materialSceneColor() : isolatedSceneColor.view(),
+                        RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            bindMaterialSceneBuffers(pass, batch.key.material(), batch.state.dbufferLookup);
+        }
         if (batch.gpuMesh != null) {
             pass.setVertexBuffer(0, null);
             pass.setUniform("NiagaraParticleData", batch.gpuMesh.uniforms());
@@ -3217,6 +3673,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
             pass.setUniform("NiagaraRibbonIndirect", ribbon.indirect());
             pass.setUniform("NiagaraRibbonSlice", ribbon.sliceVertices());
             pass.setIndexBuffer(ribbon.indices(), IndexType.INT);
+        } else if (batch.jsonGpu != null) {
+            pass.setVertexBuffer(0, batch.jsonGpu.vertexBuffer());
         } else if (batch.gpuSprite == null) {
             if (batch.extraChunks.isEmpty()) pass.setVertexBuffer(0, vertices.slice(batch.offset, batch.bytes));
         } else {
@@ -3227,7 +3685,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             pass.setUniform("NiagaraSortedIndices", batch.gpuSprite.sortedIndices());
             pass.setIndexBuffer(gpuIndices, gpuIndexType);
         }
-        bindMaterialTextures(pass, batch.key.material(), drawState, legacySampler);
+        if (!sameMaterialAndState) bindMaterialTextures(pass, batch.key.material(), drawState, legacySampler);
         if (batch.cutoutBuffers != null) {
             pass.setUniform("SpriteCutoutUVs", batch.cutoutBuffers.coordinates());
             pass.setUniform("SpriteCutoutData", batch.cutoutBuffers.info().slice());
@@ -3244,10 +3702,10 @@ public final class EffectGpuRenderer implements AutoCloseable {
             if (!geometry.section().equals(section)) continue;
             pass.setUniform("NiagaraMeshVertices", geometry.vertices());
             pass.setUniform("NiagaraMeshInfo", geometry.info().slice());
-            pass.setIndexBuffer(batch.reversedMeshIndices.getOrDefault(geometry, geometry.indices()), IndexType.INT);
+            pass.setIndexBuffer(batch.reversedIndicesOrDefault(geometry, geometry.indices()), IndexType.INT);
             if (batch.gpuMesh != null) {
                 if (motionLogCursor != null) motionLogCursor.bindNext(pass);
-                var command = batch.meshCommands.get(geometry);
+                var command = batch.meshCommand(geometry);
                 if (command == null) pass.drawIndexed(geometry.indexCount(), 1, 0, 0, 0);
                 else pass.drawIndexedIndirect(command, 1);
             } else if (batch.extraChunks.isEmpty()) {
@@ -3256,7 +3714,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             } else {
                 int stride = EffectMesh.Kind.MESH.floatsPerInstance() * Float.BYTES;
                 for (var chunk : batch.extraChunks) {
-                    if (batch.needsMeshScene()) bindMeshScene(pass, batch.meshSceneChunks.get(chunk));
+                    if (batch.needsMeshScene()) bindMeshScene(pass, batch.meshSceneChunk(chunk));
                     pass.setVertexBuffer(0, vertices.slice(batch.offset + (long)chunk.firstInstance() * stride,
                             (long)chunk.instances() * stride));
                     if (motion || batch.state.extraBindings) {
@@ -3277,7 +3735,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
     }
 
     private static @Nullable MaterialPrimitiveFrame materialPrimitive(Batch batch) {
-        return batch.gpuSprite != null ? batch.gpuSprite.materialPrimitive()
+        return batch.jsonGpu != null ? null
+                : batch.gpuSprite != null ? batch.gpuSprite.materialPrimitive()
                 : batch.gpuRibbon != null ? batch.gpuRibbon.materialPrimitive()
                 : batch.gpuMesh != null ? batch.gpuMesh.materialPrimitive() : batch.parts.getFirst().materialPrimitive();
     }
@@ -3687,9 +4146,216 @@ public final class EffectGpuRenderer implements AutoCloseable {
     public Map<ScenePointLight, VolumeShadow> volumeShadows() { return pointFunctions.volumeShadows(); }
     public void removePointShadow(long identity) { requireClientThread(); pointFunctions.removeShadow(identity); }
     public void resetPointShadowCache() { requireClientThread(); pointFunctions.resetShadowCache(); }
+    private DrawState resolveDrawState(MaterialDefinition material, EffectMesh.Kind kind, GpuFormat format,
+                                       boolean linearTarget, boolean storesTransmission, boolean gpuSprite, boolean gpuRibbon,
+                                       boolean disableCull, boolean cutout, boolean dbufferLookup, boolean receivesDecals,
+                                       boolean meshScene, boolean meshSceneCulling, boolean dynamicMesh,
+                                       Features forwardFeatures, boolean hasAerialPerspective) {
+        var probe = probeFastStateKey.set(material, kind, format, linearTarget, storesTransmission, gpuSprite, gpuRibbon,
+                disableCull, cutout, dbufferLookup, receivesDecals, meshScene, meshSceneCulling, dynamicMesh,
+                forwardFeatures, hasAerialPerspective);
+        DrawState cached = fastStates.get(probe);
+        if (cached != null) return cached;
+        var stateKey = new Key(material, kind, format, linearTarget, storesTransmission, gpuSprite, gpuRibbon,
+                disableCull, cutout, dbufferLookup, receivesDecals, meshScene, meshSceneCulling, dynamicMesh,
+                forwardFeatures, hasAerialPerspective);
+        DrawState resolved = states.computeIfAbsent(stateKey, this::createState);
+        fastStates.put(probe.copy(), resolved);
+        return resolved;
+    }
+
+    /**
+     * Exact pixel-order-preserving O(N) DAG batch coalescing after {@link #DRAW_ORDER} sorting:
+     * projects each CPU batch's camera-relative 3D AABB to an NDC screen rect and matches each
+     * coalesceable batch against the most recent state-identical emitted batch via an O(1) identity-keyed
+     * lookup table. A batch {@code B} merges into that earlier batch {@code A} if and only if every
+     * intervening batch {@code C} in the same pass either commutes with {@code B} (both pure additive)
+     * or has a strictly disjoint screen-space AABB (zero overlapping pixels), guaranteeing 100%
+     * pixel-identical alpha blending while collapsing thousands of interleaved per-emitter draws
+     * into minimal instanced GPU draws in linear time.
+     */
+    static List<List<EffectMesh>> coalesceForTest(List<EffectMesh> meshes, @Nullable Matrix4f viewProj) {
+        var list = new ArrayList<Batch>(meshes.size());
+        for (EffectMesh mesh : meshes) {
+            var batch = new Batch(mesh.key());
+            batch.add(mesh);
+            list.add(batch);
+        }
+        list.sort(DRAW_ORDER);
+        var out = new ArrayList<Batch>(list.size());
+        var lastIndex = new Object2IntOpenHashMap<CoalesceKey>();
+        coalesceBatchList(list, viewProj, out, lastIndex, new CoalesceKey(), createPassBuckets(), createPassBuckets());
+        var grouped = new ArrayList<List<EffectMesh>>(out.size());
+        for (Batch b : out) grouped.add(List.copyOf(b.parts));
+        return grouped;
+    }
+
+    private void coalesceSortedBatches(boolean depthOnlyPass, @Nullable Matrix4f viewProj) {
+        int n = drawing.size();
+        if (n <= 1 || depthOnlyPass) return;
+
+        coalesceBatchList(drawing, viewProj, coalescedDrawing, coalesceLastIndex, probeCoalesceKey,
+                coalescePassAll, coalescePassBlockers);
+        if (coalescedDrawing.size() < n) {
+            drawing.clear();
+            drawing.addAll(coalescedDrawing);
+        }
+        coalescedDrawing.clear();
+        coalesceLastIndex.clear();
+        for (int p = 0; p < COALESCE_PASS_BUCKETS; p++) {
+            coalescePassAll[p].clear();
+            coalescePassBlockers[p].clear();
+        }
+    }
+
+    private static void coalesceBatchList(List<Batch> sorted, @Nullable Matrix4f viewProj, List<Batch> out,
+                                          Object2IntOpenHashMap<CoalesceKey> lastIndexByKey, CoalesceKey probeKey,
+                                          IntArrayList[] passAll, IntArrayList[] passBlockers) {
+        out.clear();
+        lastIndexByKey.clear();
+        lastIndexByKey.defaultReturnValue(-1);
+        for (int p = 0; p < COALESCE_PASS_BUCKETS; p++) {
+            passAll[p].clear();
+            passBlockers[p].clear();
+        }
+        for (int i = 0, n = sorted.size(); i < n; i++) {
+            Batch b = sorted.get(i);
+            b.commutativeAdditive = isCommutativeAdditiveCpuBatch(b);
+            projectBatchScreenRect(b, viewProj);
+            var bMat = b.key.material();
+            int bucket = bMat.blend() == MaterialDefinition.Blend.OPAQUE ? 0 : 1 + bMat.translucencyPass().ordinal();
+            boolean coalesceable = populateCoalesceKey(probeKey, b);
+            boolean merged = false;
+            if (coalesceable) {
+                int lastIdx = lastIndexByKey.getInt(probeKey);
+                if (lastIdx >= 0) {
+                    IntArrayList candidates = b.commutativeAdditive ? passBlockers[bucket] : passAll[bucket];
+                    boolean blocked = false;
+                    for (int k = candidates.size() - 1; k >= 0; k--) {
+                        int j = candidates.getInt(k);
+                        if (j <= lastIdx) break;
+                        if (overlapsScreen(b, out.get(j))) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if (!blocked) {
+                        Batch target = out.get(lastIdx);
+                        target.parts.addAll(b.parts);
+                        target.bytes = Math.addExact(target.bytes, b.bytes);
+                        target.instances = Math.addExact(target.instances, b.instances);
+                        if (b.screenFull) {
+                            target.screenFull = true;
+                        } else if (!target.screenFull) {
+                            if (b.screenMinX < target.screenMinX) target.screenMinX = b.screenMinX;
+                            if (b.screenMinY < target.screenMinY) target.screenMinY = b.screenMinY;
+                            if (b.screenMaxX > target.screenMaxX) target.screenMaxX = b.screenMaxX;
+                            if (b.screenMaxY > target.screenMaxY) target.screenMaxY = b.screenMaxY;
+                        }
+                        merged = true;
+                    }
+                }
+            }
+            if (!merged) {
+                int idx = out.size();
+                out.add(b);
+                passAll[bucket].add(idx);
+                if (!b.commutativeAdditive) passBlockers[bucket].add(idx);
+                if (coalesceable) lastIndexByKey.put(probeKey.copy(), idx);
+            }
+        }
+    }
+
+    private static boolean overlapsScreen(Batch a, Batch b) {
+        return a.screenFull || b.screenFull
+                || !(a.screenMaxX < b.screenMinX || a.screenMinX > b.screenMaxX
+                || a.screenMaxY < b.screenMinY || a.screenMinY > b.screenMaxY);
+    }
+
+    private static boolean populateCoalesceKey(CoalesceKey out, Batch batch) {
+        if (batch.jsonGpu != null || batch.gpuSprite != null || batch.gpuRibbon != null || batch.gpuMesh != null) return false;
+        if (batch.key.kind() == EffectMesh.Kind.MESH || batch.parts.isEmpty()) return false;
+        var material = batch.key.material();
+        if (material.macroUV()
+                || material.usesForwardTranslucency()
+                || material.translucencyVolume() == MaterialDefinition.TranslucencyVolume.SURFACE_VOLUME) return false;
+        var vertex = material.vertexMaterial();
+        if (vertex != null && vertex.primitiveMatrices()) return false;
+        if (batch.state != null && batch.state.key.material().singleLocalCapture()) return false;
+        var part = batch.parts.getFirst();
+        out.set(batch.state, batch.key, batch.firstPerson(), batch.orderedMultiply(), part, batch.unityInstanceId);
+        return true;
+    }
+
+    private static void projectBatchScreenRect(Batch batch, @Nullable Matrix4f vp) {
+        if (vp == null || !batch.hasBounds || batch.jsonGpu != null || batch.gpuSprite != null || batch.gpuRibbon != null || batch.gpuMesh != null
+                || batch.key.kind() == EffectMesh.Kind.MESH) {
+            batch.screenFull = true;
+            return;
+        }
+        var mat = batch.key.material();
+        if (mat.vertexMaterial() != null || mat.sceneColor() || mat.sceneDepth() || mat.macroUV() || batch.firstPerson()
+                || mat.depth().write() && mat.depth().compare() != MaterialDepth.Compare.DISABLED
+                && mat.depth().compare() != MaterialDepth.Compare.NEVER) {
+            batch.screenFull = true;
+            return;
+        }
+        float m00 = vp.m00(), m01 = vp.m01(), m03 = vp.m03();
+        float m10 = vp.m10(), m11 = vp.m11(), m13 = vp.m13();
+        float m20 = vp.m20(), m21 = vp.m21(), m23 = vp.m23();
+        float m30 = vp.m30(), m31 = vp.m31(), m33 = vp.m33();
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+        for (int c = 0; c < 8; c++) {
+            float x = (c & 1) == 0 ? batch.minX : batch.maxX;
+            float y = (c & 2) == 0 ? batch.minY : batch.maxY;
+            float z = (c & 4) == 0 ? batch.minZ : batch.maxZ;
+            float cw = m03 * x + m13 * y + m23 * z + m33;
+            if (cw <= 1e-4f) {
+                batch.screenFull = true;
+                return;
+            }
+            float invW = 1.0f / cw;
+            float nx = (m00 * x + m10 * y + m20 * z + m30) * invW;
+            float ny = (m01 * x + m11 * y + m21 * z + m31) * invW;
+            if (nx < minX) minX = nx;
+            if (ny < minY) minY = ny;
+            if (nx > maxX) maxX = nx;
+            if (ny > maxY) maxY = ny;
+        }
+        // Small 2-pixel NDC safety margin against subpixel rasterization / AA edge overlap.
+        batch.screenMinX = minX - 0.004f;
+        batch.screenMinY = minY - 0.004f;
+        batch.screenMaxX = maxX + 0.004f;
+        batch.screenMaxY = maxY + 0.004f;
+        batch.screenFull = false;
+    }
+
+    private static boolean isCommutativeAdditiveCpuBatch(Batch batch) {
+        if (batch.jsonGpu != null || batch.gpuSprite != null || batch.gpuRibbon != null || batch.gpuMesh != null) return false;
+        if (batch.key.kind() == EffectMesh.Kind.MESH || batch.parts.isEmpty()) return false;
+        var material = batch.key.material();
+        var blend = material.blend();
+        if (blend != MaterialDefinition.Blend.ADD && blend != MaterialDefinition.Blend.ADDITIVE) return false;
+        if (material.blendOp() != MaterialBlendOp.ADD) return false;
+        if (material.depth().write() && material.depth().compare() != MaterialDepth.Compare.DISABLED
+                && material.depth().compare() != MaterialDepth.Compare.NEVER) return false;
+        if (material.sceneColor() || material.sceneDepth() || material.macroUV()
+                || material.usesForwardTranslucency()
+                || material.translucencyVolume() == MaterialDefinition.TranslucencyVolume.SURFACE_VOLUME) return false;
+        if (batch.firstPerson() || batch.orderedMultiply()) return false;
+        var vertex = material.vertexMaterial();
+        if (vertex != null && vertex.primitiveMatrices()) return false;
+        if (batch.parts.getFirst().materialPrimitive() != null) return false;
+        if (batch.state != null && batch.state.key.material().singleLocalCapture()) return false;
+        return !material.writesVelocity();
+    }
+
     public void releaseBuffers() {
         requireClientThread();
-        states.clear(); naniteStates.clear(); naniteProgrammable.clear(); batches.clear(); drawing.clear(); fogUniforms.clear();
+        states.clear(); fastStates.clear(); frameUniformSlots.clear(); uniqueUniformBatches.clear(); coalescedDrawing.clear(); coalesceLastIndex.clear();
+        for (int p = 0; p < COALESCE_PASS_BUCKETS; p++) { coalescePassAll[p].clear(); coalescePassBlockers[p].clear(); }
+        naniteStates.clear(); naniteProgrammable.clear(); batches.clear(); uniqueBatchPool.clear(); uniqueBatchPoolUsed = 0; drawing.clear(); fogUniforms.clear();
         vertexMaterials.clear();
         if (motionShaders != null) motionShaders.clear();
         motionShaders = null; motionUniforms = null; motionHistoryValid = false;

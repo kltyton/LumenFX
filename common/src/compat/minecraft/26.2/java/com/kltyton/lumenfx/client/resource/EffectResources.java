@@ -83,9 +83,11 @@ import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshStreaming;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
@@ -96,8 +98,11 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class EffectResources extends SimplePreparableReloadListener<EffectResources.Prepared> {
+    private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
     private static final FileToIdConverter EFFECT_FILES = FileToIdConverter.json("lumenfx/effects");
 
     public static @Nullable JsonObject jsonObject(@Nullable JsonObject parent, String key) {
@@ -128,11 +133,13 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                             Map<Identifier, PreparedVolumeMaterial> volumeMaterials,
                             VirtualTextureResources virtualTextures, @Nullable PreparedShadingEnergyShaders shadingEnergyShaders,
                             SubsurfaceProfiles subsurfaceProfiles, SpecularProfiles specularProfiles, ToonProfiles toonProfiles,
-                            StaticMeshStreaming meshStreaming, SkeletalMeshStreaming skeletalMeshStreaming) { }
+                            StaticMeshStreaming meshStreaming, SkeletalMeshStreaming skeletalMeshStreaming,
+                            List<EffectLoadFailureNotifier.Failure> failures) { }
 
     @Override
     protected Prepared prepare(ResourceManager resources, ProfilerFiller profiler) {
         Map<Identifier, EffectDefinition> result = new HashMap<>();
+        List<EffectLoadFailureNotifier.Failure> failures = new ArrayList<>();
         Map<Identifier, DirectionalShadowResources.Asset> directionalShadows = new HashMap<>();
         Map<Identifier, VolumetricLightmapResources.Asset> volumetricLightmaps = new HashMap<>();
         Map<Identifier, SkyLightReflectionResources.Asset> skyReflections = new HashMap<>();
@@ -159,19 +166,19 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         Map<Identifier, Map<String, Settings>> runtimePrimitives = new HashMap<>();
         for (var entry : EFFECT_FILES.listMatchingResources(resources).entrySet()) {
             Identifier file = entry.getKey();
+            Identifier effect = EFFECT_FILES.fileToId(file);
             try (var reader = entry.getValue().openAsReader()) {
-                Identifier effect = EFFECT_FILES.fileToId(file);
                 var json = JsonParser.parseReader(reader).getAsJsonObject();
-                DirectionalShadowResources.prepare(resources, json, directionalShadows);
-                SceneIndirectLightingJson.prepare(resources, json, volumetricLightmaps, skyReflections, reflectionCaptureArrays);
+                Map<Identifier, DirectionalShadowResources.Asset> effectDirectionalShadows = new HashMap<>();
+                Map<Identifier, VolumetricLightmapResources.Asset> effectVolumetricLightmaps = new HashMap<>();
+                Map<Identifier, SkyLightReflectionResources.Asset> effectSkyReflections = new HashMap<>();
+                Map<Identifier, PreparedTexture> effectReflectionCaptureArrays = new HashMap<>();
+                DirectionalShadowResources.prepare(resources, json, effectDirectionalShadows);
+                SceneIndirectLightingJson.prepare(resources, json, effectVolumetricLightmaps, effectSkyReflections, effectReflectionCaptureArrays);
                 var virtualAssets = VirtualTextureResources.prepare(resources, json, sharedVirtualTextures);
-                if (!virtualAssets.isEmpty()) virtualTextures.put(effect, virtualAssets);
                 var runtimeAssets = VirtualTextureResources.prepareRuntime(json);
-                if (!runtimeAssets.isEmpty()) runtimeTextures.put(effect, runtimeAssets);
                 var placements = VirtualTextureResources.preparePlacements(json);
-                if (!placements.isEmpty()) runtimePlacements.put(effect, placements);
                 var primitives = VirtualTextureResources.preparePrimitives(json);
-                if (!primitives.isEmpty()) runtimePrimitives.put(effect, primitives);
                 EffectDefinition definition = EffectJson.read(json,
                         id -> fields.computeIfAbsent(id, key -> VectorFieldLoader.load(resources, key)),
                         id -> meshes.computeIfAbsent(id, key -> StaticMeshAssetLoader.load(resources, key,
@@ -187,6 +194,9 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         id -> shapeTextures.computeIfAbsent(id, key -> UnityShapeTextureLoader.load(resources, key)),
                         id -> gaussianSplats.computeIfAbsent(id, key -> NiagaraGaussianSplatLoader.load(resources, key)));
                 if (definition.niagara() != null) NativeCurveSampler.prepare(definition.niagara());
+                Map<Identifier, PreparedVolumeMaterial> effectVolumeMaterials = new HashMap<>();
+                Map<Identifier, PreparedNaniteVertexMaterial> effectNaniteVertexMaterials = new HashMap<>();
+                Map<Identifier, com.kltyton.lumenfx.client.render.compute.ShaderProgram> effectNaniteRasterMaterials = new HashMap<>();
                 for (var material : definition.materials().values()) {
                     for (Identifier texture : material.textures().values()) {
                         if (!PerlinNoiseTextures.contains(texture) && resources.getResource(texture).isEmpty())
@@ -198,8 +208,8 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     Identifier volumeShader = Identifier.fromNamespaceAndPath(materialId.getNamespace(),
                             "shaders/" + materialId.getPath() + ".volume.json");
                     if (com.kltyton.lumenfx.client.resource.shader.ShaderResourceFiles.exists(resources, volumeShader)) {
-                        if (!volumeMaterials.containsKey(materialId))
-                            volumeMaterials.put(materialId, PreparedVolumeMaterial.prepare(
+                        if (!volumeMaterials.containsKey(materialId) && !effectVolumeMaterials.containsKey(materialId))
+                            effectVolumeMaterials.put(materialId, PreparedVolumeMaterial.prepare(
                                     resources, materialId, key -> sparseVolumes.computeIfAbsent(key,
                                             id -> SparseVolumeTextureLoader.load(resources, id))));
                     } else if (resources.getResource(shader).isEmpty())
@@ -212,20 +222,34 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         var nanite = material.vertexMaterial().naniteShader();
                         if (nanite != null) {
                             var prepared = naniteVertexMaterials.get(nanite);
+                            if (prepared == null) prepared = effectNaniteVertexMaterials.get(nanite);
                             if (prepared == null) {
                                 prepared = PreparedNaniteVertexMaterial.prepare(resources, nanite);
-                                naniteVertexMaterials.put(nanite, prepared);
+                                effectNaniteVertexMaterials.put(nanite, prepared);
                             }
                             if (!prepared.interpolatorWidths().equals(material.vertexMaterial().naniteInterpolatorWidths()))
                                 throw new IllegalArgumentException("Nanite material interpolation layout differs from its shader: " + nanite);
                         }
                     }
                     var raster = PreparedNaniteMaterials.prepareRaster(resources, material.fragmentShader());
-                    if (raster != null) naniteRasterMaterials.putIfAbsent(material.fragmentShader(), raster);
+                    if (raster != null) effectNaniteRasterMaterials.putIfAbsent(material.fragmentShader(), raster);
                 }
+                directionalShadows.putAll(effectDirectionalShadows);
+                volumetricLightmaps.putAll(effectVolumetricLightmaps);
+                skyReflections.putAll(effectSkyReflections);
+                reflectionCaptureArrays.putAll(effectReflectionCaptureArrays);
+                if (!virtualAssets.isEmpty()) virtualTextures.put(effect, virtualAssets);
+                if (!runtimeAssets.isEmpty()) runtimeTextures.put(effect, runtimeAssets);
+                if (!placements.isEmpty()) runtimePlacements.put(effect, placements);
+                if (!primitives.isEmpty()) runtimePrimitives.put(effect, primitives);
+                volumeMaterials.putAll(effectVolumeMaterials);
+                naniteVertexMaterials.putAll(effectNaniteVertexMaterials);
+                effectNaniteRasterMaterials.forEach(naniteRasterMaterials::putIfAbsent);
                 result.put(effect, definition);
             } catch (IOException | RuntimeException error) {
-                throw new IllegalStateException("Cannot load VFX resource " + file, error);
+                String reason = EffectLoadFailureNotifier.summarize(error);
+                LOGGER.error("Rejected invalid LumenFX effect {} ({}): {}", effect, file, reason, error);
+                failures.add(new EffectLoadFailureNotifier.Failure(effect, file, reason));
             }
         }
         if (!volumeMaterials.isEmpty()) {
@@ -276,41 +300,47 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         Map<Identifier, EffectTextureLoader.PreparedCubeTarget> cubeTargets = new LinkedHashMap<>();
         Map<Identifier, EffectTextureLoader.PreparedVolumeTarget> volumeTargets = new LinkedHashMap<>();
         for (Identifier texture : textureIds) {
-            var noiseLookup = PerlinNoiseTextures.prepare(texture);
-            if (noiseLookup != null) {
-                textures.put(texture, noiseLookup);
-                continue;
+            try {
+                var noiseLookup = PerlinNoiseTextures.prepare(texture);
+                if (noiseLookup != null) {
+                    textures.put(texture, noiseLookup);
+                    continue;
+                }
+                if (texture.equals(SimpleVolumeLookup.PUNCTUAL)) {
+                    var lookup = SimpleVolumeLookup.prepare(texture, resources, 72);
+                    if (lookup == null) throw new IllegalArgumentException("Substrate vertical layering requires the native punctual volume lookup: " + texture);
+                    textures.put(texture, lookup);
+                    continue;
+                }
+                if (texture.getPath().endsWith(".lfart.json")) {
+                    arrayTargets.put(texture, EffectTextureLoader.prepareArrayTarget(texture, resources));
+                    continue;
+                }
+                if (texture.getPath().endsWith(".lfcrt.json")) {
+                    cubeTargets.put(texture, EffectTextureLoader.prepareCubeTarget(texture, resources));
+                    continue;
+                }
+                if (texture.getPath().endsWith(".lfvrt.json")) {
+                    volumeTargets.put(texture, EffectTextureLoader.prepareVolumeTarget(texture, resources));
+                    continue;
+                }
+                if (texture.getPath().endsWith(".lfrt.json")) {
+                    targets.put(texture, RenderTargetTextureDefinition.read(resources, texture));
+                    continue;
+                }
+                PreparedTexture prepared = EffectTextureLoader.prepare(texture, resources);
+                if (prepared == null && texture.equals(ShadingEnergyTable.PREINTEGRATED_SKIN))
+                    throw new IllegalArgumentException("Preintegrated Skin requires its native BRDF texture: " + texture);
+                if (prepared == null && fontTextures.contains(texture))
+                    throw new IllegalArgumentException("Offline material font requires its source mip metadata: " + texture);
+                if (prepared == null && interfaceTextures.contains(texture))
+                    throw new IllegalArgumentException("Niagara texture requires its source mip metadata: " + texture);
+                if (prepared != null) textures.put(texture, prepared);
+            } catch (RuntimeException error) {
+                String reason = EffectLoadFailureNotifier.summarize(error);
+                rejectEffectsUsingTexture(texture, reason, error, result, virtualTextures, runtimeTextures,
+                        runtimePlacements, runtimePrimitives, failures);
             }
-            if (texture.equals(SimpleVolumeLookup.PUNCTUAL)) {
-                var lookup = SimpleVolumeLookup.prepare(texture, resources, 72);
-                if (lookup == null) throw new IllegalArgumentException("Substrate vertical layering requires the native punctual volume lookup: " + texture);
-                textures.put(texture, lookup);
-                continue;
-            }
-            if (texture.getPath().endsWith(".lfart.json")) {
-                arrayTargets.put(texture, EffectTextureLoader.prepareArrayTarget(texture, resources));
-                continue;
-            }
-            if (texture.getPath().endsWith(".lfcrt.json")) {
-                cubeTargets.put(texture, EffectTextureLoader.prepareCubeTarget(texture, resources));
-                continue;
-            }
-            if (texture.getPath().endsWith(".lfvrt.json")) {
-                volumeTargets.put(texture, EffectTextureLoader.prepareVolumeTarget(texture, resources));
-                continue;
-            }
-            if (texture.getPath().endsWith(".lfrt.json")) {
-                targets.put(texture, RenderTargetTextureDefinition.read(resources, texture));
-                continue;
-            }
-            PreparedTexture prepared = EffectTextureLoader.prepare(texture, resources);
-            if (prepared == null && texture.equals(ShadingEnergyTable.PREINTEGRATED_SKIN))
-                throw new IllegalArgumentException("Preintegrated Skin requires its native BRDF texture: " + texture);
-            if (prepared == null && fontTextures.contains(texture))
-                throw new IllegalArgumentException("Offline material font requires its source mip metadata: " + texture);
-            if (prepared == null && interfaceTextures.contains(texture))
-                throw new IllegalArgumentException("Niagara texture requires its source mip metadata: " + texture);
-            if (prepared != null) textures.put(texture, prepared);
         }
         BlueNoiseTextures.prepare(resources, textures);
         GaussianSplatLutTextures.prepare(resources, textures);
@@ -325,30 +355,57 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         boolean needsVolume = profiles.stream().anyMatch(profile -> profile.fog() instanceof VolumetricFog);
         Map<Identifier, PreparedNiagaraShaders> niagaraShaders = new LinkedHashMap<>();
         boolean cpuRibbon = false, needsGpuRibbon = false, needsStateless = false, needsGpuStateless = false, needsNeighborQuery = false;
-        for (EffectDefinition definition : result.values()) {
+        var niagaraIterator = result.entrySet().iterator();
+        while (niagaraIterator.hasNext()) {
+            var entry = niagaraIterator.next();
+            Identifier effectId = entry.getKey();
+            EffectDefinition definition = entry.getValue();
             if (definition.niagara() == null) continue;
-            for (var emitter : definition.niagara().emitters()) {
-                var simulation = emitter.simulation();
-                boolean gpu = simulation instanceof NiagaraDefinition.GpuSimulation;
-                if (simulation instanceof NiagaraDefinition.StatelessSimulation stateless && stateless.target().equals("GPUComputeSim")) {
-                    gpu = true;
-                    needsGpuStateless = true;
-                    needsStateless |= (stateless.metadata().get("allowed_features").getAsInt() & 1) != 0;
-                }
-                for (var renderer : emitter.renderers()) {
-                    if (!definition.emitters().stream().anyMatch(value -> value.name().equals(renderer.name())
-                            && value.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.RIBBON)) continue;
-                    if (gpu) needsGpuRibbon = true;
-                    else if (!(simulation instanceof NiagaraDefinition.DisabledSimulation)) cpuRibbon = true;
-                }
-                if (simulation instanceof NiagaraDefinition.GpuSimulation scripted) {
-                    for (var item : scripted.metadata().getAsJsonArray("interfaces"))
-                        if (item.getAsJsonObject().has("neighbor_query")) needsNeighborQuery = true;
-                    Identifier key = Identifier.fromNamespaceAndPath(scripted.hlslSource().getNamespace(), scripted.shaderPipeline());
-                    niagaraShaders.computeIfAbsent(key,
-                            id -> NiagaraShaderResources.prepare(resources, id.getNamespace(), id.getPath(), scripted.metadata(), emitter.attributes(),
+            try {
+                Map<Identifier, PreparedNiagaraShaders> effectNiagaraShaders = new LinkedHashMap<>();
+                boolean effectCpuRibbon = false, effectGpuRibbon = false, effectStateless = false,
+                        effectGpuStateless = false, effectNeighborQuery = false;
+                for (var emitter : definition.niagara().emitters()) {
+                    var simulation = emitter.simulation();
+                    boolean gpu = simulation instanceof NiagaraDefinition.GpuSimulation;
+                    if (simulation instanceof NiagaraDefinition.StatelessSimulation stateless && stateless.target().equals("GPUComputeSim")) {
+                        gpu = true;
+                        effectGpuStateless = true;
+                        effectStateless |= (stateless.metadata().get("allowed_features").getAsInt() & 1) != 0;
+                    }
+                    for (var renderer : emitter.renderers()) {
+                        if (!definition.emitters().stream().anyMatch(value -> value.name().equals(renderer.name())
+                                && value.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.RIBBON)) continue;
+                        if (gpu) effectGpuRibbon = true;
+                        else if (!(simulation instanceof NiagaraDefinition.DisabledSimulation)) effectCpuRibbon = true;
+                    }
+                    if (simulation instanceof NiagaraDefinition.GpuSimulation scripted) {
+                        for (var item : scripted.metadata().getAsJsonArray("interfaces"))
+                            if (item.getAsJsonObject().has("neighbor_query")) effectNeighborQuery = true;
+                        Identifier key = Identifier.fromNamespaceAndPath(scripted.hlslSource().getNamespace(), scripted.shaderPipeline());
+                        if (!niagaraShaders.containsKey(key) && !effectNiagaraShaders.containsKey(key)) {
+                            effectNiagaraShaders.put(key, NiagaraShaderResources.prepare(resources, key.getNamespace(), key.getPath(),
+                                    scripted.metadata(), emitter.attributes(),
                                     field -> fields.computeIfAbsent(field, value -> VectorFieldLoader.load(resources, value))));
+                        }
+                    }
                 }
+                niagaraShaders.putAll(effectNiagaraShaders);
+                cpuRibbon |= effectCpuRibbon;
+                needsGpuRibbon |= effectGpuRibbon;
+                needsStateless |= effectStateless;
+                needsGpuStateless |= effectGpuStateless;
+                needsNeighborQuery |= effectNeighborQuery;
+            } catch (RuntimeException error) {
+                String reason = EffectLoadFailureNotifier.summarize(error);
+                Identifier file = EFFECT_FILES.idToFile(effectId);
+                LOGGER.error("Rejected invalid Niagara LumenFX effect {} ({}): {}", effectId, file, reason, error);
+                failures.add(new EffectLoadFailureNotifier.Failure(effectId, file, reason));
+                niagaraIterator.remove();
+                virtualTextures.remove(effectId);
+                runtimeTextures.remove(effectId);
+                runtimePlacements.remove(effectId);
+                runtimePrimitives.remove(effectId);
             }
         }
         boolean needsMeshScene = result.values().stream().flatMap(effect -> effect.emitters().stream())
@@ -362,7 +419,14 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 && (NiagaraGpuSpriteSorting.hasCpuSpriteWork(result.values()) || NiagaraGpuMeshSorting.hasCpuMeshWork(result.values()));
         boolean needsGpuUtilities = !niagaraShaders.isEmpty() || needsMeshScene || needsGpuStateless
                 || needsNanite || needsSplat || loadGpuRibbons || loadCpuSort;
-        return new Prepared(Map.copyOf(result), FXHelper.index(resources), Map.copyOf(textures), Map.copyOf(shadingEnergy),
+        Map<Identifier, Resource> photonIndex;
+        try {
+            photonIndex = FXHelper.index(resources);
+        } catch (RuntimeException error) {
+            LOGGER.error("Failed to index Photon .fx effects; continuing with empty Photon index", error);
+            photonIndex = Map.of();
+        }
+        return new Prepared(Map.copyOf(result), photonIndex, Map.copyOf(textures), Map.copyOf(shadingEnergy),
                 needsVolume ? PreparedFogIntegration.prepare(resources) : null, Map.copyOf(niagaraShaders),
                 needsGpuUtilities ? PreparedNiagaraDrawShaders.prepare(resources) : null,
                 needsGpuUtilities ? PreparedNiagaraSortShaders.prepare(resources, loadGpuRibbons, needsNeighborQuery) : null,
@@ -379,7 +443,50 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                                 .flatMap(values -> values.values().stream())
                                 .anyMatch(value -> value.compress() && value.material() != Material.WorldHeight))),
                 PreparedShadingEnergyShaders.prepare(resources), SubsurfaceProfiles.prepare(resources, profilePaths),
-                SpecularProfiles.prepare(resources, specularProfilePaths), ToonProfiles.prepare(resources, toonProfilePaths), meshStreaming, skeletalMeshStreaming);
+                SpecularProfiles.prepare(resources, specularProfilePaths), ToonProfiles.prepare(resources, toonProfilePaths),
+                meshStreaming, skeletalMeshStreaming, List.copyOf(failures));
+    }
+
+    private static void rejectEffectsUsingTexture(
+            Identifier failedTexture, String reason, RuntimeException error,
+            Map<Identifier, EffectDefinition> result,
+            Map<Identifier, Map<String, VirtualTextureTileSource>> virtualTextures,
+            Map<Identifier, Map<String, RuntimeVirtualTextureDefinition>> runtimeTextures,
+            Map<Identifier, Map<String, RuntimeVirtualTexturePlacement>> runtimePlacements,
+            Map<Identifier, Map<String, Settings>> runtimePrimitives,
+            List<EffectLoadFailureNotifier.Failure> failures) {
+        boolean rejectedAny = false;
+        var iterator = result.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (!effectReferencesTexture(entry.getValue(), failedTexture)) continue;
+            Identifier effectId = entry.getKey();
+            Identifier file = EFFECT_FILES.idToFile(effectId);
+            LOGGER.error("Rejected LumenFX effect {} ({}) due to invalid texture {}: {}",
+                    effectId, file, failedTexture, reason, error);
+            failures.add(new EffectLoadFailureNotifier.Failure(effectId, file, reason));
+            iterator.remove();
+            virtualTextures.remove(effectId);
+            runtimeTextures.remove(effectId);
+            runtimePlacements.remove(effectId);
+            runtimePrimitives.remove(effectId);
+            rejectedAny = true;
+        }
+        if (!rejectedAny) {
+            LOGGER.error("Failed to prepare LumenFX texture {}: {}", failedTexture, reason, error);
+            failures.add(new EffectLoadFailureNotifier.Failure(failedTexture, failedTexture, reason));
+        }
+    }
+
+    private static boolean effectReferencesTexture(EffectDefinition definition, Identifier texture) {
+        for (var pages : definition.materialFonts().values()) {
+            if (pages.containsValue(texture)) return true;
+        }
+        for (var material : definition.materials().values()) {
+            if (material.textures().containsValue(texture)) return true;
+            if (material.instanceParameters().parentFontPages().containsValue(texture)) return true;
+        }
+        return com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources.collect(definition).contains(texture);
     }
 
     @Override
@@ -423,8 +530,10 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     prepared.volumeMaterials(), prepared.virtualTextures(), prepared.shadingEnergyShaders(),
                     prepared.subsurfaceProfiles(), prepared.specularProfiles(), prepared.toonProfiles(), prepared.meshStreaming(), prepared.skeletalMeshStreaming());
             published = true;
+            VfxEngine.INSTANCE.recordRejectedEffects(prepared.failures());
             FXHelper.publishIndex(prepared.photonEffects());
             EffectTextures.releaseReplaced(previous);
+            EffectLoadFailureNotifier.notifyFailures(prepared.failures());
         } finally {
             candidate.close();
             if (!published) {

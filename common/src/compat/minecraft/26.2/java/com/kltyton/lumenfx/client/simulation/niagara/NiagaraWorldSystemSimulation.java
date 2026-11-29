@@ -338,11 +338,21 @@ public final class NiagaraWorldSystemSimulation {
         }
 
         private List<Simulation.SystemRow> rowsFor(boolean spawning) {
-            return rows.stream().filter(row -> row.spawning == spawning).toList();
+            var filtered = new ArrayList<Simulation.SystemRow>(rows.size());
+            for (int i = 0, n = rows.size(); i < n; i++) {
+                var row = rows.get(i);
+                if (row.spawning == spawning) filtered.add(row);
+            }
+            return filtered;
         }
 
         private List<Simulation.SystemRow> rowsForNewbornUpdate() {
-            return rows.stream().filter(row -> row.spawning && row.updatesOnSpawn).toList();
+            var filtered = new ArrayList<Simulation.SystemRow>(rows.size());
+            for (int i = 0, n = rows.size(); i < n; i++) {
+                var row = rows.get(i);
+                if (row.spawning && row.updatesOnSpawn) filtered.add(row);
+            }
+            return filtered;
         }
 
         private void requireStagingThread() {
