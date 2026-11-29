@@ -16,12 +16,19 @@ import com.kltyton.lumenfx.gpu.gl.DirectGlLumenGpuBackend;
 import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.host.LumenCameraState;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.render.OpaqueDepthCapture;
 import com.lowdragmc.photon.client.render.PhotonDeferredLayer;
+import com.lowdragmc.photon.client.render.PhotonFXRenderState;
+import com.lowdragmc.photon.client.render.PhotonRenderOutput;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
+import com.lowdragmc.photon.client.render.PhotonStage;
+import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.lowdragmc.photon.client.resource.PhotonAssetLibrary;
 import com.lowdragmc.photon.integration.PhotonLDLibPlugin;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -47,6 +54,7 @@ public final class DirectGlHostRuntime {
         LumenGpuBootstrap.ensureInstalled();
         if (initialized) return;
         initialized = true;
+        IrisBridge.initialize();
         PhotonLDLibPlugin.ensureLoaded();
         WorldFxClientEvents.ensureInitialized();
     }
@@ -94,6 +102,7 @@ public final class DirectGlHostRuntime {
         if (level != null) {
             WorldFxClientEvents.onLevelUnload(level);
         }
+        PhotonFXRenderState.clearLiveObjects();
         VfxEngine.INSTANCE.disconnected();
     }
 
@@ -166,6 +175,7 @@ public final class DirectGlHostRuntime {
         backend.setGlobalSettingsUniform(globalsSlice);
         backend.setModelViewMatrix(modelView);
 
+        Camera mainCamera = LumenMcCompat.mainCamera();
         LumenCameraState camState = new LumenCameraState();
         camState.pos = new Vec3(camX, camY, camZ);
         camState.blockPos = BlockPos.containing(camX, camY, camZ);
@@ -176,15 +186,34 @@ public final class DirectGlHostRuntime {
         camState.projectionMatrix.set(projection);
         camState.viewRotationMatrix.set(modelView);
         camState.viewRotationMatrix.m30(0f).m31(0f).m32(0f);
-        camState.viewRotationMatrix.getNormalizedRotation(camState.orientation);
+        if (mainCamera != null) {
+            camState.orientation.set(mainCamera.rotation());
+        } else {
+            camState.viewRotationMatrix.getNormalizedRotation(camState.orientation).conjugate();
+        }
+
+        PhotonWorldRenderState.Frame photonFrame = PhotonFXRenderState.extractLiveFrame(level, mainCamera, camState, partialTick);
 
         long previousScene = VfxEngine.INSTANCE.beginSceneFrame();
         WorldHdrCapture capture = WorldHdrCapture.INSTANCE;
         VfxEngine.FrameInput frame = null;
         try {
             capture.beginRenderFrame();
+            capture.prepareProjection(new Matrix4f(projection), mc.isPaused());
+            if (photonFrame != null) {
+                PhotonRenderOutput.withExternalOutput(
+                        target.getColorTextureView(),
+                        target.getDepthTextureView(),
+                        null,
+                        modelView,
+                        () -> photonFrame.execute(PhotonStage.AFTER_OPAQUE_FEATURES));
+            }
             capture.begin(target, VfxEngine.INSTANCE.viewSettings(), fogSlice);
             capture.captureCameraProjection(projection);
+            if (capture.capturingNative()) {
+                OpaqueDepthCapture.demand();
+            }
+            OpaqueDepthCapture.capture();
             frame = VfxEngine.INSTANCE.capture(level, camState, timeSec);
             capture.beginComposition();
             if (frame != null) {
@@ -196,7 +225,17 @@ public final class DirectGlHostRuntime {
                 VfxEngine.INSTANCE.draw(frame, modelView, drawTarget);
             }
             capture.finishComposition();
-            PhotonDeferredLayer.compositePending();
+            PhotonRenderOutput.withExternalOutput(
+                    target.getColorTextureView(),
+                    target.getDepthTextureView(),
+                    null,
+                    modelView,
+                    () -> {
+                        if (photonFrame != null) {
+                            photonFrame.execute(PhotonStage.AFTER_TRANSLUCENT_PARTICLES);
+                        }
+                        PhotonDeferredLayer.compositePending();
+                    });
         } finally {
             try {
                 capture.end();

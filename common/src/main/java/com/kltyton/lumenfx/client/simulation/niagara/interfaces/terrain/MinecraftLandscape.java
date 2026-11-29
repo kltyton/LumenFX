@@ -77,6 +77,9 @@ public final class MinecraftLandscape implements NiagaraLandscapeInputs.Collisio
                 }
             }
         }
+        if (heightValues != null && width >= 3 && height >= 3) {
+            heightValues = smoothHeightField(heightValues, width, height);
+        }
         var previous = cached;
         if (previous != null && previous.region().equals(region) && Arrays.equals(previous.heights(), heightValues)
                 && Arrays.equals(previous.materials(), materialValues)) return previous.grid();
@@ -87,6 +90,43 @@ public final class MinecraftLandscape implements NiagaraLandscapeInputs.Collisio
                 1f / width, 1f / height, .5f / width, .5f / height, 100, 100, heightValues, materialValues);
         cached = new Cached(region, heightValues, materialValues, result);
         return result;
+    }
+
+    /**
+     * Edge-preserving local height-field smoothing (inspired by Machine-Max's LocalHeightField):
+     * blends adjacent voxel steps (&le; 1.05 blocks / 105 cm height delta) into a continuous ramp so
+     * Niagara terrain-colliding particles glide smoothly across stairs and slopes while preserving
+     * crisp vertical cliffs and walls (&gt; 105 cm delta).
+     */
+    public static float[] smoothHeightField(float[] rawHeights, int width, int height) {
+        final float maxStepDeltaCm = 105.0f;
+        float[] smoothed = new float[rawHeights.length];
+        for (int row = 0; row < height; row++) {
+            for (int col = 0; col < width; col++) {
+                int idx = row * width + col;
+                float center = rawHeights[idx];
+                float weightSum = 4.0f;
+                float acc = center * 4.0f;
+
+                for (int dz = -1; dz <= 1; dz++) {
+                    int nr = row + dz;
+                    if (nr < 0 || nr >= height) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (dx == 0 && dz == 0) continue;
+                        int nc = col + dx;
+                        if (nc < 0 || nc >= width) continue;
+                        float neighbor = rawHeights[nr * width + nc];
+                        if (Math.abs(neighbor - center) <= maxStepDeltaCm) {
+                            float w = (dx == 0 || dz == 0) ? 2.0f : 1.0f;
+                            acc += neighbor * w;
+                            weightSum += w;
+                        }
+                    }
+                }
+                smoothed[idx] = acc / weightSum;
+            }
+        }
+        return smoothed;
     }
 
     private boolean sample(ChunkAccess chunk, BlockPos.MutableBlockPos cursor, int x, int z, int index,

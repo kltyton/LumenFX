@@ -54,6 +54,12 @@ public final class EffectJsonFields {
         boolean randomTime = false, minimumGammaOutput = false, maximumGammaOutput = false;
         if (value.isJsonObject()) {
             JsonObject color = value.getAsJsonObject();
+            if (color.has("stops") && color.get("stops").isJsonArray()) {
+                randomTime = color.has("random_time") && color.get("random_time").isJsonPrimitive() && color.get("random_time").getAsBoolean();
+                minimumGammaOutput = color.has("minimum_gamma_output") && color.get("minimum_gamma_output").getAsBoolean();
+                maximumGammaOutput = color.has("maximum_gamma_output") && color.get("maximum_gamma_output").getAsBoolean();
+                return colorFromStops(color.getAsJsonArray("stops"), name, randomTime, minimumGammaOutput, maximumGammaOutput);
+            }
             if (color.has("components")) {
                 randomTime = color.has("random_time") && color.get("random_time").getAsBoolean();
                 minimumGammaOutput = color.has("minimum_gamma_output") && color.get("minimum_gamma_output").getAsBoolean();
@@ -64,11 +70,62 @@ public final class EffectJsonFields {
                 value = color.get("random_time");
             }
         }
-        if (!value.isJsonArray() || value.getAsJsonArray().size() != 4)
+        if (!value.isJsonArray())
             throw new JsonParseException("Expected four color components for " + name);
         JsonArray fields = value.getAsJsonArray();
+        if (fields.size() == 3) {
+            return new ColorFunction(scalar(fields.get(0)), scalar(fields.get(1)), scalar(fields.get(2)),
+                    ScalarFunction.constant(1.0), randomTime, minimumGammaOutput, maximumGammaOutput);
+        }
+        if (fields.size() != 4)
+            throw new JsonParseException("Expected four color components for " + name);
         return new ColorFunction(scalar(fields.get(0)), scalar(fields.get(1)), scalar(fields.get(2)),
                 scalar(fields.get(3)), randomTime, minimumGammaOutput, maximumGammaOutput);
+    }
+
+    private static ColorFunction colorFromStops(JsonArray stops, String name, boolean randomTime,
+                                                boolean minimumGammaOutput, boolean maximumGammaOutput) {
+        if (stops.isEmpty()) return ColorFunction.white();
+        record Stop(double time, double r, double g, double b, double a) { }
+        List<Stop> parsed = new ArrayList<>(stops.size());
+        for (JsonElement element : stops) {
+            JsonObject stop = element.getAsJsonObject();
+            double time = number(stop, "time", 0.0);
+            JsonElement colorEl = stop.get("color");
+            if (colorEl == null || !colorEl.isJsonArray()) {
+                throw new JsonParseException("Expected color array in stop for " + name);
+            }
+            JsonArray rgba = colorEl.getAsJsonArray();
+            if (rgba.size() != 3 && rgba.size() != 4) {
+                throw new JsonParseException("Expected 3 or 4 color components in stop for " + name);
+            }
+            double r = rgba.get(0).getAsDouble();
+            double g = rgba.get(1).getAsDouble();
+            double b = rgba.get(2).getAsDouble();
+            double a = rgba.size() == 4 ? rgba.get(3).getAsDouble() : 1.0;
+            parsed.add(new Stop(time, r, g, b, a));
+        }
+        parsed.sort((x, y) -> Double.compare(x.time(), y.time()));
+        List<FloatCurve.Key> rKeys = new ArrayList<>(parsed.size());
+        List<FloatCurve.Key> gKeys = new ArrayList<>(parsed.size());
+        List<FloatCurve.Key> bKeys = new ArrayList<>(parsed.size());
+        List<FloatCurve.Key> aKeys = new ArrayList<>(parsed.size());
+        for (Stop s : parsed) {
+            rKeys.add(new FloatCurve.Key(s.time(), s.r(), 0, 0, FloatCurve.Interpolation.LINEAR, null, null));
+            gKeys.add(new FloatCurve.Key(s.time(), s.g(), 0, 0, FloatCurve.Interpolation.LINEAR, null, null));
+            bKeys.add(new FloatCurve.Key(s.time(), s.b(), 0, 0, FloatCurve.Interpolation.LINEAR, null, null));
+            aKeys.add(new FloatCurve.Key(s.time(), s.a(), 0, 0, FloatCurve.Interpolation.LINEAR, null, null));
+        }
+        FloatCurve rCurve = new FloatCurve(rKeys, FloatCurve.Wrap.CLAMP, FloatCurve.Wrap.CLAMP);
+        FloatCurve gCurve = new FloatCurve(gKeys, FloatCurve.Wrap.CLAMP, FloatCurve.Wrap.CLAMP);
+        FloatCurve bCurve = new FloatCurve(bKeys, FloatCurve.Wrap.CLAMP, FloatCurve.Wrap.CLAMP);
+        FloatCurve aCurve = new FloatCurve(aKeys, FloatCurve.Wrap.CLAMP, FloatCurve.Wrap.CLAMP);
+        return new ColorFunction(
+                new ScalarFunction(rCurve, rCurve),
+                new ScalarFunction(gCurve, gCurve),
+                new ScalarFunction(bCurve, bCurve),
+                new ScalarFunction(aCurve, aCurve),
+                randomTime, minimumGammaOutput, maximumGammaOutput);
     }
 
     public static ScalarFunction scalar(JsonObject object, String name, double defaultValue) {

@@ -27,7 +27,15 @@ public final class StaticMeshGeometryLoader {
 
     public static StaticMeshGeometry load(Resource payload, Identifier path) {
         try (var input = payload.open()) {
-            ByteBuffer data = ByteBuffer.wrap(input.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+            return load(input.readAllBytes(), path);
+        } catch (IOException error) {
+            throw new UncheckedIOException("Cannot load static mesh " + path, error);
+        }
+    }
+
+    public static StaticMeshGeometry load(byte[] bytes, Identifier path) {
+        try {
+            ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
             if (data.remaining() < 24 || data.getInt() != 0x484d464c)
                 throw new IOException("Unsupported static mesh header: " + path);
             int version = data.getInt();
@@ -83,6 +91,9 @@ public final class StaticMeshGeometryLoader {
                 sections.add(new StaticMeshGeometry.Section(polygonGroup, name, data.getInt(), data.getInt()));
             }
             if (data.hasRemaining()) throw new IOException("Unexpected trailing static mesh data: " + path);
+            if (sections.isEmpty() && indexCount > 0) {
+                sections.add(new StaticMeshGeometry.Section(0, "default", 0, indexCount));
+            }
             return new StaticMeshGeometry(instanceIds, positions, normals, tangents, binormalSigns, colors,
                     coordinates, uvWidths, indices, sections, idKind);
         } catch (IOException error) {

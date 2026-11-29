@@ -43,4 +43,8 @@ public final class PhotonFXRenderState implements ParticleGroupRenderState {
     public void clear() {
         tasks.clear();
     }
+
+    /** No-op on 26.2+: {@link PhotonParticleGroup} owns live FXObject tracking natively. */
+    public static void onObjectEmitted(com.lowdragmc.photon.client.gameobject.FXObject object) {
+    }
 }

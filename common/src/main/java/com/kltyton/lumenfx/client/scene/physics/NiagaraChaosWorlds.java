@@ -22,7 +22,10 @@ public final class NiagaraChaosWorlds {
     }
 
     public static NiagaraChaosScene snapshot(@Nullable ClientLevel level) {
-        return level == null ? NiagaraChaosScene.EMPTY : SCENES.getOrDefault(level, NiagaraChaosScene.EMPTY);
+        if (level == null) return NiagaraChaosScene.EMPTY;
+        NiagaraChaosScene published = SCENES.get(level);
+        if (published != null) return published;
+        return MinecraftChaosBridge.snapshot(level);
     }
 
     public static void producer(ClientLevel level, @Nullable Consumer<EventDemand> enable) {
@@ -39,16 +42,21 @@ public final class NiagaraChaosWorlds {
     }
 
     public static @Nullable Consumer<EventDemand> demand(@Nullable ClientLevel level) {
-        return level == null ? null : PRODUCERS.get(level);
+        if (level == null) return null;
+        Consumer<EventDemand> custom = PRODUCERS.get(level);
+        if (custom != null) return custom;
+        return request -> MinecraftChaosBridge.onDemand(level, request);
     }
 
     public static void remove(ClientLevel level) {
         PRODUCERS.remove(level);
         SCENES.remove(level);
+        MinecraftChaosBridge.remove(level);
     }
 
     public static void clear() {
         PRODUCERS.clear();
         SCENES.clear();
+        MinecraftChaosBridge.clear();
     }
 }

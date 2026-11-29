@@ -30,6 +30,51 @@ public final class StaticMeshAssetLoader {
         return load(resources, id, geometry, null);
     }
 
+    /** Synthesizes a render-ready {@link StaticMeshAsset} directly from a standalone {@code .lfmesh} geometry binary. */
+    public static StaticMeshAsset fromGeometry(StaticMeshGeometry mesh) {
+        int count = mesh.vertexCount();
+        StaticMeshAsset.Bounds bounds;
+        if (count == 0) {
+            bounds = new StaticMeshAsset.Bounds(Vec3.ZERO, new Vec3(0.5, 0.5, 0.5), 1.0f);
+        } else {
+            double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < count; i++) {
+                double x = mesh.position(i, 0);
+                double y = mesh.position(i, 1);
+                double z = mesh.position(i, 2);
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (z < minZ) minZ = z;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+                if (z > maxZ) maxZ = z;
+            }
+            double ox = 0.5 * (minX + maxX);
+            double oy = 0.5 * (minY + maxY);
+            double oz = 0.5 * (minZ + maxZ);
+            double ex = Math.max(0.0, 0.5 * (maxX - minX));
+            double ey = Math.max(0.0, 0.5 * (maxY - minY));
+            double ez = Math.max(0.0, 0.5 * (maxZ - minZ));
+            float radius = (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
+            bounds = new StaticMeshAsset.Bounds(new Vec3(ox, oy, oz), new Vec3(ex, ey, ez), Math.max(radius, 1.0e-3f));
+        }
+        var seen = new java.util.LinkedHashSet<String>();
+        var materials = new ArrayList<StaticMeshAsset.MaterialSlot>();
+        for (Section section : mesh.sections()) {
+            if (seen.add(section.materialSlot())) {
+                materials.add(new StaticMeshAsset.MaterialSlot(section.materialSlot(), section.materialSlot()));
+            }
+        }
+        if (materials.isEmpty()) {
+            materials.add(new StaticMeshAsset.MaterialSlot("default", "default"));
+        }
+        var lod = new StaticMeshAsset.Lod(mesh, bounds, new StaticMeshAsset.FloatSetting(0.0f, Map.of()),
+                count != 0, count, mesh.sections(), null, null);
+        return new StaticMeshAsset(materials, List.of(lod), new StaticMeshAsset.IntSetting(0, Map.of()),
+                false, "None", true, bounds, bounds);
+    }
+
     record StreamedLod(Identifier path, Resource payload, int vertexCount, List<Section> sections) {
         StaticMeshGeometry read() {
             var data = StaticMeshGeometryLoader.load(payload, path)
@@ -43,7 +88,14 @@ public final class StaticMeshAssetLoader {
     public static StaticMeshAsset load(ResourceProvider resources, Identifier id, Function<Identifier, StaticMeshGeometry> geometry,
                                        @Nullable StaticMeshStreaming streaming) {
         Identifier path = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/meshes/" + id.getPath() + ".json");
-        try (var reader = resources.getResourceOrThrow(path).openAsReader()) {
+        var jsonResource = resources.getResource(path);
+        if (jsonResource.isEmpty()) {
+            Identifier lfmeshPath = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/meshes/" + id.getPath() + ".lfmesh");
+            if (resources.getResource(lfmeshPath).isPresent()) {
+                return fromGeometry(geometry.apply(lfmeshPath));
+            }
+        }
+        try (var reader = (jsonResource.isPresent() ? jsonResource.get() : resources.getResourceOrThrow(path)).openAsReader()) {
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             if (root.get("format_version").getAsInt() != 1 || !"render".equals(root.get("geometry_stage").getAsString()))
                 throw new JsonParseException("Static mesh requires built render geometry: " + id);

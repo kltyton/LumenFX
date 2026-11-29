@@ -206,11 +206,85 @@ public final class Blaze3dConversions {
     public static VertexFormat toNative(LumenVertexFormat format) {
         return VERTEX_FORMAT_CACHE.computeIfAbsent(format, f -> {
             VertexFormat.Builder builder = VertexFormat.builder(f.getStepRate());
-            for (LumenVertexFormatElement el : f.getElements()) {
-                builder.addAttribute(el.name(), 0, el.offset(), toNative(el.format()), 0);
+            List<LumenVertexFormatElement> elements = f.getElements();
+            int n = elements.size();
+            int vertexSize = f.getVertexSize();
+            int widestSingle = -1;
+            int widestEnd = -1;
+            for (int i = 0; i < n; ) {
+                LumenVertexFormatElement first = elements.get(i);
+                int count = 1;
+                int step = first.format().blockSize();
+                if (i + 1 < n
+                        && elements.get(i + 1).name().equals(first.name())
+                        && elements.get(i + 1).format() == first.format()) {
+                    step = elements.get(i + 1).offset() - first.offset();
+                    count = 2;
+                    while (i + count < n
+                            && elements.get(i + count).name().equals(first.name())
+                            && elements.get(i + count).format() == first.format()
+                            && elements.get(i + count).offset() - elements.get(i + count - 1).offset() == step) {
+                        count++;
+                    }
+                }
+                if (count == 1) {
+                    int end = first.offset() + first.format().blockSize();
+                    if (end >= widestEnd) {
+                        widestEnd = end;
+                        widestSingle = i;
+                    }
+                }
+                i += count;
+            }
+            for (int i = 0; i < n; ) {
+                LumenVertexFormatElement first = elements.get(i);
+                int count = 1;
+                int colStride = first.format().blockSize();
+                if (i + 1 < n
+                        && elements.get(i + 1).name().equals(first.name())
+                        && elements.get(i + 1).format() == first.format()) {
+                    colStride = elements.get(i + 1).offset() - first.offset();
+                    count = 2;
+                    while (i + count < n
+                            && elements.get(i + count).name().equals(first.name())
+                            && elements.get(i + count).format() == first.format()
+                            && elements.get(i + count).offset() - elements.get(i + count - 1).offset() == colStride) {
+                        count++;
+                    }
+                }
+                if (count == 1 && i == widestSingle) {
+                    colStride = Math.max(colStride, vertexSize - first.offset());
+                }
+                builder.addAttribute(first.name(), first.offset(), colStride, toNative(first.format()), count);
+                i += count;
             }
             return builder.build();
         });
+    }
+
+    public static LumenVertexFormat fromNative(VertexFormat vf) {
+        LumenVertexFormat.Builder vfb = LumenVertexFormat.builder(vf.getStepRate());
+        var elements = vf.getElements();
+        int n = elements.size();
+        int vertexSize = vf.getVertexSize();
+        int widest = -1;
+        int widestEnd = -1;
+        for (int i = 0; i < n; i++) {
+            var el = elements.get(i);
+            LumenGpuFormat fmt = fromNative(el.format());
+            int end = el.offset() + fmt.blockSize();
+            if (end >= widestEnd) {
+                widestEnd = end;
+                widest = i;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            var el = elements.get(i);
+            LumenGpuFormat fmt = fromNative(el.format());
+            int colStride = i == widest ? Math.max(fmt.blockSize(), vertexSize - el.offset()) : fmt.blockSize();
+            vfb.addAttribute(el.name(), el.offset(), colStride, fmt, 1);
+        }
+        return vfb.build();
     }
 
     public static BindGroupLayout toNative(LumenBindGroupLayout layout) {
@@ -308,12 +382,21 @@ public final class Blaze3dConversions {
     }
 
     public static GpuBufferSlice toNative(LumenGpuBufferSlice slice) {
-        return toNative(slice.buffer()).slice(slice.offset(), slice.length());
+        if (slice.nativeHandle() instanceof GpuBufferSlice existing) {
+            if (existing.offset() == slice.offset() && existing.length() == slice.length()) {
+                return existing;
+            }
+            long relOffset = slice.offset() - existing.offset();
+            if (relOffset >= 0L && relOffset + slice.length() <= existing.length()) {
+                return existing.slice(relOffset, slice.length());
+            }
+        }
+        return new GpuBufferSlice(toNative(slice.buffer()), slice.offset(), slice.length());
     }
 
     public static @Nullable LumenGpuBufferSlice fromNative(@Nullable GpuBufferSlice slice) {
         if (slice == null) return null;
-        return new LumenGpuBufferSlice(new Blaze3dGpuBuffer(slice.buffer()), slice.offset(), slice.length());
+        return new LumenGpuBufferSlice(new Blaze3dGpuBuffer(slice.buffer()), slice.offset(), slice.length(), slice);
     }
 
     public static LumenGpuBufferSlice.MappedView fromNative(GpuBufferSlice.MappedView view) {
@@ -420,12 +503,7 @@ public final class Blaze3dConversions {
             var vbs = p.getVertexFormatBindings();
             for (int i = 0; i < vbs.length; i++) {
                 if (vbs[i] != null) {
-                    VertexFormat vf = vbs[i];
-                    LumenVertexFormat.Builder vfb = LumenVertexFormat.builder(vf.getStepRate());
-                    for (var el : vf.getElements()) {
-                        vfb.addAttribute(el.name(), el.offset(), fromNative(el.format()));
-                    }
-                    b.withVertexBinding(i, vfb.build());
+                    b.withVertexBinding(i, fromNative(vbs[i]));
                 }
             }
             return b.build();

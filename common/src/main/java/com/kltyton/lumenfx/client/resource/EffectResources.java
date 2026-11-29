@@ -81,6 +81,8 @@ import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshStreaming;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import com.kltyton.lumenfx.effect.asset.unreal.UAssetNiagaraMapper;
+import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -104,6 +106,9 @@ import org.slf4j.LoggerFactory;
 public final class EffectResources extends SimplePreparableReloadListener<EffectResources.Prepared> {
     private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
     private static final FileToIdConverter EFFECT_FILES = FileToIdConverter.json("lumenfx/effects");
+    private static final FileToIdConverter UASSET_EFFECT_FILES = new FileToIdConverter("lumenfx/effects", ".uasset");
+
+    private record EffectEntry(Identifier file, Identifier effectId, Resource resource, boolean unrealBinary) { }
 
     public static @Nullable JsonObject jsonObject(@Nullable JsonObject parent, String key) {
         return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonObject(parent, key);
@@ -164,11 +169,52 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         Map<Identifier, Map<String, RuntimeVirtualTextureDefinition>> runtimeTextures = new HashMap<>();
         Map<Identifier, Map<String, RuntimeVirtualTexturePlacement>> runtimePlacements = new HashMap<>();
         Map<Identifier, Map<String, Settings>> runtimePrimitives = new HashMap<>();
+        List<EffectEntry> effectEntries = new ArrayList<>();
+        Set<Identifier> seenEffectIds = new LinkedHashSet<>();
         for (var entry : EFFECT_FILES.listMatchingResources(resources).entrySet()) {
-            Identifier file = entry.getKey();
-            Identifier effect = EFFECT_FILES.fileToId(file);
-            try (var reader = entry.getValue().openAsReader()) {
-                var json = JsonParser.parseReader(reader).getAsJsonObject();
+            Identifier effectId = EFFECT_FILES.fileToId(entry.getKey());
+            seenEffectIds.add(effectId);
+            effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), false));
+        }
+        for (var entry : UASSET_EFFECT_FILES.listMatchingResources(resources).entrySet()) {
+            Identifier effectId = UASSET_EFFECT_FILES.fileToId(entry.getKey());
+            if (seenEffectIds.add(effectId)) {
+                effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), true));
+            }
+        }
+        for (EffectEntry entry : effectEntries) {
+            Identifier file = entry.file();
+            Identifier effect = entry.effectId();
+            try {
+                JsonObject json;
+                if (entry.unrealBinary()) {
+                    byte[] uassetBytes;
+                    try (var in = entry.resource().open()) {
+                        uassetBytes = in.readAllBytes();
+                    }
+                    byte[] uexpBytes = null;
+                    String filePath = file.getPath();
+                    if (filePath.endsWith(".uasset")) {
+                        Identifier uexpId = Identifier.fromNamespaceAndPath(file.getNamespace(),
+                                filePath.substring(0, filePath.length() - ".uasset".length()) + ".uexp");
+                        var uexpRes = resources.getResource(uexpId);
+                        if (uexpRes.isPresent()) {
+                            try (var in = uexpRes.get().open()) {
+                                uexpBytes = in.readAllBytes();
+                            }
+                        }
+                    }
+                    UAssetPackage pkg = UAssetPackage.parse(uassetBytes, uexpBytes);
+                    UAssetNiagaraMapper.MappedEffect mapped = UAssetNiagaraMapper.map(pkg, effect.getPath());
+                    for (String warning : mapped.warnings()) {
+                        LOGGER.warn("LumenFX UAsset mapping notice for {} ({}): {}", effect, file, warning);
+                    }
+                    json = mapped.effectJson();
+                } else {
+                    try (var reader = entry.resource().openAsReader()) {
+                        json = JsonParser.parseReader(reader).getAsJsonObject();
+                    }
+                }
                 Map<Identifier, DirectionalShadowResources.Asset> effectDirectionalShadows = new HashMap<>();
                 Map<Identifier, VolumetricLightmapResources.Asset> effectVolumetricLightmaps = new HashMap<>();
                 Map<Identifier, SkyLightReflectionResources.Asset> effectSkyReflections = new HashMap<>();

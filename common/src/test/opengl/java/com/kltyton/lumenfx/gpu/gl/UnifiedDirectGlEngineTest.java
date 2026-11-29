@@ -3,9 +3,20 @@ package com.kltyton.lumenfx.gpu.gl;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.kltyton.lumenfx.LumenFx;
+import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField;
+import com.kltyton.lumenfx.api.client.water.NiagaraWaterBody;
 import com.kltyton.lumenfx.client.compat.iris.IrisBridge;
+import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackInteropCapabilities;
 import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
+import com.kltyton.lumenfx.client.scene.physics.MinecraftChaosBridge;
+import com.kltyton.lumenfx.client.scene.physics.MinecraftPhysicsFieldBridge;
+import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
+import com.kltyton.lumenfx.client.scene.water.MinecraftWaterBody;
+import com.kltyton.lumenfx.client.scene.water.MinecraftWaterRegionSnapshot;
+import com.kltyton.lumenfx.client.simulation.niagara.interfaces.terrain.MinecraftLandscape;
 import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.asset.unreal.UAssetBinaryReader;
+import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage;
 import com.kltyton.lumenfx.compat.LumenOffHeapCopy;
 import com.kltyton.lumenfx.gpu.buffer.LumenStd140Builder;
 import com.kltyton.lumenfx.gpu.pipeline.LumenColorTargetState;
@@ -276,5 +287,123 @@ class UnifiedDirectGlEngineTest {
         assertFalse(IrisBridge.isActive());
         assertFalse(IrisBridge.isShaderPackInUse());
         assertFalse(IrisBridge.isRenderingShadowPass());
+        assertNull(IrisBridge.activeSceneDepth());
+        assertEquals(ShaderpackInteropCapabilities.NONE, IrisBridge.capabilities());
+    }
+
+    @Test
+    void nativeMcWaterPhysicsChaosAndSmoothLandscapeBridgesWorkAcrossAllTargets() {
+        // 1. Water region snapshot & UE Z-up coordinate mapping
+        boolean[] hasWater = {true, true, true, true};
+        float[] surfaceY = {63.0f, 63.0f, 63.0f, 63.0f};
+        float[] depth = {4.0f, 4.0f, 4.0f, 4.0f};
+        float[] flowX = {1.0f, 1.0f, 1.0f, 1.0f};
+        float[] flowY = {0.0f, 0.0f, 0.0f, 0.0f};
+        float[] flowZ = {0.5f, 0.5f, 0.5f, 0.5f};
+        var region = new MinecraftWaterRegionSnapshot(0, 0, 2, 2, 1.0f, 0.2f, 0.0f, hasWater, surfaceY, depth, flowX, flowY, flowZ);
+        var waterBody = new MinecraftWaterBody(0, region);
+        var sample = assertInstanceOf(NiagaraWaterBody.Surface.class, waterBody.query(
+                new net.minecraft.world.phys.Vec3(100.0, 100.0, 6300.0),
+                new NiagaraWaterBody.Flags(true, true, true, true, true, false)));
+        assertFalse(sample.excluded());
+        assertEquals(6300.0, sample.planeLocation().z, 1.0);
+        assertEquals(100.0, sample.velocity().x, 1.0e-3);
+        assertEquals(50.0, sample.velocity().y, 1.0e-3);
+
+        // 2. PhysicsField weather + explosion analytic graph
+        var imp = new MinecraftPhysicsFieldBridge.TransientImpulse(
+                new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0), 6.0f, 20.0f, 1.0f, 0.5f);
+        NiagaraPhysicsField field = MinecraftPhysicsFieldBridge.buildField(
+                1.1f, new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0), 0.8f, 0.5f, List.of(imp), List.of());
+        assertNotNull(field.gpu());
+        assertFalse(field.commands().isEmpty());
+
+        // 3. PhysicsModInterop AABB raycast & Chaos scene
+        var rb = new PhysicsModInterop.RigidBodySample("ship",
+                new net.minecraft.world.phys.Vec3(5.0, 64.0, 0.0),
+                new net.minecraft.world.phys.Vec3(3.0, 0.0, 0.0),
+                net.minecraft.world.phys.Vec3.ZERO,
+                500.0f, new net.minecraft.world.phys.AABB(4.0, 63.0, -1.0, 6.0, 65.0, 1.0), true, "test:ship");
+        var hit = PhysicsModInterop.raycastRigidBodies(List.of(rb),
+                new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0),
+                new net.minecraft.world.phys.Vec3(10.0, 64.0, 0.0), true);
+        assertNotNull(hit);
+        assertEquals(4.0, hit.position().x, 1.0e-4);
+        var chaos = MinecraftChaosBridge.buildScene(1.0f, List.of(), List.of(),
+                List.of(MinecraftChaosBridge.toChaosTrailing(rb)));
+        assertNotNull(chaos.worldSolver());
+
+        // 4. Machine-Max-inspired edge-preserving heightfield smoothing
+        float[] raw = {6400f, 6500f, 6900f, 6400f, 6500f, 6900f, 6400f, 6500f, 6900f};
+        float[] smoothed = MinecraftLandscape.smoothHeightField(raw, 3, 3);
+        assertTrue(smoothed[4] > 6400f && smoothed[4] < 6500f);
+        assertEquals(6900f, smoothed[5], 1.0e-3f);
+
+        // 5. UE5 UAsset binary reader (UTF-8 & UTF-16LE FString + magic validation)
+        byte[] u16Sample = {
+                6, 0, 0, 0, 'h', 'e', 'l', 'l', 'o', 0,
+                -3, -1, -1, -1, 'U', 0, 'E', 0, 0, 0
+        };
+        UAssetBinaryReader reader = new UAssetBinaryReader(u16Sample);
+        assertEquals("hello", reader.readFString());
+        assertEquals("UE", reader.readFString());
+        assertThrows(IllegalArgumentException.class, () -> UAssetPackage.parse(new byte[32]));
+    }
+
+    @Test
+    void allFifteenOfficialShowcasePackEffectsAndLegacyPhotonNbtParseOnDirectGl() throws IOException {
+        Path showcaseRoot = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
+        if (!Files.isDirectory(showcaseRoot)) {
+            showcaseRoot = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
+        }
+        Path showcaseDir = showcaseRoot.resolve("effects");
+        assertTrue(Files.isDirectory(showcaseDir), "Expected showcase-pack effects directory");
+        List<Path> jsonFiles = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(showcaseDir)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".json"))
+                    .sorted()
+                    .forEach(jsonFiles::add);
+        }
+        assertEquals(15, jsonFiles.size());
+        Path finalRoot = showcaseRoot;
+        var meshCache = new java.util.HashMap<String, com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset>();
+        for (Path jsonFile : jsonFiles) {
+            com.google.gson.JsonObject root = com.google.gson.JsonParser
+                    .parseString(Files.readString(jsonFile, StandardCharsets.UTF_8)).getAsJsonObject();
+            assertNotNull(com.kltyton.lumenfx.client.resource.EffectJson.read(
+                    root, id -> null, id -> meshCache.computeIfAbsent(id.toString(), key -> {
+                        try {
+                            byte[] bytes = Files.readAllBytes(finalRoot.resolve("meshes").resolve(id.getPath() + ".lfmesh"));
+                            return com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader.fromGeometry(
+                                    com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader.load(bytes, id));
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                    }), id -> null, id -> null, id -> null,
+                    id -> null, id -> null, id -> null, id -> null), "Failed on " + jsonFile.getFileName());
+        }
+        assertEquals(6, meshCache.size());
+
+        // Verify Photon instance layout vertex format semantics (stepRate, offsets, vertexSize)
+        var particleFmt = com.lowdragmc.photon.client.render.PhotonPipelines.PARTICLE_FORMAT;
+        assertEquals(5, particleFmt.getElements().size());
+        assertEquals(32, particleFmt.getVertexSize());
+        var modelInst = com.lowdragmc.photon.client.render.PhotonInstanceLayouts.MODEL.instanceFormat(java.util.Map.of());
+        assertEquals(1, modelInst.getStepRate());
+        assertEquals(0, modelInst.getElements().get(0).offset());
+        assertTrue(modelInst.getVertexSize() >= 48);
+
+        // Verify legacy Photon .fx NBT constant & rising curve decoding
+        com.lowdragmc.photon.integration.PhotonLDLibPlugin.ensureLoaded();
+        net.minecraft.nbt.CompoundTag legacy = new net.minecraft.nbt.CompoundTag();
+        legacy.putString("type", "particle");
+        legacy.putString("name", "legacy_directgl_test");
+        legacy.putFloat("duration", 40f);
+        legacy.putBoolean("looping", true);
+        legacy.putFloat("emissionRate", 2.5f);
+        var decoded = com.lowdragmc.photon.client.gameobject.IFXObject.deserializeWrapper(legacy);
+        assertInstanceOf(com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter.class, decoded);
+        assertEquals("legacy_directgl_test", decoded.getName());
     }
 }

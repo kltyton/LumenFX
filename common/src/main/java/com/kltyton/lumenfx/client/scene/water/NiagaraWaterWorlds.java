@@ -12,13 +12,23 @@ public final class NiagaraWaterWorlds {
     private NiagaraWaterWorlds() { }
 
     public static void publish(ClientLevel level, @Nullable NiagaraWaterScene scene) {
-        if (scene == null) SCENES.remove(level);
-        else SCENES.put(level, scene);
+        if (scene == null) {
+            SCENES.remove(level);
+            MinecraftWaterSceneBridge.remove(level);
+        } else {
+            SCENES.put(level, scene);
+        }
     }
 
     public static NiagaraWaterScene snapshot(@Nullable ClientLevel level) {
-        return level == null ? NiagaraWaterScene.EMPTY : SCENES.getOrDefault(level, NiagaraWaterScene.EMPTY);
+        if (level == null) return NiagaraWaterScene.EMPTY;
+        NiagaraWaterScene published = SCENES.get(level);
+        if (published != null) return published;
+        return MinecraftWaterSceneBridge.snapshot(level);
     }
 
-    public static void clear() { SCENES.clear(); }
+    public static void clear() {
+        SCENES.clear();
+        MinecraftWaterSceneBridge.clear();
+    }
 }

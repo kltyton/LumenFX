@@ -1,0 +1,93 @@
+package com.kltyton.lumenfx.effect.asset.unreal;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * Zero-dependency offline CLI converter turning Unreal Engine 4.26–5.8 {@code .uasset} (with optional paired
+ * {@code .uexp}) packages into standard LumenFX {@code format_version = 1} JSON effect files.
+ *
+ * <p>Usage:
+ * {@code java -cp <lumenfx.jar> com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>}</p>
+ */
+public final class UAssetConverterCli {
+    private UAssetConverterCli() { }
+
+    public record ConversionResult(Path sourceUasset, Path outputJson, int emitterCount, List<String> warnings) { }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 2) {
+            System.err.println("Usage: UAssetConverterCli <input.uasset | inputDir> <output.json | outputDir>");
+            System.exit(2);
+            return;
+        }
+        Path input = Path.of(args[0]);
+        Path output = Path.of(args[1]);
+        List<ConversionResult> results = convertPath(input, output);
+        for (ConversionResult r : results) {
+            System.out.println("Converted " + r.sourceUasset() + " -> " + r.outputJson()
+                    + " (" + r.emitterCount() + " emitter(s))");
+            for (String w : r.warnings()) {
+                System.out.println("  [WARN] " + w);
+            }
+        }
+    }
+
+    public static List<ConversionResult> convertPath(Path input, Path output) throws IOException {
+        if (Files.isRegularFile(input)) {
+            Path target = Files.isDirectory(output)
+                    ? output.resolve(stripExtension(input.getFileName().toString()) + ".json")
+                    : output;
+            return List.of(convertFile(input, target));
+        }
+        if (!Files.isDirectory(input)) {
+            throw new IOException("Input path does not exist: " + input);
+        }
+        List<ConversionResult> results = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(input)) {
+            List<Path> files = walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".uasset"))
+                    .toList();
+            for (Path uasset : files) {
+                Path rel = input.relativize(uasset);
+                String relStr = rel.toString();
+                String outRel = relStr.substring(0, relStr.length() - ".uasset".length()) + ".json";
+                Path target = output.resolve(outRel);
+                results.add(convertFile(uasset, target));
+            }
+        }
+        return results;
+    }
+
+    public static ConversionResult convertFile(Path uassetPath, Path outputJsonPath) throws IOException {
+        byte[] uassetBytes = Files.readAllBytes(uassetPath);
+        Path pairedUexp = findPairedUexp(uassetPath);
+        byte[] uexpBytes = pairedUexp != null ? Files.readAllBytes(pairedUexp) : null;
+
+        UAssetPackage pkg = UAssetPackage.parse(uassetBytes, uexpBytes);
+        String effectName = stripExtension(uassetPath.getFileName().toString());
+        UAssetNiagaraMapper.MappedEffect mapped = UAssetNiagaraMapper.map(pkg, effectName);
+
+        Path parent = outputJsonPath.getParent();
+        if (parent != null) Files.createDirectories(parent);
+        Files.writeString(outputJsonPath, mapped.toPrettyJson(), StandardCharsets.UTF_8);
+        return new ConversionResult(uassetPath, outputJsonPath, mapped.mappedEmitterCount(), mapped.warnings());
+    }
+
+    private static Path findPairedUexp(Path uassetPath) {
+        String name = uassetPath.getFileName().toString();
+        if (!name.endsWith(".uasset")) return null;
+        Path uexp = uassetPath.resolveSibling(name.substring(0, name.length() - ".uasset".length()) + ".uexp");
+        return Files.isRegularFile(uexp) ? uexp : null;
+    }
+
+    private static String stripExtension(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+}

@@ -32,14 +32,14 @@ public interface LumenRenderPass extends AutoCloseable {
     void setVertexBuffer(int slot, LumenGpuBufferSlice slice);
     void setIndexBuffer(LumenGpuBuffer buffer, LumenIndexType indexType);
 
-    void draw(int firstVertex, int vertexCount, int firstInstance, int instanceCount);
-    void drawIndexed(int baseVertex, int firstIndex, int indexCount, int firstInstance, int instanceCount);
+    void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance);
+    void drawIndexed(int indexCount, int instanceCount, int firstIndex, int baseVertex, int firstInstance);
     void drawIndirect(LumenGpuBufferSlice indirectArgs, int drawCount);
     void drawIndexedIndirect(LumenGpuBufferSlice indirectArgs, int drawCount);
 
     default void multiDraw(IntBuffer firstVertices, IntBuffer vertexCounts, int drawCount) {
         for (int i = 0; i < drawCount; i++) {
-            draw(firstVertices.get(i), vertexCounts.get(i), 0, 1);
+            draw(vertexCounts.get(i), 1, firstVertices.get(i), 0);
         }
     }
 
