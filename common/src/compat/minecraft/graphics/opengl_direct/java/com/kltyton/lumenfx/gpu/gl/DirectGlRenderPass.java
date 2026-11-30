@@ -20,7 +20,9 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL;
@@ -49,14 +51,18 @@ public final class DirectGlRenderPass implements LumenRenderPass {
     private final int vao;
     private final GLCapabilities caps;
 
+    private record BoundTexture(LumenGpuTextureView view, LumenGpuSampler sampler) { }
+
     private @Nullable DirectGlCompiledPipeline activePipeline;
     private final @Nullable LumenGpuBufferSlice[] vertexBuffers = new LumenGpuBufferSlice[MAX_VERTEX_BUFFERS];
+    private final Map<String, LumenGpuBufferSlice> boundUniforms = new HashMap<>();
+    private final Map<String, BoundTexture> boundTextures = new HashMap<>();
     private @Nullable LumenGpuBuffer indexBuffer;
     private LumenIndexType indexType = LumenIndexType.INT;
     private boolean vertexBindingsDirty = true;
+    private boolean resourceBindingsDirty = true;
     private boolean softwareInstancedAttrs;
     private int boundBaseInstance;
-    private long boundSamplerUnitMask;
     private boolean closed;
 
     DirectGlRenderPass(DirectGlDevice device, DirectGlStateGuard stateGuard, int vao) {
@@ -83,6 +89,7 @@ public final class DirectGlRenderPass implements LumenRenderPass {
         DirectGlCompiledPipeline compiled = device.resolveCompiledPipeline(pipeline);
         this.activePipeline = compiled;
         this.vertexBindingsDirty = true;
+        this.resourceBindingsDirty = true;
         this.softwareInstancedAttrs = false;
         this.boundBaseInstance = 0;
         if (!compiled.isValid()) {
@@ -182,20 +189,8 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     @Override
     public void bindTexture(String name, LumenGpuTextureView view, LumenGpuSampler sampler) {
-        if (activePipeline == null || !activePipeline.isValid()) return;
-        Integer unit = activePipeline.samplerUnit(name);
-        if (unit == null) return;
-        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-        int target = view.texture() instanceof DirectGlTexture glTex ? glTex.glTarget() : GL11C.GL_TEXTURE_2D;
-        GL11C.glBindTexture(target, view.glHandle());
-        if (DirectGlDispatch.samplerObjectsRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
-            DirectGlDispatch.bindSampler(caps, unit, sampler.glHandle());
-            if (unit >= 0 && unit < 64) {
-                boundSamplerUnitMask |= (1L << unit);
-            }
-        } else if (sampler instanceof DirectGlSampler glSampler) {
-            glSampler.applyToBoundTexture(target, caps);
-        }
+        boundTextures.put(name, new BoundTexture(view, sampler));
+        resourceBindingsDirty = true;
     }
 
     @Override
@@ -205,20 +200,50 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     @Override
     public void setUniform(String name, LumenGpuBufferSlice slice) {
-        if (activePipeline == null || !activePipeline.isValid()) return;
-        Integer uboSlot = activePipeline.uboSlot(name);
-        if (uboSlot != null) {
+        boundUniforms.put(name, slice);
+        resourceBindingsDirty = true;
+    }
+
+    private void applyResourceBindings(DirectGlCompiledPipeline compiled) {
+        for (Map.Entry<String, Integer> entry : compiled.uboBindings().entrySet()) {
+            LumenGpuBufferSlice slice = boundUniforms.get(entry.getKey());
+            if (slice == null) continue;
+            int uboSlot = entry.getValue();
+            stateGuard.saveUboSlot(uboSlot);
             GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, uboSlot,
                     slice.buffer().glHandle(), slice.offset(), slice.length());
-            return;
         }
-        DirectGlCompiledPipeline.TexelBinding texel = activePipeline.texelBinding(name);
-        if (texel != null && slice.buffer() instanceof DirectGlBuffer glBuf) {
+        for (Map.Entry<String, DirectGlCompiledPipeline.TexelBinding> entry : compiled.texelBindings().entrySet()) {
+            LumenGpuBufferSlice slice = boundUniforms.get(entry.getKey());
+            if (slice == null || !(slice.buffer() instanceof DirectGlBuffer glBuf)) continue;
+            DirectGlCompiledPipeline.TexelBinding texel = entry.getValue();
             int tboTex = glBuf.getOrCreateTexelTexture(texel.glInternalFormat(), slice.offset(), slice.length());
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + texel.textureUnit());
+            int unit = texel.textureUnit();
+            stateGuard.saveTextureUnit(unit);
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             GL11C.glBindTexture(GL31C.GL_TEXTURE_BUFFER, tboTex);
             if (DirectGlDispatch.samplerObjectsRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
-                DirectGlDispatch.bindSampler(caps, texel.textureUnit(), 0);
+                DirectGlDispatch.bindSampler(caps, unit, 0);
+            }
+        }
+        for (Map.Entry<String, Integer> entry : compiled.samplerUnits().entrySet()) {
+            BoundTexture bound = boundTextures.get(entry.getKey());
+            if (bound == null) continue;
+            int unit = entry.getValue();
+            LumenGpuTextureView view = bound.view();
+            LumenGpuSampler sampler = bound.sampler();
+            stateGuard.saveTextureUnit(unit);
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+            int target = view.texture() instanceof DirectGlTexture glTex ? glTex.glTarget() : GL11C.GL_TEXTURE_2D;
+            GL11C.glBindTexture(target, view.glHandle());
+            int effectiveMips = Math.min(view.mipLevels(), view.texture().getMipLevels());
+            if (DirectGlDispatch.samplerObjectsRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
+                int samplerHandle = sampler instanceof DirectGlSampler glSampler
+                        ? glSampler.glHandleForMipLevels(effectiveMips, caps)
+                        : sampler.glHandle();
+                DirectGlDispatch.bindSampler(caps, unit, samplerHandle);
+            } else if (sampler instanceof DirectGlSampler glSampler) {
+                glSampler.applyToBoundTexture(target, caps, effectiveMips);
             }
         }
     }
@@ -250,6 +275,10 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     private boolean prepareDraw(int emulatedBaseInstance) {
         if (activePipeline == null || !activePipeline.isValid()) return false;
+        if (resourceBindingsDirty) {
+            resourceBindingsDirty = false;
+            applyResourceBindings(activePipeline);
+        }
         if (!vertexBindingsDirty && boundBaseInstance == emulatedBaseInstance) return true;
         vertexBindingsDirty = false;
         boundBaseInstance = emulatedBaseInstance;
@@ -530,15 +559,6 @@ public final class DirectGlRenderPass implements LumenRenderPass {
         closed = true;
         if (activePipeline != null) {
             disableActiveVertexAttributes(activePipeline);
-        }
-        if (boundSamplerUnitMask != 0L && DirectGlDispatch.samplerObjectsRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
-            long mask = boundSamplerUnitMask;
-            while (mask != 0L) {
-                int unit = Long.numberOfTrailingZeros(mask);
-                DirectGlDispatch.bindSampler(caps, unit, 0);
-                mask &= (mask - 1L);
-            }
-            boundSamplerUnitMask = 0L;
         }
         stateGuard.close();
     }

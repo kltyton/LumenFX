@@ -182,6 +182,9 @@ public final class DirectGlCompiledPipeline implements LumenCompiledPipeline {
     public @Nullable Integer uboSlot(String name) { return uboBindings.get(name); }
     public @Nullable Integer samplerUnit(String name) { return samplerUnits.get(name); }
     public @Nullable TexelBinding texelBinding(String name) { return texelBindings.get(name); }
+    public Map<String, Integer> uboBindings() { return uboBindings; }
+    public Map<String, Integer> samplerUnits() { return samplerUnits; }
+    public Map<String, TexelBinding> texelBindings() { return texelBindings; }
     public List<VertexAttributeBinding> vertexAttributes() { return vertexAttributes; }
 
     @Override
