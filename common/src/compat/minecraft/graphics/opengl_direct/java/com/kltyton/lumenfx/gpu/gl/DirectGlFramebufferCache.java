@@ -222,7 +222,7 @@ public final class DirectGlFramebufferCache {
         }
         int drawFbo = scratchDrawFbo();
         int dstAtt = dstDepthStencil ? GL30C.GL_DEPTH_STENCIL_ATTACHMENT : GL30C.GL_DEPTH_ATTACHMENT;
-        try (DirectGlStateGuard ignored = new DirectGlStateGuard()) {
+        try (DirectGlStateGuard guard = new DirectGlStateGuard()) {
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, 0, 0);
             GL11C.glDrawBuffer(GL11C.GL_NONE);
@@ -239,8 +239,8 @@ public final class DirectGlFramebufferCache {
             GL11C.glDepthMask(true);
             GL11C.glDepthRange(0.0, 1.0);
 
+            guard.saveTextureUnit(0);
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
-            int prevTex0 = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, srcTex);
             int prevMin = GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER);
             int prevMag = GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER);
@@ -268,8 +268,8 @@ public final class DirectGlFramebufferCache {
                 if (prevMin != GL11C.GL_NEAREST) GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, prevMin);
                 if (prevMag != GL11C.GL_NEAREST) GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, prevMag);
                 if (prevCmp != GL11C.GL_NONE) GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, prevCmp);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, prevTex0);
                 GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, dstAtt, GL11C.GL_TEXTURE_2D, 0, 0);
+                GL11C.glDrawBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             }
         }
     }

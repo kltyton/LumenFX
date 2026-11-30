@@ -147,7 +147,7 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
                     com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
                     com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
                     com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
-                    1, java.util.OptionalDouble.empty());
+                    1, java.util.OptionalDouble.of(0.0));
         }
         return defaultMcSampler;
     }

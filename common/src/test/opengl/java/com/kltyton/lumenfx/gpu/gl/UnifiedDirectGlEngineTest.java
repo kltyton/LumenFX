@@ -456,4 +456,365 @@ class UnifiedDirectGlEngineTest {
         assertThrows(IllegalArgumentException.class,
                 () -> com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage.parse(new byte[12]));
     }
+
+    @Test
+    void directGlRealGpuDeferredBindingsDepthCopyClearSingleMipAndStateIsolation() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.lwjgl.glfw.GLFW.glfwInit(),
+                "GLFW unavailable in headless environment");
+        long window = 0L;
+        try {
+            org.lwjgl.glfw.GLFW.glfwDefaultWindowHints();
+            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_VISIBLE, org.lwjgl.glfw.GLFW.GLFW_FALSE);
+            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
+            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MINOR, 3);
+            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_OPENGL_PROFILE, org.lwjgl.glfw.GLFW.GLFW_OPENGL_CORE_PROFILE);
+            window = org.lwjgl.glfw.GLFW.glfwCreateWindow(64, 64, "LumenFX-DirectGL-Test", 0L, 0L);
+            org.junit.jupiter.api.Assumptions.assumeTrue(window != 0L, "Unable to create offscreen OpenGL 3.3 context");
+            org.lwjgl.glfw.GLFW.glfwMakeContextCurrent(window);
+            org.lwjgl.opengl.GL.createCapabilities();
+            drainGlErrors();
+
+            String deferredVs = """
+                    #version 330 core
+                    #moj_import <minecraft:projection.glsl>
+                    #moj_import <minecraft:dynamictransforms.glsl>
+                    in vec3 Position;
+                    out vec4 vColor;
+                    void main() {
+                        vColor = ColorModulator;
+                        gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
+                    }
+                    """;
+            String magentaFs = """
+                    #version 330 core
+                    in vec4 vColor;
+                    out vec4 fragColor;
+                    void main() {
+                        fragColor = vec4(1.0, 0.0, 1.0, 1.0) * vColor;
+                    }
+                    """;
+            String yellowFs = """
+                    #version 330 core
+                    in vec4 vColor;
+                    out vec4 fragColor;
+                    void main() {
+                        fragColor = vec4(1.0, 1.0, 0.0, 1.0) * vColor;
+                    }
+                    """;
+            String fullscreenVs = """
+                    #version 330 core
+                    out vec2 vUv;
+                    void main() {
+                        vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+                        vUv = pos * 0.5 + 0.5;
+                        gl_Position = vec4(pos, 0.0, 1.0);
+                    }
+                    """;
+            String sampleFs = """
+                    #version 330 core
+                    uniform sampler2D Sampler0;
+                    in vec2 vUv;
+                    out vec4 fragColor;
+                    void main() {
+                        fragColor = texture(Sampler0, vUv);
+                    }
+                    """;
+
+            com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource shaders = (id, type) -> {
+                String p = id.getPath();
+                if (p.endsWith("test_deferred_vs")) return deferredVs;
+                if (p.endsWith("test_magenta_fs")) return magentaFs;
+                if (p.endsWith("test_yellow_fs")) return yellowFs;
+                if (p.endsWith("test_fullscreen_vs")) return fullscreenVs;
+                if (p.endsWith("test_sample_fs")) return sampleFs;
+                return null;
+            };
+            DirectGlDevice device = new DirectGlDevice(shaders, id -> null);
+            DirectGlCommandEncoder encoder = (DirectGlCommandEncoder) device.createCommandEncoder();
+            int align = Math.max(256, device.getDeviceInfo().limits().minUniformOffsetAlignment());
+
+            try {
+                // --- 1. Deferred uniform binding BEFORE setPipeline + mid-pass pipeline switch ---
+                LumenVertexFormat posFmt = LumenVertexFormat.builder(0)
+                        .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
+                        .build();
+                var uboLayout = com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.builder()
+                        .withUniform("Projection", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
+                        .withUniform("DynamicTransforms", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
+                        .build();
+                LumenRenderPipeline pMagenta = LumenRenderPipeline.builder()
+                        .withLocation(LumenFx.id("test/deferred_magenta"))
+                        .withVertexShader(LumenFx.id("test_deferred_vs"))
+                        .withFragmentShader(LumenFx.id("test_magenta_fs"))
+                        .withBindGroupLayout(uboLayout)
+                        .withVertexBinding(0, posFmt)
+                        .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
+                        .withColorTargetState(new LumenColorTargetState(
+                                Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
+                        .withCull(false)
+                        .build();
+                LumenRenderPipeline pYellow = pMagenta.toBuilder()
+                        .withLocation(LumenFx.id("test/deferred_yellow"))
+                        .withFragmentShader(LumenFx.id("test_yellow_fs"))
+                        .build();
+
+                var colorTex = device.createTexture(() -> "test_color",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_SRC
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING,
+                        LumenGpuFormat.RGBA8_UNORM, 32, 32, 1, 1);
+                var colorView = device.createTextureView(colorTex);
+
+                ByteBuffer leftQuad = ByteBuffer.allocateDirect(6 * 12).order(ByteOrder.nativeOrder());
+                putQuad(leftQuad, -1f, -1f, 0f, 1f);
+                leftQuad.flip();
+                var leftVb = device.createBuffer(() -> "left_vb",
+                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, leftQuad);
+
+                ByteBuffer rightQuad = ByteBuffer.allocateDirect(6 * 12).order(ByteOrder.nativeOrder());
+                putQuad(rightQuad, 0f, -1f, 1f, 1f);
+                rightQuad.flip();
+                var rightVb = device.createBuffer(() -> "right_vb",
+                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, rightQuad);
+
+                ByteBuffer projBytes = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
+                        .putMat4f(new Matrix4f().identity()).get();
+                var projSlice = device.transientMemory().uploadGpu(projBytes, align,
+                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+
+                ByteBuffer dynBytes = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
+                        .putMat4f(new Matrix4f().identity())
+                        .putVec4(1f, 1f, 1f, 1f)
+                        .putVec3(0f, 0f, 0f)
+                        .putMat4f(new Matrix4f().identity())
+                        .get();
+                var dynSlice = device.transientMemory().uploadGpu(dynBytes, align,
+                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+
+                try (var pass = encoder.createRenderPass(() -> "deferred_binding_pass", colorView,
+                        Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                    // Bind uniforms BEFORE setPipeline (Blaze3D/EffectGpuRenderer/PhotonWorldRenderState order)
+                    pass.setUniform("Projection", projSlice);
+                    pass.setUniform("DynamicTransforms", dynSlice);
+                    pass.setPipeline(pMagenta);
+                    pass.setVertexBuffer(0, leftVb.slice());
+                    pass.draw(6, 1, 0, 0);
+
+                    // Switch pipeline mid-pass WITHOUT re-binding pass-level uniforms
+                    pass.setPipeline(pYellow);
+                    pass.setVertexBuffer(0, rightVb.slice());
+                    pass.draw(6, 1, 0, 0);
+                }
+                int[] leftPx = readRgbaPixel(colorTex.glHandle(), 8, 16);
+                int[] rightPx = readRgbaPixel(colorTex.glHandle(), 24, 16);
+                assertArrayEquals(new int[]{255, 0, 255, 255}, leftPx, "Left half must render magenta with pre-pipeline UBOs");
+                assertArrayEquals(new int[]{255, 255, 0, 255}, rightPx, "Right half must render yellow after mid-pass pipeline switch");
+                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+
+                // --- 2. copyDepthViaShader followed immediately by clearColorTexture((0,0,0,1)) + translucency composite ---
+                var srcDepth = device.createTexture(() -> "src_d24s8",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_SRC,
+                        LumenGpuFormat.D24_UNORM_S8_UINT, 32, 32, 1, 1);
+                var dstDepth = device.createTexture(() -> "dst_d32f",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_DST,
+                        LumenGpuFormat.D32_FLOAT, 32, 32, 1, 1);
+                encoder.clearDepthTexture(srcDepth, 0.75);
+                encoder.copyTextureToTexture(srcDepth, dstDepth, 0, 0, 0, 0, 0, 32, 32);
+
+                var translucencyTex = device.createTexture(() -> "translucency_layer",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_DST,
+                        LumenGpuFormat.RGBA8_UNORM, 32, 32, 1, 1);
+                var translucencyView = device.createTextureView(translucencyTex);
+                // Seed to (0,0,0,0) first, then run copyDepthViaShader -> clearColorTexture((0,0,0,1))
+                encoder.clearColorTexture(translucencyTex, new org.joml.Vector4f(0f, 0f, 0f, 0f));
+                encoder.copyTextureToTexture(srcDepth, dstDepth, 0, 0, 0, 0, 0, 32, 32);
+                encoder.clearColorTexture(translucencyTex, new org.joml.Vector4f(0f, 0f, 0f, 1f));
+                int[] clearedLayerPx = readRgbaPixel(translucencyTex.glHandle(), 16, 16);
+                assertArrayEquals(new int[]{0, 0, 0, 255}, clearedLayerPx,
+                        "clearColorTexture after copyDepthViaShader must write alpha=255 (not silently no-op under GL_NONE)");
+
+                // Composite cleared translucency (0,0,0,1) over sky-blue world with ONE / SRC_ALPHA -> world must stay sky-blue
+                encoder.clearColorTexture(colorTex, new org.joml.Vector4f(0.25f, 0.625f, 1.0f, 1.0f));
+                LumenRenderPipeline compositePipe = LumenRenderPipeline.builder()
+                        .withLocation(LumenFx.id("test/translucency_composite"))
+                        .withVertexShader(LumenFx.id("test_fullscreen_vs"))
+                        .withFragmentShader(LumenFx.id("test_sample_fs"))
+                        .withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.builder()
+                                .withSampler("Sampler0").build())
+                        .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
+                        .withColorTargetState(new LumenColorTargetState(
+                                Optional.of(new com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction(
+                                        com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor.ONE,
+                                        com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor.SRC_ALPHA)),
+                                LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
+                        .withCull(false)
+                        .build();
+                var clampNearest = device.createSampler(
+                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.CLAMP_TO_EDGE,
+                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.CLAMP_TO_EDGE,
+                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.NEAREST,
+                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.NEAREST,
+                        1, java.util.OptionalDouble.of(0.0));
+                try (var pass = encoder.createRenderPass(() -> "composite_pass", colorView, Optional.empty())) {
+                    pass.setPipeline(compositePipe);
+                    pass.bindTexture("Sampler0", translucencyView, clampNearest);
+                    pass.draw(3, 1, 0, 0);
+                }
+                int[] worldPx = readRgbaPixel(colorTex.glHandle(), 16, 16);
+                assertTrue(worldPx[0] >= 60 && worldPx[1] >= 155 && worldPx[2] >= 250,
+                        "World color must remain sky-blue after translucency composite, got " + java.util.Arrays.toString(worldPx));
+                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+
+                // --- 3. Single-mip external GL_TEXTURE_2D (default GL_TEXTURE_MAX_LEVEL=1000) with mipmapped sampler ---
+                int extTexId = org.lwjgl.opengl.GL11C.glGenTextures();
+                org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, extTexId);
+                ByteBuffer cyanPixels = ByteBuffer.allocateDirect(4 * 4 * 4);
+                for (int i = 0; i < 16; i++) {
+                    cyanPixels.put((byte) 0).put((byte) 255).put((byte) 200).put((byte) 255);
+                }
+                cyanPixels.flip();
+                org.lwjgl.opengl.GL11C.glTexImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0,
+                        org.lwjgl.opengl.GL11C.GL_RGBA8, 4, 4, 0,
+                        org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, cyanPixels);
+                org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0);
+
+                DirectGlTexture extAdopted = DirectGlTexture.adopt(extTexId, org.lwjgl.opengl.GL11C.GL_TEXTURE_2D,
+                        "external_single_mip", com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING,
+                        LumenGpuFormat.RGBA8_UNORM, 4, 4, 1, 1, false, null);
+                DirectGlTextureView extView = new DirectGlTextureView(extAdopted, 0, 1);
+                var mipmappedSampler = device.createSampler(
+                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
+                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
+                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
+                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
+                        1, java.util.OptionalDouble.empty());
+                LumenRenderPipeline samplePipe = compositePipe.toBuilder()
+                        .withLocation(LumenFx.id("test/sample_single_mip"))
+                        .withColorTargetState(new LumenColorTargetState(
+                                Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
+                        .build();
+                try (var pass = encoder.createRenderPass(() -> "single_mip_pass", colorView,
+                        Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                    pass.bindTexture("Sampler0", extView, mipmappedSampler);
+                    pass.setPipeline(samplePipe);
+                    pass.draw(3, 1, 0, 0);
+                }
+                int[] sampledPx = readRgbaPixel(colorTex.glHandle(), 16, 16);
+                assertArrayEquals(new int[]{0, 255, 200, 255}, sampledPx,
+                        "Single-mip external texture must sample cyan (not mipmap-incomplete black)");
+                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+
+                // --- 4. DirectGlStateGuard restores host textures, samplers, indexed UBOs, VAO, and EBO ---
+                int hostVao = org.lwjgl.opengl.GL30C.glGenVertexArrays();
+                int hostEbo = org.lwjgl.opengl.GL15C.glGenBuffers();
+                int hostUbo0 = org.lwjgl.opengl.GL15C.glGenBuffers();
+                int hostUbo1 = org.lwjgl.opengl.GL15C.glGenBuffers();
+                int hostTex0 = org.lwjgl.opengl.GL11C.glGenTextures();
+                int hostSampler0 = org.lwjgl.opengl.GL33C.glGenSamplers();
+                try {
+                    org.lwjgl.opengl.GL30C.glBindVertexArray(hostVao);
+                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL15C.GL_ELEMENT_ARRAY_BUFFER, hostEbo);
+                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo0);
+                    org.lwjgl.opengl.GL15C.glBufferData(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 512L, org.lwjgl.opengl.GL15C.GL_STATIC_DRAW);
+                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo1);
+                    org.lwjgl.opengl.GL15C.glBufferData(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 512L, org.lwjgl.opengl.GL15C.GL_STATIC_DRAW);
+                    org.lwjgl.opengl.GL30C.glBindBufferBase(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 0, hostUbo0);
+                    org.lwjgl.opengl.GL30C.glBindBufferRange(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 1, hostUbo1, align, 64L);
+                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo0);
+                    org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE0);
+                    org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, hostTex0);
+                    org.lwjgl.opengl.GL33C.glBindSampler(0, hostSampler0);
+
+                    try (var pass = encoder.createRenderPass(() -> "isolation_pass", colorView, Optional.empty())) {
+                        pass.setUniform("Projection", projSlice);
+                        pass.setUniform("DynamicTransforms", dynSlice);
+                        pass.bindTexture("Sampler0", extView, mipmappedSampler);
+                        pass.setPipeline(pMagenta);
+                        pass.setVertexBuffer(0, leftVb.slice());
+                        pass.draw(6, 1, 0, 0);
+                        pass.setPipeline(samplePipe);
+                        pass.draw(3, 1, 0, 0);
+                    }
+
+                    assertEquals(hostVao, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL30C.GL_VERTEX_ARRAY_BINDING));
+                    assertEquals(hostEbo, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL15C.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+                    assertEquals(hostUbo0, org.lwjgl.opengl.GL30C.glGetIntegeri(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING, 0));
+                    assertEquals(hostUbo1, org.lwjgl.opengl.GL30C.glGetIntegeri(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING, 1));
+                    assertEquals(align, org.lwjgl.opengl.GL32C.glGetInteger64i(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_START, 1));
+                    assertEquals(64L, org.lwjgl.opengl.GL32C.glGetInteger64i(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_SIZE, 1));
+                    assertEquals(hostUbo0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING));
+                    org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE0);
+                    assertEquals(hostTex0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL11C.GL_TEXTURE_BINDING_2D));
+                    assertEquals(hostSampler0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL33C.GL_SAMPLER_BINDING));
+                    assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                } finally {
+                    org.lwjgl.opengl.GL30C.glBindVertexArray(0);
+                    org.lwjgl.opengl.GL30C.glDeleteVertexArrays(hostVao);
+                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostEbo);
+                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostUbo0);
+                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostUbo1);
+                    org.lwjgl.opengl.GL11C.glDeleteTextures(hostTex0);
+                    org.lwjgl.opengl.GL33C.glDeleteSamplers(hostSampler0);
+                    org.lwjgl.opengl.GL11C.glDeleteTextures(extTexId);
+                }
+
+                clampNearest.close();
+                mipmappedSampler.close();
+                leftVb.close();
+                rightVb.close();
+                translucencyView.close();
+                translucencyTex.close();
+                srcDepth.close();
+                dstDepth.close();
+                colorView.close();
+                colorTex.close();
+            } finally {
+                device.close();
+            }
+        } finally {
+            if (window != 0L) {
+                org.lwjgl.glfw.GLFW.glfwDestroyWindow(window);
+            }
+            org.lwjgl.glfw.GLFW.glfwTerminate();
+        }
+    }
+
+    private static void putQuad(ByteBuffer buf, float x0, float y0, float x1, float y1) {
+        buf.putFloat(x0).putFloat(y0).putFloat(0f);
+        buf.putFloat(x1).putFloat(y0).putFloat(0f);
+        buf.putFloat(x1).putFloat(y1).putFloat(0f);
+        buf.putFloat(x0).putFloat(y0).putFloat(0f);
+        buf.putFloat(x1).putFloat(y1).putFloat(0f);
+        buf.putFloat(x0).putFloat(y1).putFloat(0f);
+    }
+
+    private static int[] readRgbaPixel(int glTexId, int x, int y) {
+        int fbo = org.lwjgl.opengl.GL30C.glGenFramebuffers();
+        int prevRead = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER_BINDING);
+        try {
+            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, fbo);
+            org.lwjgl.opengl.GL30C.glFramebufferTexture2D(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER,
+                    org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0, org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, glTexId, 0);
+            org.lwjgl.opengl.GL11C.glReadBuffer(org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0);
+            ByteBuffer px = ByteBuffer.allocateDirect(4);
+            org.lwjgl.opengl.GL11C.glReadPixels(x, y, 1, 1,
+                    org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, px);
+            return new int[]{px.get(0) & 0xFF, px.get(1) & 0xFF, px.get(2) & 0xFF, px.get(3) & 0xFF};
+        } finally {
+            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, prevRead);
+            org.lwjgl.opengl.GL30C.glDeleteFramebuffers(fbo);
+        }
+    }
+
+    private static void drainGlErrors() {
+        while (org.lwjgl.opengl.GL11C.glGetError() != org.lwjgl.opengl.GL11C.GL_NO_ERROR) {
+            // drain
+        }
+    }
 }

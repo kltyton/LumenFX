@@ -133,6 +133,7 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
                     GL11C.GL_TEXTURE_2D, texture.glHandle(), 0);
+            GL11C.glDrawBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
             GL11C.glColorMask(true, true, true, true);
             GL30C.glClearBufferfv(GL11C.GL_COLOR, 0, stack.floats(color.x(), color.y(), color.z(), color.w()));
@@ -168,6 +169,7 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
                     GL11C.GL_TEXTURE_2D, color.glHandle(), 0);
+            GL11C.glDrawBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             int att = depth.getFormat().hasStencilAspect() ? GL30C.GL_DEPTH_STENCIL_ATTACHMENT : GL30C.GL_DEPTH_ATTACHMENT;
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, depth.glHandle(), 0);
             GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
@@ -295,6 +297,9 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
                 ? (fmt.hasStencilAspect() ? GL30C.GL_DEPTH_STENCIL_ATTACHMENT : GL30C.GL_DEPTH_ATTACHMENT)
                 : GL30C.GL_COLOR_ATTACHMENT0;
         GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, source.glHandle(), mipLevel);
+        if (!fmt.hasDepthAspect()) {
+            GL11C.glReadBuffer(GL30C.GL_COLOR_ATTACHMENT0);
+        }
         GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, destination.glHandle());
         GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT, 1);
         try {
@@ -339,8 +344,10 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
         try {
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, source.glHandle(), mipLevel);
+            GL11C.glReadBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, destination.glHandle(), mipLevel);
+            GL11C.glDrawBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             GL30C.glBlitFramebuffer(srcX, srcY, srcX + width, srcY + height,
                     dstX, dstY, dstX + width, dstY + height, mask, GL11C.GL_NEAREST);
         } finally {
