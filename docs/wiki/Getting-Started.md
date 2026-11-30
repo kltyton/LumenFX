@@ -21,16 +21,16 @@ All official artifacts are published to **Sighs Maven** (`https://maven.sighs.cc
 
 | Minecraft | Loader | Artifact ID | Version | Java | Backend |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.3.2` | Java 25 | Dynamic Vulkan-first / OpenGL |
-| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.3.2` | Java 25 | Dynamic Vulkan-first / OpenGL |
-| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.3.2` | Java 25 | Dynamic Vulkan-first / OpenGL |
-| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.3.2` | Java 25 | Dynamic Vulkan-first / OpenGL |
-| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.3.2` | Java 25 | Native OpenGL (Full Parity) |
-| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.3.2` | Java 25 | Native OpenGL (Full Parity) |
-| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.3.2` | Java 21 | Native OpenGL (Full Parity) |
-| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.3.2` | Java 21 | Native OpenGL (Full Parity) |
-| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.3.2` | Java 17 | Native OpenGL (Full Parity) |
-| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.3.2` | Java 17 | Native OpenGL (Full Parity) |
+| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.0` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.0` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.0` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.0` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.0` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.0` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
 
 ---
 
@@ -47,9 +47,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.3.2'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.0'
     // Optional: bundle inside your mod using jarJar
-    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.3.2,)')
+    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.0,)')
 }
 ```
 
@@ -64,7 +64,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.3.2'
+    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.0'
 }
 ```
 
@@ -72,7 +72,7 @@ dependencies {
 
 ## Java Client API Quick Start
 
-All effect formats (LumenFX JSON, Unity exports, Niagara compilations, and Photon `.fx`) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`.
+All effect formats (LumenFX JSON, Effekseer `.efkefc` / `.efk`, Unity exports, Niagara compilations & `.uasset`, and Photon `.fx`) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`. For Effekseer effects with dynamic inputs or triggers, `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` provides dedicated helpers (`spawn`, `setDynamicInput`, `sendTrigger`).
 
 ### Spawning an Effect
 

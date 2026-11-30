@@ -35,9 +35,23 @@ flowchart TD
 
 ---
 
-## Native OpenGL Targets (1.20.1, 1.21.1, 26.1.2)
+## Native OpenGL Targets (1.20.1, 1.21.1, 26.1.2) — Unified `LumenGpu` DirectGL HAL
 
-Minecraft **1.20.1 (Forge / Fabric)**, **1.21.1 (NeoForge / Fabric)**, and **26.1.2 (NeoForge / Fabric)** run natively on OpenGL 3.3+ / 4.3+ with full feature parity: built-in RGBA16F HDR Bloom, custom GLSL 330 Core material shaders, scene depth soft particles, complete Photon `.fx` timelines/forcefields/collisions/sub-emitters, zero-readback GPU Niagara SSBO direct draw & GPU bitonic sorting, Nanite cluster LOD meshes, 3D Gaussian Splatting, RVT, Groom hair strands, volumetric fog/decals/lights, 3D OpenAL spatial audio, and lock-free work-stealing multi-threaded simulation.
+Minecraft **1.20.1 (Forge / Fabric)**, **1.21.1 (NeoForge / Fabric)**, and **26.1.2 (NeoForge / Fabric)** share the unified `LumenGpu` hardware abstraction layer via the dedicated **DirectGL** backend (OpenGL 3.3+ / 4.3+ with deferred pass bindings, FBO draw-buffer restoration, isolated GL state guards, and single-mip sampler handling): built-in RGBA16F HDR Bloom, custom GLSL 330 Core material shaders, scene depth soft particles, complete Photon `.fx` timelines/forcefields/collisions/sub-emitters, pure-Java Effekseer (`.efkefc` / `.efk`), zero-readback GPU Niagara SSBO direct draw & GPU Ribbon, GPU-driven JSON particles (`-Dlumenfx.disableJsonGpu=true` fallback toggle), Nanite cluster LOD meshes, 3D Gaussian Splatting, RVT, Groom hair strands, volumetric fog/decals/lights, 3D OpenAL spatial audio, and lock-free work-stealing multi-threaded simulation.
+
+---
+
+## Core Rendering & Scalability Architecture (`0.4.0`)
+
+- **Renderpearl 26.2 / 26.3 & Vulkan OIT**: Deep Renderpearl integration with Order-Independent Transparency (OIT) compositing on 26.2 & 26.3 alongside automatic OpenGL fallback.
+- **Decoupled Extract / Draw & Shader/Pipeline Cache**: Separates frame extraction snapshots from backend draw submission and caches compiled shaders, pipelines, and uniform layouts across frames.
+- **GPU-Driven VFX, GPU Ribbon, Particle Budget & Dynamic LOD**: Runs eligible JSON v1 sprites and Niagara/JSON ribbons on GPU compute + indirect draw, bounded by global particle budgets (`LumenGlobalFxBudget`) and distance-based dynamic LOD (`LumenDynamicLodPolicy`).
+- **Centralized VRAM / GPU Resource Pool**: Pools transient vertex, index, uniform, and storage buffers to avoid per-frame allocations and reclaims resources cleanly on reload or world switch.
+- **Vibrant Visuals (`.texture_set.json`) & Terrain Collision Bridges**: Resolves Bedrock/Minecraft PBR texture sets (`VibrantTextureSetLoader` / `VibrantMaterialBridge`) and integrates Minecraft block/terrain collision queries.
+- **Runtime Tuning Flags (Optional JVM Properties)**:
+  - `-Dlumenfx.disableJsonGpu=true` — force CPU path for JSON particle emitters
+  - `-Dlumenfx.disableNativeVm=true` — disable native SIMD Niagara VectorVM kernels
+  - `-Dlumenfx.maxWorkers=<N>` — override simulation worker thread count
 
 ---
 

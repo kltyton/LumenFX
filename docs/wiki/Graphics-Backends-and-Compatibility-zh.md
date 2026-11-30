@@ -35,9 +35,23 @@ flowchart TD
 
 ---
 
-## 原生 OpenGL 全特性目标（1.20.1、1.21.1、26.1.2）
+## 原生 OpenGL 目标（1.20.1、1.21.1、26.1.2）— 统一 `LumenGpu` DirectGL 后端
 
-Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与 **26.1.2（NeoForge / Fabric）** 原生运行于 OpenGL 3.3+ / 4.3+ 并提供全特性对等管线：内置 RGBA16F HDR 泛光、自定义 GLSL 330 Core 材质着色器、场景深度软粒子、完整 Photon `.fx` 时间线/力场/碰撞/子发射器、Niagara GPU 零回读 SSBO 直出绘制与 GPU Bitonic 排序、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾/贴花/动态光、3D OpenAL 空间音频以及无锁工作窃取多线程模拟。
+Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与 **26.1.2（NeoForge / Fabric）** 统一接入 `LumenGpu` 硬件抽象层，由专用 **DirectGL** 后端驱动（OpenGL 3.3+ / 4.3+，内置延迟 Pass 绑定、FBO 绘制缓冲恢复、GL 状态隔离保护与单 Mip 采样器处理）：提供内置 RGBA16F HDR 泛光、自定义 GLSL 330 Core 材质着色器、场景深度软粒子、完整 Photon `.fx` 时间线/力场/碰撞/子发射器、纯 Java Effekseer（`.efkefc` / `.efk`）、Niagara GPU 零回读 SSBO 直出与 GPU Ribbon、GPU 驱动 JSON 粒子（支持 `-Dlumenfx.disableJsonGpu=true` 回退开关）、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾/贴花/动态光、3D OpenAL 空间音频以及无锁工作窃取多线程模拟。
+
+---
+
+## 核心渲染与伸缩架构（`0.4.0`）
+
+- **Renderpearl 26.2 / 26.3 与原版 Vulkan OIT**：深度适配 Renderpearl 并集成顺序无关透明（OIT）合成，不支持 Vulkan 或存在仅限 OpenGL 的光影模组时自动回退 OpenGL。
+- **渲染提取与绘制解耦及 Shader / Pipeline 缓存**：将每帧快照提取与后端绘制提交解耦，并缓存已编译的着色器、管线与 Uniform 布局。
+- **GPU Driven VFX、GPU Ribbon、粒子预算与动态 LOD**：符合条件的 JSON v1 精灵与丝带直接由 GPU 计算与 Indirect Draw 驱动，并由全局粒子预算（`LumenGlobalFxBudget`）与距离动态 LOD（`LumenDynamicLodPolicy`）协同控帧。
+- **集中式显存 / GPU 资源池**：统一池化顶点、索引、Uniform 与存储缓冲，减少每帧分配并在重载或切换世界时安全回收。
+- **Vibrant Visuals（`.texture_set.json`）与地形碰撞桥接**：支持解析 PBR 纹理集（`VibrantTextureSetLoader` / `VibrantMaterialBridge`）及 Minecraft 方块地形碰撞查询。
+- **可选运行时 JVM 调优参数**：
+  - `-Dlumenfx.disableJsonGpu=true` — 禁用 JSON 粒子 GPU 路径并回退 CPU 模拟
+  - `-Dlumenfx.disableNativeVm=true` — 禁用 Niagara VectorVM 原生 SIMD 加速核
+  - `-Dlumenfx.maxWorkers=<N>` — 覆盖模拟工作线程池大小
 
 ---
 
