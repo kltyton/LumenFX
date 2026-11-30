@@ -109,7 +109,7 @@ Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi
 
 ## Key Features
 
-- **Cross-Engine VFX Runtime**: Plays native LumenFX JSON effects, Photon `.fx` files, Unity ParticleSystem exports, and Unreal Engine Niagara CPU/GPU systems & SimCaches through one unified Java API (`VfxEffects`).
+- **Cross-Engine VFX Runtime**: Plays native LumenFX JSON effects, Photon `.fx` files, Effekseer `.efkefc` / `.efk` assets, Unity ParticleSystem exports, and Unreal Engine Niagara CPU/GPU systems, `.uasset`, & SimCaches through one unified Java API (`VfxEffects`).
 - **Rich Renderers, Built-in HDR Bloom & Full Native OpenGL Parity**: Supports Sprites (Billboard, Stretched, Horizontal/Vertical), Ribbons (Catmull–Rom & Hermite curves with adaptive subdivision), Beams, 3D Meshes, Nanite cluster LOD meshes, 3D Gaussian Splatting, Runtime Virtual Textures (RVT), Groom hair strands, Volumetric Fog/Materials, Deferred Decals, Dynamic Point/Spot Lights, Depth Soft Particles, and 3D OpenAL Spatial Audio — with built-in HDR Bloom across every supported Minecraft version (1.20.1 through 26.3).
 - **Zero-Readback GPU Niagara & Custom GLSL Materials**: Renders GPU-simulated Niagara emitters directly from OpenGL/Vulkan storage buffers with GPU distance sorting and no CPU readback cap, alongside custom GLSL fragment/vertex shaders (`assets/<namespace>/shaders/vfx/*.fsh`) with multi-texture samplers, scene depth/color access, and full blend/depth control.
 - **Dynamic Graphics Backend (Minecraft 26.2 & 26.3)**:
@@ -156,7 +156,7 @@ repositories {
 
 dependencies {
     // Replace with your target artifact ID from the table above
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.3.4'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.0'
 }
 ```
 
