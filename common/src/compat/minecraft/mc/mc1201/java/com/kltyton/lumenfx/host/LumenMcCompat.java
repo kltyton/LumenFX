@@ -302,6 +302,15 @@ public final class LumenMcCompat {
     public static net.minecraft.resources.ResourceLocation soundInstanceId(net.minecraft.client.resources.sounds.SoundInstance sound) { return sound.getLocation(); }
     public static net.minecraft.resources.ResourceLocation soundEventLocation(net.minecraft.sounds.SoundEvent event) { return event.getLocation(); }
     public static float cameraYRot(net.minecraft.client.Camera c) { return c.getYRot(); }
+    public static org.joml.Quaternionf cameraRotation(net.minecraft.client.Camera c) {
+        // MC 1.20.1 Camera.rotation() uses +Z forward (rotationYXZ(-yRot, +xRot, 0)), which flips
+        // Photon billboard quads 180 deg around Y so default back-face culling culls them.
+        // Normalize to MC 1.21.1+ / 26.x -Z forward convention so local +Z faces the viewer.
+        return new org.joml.Quaternionf().rotationYXZ(
+                (float) Math.PI - c.getYRot() * ((float) Math.PI / 180.0F),
+                -c.getXRot() * ((float) Math.PI / 180.0F),
+                0.0F);
+    }
     public static net.minecraft.world.phys.Vec3 cameraPosition(net.minecraft.client.Camera c) { return c.getPosition(); }
     public static float cameraFov(net.minecraft.client.Camera c) { return 70.0f; }
     public static boolean canBeCollidedWith(Entity entity) { return entity.canBeCollidedWith(); }

@@ -218,6 +218,7 @@ public final class LumenMcCompat {
     public static net.minecraft.resources.Identifier soundInstanceId(net.minecraft.client.resources.sounds.SoundInstance sound) { return sound.getIdentifier(); }
     public static net.minecraft.resources.Identifier soundEventLocation(net.minecraft.sounds.SoundEvent event) { return event.location(); }
     public static float cameraYRot(net.minecraft.client.Camera c) { return c.yRot(); }
+    public static org.joml.Quaternionf cameraRotation(net.minecraft.client.Camera c) { return c.rotation(); }
     public static net.minecraft.world.phys.Vec3 cameraPosition(net.minecraft.client.Camera c) { return c.position(); }
     public static float cameraFov(net.minecraft.client.Camera c) { return c.getFov(); }
     public static boolean canBeCollidedWith(Entity entity) { return entity.canBeCollidedWith(null); }

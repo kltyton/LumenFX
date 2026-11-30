@@ -273,7 +273,11 @@ public final class EffectJson {
                     && emitterDef.integration() == EmitterDefinition.Integration.ANALYTIC
                     && !unityRenderers.containsKey(name)) {
                 JsonObject defaultUnity = new JsonObject();
-                defaultUnity.add("mesh_motion", new JsonObject());
+                JsonObject defaultMeshMotion = new JsonObject();
+                if (value.has("width") && !value.get("width").isJsonNull()) {
+                    defaultMeshMotion.add("depth", value.get("width").deepCopy());
+                }
+                defaultUnity.add("mesh_motion", defaultMeshMotion);
                 unityRenderers.put(name, UnityEmitterJson.renderer(defaultUnity, meshes));
             }
             emitters.add(emitterDef);

@@ -29,7 +29,7 @@ public enum FacingMode {
 
     public Quaternionf compute(FacingDirectionSetting setting, TileParticle particle, Camera camera, float partialTick) {
         if (this == DEFAULT) {
-            return camera.rotation();
+            return com.kltyton.lumenfx.host.LumenMcCompat.cameraRotation(camera);
         }
         return FacingOrientationHelper.compute(this, setting, particle, camera, partialTick);
     }

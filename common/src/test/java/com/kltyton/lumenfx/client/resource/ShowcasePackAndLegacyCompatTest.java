@@ -102,6 +102,22 @@ final class ShowcasePackAndLegacyCompatTest {
             assertFalse(def.emitters().isEmpty(), "Expected emitters in " + jsonFile.getFileName());
         }
         assertEquals(6, meshCache.size(), "Expected all 6 showcase .lfmesh assets loaded");
+        StaticMeshAsset fox = meshCache.get(Identifier.fromNamespaceAndPath("lumenfx_showcase", "hologram_fox"));
+        assertNotNull(fox, "Expected hologram_fox static mesh loaded");
+        assertTrue(fox.extendedBounds().extent().y > 50.0,
+                "Standalone .lfmesh must be converted to XZY cm source space (extent.y in cm), got " + fox.extendedBounds().extent());
+        assertTrue(fox.extendedBounds().extent().z > 30.0,
+                "Standalone .lfmesh height must map to source Z in cm, got " + fox.extendedBounds().extent());
+
+        // Verify standalone analytic mesh emitter synthesizes uniform depth from width
+        JsonObject foxSwarmJson = JsonParser.parseString(
+                Files.readString(showcaseDir.resolve("photon/hologram_fox_swarm.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        EffectDefinition foxSwarm = EffectJson.read(foxSwarmJson, id -> null, id -> loadShowcaseMesh(showcaseRoot, meshCache, id),
+                id -> null, id -> null, id -> null, id -> null, id -> null, id -> null, id -> null);
+        var foxUnity = foxSwarm.unityRenderers().get("holo_fox_0");
+        assertNotNull(foxUnity);
+        assertNotNull(foxUnity.meshMotion());
+        assertEquals(1.25, foxUnity.meshMotion().depth().sample(0.0, 0.5), 1e-4);
     }
 
     @Test
