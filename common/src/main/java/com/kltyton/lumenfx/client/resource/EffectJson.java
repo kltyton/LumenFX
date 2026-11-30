@@ -139,6 +139,11 @@ public final class EffectJson {
             JsonObject value = entry.getValue().getAsJsonObject();
             JsonObject rendering = value.has("render") ? value.getAsJsonObject("render")
                     : rootRender != null ? rootRender : new JsonObject();
+            if (value.has("hdr") && !rendering.has("hdr")) {
+                JsonObject mergedRender = rendering.deepCopy();
+                mergedRender.add("hdr", value.get("hdr"));
+                rendering = mergedRender;
+            }
             JsonObject fog = value.has("fog") ? value.getAsJsonObject("fog") : new JsonObject();
             var blend = MaterialDefinition.Blend.valueOf(string(value, "blend", "alpha").toUpperCase(Locale.ROOT));
             var decal = value.has("decal") && !value.get("decal").isJsonNull()
@@ -177,15 +182,25 @@ public final class EffectJson {
                 JsonArray values = value.getAsJsonArray("parameters");
                 if (values.size() != 4) throw new JsonParseException("Material parameters must have four components");
                 for (int i = 0; i < 4; i++) parameters[i] = values.get(i).getAsFloat();
+            } else {
+                if (value.has("soft_fade_distance")) parameters[0] = (float) number(value, "soft_fade_distance", 0.5);
+                if (value.has("emissive_scale")) parameters[1] = (float) number(value, "emissive_scale", 1.0);
             }
+            boolean softParticles = bool(value, "soft_particles", false);
+            boolean depthProjection = bool(value, "depth_projection", false) || softParticles;
+            boolean sceneDepth = bool(value, "scene_depth", false) || softParticles;
+            String customGlsl = jsonString(value, "custom_glsl");
+            Identifier fragmentShaderId = customGlsl != null && !customGlsl.isBlank()
+                    ? com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.registerCustomGlsl(customGlsl)
+                    : Identifier.parse(string(value, "fragment_shader", textures.isEmpty() ? "lumenfx:core/color" : "lumenfx:core/effect"));
             materials.put(entry.getKey(), new MaterialDefinition(
-                    Identifier.parse(string(value, "fragment_shader", textures.isEmpty() ? "lumenfx:core/color" : "lumenfx:core/effect")), textures,
+                    fragmentShaderId, textures,
                     blend, depth, bool(value, "cull", false), parameters,
                     readRenderSettings(rendering, rootIndirect),
                     new MaterialFog(bool(fog, "enabled", false), bool(fog, "per_pixel", false), bool(fog, "sky", false)),
                     TranslucencyPass.valueOf(string(value, "translucency_pass", "after_dof").toUpperCase(Locale.ROOT)),
                     integer(value, "dynamic_slots", 0), bool(value, "ribbon_particle_data", false),
-                    bool(value, "depth_projection", false), bool(value, "scene_depth", false), bool(value, "macro_uv", false), string(value, "source_object", ""),
+                    depthProjection, sceneDepth, bool(value, "macro_uv", false), string(value, "source_object", ""),
                     bool(value, "write_translucent_velocity", false), bool(value, "velocity_from_depth", false),
                     decal,
                     materialMask(value, "dbuffer_textures", 7), bool(value, "receives_decals", true), bool(value, "scene_color", false),
@@ -258,6 +273,7 @@ public final class EffectJson {
             }
             emitters.add(emitterDef);
         }
+        LegacySceneEffectJson.appendLegacySceneEmitters(root, materials, emitters, vectorFields, meshes, shapeTextures);
         var primitiveLighting = jsonObject(root, "primitive_lighting");
         var customDepth = jsonObject(root, "custom_depth");
         var rendererObjects = jsonObject(root, "renderer_objects");

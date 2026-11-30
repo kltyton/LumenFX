@@ -406,4 +406,54 @@ class UnifiedDirectGlEngineTest {
         assertInstanceOf(com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter.class, decoded);
         assertEquals("legacy_directgl_test", decoded.getName());
     }
+
+    @Test
+    void directGlDepthCompareMappingLegacyShadersSceneFormatsAndEffekseerWork() throws IOException {
+        // Blocker #5a: DirectGL Standard-Z (reversedZ=false) vs Reversed-Z (reversedZ=true) depth compare mapping
+        assertEquals(org.lwjgl.opengl.GL11C.GL_LEQUAL,
+                DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN_OR_EQUAL, false));
+        assertEquals(org.lwjgl.opengl.GL11C.GL_GEQUAL,
+                DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN_OR_EQUAL, true));
+        assertEquals(org.lwjgl.opengl.GL11C.GL_LESS,
+                DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN, false));
+        assertEquals(org.lwjgl.opengl.GL11C.GL_ALWAYS,
+                DirectGlRenderPass.toGlCompare(LumenCompareOp.ALWAYS_PASS, false));
+
+        // Blocker #2: Default depthStencilState is null for depthless fullscreen passes
+        LumenRenderPipeline depthless = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/directgl_depthless"))
+                .withVertexShader(LumenFx.id("core/fullscreen"))
+                .withFragmentShader(LumenFx.id("core/fullscreen"))
+                .build();
+        assertNull(depthless.getDepthStencilState());
+
+        // Blocker #3 & #4: Legacy inline custom_glsl & external showcase .fsh wrapping
+        String wrapped = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(
+                null, "void main() { float s = lfx_soft_particle_alpha(0.5); fragColor = vColor * vec4(vUv, 1.0, s); }");
+        assertTrue(wrapped.contains("#version 330"));
+        assertTrue(wrapped.contains("#define vUv effectUV"));
+        assertTrue(wrapped.contains("SceneDepthSampler"));
+
+        // Blocker #6: Legacy standalone gaussian_splats JSON loads cleanly on DirectGL
+        com.google.gson.JsonObject splatOnly = com.google.gson.JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "gaussian_splats": [
+                    { "name": "directgl_splat", "position": [0, 1, 0], "color": [0.3, 0.9, 1.0, 0.85], "radius": 0.5 }
+                  ]
+                }
+                """).getAsJsonObject();
+        var splatDef = com.kltyton.lumenfx.client.resource.EffectJson.read(splatOnly);
+        assertEquals(1, splatDef.emitters().size());
+
+        // Effekseer pure-Java loader smoke test across Java 17 / 21 / 25
+        var ringAsset = com.kltyton.lumenfx.effect.asset.effekseer.EffekseerModelLoader.buildRingAsset(
+                12, 1.5f, 0f, 0.5f, 0f, 0.5f, 270f,
+                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE,
+                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE,
+                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE);
+        assertEquals(1, ringAsset.lods().size());
+        assertThrows(IllegalArgumentException.class,
+                () -> com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage.parse(new byte[12]));
+    }
 }

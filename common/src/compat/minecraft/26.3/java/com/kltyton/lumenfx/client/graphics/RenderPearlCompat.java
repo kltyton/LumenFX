@@ -137,6 +137,22 @@ public final class RenderPearlCompat {
         if (custom != null && !custom.isClosed()) {
             return custom;
         }
+        try {
+            CompiledRenderPipeline cached = RenderSystem.getCompiledPipelineNullable(pipeline);
+            if (cached != null && !cached.isClosed()) {
+                COMPILED_TO_SOURCE.put(cached, pipeline);
+                return cached;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall through to explicit compile against activeShaderSource.
+        }
+        ShaderSource active = activeShaderSource();
+        if (active != null) {
+            CompiledResult compiled = precompilePipeline(RenderSystem.getDevice(), pipeline, active);
+            if (compiled.isValid()) {
+                return compiled.pipeline();
+            }
+        }
         CompiledRenderPipeline compiled = RenderSystem.getCompiledPipeline(pipeline);
         COMPILED_TO_SOURCE.put(compiled, pipeline);
         return compiled;
@@ -307,12 +323,20 @@ public final class RenderPearlCompat {
     }
 
     public static @Nullable String getShader(ShaderManager manager, Identifier id, ShaderType type) {
+        if (type == ShaderType.FRAGMENT && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
+            String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+            if (custom != null) return custom;
+        }
         if (PhotonShaderSources.isAdapted(id)) {
             String adapted = PhotonShaderSources.get(id, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(type));
             if (adapted != null) return adapted;
         }
         ShaderSource configs = activeShaderSource(manager);
-        return configs == null ? null : configs.getShader(id, type);
+        String raw = configs == null ? null : configs.getShader(id, type);
+        if (raw != null && type == ShaderType.FRAGMENT) {
+            return com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
+        }
+        return raw;
     }
 
     public static ShaderSource.@Nullable CachedIncludeSource getInclude(Identifier id) {

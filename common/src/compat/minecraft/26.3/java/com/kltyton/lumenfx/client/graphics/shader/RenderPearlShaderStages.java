@@ -48,8 +48,14 @@ public final class RenderPearlShaderStages implements ShaderSource {
         var sources = new EnumMap<ShaderType, String>(ShaderType.class);
         boolean needsAdaptation = false;
         for (var stage : ids.entrySet()) {
-            String text = source.getShader(stage.getValue(), stage.getKey());
+            String text = stage.getKey() == ShaderType.FRAGMENT
+                    && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(stage.getValue())
+                    ? com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(stage.getValue())
+                    : source.getShader(stage.getValue(), stage.getKey());
             if (text == null) return source; // RenderPearl reports a missing stage.
+            if (stage.getKey() == ShaderType.FRAGMENT) {
+                text = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(stage.getValue(), text);
+            }
             sources.put(stage.getKey(), text);
             needsAdaptation |= IMPORT.matcher(text).find() || OLD_BUILTINS.matcher(text).find()
                     || INTERFACE.matcher(text).results().anyMatch(decl -> decl.group(1) == null);

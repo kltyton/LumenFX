@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.client.render.compute.ComputeVolume;
 import com.kltyton.lumenfx.client.render.compute.VulkanComputeRuntime;
 import com.kltyton.lumenfx.client.render.compute.VulkanComputeVolume;
 import com.kltyton.lumenfx.client.render.compute.VulkanEnabledFeatures;
+import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.kltyton.lumenfx.client.render.texture.layer.TextureLayerViews;
 import com.kltyton.lumenfx.client.resource.texture.PreparedTexture;
 import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
@@ -198,7 +199,7 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
         VulkanDevice vk = vulkan(device);
         VulkanGpuTexture vkInput = (VulkanGpuTexture) Blaze3dConversions.toNative(source);
         VulkanGpuTexture vkOutput = (VulkanGpuTexture) Blaze3dConversions.toNative(destination);
-        VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer command = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
             VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
@@ -219,7 +220,7 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
         VulkanDevice vk = vulkan(device);
         VulkanGpuTexture vkInput = (VulkanGpuTexture) Blaze3dConversions.toNative(source);
         VulkanGpuTexture vkOutput = (VulkanGpuTexture) Blaze3dConversions.toNative(destination);
-        VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer command = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
             VkImageCopy.Buffer regions = VkImageCopy.calloc(6, stack);
@@ -277,7 +278,7 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
                 source.cube(), source.cubeArray(), storage);
         try {
             VulkanCommandEncoder encoder = vk.createCommandEncoder();
-            VkCommandBuffer commands = encoder.textureInitCommandBuffer();
+            VkCommandBuffer commands = ((VulkanCommandBufferAccess) encoder).lumenfx$commandBuffer();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 for (int level = 0; level < source.mips().size(); level++) {
                     GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(level).duplicate(), 1L, 16);
@@ -358,7 +359,7 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
         VulkanCommandEncoder encoder = vulkan(device).createCommandEncoder();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             GpuBufferSlice staging = encoder.transientMemory().uploadStaging(pixels, 1L, 16);
-            VkCommandBuffer commands = encoder.textureInitCommandBuffer();
+            VkCommandBuffer commands = ((VulkanCommandBufferAccess) encoder).lumenfx$commandBuffer();
             VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(1, stack);
             copy.bufferOffset(staging.offset());
             copy.imageSubresource().aspectMask(VK12.VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(0).baseArrayLayer(0).layerCount(1);
