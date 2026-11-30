@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.render.compute;
 
+import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
@@ -85,7 +86,7 @@ final class VulkanComputeKernel extends ComputeKernel {
         final int groupsY = groups(height, this.program().workgroupY());
         final int groupsZ = groups(depth, this.program().workgroupZ());
 
-        final VkCommandBuffer commandBuffer = this.vk.createCommandEncoder().textureInitCommandBuffer();
+        final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, stack);
             recordBindings(commandBuffer, bindings, stack);
@@ -99,7 +100,7 @@ final class VulkanComputeKernel extends ComputeKernel {
         if (this.closed) {
             throw new IllegalStateException("Compute kernel is closed: " + this.program().name());
         }
-        final VkCommandBuffer commandBuffer = this.vk.createCommandEncoder().textureInitCommandBuffer();
+        final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, stack);
             recordBindings(commandBuffer, bindings, stack);
@@ -116,7 +117,7 @@ final class VulkanComputeKernel extends ComputeKernel {
         RenderSystem.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Compute kernel is closed: " + program().name());
         if (requests.isEmpty()) return;
-        VkCommandBuffer commandBuffer = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack boundary = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, boundary);
             try {

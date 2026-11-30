@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.render.compute;
 
+import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.mojang.blaze3d.GpuFormat;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
@@ -100,7 +101,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     }
 
     @Override protected void clearSignedImage2DInternal(ComputeTexture texture, int value) {
-        VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer command = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (var stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
             var color = VkClearColorValue.calloc(stack).int32(0, value);
@@ -117,7 +118,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     }
 
     @Override protected void clearColorArrayInternal(ComputeTexture texture, int layers, float[] values) {
-        VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer command = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
             var color = VkClearColorValue.calloc(stack);
@@ -131,7 +132,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     }
 
     @Override protected void clearBufferInternal(LumenGpuBufferSlice slice, int value) {
-        VkCommandBuffer command = vk.createCommandEncoder().textureInitCommandBuffer();
+        VkCommandBuffer command = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(command, stack);
             VK12.vkCmdFillBuffer(command, ((VulkanGpuBuffer)slice.buffer().nativeHandle()).vkBuffer(),
@@ -293,7 +294,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     ) {
         final ComputeTexture texture = createTextureInternal(label, format, 1, 1, array, 1, 1, false);
         try {
-            final VkCommandBuffer commandBuffer = this.vk.createCommandEncoder().textureInitCommandBuffer();
+            final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 final VkClearColorValue clearColor = VkClearColorValue.calloc(stack);
                 clearColor.uint32(0, 0);
@@ -336,7 +337,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
             final int layers
     ) {
         RenderSystem.assertOnRenderThread();
-        final VkCommandBuffer commandBuffer = this.vk.createCommandEncoder().textureInitCommandBuffer();
+        final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, stack);
 

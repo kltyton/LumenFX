@@ -138,11 +138,14 @@ public final class LumenRenderPipeline {
         private final LumenColorTargetState[] colorTargets = new LumenColorTargetState[LumenColorTargetState.MAX_COLOR_TARGETS];
         private int activeColorTargets;
         private boolean hasDepthStencilOverride;
-        private @Nullable LumenDepthStencilState depthStencilState = LumenDepthStencilState.DEFAULT;
+        private @Nullable LumenDepthStencilState depthStencilState;
         private LumenPolygonMode polygonMode = LumenPolygonMode.FILL;
+        private boolean hasPolygonModeOverride;
         private boolean cull = true;
+        private boolean hasCullOverride;
         private LumenVertexFormat[] vertexBindings = new LumenVertexFormat[0];
         private LumenPrimitiveTopology primitiveTopology = LumenPrimitiveTopology.TRIANGLES;
+        private boolean hasPrimitiveTopologyOverride;
 
         private void applySnippet(Snippet snippet) {
             snippet.vertexShader().ifPresent(v -> this.vertexShader = v);
@@ -229,11 +232,13 @@ public final class LumenRenderPipeline {
         }
 
         public Builder withPolygonMode(LumenPolygonMode mode) {
+            this.hasPolygonModeOverride = true;
             this.polygonMode = Objects.requireNonNull(mode, "polygonMode");
             return this;
         }
 
         public Builder withCull(boolean cull) {
+            this.hasCullOverride = true;
             this.cull = cull;
             return this;
         }
@@ -275,6 +280,7 @@ public final class LumenRenderPipeline {
         }
 
         public Builder withPrimitiveTopology(LumenPrimitiveTopology topology) {
+            this.hasPrimitiveTopologyOverride = true;
             this.primitiveTopology = Objects.requireNonNull(topology, "topology");
             return this;
         }
@@ -292,10 +298,10 @@ public final class LumenRenderPipeline {
                     targetSlice,
                     activeColorTargets,
                     hasDepthStencilOverride ? Optional.ofNullable(depthStencilState) : Optional.empty(),
-                    Optional.of(polygonMode),
-                    Optional.of(cull),
+                    hasPolygonModeOverride ? Optional.of(polygonMode) : Optional.empty(),
+                    hasCullOverride ? Optional.of(cull) : Optional.empty(),
                     vertexBindings,
-                    Optional.of(primitiveTopology)
+                    hasPrimitiveTopologyOverride ? Optional.of(primitiveTopology) : Optional.empty()
             );
         }
 

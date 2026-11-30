@@ -31,6 +31,7 @@ import com.lowdragmc.photon.integration.PhotonLDLibPlugin;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -170,6 +171,7 @@ public final class DirectGlHostRuntime {
             globalsSlice = backend.directDevice().transientMemory().uploadGpu(globalsBuf, align, LumenGpuBuffer.USAGE_UNIFORM);
         }
 
+        backend.directDevice().setHostDepthReversedZ(projection.m32() > 0.0f);
         backend.setProjectionMatrix(projSlice, LumenProjectionType.PERSPECTIVE);
         backend.setShaderFog(fogSlice);
         backend.setGlobalSettingsUniform(globalsSlice);
@@ -191,6 +193,9 @@ public final class DirectGlHostRuntime {
         } else {
             camState.viewRotationMatrix.getNormalizedRotation(camState.orientation).conjugate();
         }
+        Frustum cullFrustum = new Frustum(new Matrix4f(camState.viewRotationMatrix), new Matrix4f(projection));
+        cullFrustum.prepare(camX, camY, camZ);
+        camState.cullFrustum = cullFrustum;
 
         PhotonWorldRenderState.Frame photonFrame = PhotonFXRenderState.extractLiveFrame(level, mainCamera, camState, partialTick);
 
@@ -199,7 +204,6 @@ public final class DirectGlHostRuntime {
         VfxEngine.FrameInput frame = null;
         try {
             capture.beginRenderFrame();
-            capture.prepareProjection(new Matrix4f(projection), mc.isPaused());
             if (photonFrame != null) {
                 PhotonRenderOutput.withExternalOutput(
                         target.getColorTextureView(),
@@ -209,6 +213,7 @@ public final class DirectGlHostRuntime {
                         () -> photonFrame.execute(PhotonStage.AFTER_OPAQUE_FEATURES));
             }
             capture.begin(target, VfxEngine.INSTANCE.viewSettings(), fogSlice);
+            capture.prepareProjection(new Matrix4f(projection), mc.isPaused());
             capture.captureCameraProjection(projection);
             if (capture.capturingNative()) {
                 OpaqueDepthCapture.demand();

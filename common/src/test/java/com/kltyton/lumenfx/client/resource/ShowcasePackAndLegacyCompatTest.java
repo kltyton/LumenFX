@@ -286,4 +286,113 @@ final class ShowcasePackAndLegacyCompatTest {
         assertTrue(late > early, "Expected rising curve rate at t=0.9 (" + late + ") > t=0.1 (" + early + ")");
         assertInstanceOf(Constant.class, cleanEmitter.config.getStartLifetime());
     }
+
+    @Test
+    void releaseBlockersVulkanDepthlessPipelineLegacyShadersHdrSoftAndSceneFormats() throws IOException {
+        // Blocker #2: LumenRenderPipeline.Builder must default depthStencilState to null so Vulkan compiles withoutDepthPipeline
+        var depthless = com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("lumenfx", "pipeline/test_depthless"))
+                .withVertexShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
+                .withVertexBinding(0, PhotonPipelines.PARTICLE_FORMAT)
+                .build();
+        assertNull(depthless.getDepthStencilState(),
+                "Depthless fullscreen pipelines must leave depthStencilState == null for Vulkan withoutDepthPipeline compilation");
+
+        // Blocker #3: Strict host hdr_soft material (custom_glsl + soft_particles + hdr, no textures)
+        JsonObject hdrSoft = JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "hdr_soft": {
+                      "blend": "additive",
+                      "hdr": true,
+                      "soft_particles": true,
+                      "soft_fade_distance": 1.25,
+                      "emissive_scale": 2.5,
+                      "custom_glsl": "void main() { float a = lfx_soft_particle_alpha(1.25); fragColor = vec4(vColor.rgb * 2.5, vColor.a * a); }"
+                    }
+                  },
+                  "emitters": [
+                    {
+                      "name": "hdr_glow",
+                      "renderer": "sprite",
+                      "material": "hdr_soft",
+                      "rate": 10,
+                      "lifetime": 1.0,
+                      "width": 0.5,
+                      "height": 0.5
+                    }
+                  ]
+                }
+                """).getAsJsonObject();
+        EffectDefinition hdrDef = EffectJson.read(hdrSoft);
+        var hdrMat = hdrDef.materials().get("hdr_soft");
+        assertNotNull(hdrMat);
+        assertTrue(hdrMat.sceneDepth());
+        assertTrue(hdrMat.depthProjection());
+        assertTrue(hdrMat.renderSettings().hdr());
+        assertTrue(com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(hdrMat.fragmentShader()));
+        String wrappedCustom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(hdrMat.fragmentShader());
+        assertNotNull(wrappedCustom);
+        assertTrue(wrappedCustom.contains("#version 330"));
+        assertTrue(wrappedCustom.contains("lfx_soft_particle_alpha"));
+        assertTrue(wrappedCustom.contains("SceneDepthSampler"));
+
+        // Verify core/effect.fsh gates Sampler0 behind LFX_HAS_SAMPLER0
+        Path effectFsh = Path.of("common/src/main/resources/assets/lumenfx/shaders/core/effect.fsh");
+        if (!Files.isRegularFile(effectFsh)) {
+            effectFsh = Path.of("../common/src/main/resources/assets/lumenfx/shaders/core/effect.fsh");
+        }
+        String effectFshSrc = Files.readString(effectFsh, StandardCharsets.UTF_8);
+        assertTrue(effectFshSrc.contains("#if LFX_HAS_SAMPLER0"), "core/effect.fsh must gate Sampler0 with LFX_HAS_SAMPLER0");
+
+        // Blocker #4: All official showcase-pack external .fsh snippets wrap cleanly into valid GLSL 330
+        Path showcaseShaders = resolveShowcaseRoot().getParent().resolve("shaders");
+        assertTrue(Files.isDirectory(showcaseShaders), "Expected showcase-pack shaders directory at " + showcaseShaders.toAbsolutePath());
+        int checkedShaders = 0;
+        try (Stream<Path> walk = Files.walk(showcaseShaders)) {
+            for (Path fsh : walk.filter(p -> p.getFileName().toString().endsWith(".fsh")).toList()) {
+                String raw = Files.readString(fsh, StandardCharsets.UTF_8);
+                String wrapped = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, raw);
+                assertTrue(wrapped.contains("#version "), "Expected #version header in wrapped " + fsh.getFileName());
+                assertTrue(wrapped.contains("fragColor"), "Expected fragColor output in wrapped " + fsh.getFileName());
+                checkedShaders++;
+            }
+        }
+        assertTrue(checkedShaders >= 5, "Expected at least 5 showcase-pack .fsh shaders checked, got " + checkedShaders);
+
+        // Complete modern shader must pass through wrapIfLegacySnippet untouched
+        String modernComplete = "#version 330\nin vec2 texCoord0;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n";
+        assertEquals(modernComplete, com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, modernComplete));
+
+        // Blocker #6: Standalone gaussian_splats & composite legacy scene JSON (grooms, volumes, decals, lights)
+        JsonObject legacyScene = JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "gaussian_splats": [
+                    { "name": "solo_splat", "position": [0, 1, 0], "color": [0.2, 0.8, 1.0, 0.9], "radius": 0.45 }
+                  ],
+                  "grooms": [
+                    {
+                      "gravity": 9.8,
+                      "strands": [
+                        { "root_width": 0.04, "tip_width": 0.01, "color": [1.0, 0.6, 0.2, 1.0], "points": [[1, 1.2, 0], [1, 0.8, 0.1]] }
+                      ]
+                    }
+                  ],
+                  "volumes": [
+                    { "name": "fog_puff", "position": [-1, 1, 0], "size": [1.2, 1.2, 1.2], "color": [0.6, 0.7, 0.9, 0.4] }
+                  ],
+                  "decals": [
+                    { "name": "scorch", "position": [0, 0.1, 1], "size": [1.5, 0.2, 1.5] }
+                  ],
+                  "lights": [
+                    { "name": "point_glow", "position": [0, 2, 0], "radius": 6.0, "color": [1.0, 0.9, 0.5] }
+                  ]
+                }
+                """).getAsJsonObject();
+        EffectDefinition sceneDef = EffectJson.read(legacyScene);
+        assertEquals(5, sceneDef.emitters().size(), "Expected all 5 legacy scene blocks mapped into unified emitters");
+    }
 }

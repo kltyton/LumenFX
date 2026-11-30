@@ -81,6 +81,9 @@ import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshStreaming;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import com.kltyton.lumenfx.client.resource.effekseer.EffekseerResourceResolver;
+import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerEffectMapper;
+import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetNiagaraMapper;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage;
 import com.kltyton.lumenfx.gpu.LumenGpu;
@@ -107,8 +110,14 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
     private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
     private static final FileToIdConverter EFFECT_FILES = FileToIdConverter.json("lumenfx/effects");
     private static final FileToIdConverter UASSET_EFFECT_FILES = new FileToIdConverter("lumenfx/effects", ".uasset");
+    private static final FileToIdConverter LUMEN_EFKEFC_FILES = new FileToIdConverter("lumenfx/effects", ".efkefc");
+    private static final FileToIdConverter LUMEN_EFK_FILES = new FileToIdConverter("lumenfx/effects", ".efk");
+    private static final FileToIdConverter AAA_EFKEFC_FILES = new FileToIdConverter("effeks", ".efkefc");
+    private static final FileToIdConverter AAA_EFK_FILES = new FileToIdConverter("effeks", ".efk");
 
-    private record EffectEntry(Identifier file, Identifier effectId, Resource resource, boolean unrealBinary) { }
+    private enum EffectSourceKind { JSON, UNREAL_UASSET, EFFEKSEER }
+
+    private record EffectEntry(Identifier file, Identifier effectId, Resource resource, EffectSourceKind kind) { }
 
     public static @Nullable JsonObject jsonObject(@Nullable JsonObject parent, String key) {
         return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonObject(parent, key);
@@ -174,20 +183,29 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         for (var entry : EFFECT_FILES.listMatchingResources(resources).entrySet()) {
             Identifier effectId = EFFECT_FILES.fileToId(entry.getKey());
             seenEffectIds.add(effectId);
-            effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), false));
+            effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), EffectSourceKind.JSON));
         }
         for (var entry : UASSET_EFFECT_FILES.listMatchingResources(resources).entrySet()) {
             Identifier effectId = UASSET_EFFECT_FILES.fileToId(entry.getKey());
             if (seenEffectIds.add(effectId)) {
-                effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), true));
+                effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), EffectSourceKind.UNREAL_UASSET));
             }
         }
+        for (FileToIdConverter efkConverter : List.of(LUMEN_EFKEFC_FILES, AAA_EFKEFC_FILES, LUMEN_EFK_FILES, AAA_EFK_FILES)) {
+            for (var entry : efkConverter.listMatchingResources(resources).entrySet()) {
+                Identifier effectId = efkConverter.fileToId(entry.getKey());
+                if (seenEffectIds.add(effectId)) {
+                    effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), EffectSourceKind.EFFEKSEER));
+                }
+            }
+        }
+        EffekseerResourceResolver effekseerResolver = null;
         for (EffectEntry entry : effectEntries) {
             Identifier file = entry.file();
             Identifier effect = entry.effectId();
             try {
                 JsonObject json;
-                if (entry.unrealBinary()) {
+                if (entry.kind() == EffectSourceKind.UNREAL_UASSET) {
                     byte[] uassetBytes;
                     try (var in = entry.resource().open()) {
                         uassetBytes = in.readAllBytes();
@@ -209,6 +227,22 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     for (String warning : mapped.warnings()) {
                         LOGGER.warn("LumenFX UAsset mapping notice for {} ({}): {}", effect, file, warning);
                     }
+                    json = mapped.effectJson();
+                } else if (entry.kind() == EffectSourceKind.EFFEKSEER) {
+                    byte[] efkBytes;
+                    try (var in = entry.resource().open()) {
+                        efkBytes = in.readAllBytes();
+                    }
+                    if (effekseerResolver == null) {
+                        effekseerResolver = new EffekseerResourceResolver(resources);
+                    }
+                    EffekseerPackage pkg = EffekseerPackage.parse(efkBytes);
+                    EffekseerEffectMapper.MappedEffect mapped = EffekseerEffectMapper.map(
+                            pkg, effect.getPath(), effekseerResolver.forEffect(file, effect));
+                    for (String warning : mapped.warnings()) {
+                        LOGGER.warn("LumenFX Effekseer mapping notice for {} ({}): {}", effect, file, warning);
+                    }
+                    meshes.putAll(mapped.inlineMeshes());
                     json = mapped.effectJson();
                 } else {
                     try (var reader = entry.resource().openAsReader()) {
@@ -258,7 +292,8 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                             effectVolumeMaterials.put(materialId, PreparedVolumeMaterial.prepare(
                                     resources, materialId, key -> sparseVolumes.computeIfAbsent(key,
                                             id -> SparseVolumeTextureLoader.load(resources, id))));
-                    } else if (resources.getResource(shader).isEmpty())
+                    } else if (!com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(materialId)
+                            && resources.getResource(shader).isEmpty())
                         throw new IllegalArgumentException("Missing effect fragment shader " + shader);
                     if (material.vertexMaterial() != null) {
                         Identifier vertex = material.vertexMaterial().shader();

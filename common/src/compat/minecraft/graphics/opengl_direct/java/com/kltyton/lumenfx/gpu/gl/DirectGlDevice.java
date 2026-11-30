@@ -41,11 +41,15 @@ public final class DirectGlDevice implements LumenGpuDevice {
     private final Map<LumenRenderPipeline, DirectGlCompiledPipeline> compiledPipelines = new IdentityHashMap<>();
     private @Nullable LumenDeviceInfo cachedInfo;
     private int sharedVao;
+    private boolean hostDepthReversedZ;
 
     public DirectGlDevice(LumenShaderSource defaultShaderSource, Function<Identifier, @Nullable String> includeResolver) {
         this.defaultShaderSource = defaultShaderSource;
         this.includeResolver = includeResolver;
     }
+
+    public boolean isHostDepthReversedZ() { return hostDepthReversedZ; }
+    public void setHostDepthReversedZ(boolean reversedZ) { this.hostDepthReversedZ = reversedZ; }
 
     DirectGlFramebufferCache framebufferCache() { return framebufferCache; }
     public DirectGlTransientMemory transientMemory() { return transientMemory; }
@@ -228,7 +232,19 @@ public final class DirectGlDevice implements LumenGpuDevice {
         if (existing != null && existing.isValid()) {
             return existing;
         }
-        DirectGlCompiledPipeline compiled = DirectGlCompiledPipeline.compile(pipeline, shaderSource, includeResolver);
+        LumenShaderSource adapted = (id, type) -> {
+            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT
+                    && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
+                String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+                if (custom != null) return custom;
+            }
+            String src = shaderSource.get(id, type);
+            if (src != null && type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT) {
+                return com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, src);
+            }
+            return src;
+        };
+        DirectGlCompiledPipeline compiled = DirectGlCompiledPipeline.compile(pipeline, adapted, includeResolver);
         compiledPipelines.put(pipeline, compiled);
         return compiled;
     }

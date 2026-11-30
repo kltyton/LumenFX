@@ -98,7 +98,8 @@ public final class DirectGlRenderPass implements LumenRenderPass {
             GL11C.glDisable(GL11C.GL_POLYGON_OFFSET_FILL);
         } else {
             GL11C.glEnable(GL11C.GL_DEPTH_TEST);
-            GL11C.glDepthFunc(toGlCompare(ds.depthTest()));
+            boolean reversedZ = device.isHostDepthReversedZ() || isInternalReversedZDepthPass(pipeline);
+            GL11C.glDepthFunc(toGlCompare(ds.depthTest(), reversedZ));
             GL11C.glDepthMask(ds.writeDepth());
             if (ds.depthBiasScaleFactor() != 0.0f || ds.depthBiasConstant() != 0.0f) {
                 GL11C.glEnable(GL11C.GL_POLYGON_OFFSET_FILL);
@@ -559,7 +560,25 @@ public final class DirectGlRenderPass implements LumenRenderPass {
         };
     }
 
-    private static int toGlCompare(LumenCompareOp op) {
+    private static boolean isInternalReversedZDepthPass(LumenRenderPipeline pipeline) {
+        String path = pipeline.getLocation().getPath();
+        return path.contains("point_shadow") || path.contains("world_shadow")
+                || path.contains("directional_shadow") || path.contains("nanite_");
+    }
+
+    static int toGlCompare(LumenCompareOp op, boolean reversedZ) {
+        if (!reversedZ) {
+            return switch (op) {
+                case ALWAYS_PASS -> GL11C.GL_ALWAYS;
+                case LESS_THAN -> GL11C.GL_GREATER;
+                case LESS_THAN_OR_EQUAL -> GL11C.GL_GEQUAL;
+                case EQUAL -> GL11C.GL_EQUAL;
+                case NOT_EQUAL -> GL11C.GL_NOTEQUAL;
+                case GREATER_THAN_OR_EQUAL -> GL11C.GL_LEQUAL;
+                case GREATER_THAN -> GL11C.GL_LESS;
+                case NEVER_PASS -> GL11C.GL_NEVER;
+            };
+        }
         return switch (op) {
             case ALWAYS_PASS -> GL11C.GL_ALWAYS;
             case LESS_THAN -> GL11C.GL_LESS;

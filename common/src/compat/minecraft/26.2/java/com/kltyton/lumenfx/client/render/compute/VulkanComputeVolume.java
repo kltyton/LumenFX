@@ -12,6 +12,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheVolumeFrame;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureCreation;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage;
+import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
 
 import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
@@ -102,7 +103,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
             viewHandle = createView(stack, imageHandle, source.storage().vkFormat(), mutable ? VK10.VK_IMAGE_USAGE_SAMPLED_BIT : 0);
             if (writable()) storageHandle = mutable ? createView(stack, imageHandle, format, VK10.VK_IMAGE_USAGE_STORAGE_BIT) : viewHandle;
             VulkanCommandEncoder encoder = device.createCommandEncoder();
-            var commands = encoder.textureInitCommandBuffer();
+            var commands = ((VulkanCommandBufferAccess) encoder).lumenfx$commandBuffer();
             if (target != null) {
                 var clear = VkClearColorValue.calloc(stack);
                 if (format() == LumenGpuFormat.R32_SINT) clear.int32(0, 0);
@@ -164,7 +165,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
         return samplers[index];
     }
     @Override void clearSignedInternal(int value) {
-        var commands = device.createCommandEncoder().textureInitCommandBuffer();
+        var commands = ((VulkanCommandBufferAccess) device.createCommandEncoder()).lumenfx$commandBuffer();
         try (var stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commands, stack);
             var clear = VkClearColorValue.calloc(stack).int32(0, value);
@@ -175,7 +176,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
         }
     }
     @Override void clearColorInternal(float[] value) {
-        var commands = device.createCommandEncoder().textureInitCommandBuffer();
+        var commands = ((VulkanCommandBufferAccess) device.createCommandEncoder()).lumenfx$commandBuffer();
         try (var stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commands, stack);
             var clear = VkClearColorValue.calloc(stack);
@@ -189,7 +190,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
     @Override void copyInternal(ComputeVolume destination) {
         if (!transferSource) throw new IllegalStateException("Vulkan volume format has no transfer source support");
         var target = (VulkanComputeVolume)destination;
-        var commands = device.createCommandEncoder().textureInitCommandBuffer();
+        var commands = ((VulkanCommandBufferAccess) device.createCommandEncoder()).lumenfx$commandBuffer();
         try (var stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commands, stack);
             var copy = VkImageCopy.calloc(1, stack);
@@ -211,7 +212,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
 
     @Override void writeCacheTiles(LumenCommandEncoder encoder, NiagaraCacheVolumeFrame frame) {
         clearColor(frame.fallback());
-        var commands = device.createCommandEncoder().textureInitCommandBuffer();
+        var commands = ((VulkanCommandBufferAccess) device.createCommandEncoder()).lumenfx$commandBuffer();
         if (frame.pages().isEmpty()) return;
         var pixels = frame.pixelData();
         LumenGpuBufferSlice staging;
@@ -241,7 +242,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
 
     @Override void readCachePixels(LumenCommandEncoder encoder, LumenGpuBufferSlice destination) {
         if (!transferSource) throw new IllegalStateException("Niagara volume format cannot be read back on this Vulkan device");
-        var commands = device.createCommandEncoder().textureInitCommandBuffer();
+        var commands = ((VulkanCommandBufferAccess) device.createCommandEncoder()).lumenfx$commandBuffer();
         try (var stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commands, stack);
             var copy = VkBufferImageCopy.calloc(1, stack);
