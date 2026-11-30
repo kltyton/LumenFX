@@ -30,12 +30,18 @@ public final class StaticMeshAssetLoader {
         return load(resources, id, geometry, null);
     }
 
-    /** Synthesizes a render-ready {@link StaticMeshAsset} directly from a standalone {@code .lfmesh} geometry binary. */
-    public static StaticMeshAsset fromGeometry(StaticMeshGeometry mesh) {
+    /**
+     * Synthesizes a render-ready {@link StaticMeshAsset} directly from a standalone Y-up block-space
+     * {@code .lfmesh} or procedural geometry binary, converting vertices and basis vectors into
+     * LumenFX's canonical UE XZY centimetre source space ({@code (x*100, z*100, y*100)}) consumed by
+     * {@code niagara_mesh_main.glsl} ({@code .xzy * 0.01}).
+     */
+    public static StaticMeshAsset fromGeometry(StaticMeshGeometry rawMesh) {
+        StaticMeshGeometry mesh = toSourceCentimetres(rawMesh);
         int count = mesh.vertexCount();
         StaticMeshAsset.Bounds bounds;
         if (count == 0) {
-            bounds = new StaticMeshAsset.Bounds(Vec3.ZERO, new Vec3(0.5, 0.5, 0.5), 1.0f);
+            bounds = new StaticMeshAsset.Bounds(Vec3.ZERO, new Vec3(50.0, 50.0, 50.0), 100.0f);
         } else {
             double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
@@ -73,6 +79,58 @@ public final class StaticMeshAssetLoader {
                 count != 0, count, mesh.sections(), null, null);
         return new StaticMeshAsset(materials, List.of(lod), new StaticMeshAsset.IntSetting(0, Map.of()),
                 false, "None", true, bounds, bounds);
+    }
+
+    /** Converts Y-up block-space geometry into XZY centimetre source space matching {@code niagara_mesh_main.glsl}. */
+    private static StaticMeshGeometry toSourceCentimetres(StaticMeshGeometry source) {
+        int count = source.vertexCount();
+        int[] ids = new int[count];
+        float[] positions = new float[count * 3];
+        float[] normals = new float[count * 3];
+        float[] tangents = new float[count * 3];
+        float[] binormalSigns = new float[count];
+        float[] colors = new float[count * 4];
+        for (int i = 0; i < count; i++) {
+            ids[i] = source.sourceInstanceId(i);
+            int o3 = i * 3;
+            positions[o3] = source.position(i, 0) * 100.0f;
+            positions[o3 + 1] = source.position(i, 2) * 100.0f;
+            positions[o3 + 2] = source.position(i, 1) * 100.0f;
+            normals[o3] = source.normal(i, 0);
+            normals[o3 + 1] = source.normal(i, 2);
+            normals[o3 + 2] = source.normal(i, 1);
+            tangents[o3] = source.tangent(i, 0);
+            tangents[o3 + 1] = source.tangent(i, 2);
+            tangents[o3 + 2] = source.tangent(i, 1);
+            binormalSigns[i] = -source.binormalSign(i);
+            int o4 = i * 4;
+            colors[o4] = source.color(i, 0);
+            colors[o4 + 1] = source.color(i, 1);
+            colors[o4 + 2] = source.color(i, 2);
+            colors[o4 + 3] = source.color(i, 3);
+        }
+        int uvCount = source.textureCoordinateCount();
+        int[] uvWidths = new int[uvCount];
+        List<float[]> uvs = new ArrayList<>(uvCount);
+        for (int ch = 0; ch < uvCount; ch++) {
+            int w = source.textureCoordinateWidth(ch);
+            uvWidths[ch] = w;
+            float[] chData = new float[count * w];
+            for (int i = 0; i < count; i++) {
+                int base = i * w;
+                for (int a = 0; a < w; a++) {
+                    chData[base + a] = source.textureCoordinate(ch, i, a);
+                }
+            }
+            uvs.add(chData);
+        }
+        int indexCount = source.indexCount();
+        int[] indices = new int[indexCount];
+        for (int i = 0; i < indexCount; i++) {
+            indices[i] = source.index(i);
+        }
+        return new StaticMeshGeometry(ids, positions, normals, tangents, binormalSigns, colors,
+                uvs, uvWidths, indices, source.sections(), source.vertexIdKind());
     }
 
     record StreamedLod(Identifier path, Resource payload, int vertexCount, List<Section> sections) {
