@@ -630,7 +630,8 @@ public final class WorldHdrCapture {
     public void captureCameraProjection(Matrix4fc projection) {
         LumenGpu.assertOnRenderThread();
         baseCameraProjection.set(projection);
-        cameraProjectionInverse.set(projection).invert().transform(cameraNearPoint.set(0, 0, 1, 1));
+        float nearNdcZ = projection.m32() > 0.0f ? 1.0f : -1.0f;
+        cameraProjectionInverse.set(projection).invert().transform(cameraNearPoint.set(0, 0, nearNdcZ, 1));
         nearClipCm = Math.abs(cameraNearPoint.z / cameraNearPoint.w) * 100.0f;
         depthBias = projection.m22();
         depthScaleCm = projection.m32() * 100.0f;

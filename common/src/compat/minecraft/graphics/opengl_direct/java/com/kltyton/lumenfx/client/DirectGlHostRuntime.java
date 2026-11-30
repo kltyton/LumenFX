@@ -70,6 +70,10 @@ public final class DirectGlHostRuntime {
 
     public static void onPhotonResourcesReloaded(ResourceManager manager) {
         ensureInitialized();
+        DirectGlLumenGpuBackend backend = LumenGpuBootstrap.directBackend();
+        if (backend != null) {
+            backend.directDevice().invalidateFramebuffers();
+        }
         PhotonMeshCache.INSTANCE.onResourceManagerReload(manager);
         PhotonRenderTypes.onResourceReload();
         FXPreloader.onResourcesReloaded();
@@ -171,11 +175,18 @@ public final class DirectGlHostRuntime {
             globalsSlice = backend.directDevice().transientMemory().uploadGpu(globalsBuf, align, LumenGpuBuffer.USAGE_UNIFORM);
         }
 
+        Matrix4f effectiveModelView = new Matrix4f(modelView);
+        if (isNearlyIdentity(effectiveModelView) && (Math.abs(xRot) > 1e-3f || Math.abs(yRot) > 1e-3f)) {
+            effectiveModelView.identity()
+                    .rotateX((float) Math.toRadians(xRot))
+                    .rotateY((float) Math.toRadians(yRot + 180.0f));
+        }
+
         backend.directDevice().setHostDepthReversedZ(projection.m32() > 0.0f);
         backend.setProjectionMatrix(projSlice, LumenProjectionType.PERSPECTIVE);
         backend.setShaderFog(fogSlice);
         backend.setGlobalSettingsUniform(globalsSlice);
-        backend.setModelViewMatrix(modelView);
+        backend.setModelViewMatrix(effectiveModelView);
 
         Camera mainCamera = LumenMcCompat.mainCamera();
         LumenCameraState camState = new LumenCameraState();
@@ -186,13 +197,11 @@ public final class DirectGlHostRuntime {
         camState.initialized = true;
         camState.depthFar = 1024.0f;
         camState.projectionMatrix.set(projection);
-        camState.viewRotationMatrix.set(modelView);
+        camState.viewRotationMatrix.set(effectiveModelView);
         camState.viewRotationMatrix.m30(0f).m31(0f).m32(0f);
-        if (mainCamera != null) {
-            camState.orientation.set(mainCamera.rotation());
-        } else {
-            camState.viewRotationMatrix.getNormalizedRotation(camState.orientation).conjugate();
-        }
+        // Always derive orientation from viewRotationMatrix so MC 1.20.1's +Z Camera.rotation()
+        // never flips CameraRight or billboard winding relative to 1.21.1+ / 26.x.
+        camState.viewRotationMatrix.getNormalizedRotation(camState.orientation).conjugate();
         Frustum cullFrustum = new Frustum(new Matrix4f(camState.viewRotationMatrix), new Matrix4f(projection));
         cullFrustum.prepare(camX, camY, camZ);
         camState.cullFrustum = cullFrustum;
@@ -209,7 +218,7 @@ public final class DirectGlHostRuntime {
                         target.getColorTextureView(),
                         target.getDepthTextureView(),
                         null,
-                        modelView,
+                        effectiveModelView,
                         () -> photonFrame.execute(PhotonStage.AFTER_OPAQUE_FEATURES));
             }
             capture.begin(target, VfxEngine.INSTANCE.viewSettings(), fogSlice);
@@ -224,17 +233,17 @@ public final class DirectGlHostRuntime {
             if (frame != null) {
                 VfxEngine.INSTANCE.renderVirtualTexturePages(frame);
                 if (capture.composing()) {
-                    capture.prepareFogView(modelView, frame.camera(), frame.level(), mc.getCameraEntity());
+                    capture.prepareFogView(effectiveModelView, frame.camera(), frame.level(), mc.getCameraEntity());
                 }
                 LumenRenderTarget drawTarget = capture.composing() ? capture.linearTarget() : target;
-                VfxEngine.INSTANCE.draw(frame, modelView, drawTarget);
+                VfxEngine.INSTANCE.draw(frame, effectiveModelView, drawTarget);
             }
             capture.finishComposition();
             PhotonRenderOutput.withExternalOutput(
                     target.getColorTextureView(),
                     target.getDepthTextureView(),
                     null,
-                    modelView,
+                    effectiveModelView,
                     () -> {
                         if (photonFrame != null) {
                             photonFrame.execute(PhotonStage.AFTER_TRANSLUCENT_PARTICLES);
@@ -252,5 +261,13 @@ public final class DirectGlHostRuntime {
                 WorldFxClientEvents.onFrameEnd();
             }
         }
+    }
+
+    private static boolean isNearlyIdentity(Matrix4fc m) {
+        return Math.abs(m.m00() - 1f) < 1e-4f && Math.abs(m.m11() - 1f) < 1e-4f
+                && Math.abs(m.m22() - 1f) < 1e-4f && Math.abs(m.m33() - 1f) < 1e-4f
+                && Math.abs(m.m01()) < 1e-4f && Math.abs(m.m02()) < 1e-4f
+                && Math.abs(m.m10()) < 1e-4f && Math.abs(m.m12()) < 1e-4f
+                && Math.abs(m.m20()) < 1e-4f && Math.abs(m.m21()) < 1e-4f;
     }
 }

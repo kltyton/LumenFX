@@ -1744,12 +1744,56 @@ public final class VfxEngine {
     }
 
     public void draw(FrameInput view, Matrix4fc modelView, LumenRenderTarget target) {
+        long startNanos = System.nanoTime();
+        com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.beginFrame();
         try (var prepared = prepareFrame(view, modelView, target)) {
             if (prepared != null) {
-                drawPrepared(prepared, modelView, target, null);
+                var projection = new Matrix4f();
+                WorldHdrCapture.INSTANCE.copyProjection(projection);
+                var extracted = extractFrame(prepared, modelView, projection,
+                        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.oitExecutedThisFrame(),
+                        WorldHdrCapture.INSTANCE.externalSceneOwner());
+                drawExtracted(extracted, prepared, target, null);
                 prepared.finish();
             }
+        } finally {
+            long elapsed = System.nanoTime() - startNanos;
+            var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+            budget.recordRenderNanos(elapsed);
+            com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.INSTANCE.reclaimIdle(
+                    budget.frameIndex(), com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.DEFAULT_MAX_IDLE_FRAMES);
         }
+    }
+
+    /** Produces an immutable extracted frame snapshot decoupled from GPU command recording. */
+    public com.kltyton.lumenfx.client.render.frame.VfxExtractedFrame extractFrame(
+            PreparedFrame prepared,
+            Matrix4fc modelView,
+            Matrix4fc projection,
+            boolean nativeOitActive,
+            boolean shaderpackActive
+    ) {
+        var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+        return com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+                budget.frameIndex(),
+                prepared.frame,
+                prepared.input.camera(),
+                modelView,
+                projection,
+                nativeOitActive,
+                shaderpackActive,
+                budget,
+                null);
+    }
+
+    /** Renders a previously extracted immutable frame snapshot without re-running scene extraction. */
+    public void drawExtracted(
+            com.kltyton.lumenfx.client.render.frame.VfxExtractedFrame extracted,
+            PreparedFrame prepared,
+            LumenRenderTarget target,
+            @Nullable Boolean opaquePhase
+    ) {
+        drawPrepared(prepared, extracted.modelView(), target, opaquePhase);
     }
 
     public void drawPrepared(PreparedFrame prepared, Matrix4fc modelView, LumenRenderTarget target, Boolean opaquePhase) {

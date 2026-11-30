@@ -98,8 +98,14 @@ public abstract class LevelRendererMixin {
         ClientVfxEvents.onAfterTranslucentParticles(this.levelRenderState);
     }
 
+    @Inject(method = "executeOit", at = @At("HEAD"))
+    private void lumenfx$beforeOit(CallbackInfo callback) {
+        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.beginOitPass();
+    }
+
     @Inject(method = "executeOit", at = @At("RETURN"))
     private void lumenfx$afterOit(CallbackInfo callback) {
+        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.endOitPass();
         ClientVfxEvents.onAfterTranslucentParticles(this.levelRenderState);
     }
 

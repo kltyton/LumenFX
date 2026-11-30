@@ -334,11 +334,11 @@ final class LegacySceneEffectJson {
 
             JsonObject em = createAnchoredStaticEmitter(
                     "_legacy_light_" + (idx++), "light", "",
-                    pos, new double[] {0, 0, 0, 1}, radius, radius, rgba, 4.0, 1);
+                    pos, new double[] {0, 0, 0, 1}, 1.0, 1.0, rgba, 4.0, 1);
             em.addProperty("integrator", "niagara");
             LightRendererSettings lightSettings = new LightRendererSettings(
                     true, true, false, false, false,
-                    (float) radius, 1.0f, 1.0f, (float) intensity, Vec3.ZERO,
+                    (float) radius, 1.0f, 1.0f, 1.0f, Vec3.ZERO,
                     false, 0.0f, 0.0f);
             emitters.add(EffectEmitterJson.read(em, vectorFields, meshes, shapeTextures,
                     new EffectEmitterJson.RendererMetadata(null, lightSettings, null, null, null)));

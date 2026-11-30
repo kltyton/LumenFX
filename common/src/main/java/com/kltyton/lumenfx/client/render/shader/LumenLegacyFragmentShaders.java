@@ -88,7 +88,6 @@ public final class LumenLegacyFragmentShaders {
     private static String buildHeader() {
         return """
                 #version 330
-                #moj_import <lumenfx:material_fog.glsl>
                 #if LFX_HAS_SAMPLER0
                 uniform sampler2D Sampler0;
                 #endif
@@ -116,6 +115,9 @@ public final class LumenLegacyFragmentShaders {
                 in vec4 effectParticle;
                 in vec4 effectCustom;
                 in vec3 effectPosition;
+                #if LFX_APPLY_FOG && !LFX_PIXEL_FOG
+                in vec4 effectFog;
+                #endif
                 out vec4 fragColor;
                 #define vUv effectUV
                 #define vColor effectColor
@@ -124,6 +126,18 @@ public final class LumenLegacyFragmentShaders {
                 #if LFX_HAS_SAMPLER0
                 #define uTex Sampler0
                 #endif
+                vec4 lfx_apply_material_fog(vec4 color) {
+                #if LFX_APPLY_FOG && !LFX_PIXEL_FOG
+                #if LFX_FOG_BLEND == 1
+                    color.rgb *= effectFog.a;
+                #elif LFX_FOG_BLEND == 2
+                    color.rgb = color.rgb * effectFog.a + effectFog.rgb * color.a;
+                #else
+                    color.rgb = color.rgb * effectFog.a + effectFog.rgb;
+                #endif
+                #endif
+                    return color;
+                }
                 float lfx_soft_particle_alpha() {
                 #if LFX_SCENE_DEPTH && LFX_DEPTH_PROJECTION
                     float fadeDistance = MaterialParameters.x > 0.0001 ? MaterialParameters.x : 0.5;

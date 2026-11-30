@@ -48,10 +48,7 @@ public final class RenderPearlShaderStages implements ShaderSource {
         var sources = new EnumMap<ShaderType, String>(ShaderType.class);
         boolean needsAdaptation = false;
         for (var stage : ids.entrySet()) {
-            String text = stage.getKey() == ShaderType.FRAGMENT
-                    && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(stage.getValue())
-                    ? com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(stage.getValue())
-                    : source.getShader(stage.getValue(), stage.getKey());
+            String text = resolveStageShader(source, stage.getValue(), stage.getKey());
             if (text == null) return source; // RenderPearl reports a missing stage.
             if (stage.getKey() == ShaderType.FRAGMENT) {
                 text = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(stage.getValue(), text);
@@ -118,14 +115,77 @@ public final class RenderPearlShaderStages implements ShaderSource {
             Identifier id = rooted != null ? Identifier.parse(rooted)
                     : owner.withPath(path -> path.substring(0, path.lastIndexOf('/') + 1) + directive.group(2));
             if (!seen.add(id)) return "";
-            var include = source.getInclude(id);
-            if (include == null) return java.util.regex.Matcher.quoteReplacement("#include <" + id + ">");
-            // RenderPearl stores length-delimited UTF-8; shaderc's contentString() expects a NUL terminator.
-            var result = ShadercIncludeResult.create(include.includeResultPtr());
-            long address = MemoryUtil.memGetAddress(result.address() + ShadercIncludeResult.CONTENT);
-            String contents = MemoryUtil.memUTF8(address, Math.toIntExact(result.content_length()));
-            return java.util.regex.Matcher.quoteReplacement(expandImports(contents, id, source, seen));
+            var include = resolveInclude(source, id);
+            if (include != null) {
+                // RenderPearl stores length-delimited UTF-8; shaderc's contentString() expects a NUL terminator.
+                var result = ShadercIncludeResult.create(include.includeResultPtr());
+                long address = MemoryUtil.memGetAddress(result.address() + ShadercIncludeResult.CONTENT);
+                String contents = MemoryUtil.memUTF8(address, Math.toIntExact(result.content_length()));
+                return java.util.regex.Matcher.quoteReplacement(expandImports(contents, id, source, seen));
+            }
+            String classpathInclude = loadIncludeFromClasspath(id);
+            if (classpathInclude != null) {
+                return java.util.regex.Matcher.quoteReplacement(expandImports(classpathInclude, id, source, seen));
+            }
+            return java.util.regex.Matcher.quoteReplacement("#include <" + id + ">");
         });
+    }
+
+    private static @Nullable String resolveStageShader(ShaderSource source, Identifier id, ShaderType type) {
+        if (type == ShaderType.FRAGMENT
+                && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
+            String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+            if (custom != null) return custom;
+        }
+        try {
+            String primary = source.getShader(id, type);
+            if (primary != null) return primary;
+        } catch (RuntimeException ignored) {
+            // Vanilla preload sources (e.g. GameRenderer$1) throw on mod-provided shaders.
+        }
+        ShaderSource active = com.kltyton.lumenfx.client.graphics.RenderPearlCompat.activeShaderSource();
+        if (active != null && active != source) {
+            try {
+                String fallback = active.getShader(id, type);
+                if (fallback != null) return fallback;
+            } catch (RuntimeException ignored) { }
+        }
+        return loadShaderFromClasspath(id, type);
+    }
+
+    private static ShaderSource.@Nullable CachedIncludeSource resolveInclude(ShaderSource source, Identifier id) {
+        try {
+            var inc = source.getInclude(id);
+            if (inc != null) return inc;
+        } catch (RuntimeException ignored) { }
+        ShaderSource active = com.kltyton.lumenfx.client.graphics.RenderPearlCompat.activeShaderSource();
+        if (active != null && active != source) {
+            try {
+                return active.getInclude(id);
+            } catch (RuntimeException ignored) { }
+        }
+        return null;
+    }
+
+    private static @Nullable String loadShaderFromClasspath(Identifier id, ShaderType type) {
+        String ext = type == ShaderType.VERTEX ? ".vsh" : ".fsh";
+        String path = id.getPath().startsWith("shaders/") ? id.getPath() : "shaders/" + id.getPath();
+        if (!path.endsWith(ext)) path = path + ext;
+        return readClasspathResource("/assets/" + id.getNamespace() + "/" + path);
+    }
+
+    private static @Nullable String loadIncludeFromClasspath(Identifier id) {
+        String path = id.getPath().startsWith("shaders/include/") ? id.getPath() : "shaders/include/" + id.getPath();
+        return readClasspathResource("/assets/" + id.getNamespace() + "/" + path);
+    }
+
+    private static @Nullable String readClasspathResource(String resourcePath) {
+        try (var in = RenderPearlShaderStages.class.getResourceAsStream(resourcePath)) {
+            if (in == null) return null;
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException ignored) {
+            return null;
+        }
     }
 
     @Override

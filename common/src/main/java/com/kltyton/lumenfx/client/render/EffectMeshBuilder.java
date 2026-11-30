@@ -293,11 +293,17 @@ public final class EffectMeshBuilder {
             if (!sprite && ParticleShadowGeometry.casts(definition, snapshot.input()) && !shadowView && !computeRibbon)
                 shadowSources.add(new CpuSource(effect, snapshot));
             if (definition.renderer() == EmitterDefinition.Renderer.VOLUME) {
-                snapshot.nativeParticles().appendVolumes(effect, definition, volumes);
+                if (snapshot.nativeParticles() != null) {
+                    snapshot.nativeParticles().appendVolumes(effect, definition, volumes);
+                }
                 return;
             }
             if (definition.renderer() == EmitterDefinition.Renderer.LIGHT) {
-                snapshot.nativeParticles().appendLights(lights);
+                if (snapshot.nativeParticles() != null) {
+                    snapshot.nativeParticles().appendLights(lights);
+                } else {
+                    appendCpuLights(snapshot);
+                }
                 return;
             }
             if (definition.renderer() == EmitterDefinition.Renderer.SPLAT) {
@@ -312,7 +318,9 @@ public final class EffectMeshBuilder {
                     ? snapshot.nativeParticles().material(sourceMaterial) : sourceMaterial;
             if (shadowView && definition.renderer() != EmitterDefinition.Renderer.MESH && !ParticleShadowGeometry.casts(material)) return;
             if (definition.renderer() == EmitterDefinition.Renderer.DECAL) {
-                snapshot.nativeParticles().appendDecals(effect, material, decals);
+                if (snapshot.nativeParticles() != null && material != null) {
+                    snapshot.nativeParticles().appendDecals(effect, material, decals);
+                }
                 return;
             }
             extraSlots = material.dynamicSlots() & 14;
@@ -418,6 +426,53 @@ public final class EffectMeshBuilder {
                     else pendingMeshes.add(new PendingMesh(effect, snapshot, primitive));
                 }
             }
+    }
+
+    private void appendCpuLights(EmitterInstance.Snapshot snapshot) {
+        var definition = snapshot.definition();
+        var particles = snapshot.particles();
+        if (particles.isEmpty()) return;
+        var settings = definition.lightSettings() != null
+                ? definition.lightSettings()
+                : com.kltyton.lumenfx.effect.render.light.LightRendererSettings.DEFAULT;
+        var input = snapshot.input();
+        var colorOverLife = definition.colorOverLife();
+        double now = snapshot.time();
+        double scaleX = definition.localSpace() ? Math.abs(input.pose().scaleX()) : 1.0;
+        for (int i = 0; i < particles.size(); i++) {
+            var particle = particles.get(i);
+            double age = particle.normalizedAge(now);
+            double random = particle.random();
+            double speed = particle.hasSpeedAppearance(definition) ? particle.sampleSpeed(now, definition) : 0.0;
+            particle.samplePosition(now, snapshot.simulationDefinition(), snapshot.noise(), position, 0);
+            if (definition.localSpace()) {
+                input.pose().transformPosition(position, 0);
+            }
+            double baseSize = Math.max(0.05, particle.width() * particle.sizeScale(0, age, speed, definition) * scaleX);
+            float radiusCm = (float) (baseSize * Math.max(0.01f, settings.radiusScale()) * 100.0);
+            if (!(radiusCm > 0.0f) || !Float.isFinite(radiusCm)) continue;
+            var start = particle.startColor();
+            double r = colorOverLife.sampleChannel(0, age, particle.colorRandom(0), random) * start.red() * input.red();
+            double g = colorOverLife.sampleChannel(1, age, particle.colorRandom(1), random) * start.green() * input.green();
+            double b = colorOverLife.sampleChannel(2, age, particle.colorRandom(2), random) * start.blue() * input.blue();
+            double a = colorOverLife.sampleChannel(3, age, particle.colorRandom(3), random) * start.alpha() * input.alpha();
+            if (settings.alphaScalesBrightness()) {
+                r *= a;
+                g *= a;
+                b *= a;
+            }
+            Vec3 color = new Vec3(
+                    Math.max(0.0, r + settings.colorAdd().x),
+                    Math.max(0.0, g + settings.colorAdd().y),
+                    Math.max(0.0, b + settings.colorAdd().z));
+            if (color.lengthSqr() <= 1e-8) continue;
+            lights.add(new com.kltyton.lumenfx.effect.render.light.ParticleLight(
+                    primitive, i + 1, new Vec3(position[0], position[1], position[2]), radiusCm, color,
+                    settings.inverseSquaredFalloff() ? 0.0f : settings.defaultExponent(),
+                    settings.exposureBlend(), settings.affectsTranslucency(),
+                    settings.allowMegaLights(), settings.megaLightsCastShadows(),
+                    0.0f, settings.specularScale(), settings.diffuseScale()));
+        }
     }
 
     private static boolean canShareOpaqueBatch(MaterialDefinition material, EmitterInstance.Snapshot snapshot,

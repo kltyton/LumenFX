@@ -314,20 +314,20 @@ class EffekseerPipelineTest {
         w.writeInt32(-1);
         w.writeVec3(0f, 0.5f, 0f);
 
-        // LocalForceFields (v>=1500)
+        // LocalForceFields (v>=1600: direct type/power/pos/rot/isGlobal, no hasField prefix)
         if (withForceFields) {
             w.writeInt32(3);
             // Field 0: Gravity (6)
-            w.writeInt32(1); w.writeInt32(6); w.writeFloat(1.0f);
+            w.writeInt32(6); w.writeFloat(1.0f);
             w.writeVec3(0, 0, 0); w.writeVec3(0, 0, 0); w.writeInt32(0);
             w.writeVec3(0f, -0.005f, 0f);
             w.writeInt32(0); // falloff None
             // Field 1: Drag (5)
-            w.writeInt32(1); w.writeInt32(5); w.writeFloat(0.02f);
+            w.writeInt32(5); w.writeFloat(0.02f);
             w.writeVec3(0, 0, 0); w.writeVec3(0, 0, 0); w.writeInt32(0);
             w.writeInt32(0); // falloff None
             // Field 2: Turbulence (4)
-            w.writeInt32(1); w.writeInt32(4); w.writeFloat(1.0f);
+            w.writeInt32(4); w.writeFloat(1.0f);
             w.writeVec3(0, 0, 0); w.writeVec3(0, 0, 0); w.writeInt32(0);
             w.writeInt32(0); w.writeInt32(1); w.writeFloat(2.0f); w.writeFloat(0.5f); w.writeInt32(2);
             w.writeInt32(0); // falloff None

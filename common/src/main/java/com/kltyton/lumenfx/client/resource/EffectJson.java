@@ -137,6 +137,11 @@ public final class EffectJson {
         if (root.has("materials") && root.get("materials").isJsonObject())
         for (var entry : root.getAsJsonObject("materials").entrySet()) {
             JsonObject value = entry.getValue().getAsJsonObject();
+            JsonElement vibrantEl = value.has("vibrant_texture_set") ? value.get("vibrant_texture_set") : value.get("texture_set");
+            if (vibrantEl != null && vibrantEl.isJsonObject()) {
+                var set = com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader.parse(vibrantEl.getAsJsonObject());
+                value = com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge.applyToMaterialJson(value, set, null);
+            }
             JsonObject rendering = value.has("render") ? value.getAsJsonObject("render")
                     : rootRender != null ? rootRender : new JsonObject();
             if (value.has("hdr") && !rendering.has("hdr")) {

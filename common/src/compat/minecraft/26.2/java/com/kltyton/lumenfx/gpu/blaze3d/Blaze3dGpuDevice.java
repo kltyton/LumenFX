@@ -273,12 +273,12 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override
     public LumenGpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, long size) {
-        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, size));
+        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, size), true);
     }
 
     @Override
     public LumenGpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, ByteBuffer initialData) {
-        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, initialData));
+        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, initialData), true);
     }
 
     @Override

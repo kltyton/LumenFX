@@ -52,7 +52,8 @@ public final class LumenGpuBootstrap {
                         LumenMcCompat.extractRenderTargetWidth(mcRenderTarget),
                         LumenMcCompat.extractRenderTargetHeight(mcRenderTarget),
                         LumenMcCompat.extractRenderTargetColorGlId(mcRenderTarget),
-                        LumenMcCompat.extractRenderTargetDepthGlId(mcRenderTarget));
+                        LumenMcCompat.extractRenderTargetDepthGlId(mcRenderTarget),
+                        LumenMcCompat.extractRenderTargetFboGlId(mcRenderTarget));
             }
 
             @Override

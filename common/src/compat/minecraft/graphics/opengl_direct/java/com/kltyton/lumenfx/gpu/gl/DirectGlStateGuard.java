@@ -6,6 +6,7 @@ import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL32C;
 import org.lwjgl.system.MemoryStack;
 
 /**
@@ -21,6 +22,7 @@ public final class DirectGlStateGuard implements AutoCloseable {
     private final int activeTexture;
     private final int[] viewport = new int[4];
     private final int[] scissorBox = new int[4];
+    private final double[] depthRange = new double[2];
     private final boolean scissorTest;
     private final boolean blend;
     private final int blendSrcRgb;
@@ -33,6 +35,13 @@ public final class DirectGlStateGuard implements AutoCloseable {
     private final boolean depthMask;
     private final int depthFunc;
     private final boolean cullFace;
+    private final int cullFaceMode;
+    private final int frontFace;
+    private final boolean stencilTest;
+    private final boolean colorLogicOp;
+    private final boolean rasterizerDiscard;
+    private final boolean depthClamp;
+    private final boolean framebufferSrgb;
     private final boolean polygonOffsetFill;
     private final boolean[] colorMask = new boolean[4];
     private boolean restored;
@@ -46,6 +55,7 @@ public final class DirectGlStateGuard implements AutoCloseable {
         this.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL11C.glGetIntegerv(GL11C.GL_VIEWPORT, viewport);
         GL11C.glGetIntegerv(GL11C.GL_SCISSOR_BOX, scissorBox);
+        GL11C.glGetDoublev(GL11C.GL_DEPTH_RANGE, depthRange);
         this.scissorTest = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         this.blend = GL11C.glIsEnabled(GL11C.GL_BLEND);
         this.blendSrcRgb = GL11C.glGetInteger(GL14C.GL_BLEND_SRC_RGB);
@@ -58,6 +68,13 @@ public final class DirectGlStateGuard implements AutoCloseable {
         this.depthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
         this.depthFunc = GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC);
         this.cullFace = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
+        this.cullFaceMode = GL11C.glGetInteger(GL11C.GL_CULL_FACE_MODE);
+        this.frontFace = GL11C.glGetInteger(GL11C.GL_FRONT_FACE);
+        this.stencilTest = GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST);
+        this.colorLogicOp = GL11C.glIsEnabled(GL11C.GL_COLOR_LOGIC_OP);
+        this.rasterizerDiscard = GL11C.glIsEnabled(GL30C.GL_RASTERIZER_DISCARD);
+        this.depthClamp = GL11C.glIsEnabled(GL32C.GL_DEPTH_CLAMP);
+        this.framebufferSrgb = GL11C.glIsEnabled(GL30C.GL_FRAMEBUFFER_SRGB);
         this.polygonOffsetFill = GL11C.glIsEnabled(GL11C.GL_POLYGON_OFFSET_FILL);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var mask = stack.malloc(4);
@@ -78,6 +95,7 @@ public final class DirectGlStateGuard implements AutoCloseable {
         GL13C.glActiveTexture(activeTexture);
         GL11C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         GL11C.glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
+        GL11C.glDepthRange(depthRange[0], depthRange[1]);
         if (scissorTest) GL11C.glEnable(GL11C.GL_SCISSOR_TEST); else GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
         if (blend) GL11C.glEnable(GL11C.GL_BLEND); else GL11C.glDisable(GL11C.GL_BLEND);
         GL14C.glBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
@@ -86,6 +104,13 @@ public final class DirectGlStateGuard implements AutoCloseable {
         GL11C.glDepthMask(depthMask);
         GL11C.glDepthFunc(depthFunc);
         if (cullFace) GL11C.glEnable(GL11C.GL_CULL_FACE); else GL11C.glDisable(GL11C.GL_CULL_FACE);
+        GL11C.glCullFace(cullFaceMode);
+        GL11C.glFrontFace(frontFace);
+        if (stencilTest) GL11C.glEnable(GL11C.GL_STENCIL_TEST); else GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+        if (colorLogicOp) GL11C.glEnable(GL11C.GL_COLOR_LOGIC_OP); else GL11C.glDisable(GL11C.GL_COLOR_LOGIC_OP);
+        if (rasterizerDiscard) GL11C.glEnable(GL30C.GL_RASTERIZER_DISCARD); else GL11C.glDisable(GL30C.GL_RASTERIZER_DISCARD);
+        if (depthClamp) GL11C.glEnable(GL32C.GL_DEPTH_CLAMP); else GL11C.glDisable(GL32C.GL_DEPTH_CLAMP);
+        if (framebufferSrgb) GL11C.glEnable(GL30C.GL_FRAMEBUFFER_SRGB); else GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB);
         if (polygonOffsetFill) GL11C.glEnable(GL11C.GL_POLYGON_OFFSET_FILL); else GL11C.glDisable(GL11C.GL_POLYGON_OFFSET_FILL);
         GL11C.glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
         GL11C.glPolygonMode(GL11C.GL_FRONT_AND_BACK, GL11C.GL_FILL);
