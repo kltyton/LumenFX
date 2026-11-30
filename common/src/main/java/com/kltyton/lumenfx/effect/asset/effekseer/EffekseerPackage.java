@@ -265,6 +265,7 @@ public final class EffekseerPackage {
     private final float magnification;
     private final int defaultRandomSeed;
     private final CullingSphere culling;
+    private final float[] lodDistances;
     private final EffectNode root;
     private final List<String> parseWarnings;
 
@@ -283,6 +284,7 @@ public final class EffekseerPackage {
             float magnification,
             int defaultRandomSeed,
             CullingSphere culling,
+            float[] lodDistances,
             EffectNode root,
             List<String> parseWarnings
     ) {
@@ -300,6 +302,7 @@ public final class EffekseerPackage {
         this.magnification = magnification;
         this.defaultRandomSeed = defaultRandomSeed;
         this.culling = culling;
+        this.lodDistances = lodDistances;
         this.root = root;
         this.parseWarnings = parseWarnings;
     }
@@ -318,6 +321,7 @@ public final class EffekseerPackage {
     public float magnification() { return magnification; }
     public int defaultRandomSeed() { return defaultRandomSeed; }
     public CullingSphere culling() { return culling; }
+    public float[] lodDistances() { return lodDistances.clone(); }
     public EffectNode root() { return root; }
     public List<String> parseWarnings() { return parseWarnings; }
 
@@ -335,7 +339,8 @@ public final class EffekseerPackage {
         if ("EFKE".equals(magic)) {
             fromContainer = true;
             containerVersion = top.readInt32();
-            byte[] binChunk = null;
+            byte[] bestBinChunk = null;
+            int bestSkfeVersion = Integer.MIN_VALUE;
             while (top.remaining() >= 8) {
                 String chunkId = top.readFourCc();
                 int chunkSize = top.readInt32();
@@ -343,15 +348,20 @@ public final class EffekseerPackage {
                     throw new IllegalArgumentException("Invalid EFKE chunk '" + chunkId + "' size: " + chunkSize);
                 }
                 if ("BIN_".equals(chunkId)) {
-                    binChunk = top.readBytes(chunkSize);
+                    byte[] candidate = top.readBytes(chunkSize);
+                    int candidateVersion = peekSkfeVersion(candidate);
+                    if (bestBinChunk == null || candidateVersion > bestSkfeVersion) {
+                        bestBinChunk = candidate;
+                        bestSkfeVersion = candidateVersion;
+                    }
                 } else {
                     top.skip(chunkSize);
                 }
             }
-            if (binChunk == null) {
+            if (bestBinChunk == null) {
                 throw new IllegalArgumentException("Effekseer .efkefc container is missing BIN_ runtime chunk");
             }
-            skfePayload = binChunk;
+            skfePayload = bestBinChunk;
         } else if ("SKFE".equals(magic)) {
             skfePayload = bytes;
         } else {
@@ -359,6 +369,17 @@ public final class EffekseerPackage {
         }
 
         return parseSkfe(skfePayload, fromContainer, containerVersion);
+    }
+
+    private static int peekSkfeVersion(byte[] chunk) {
+        if (chunk.length < 8) return Integer.MIN_VALUE;
+        if (chunk[0] != 'S' || chunk[1] != 'K' || chunk[2] != 'F' || chunk[3] != 'E') {
+            return Integer.MIN_VALUE;
+        }
+        return (chunk[4] & 0xFF)
+                | ((chunk[5] & 0xFF) << 8)
+                | ((chunk[6] & 0xFF) << 16)
+                | ((chunk[7] & 0xFF) << 24);
     }
 
     private static EffekseerPackage parseSkfe(byte[] skfeBytes, boolean fromContainer, int containerVersion) {
@@ -436,15 +457,16 @@ public final class EffekseerPackage {
             }
         }
 
+        float[] lodDistances = new float[0];
         if (version >= VERSION_17_ALPHA3) {
-            r.skip(12); // lod distance 1, 2, 3
+            lodDistances = new float[] { r.readFloat(), r.readFloat(), r.readFloat() };
         }
 
         EffectNode root = readNode(r, version, 0, warnings);
         return new EffekseerPackage(
                 fromContainer, containerVersion, version,
                 colorTextures, normalTextures, distortionTextures, sounds, models, materials, curves,
-                dynamicInputs, magnification, defaultRandomSeed, culling, root, List.copyOf(warnings));
+                dynamicInputs, magnification, defaultRandomSeed, culling, lodDistances, root, List.copyOf(warnings));
     }
 
     private static void skipProceduralModels(EffekseerBinaryReader r, int version, List<String> warnings) {
@@ -563,14 +585,21 @@ public final class EffekseerPackage {
         if (rendererTypeId != nodeType.id) {
             warnings.add("Node renderer type mismatch: expected " + nodeType.id + ", got " + rendererTypeId);
         }
+        LegacyRendererHint legacyHint = version < 3 ? new LegacyRendererHint() : null;
         switch (nodeType) {
             case NONE -> { /* no extra fields */ }
-            case SPRITE -> spriteData = readSpriteData(r, version);
-            case RIBBON -> ribbonData = readRibbonData(r, version);
-            case RING -> ringData = readRingData(r, version);
+            case SPRITE -> spriteData = readSpriteData(r, version, legacyHint);
+            case RIBBON -> ribbonData = readRibbonData(r, version, legacyHint);
+            case RING -> ringData = readRingData(r, version, legacyHint);
             case MODEL -> modelData = readModelData(r, version);
             case TRACK -> trackData = readTrackData(r, version);
             case ROOT -> { /* handled above */ }
+        }
+        if (legacyHint != null) {
+            rendererCommon = new RendererCommon(
+                    0, 1.0f, legacyHint.colorTextureIndex, -1, -1,
+                    legacyHint.alphaBlend, true, false,
+                    false, 0f, false, 0f, UvAnimation.DEFAULT, 0f);
         }
 
         if (version >= 1) {
@@ -731,64 +760,89 @@ public final class EffekseerPackage {
         return out;
     }
 
+    private static final class LegacyRendererHint {
+        AlphaBlend alphaBlend = AlphaBlend.BLEND;
+        int colorTextureIndex = -1;
+    }
+
     private static List<ForceFieldParam> readLocalForceFields(EffekseerBinaryReader r, int version) {
-        if (version < VERSION_15) {
-            // Legacy LocationAbsParameter
-            int locAbsType = r.readInt32();
-            int size = r.readInt32();
-            int end = r.position() + size;
-            List<ForceFieldParam> legacy = new ArrayList<>();
-            if (locAbsType == 1 && size >= 12) { // Gravity
-                Vec3 g = r.readVec3();
-                legacy.add(new ForceFieldParam(6, 1.0f, Vec3.ZERO, Vec3.ZERO, g, 0f, 0f));
+        List<ForceFieldParam> fields = new ArrayList<>();
+        if (version >= VERSION_16_ALPHA1) {
+            // Effekseer v1.6+ (version >= 1600): each slot starts directly with type/power/pos/rot/isGlobal (36B).
+            // Empty slots (type == 0) have no type-specific payload and no falloff section.
+            int count = r.readInt32();
+            if (count < 0 || count > 16) {
+                throw new IllegalArgumentException("Invalid Effekseer local force field count: " + count);
             }
-            r.position(end);
-            return legacy;
-        }
-        int count = r.readInt32();
-        if (count < 0 || count > 16) {
-            throw new IllegalArgumentException("Invalid Effekseer local force field count: " + count);
-        }
-        List<ForceFieldParam> fields = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            int hasField = r.readInt32();
-            if (hasField == 0) continue;
-            int type = r.readInt32();
-            float power = r.readFloat();
-            Vec3 pos = r.readVec3();
-            Vec3 rot = r.readVec3();
-            if (version >= VERSION_16_ALPHA1) {
+            for (int i = 0; i < count; i++) {
+                int type = r.readInt32();
+                float power = r.readFloat();
+                Vec3 pos = r.readVec3();
+                Vec3 rot = r.readVec3();
                 r.skip(4); // IsGlobal
+                if (type == 0) continue;
+                readForceFieldBody(r, version, type, power, pos, rot, fields);
             }
-            Vec3 gravity = Vec3.ZERO;
-            float turbScale = 1f;
-            float turbStrength = 0f;
-            switch (type) {
-                case 1 -> r.skip(4); // Force: Gravitation
-                case 2, 5 -> { /* Wind, Drag: no extra params */ }
-                case 3 -> { // Vortex
-                    if (version >= VERSION_16_ALPHA1) r.skip(4); // VortexType
-                }
-                case 4 -> { // Turbulence
-                    r.skip(8); // Type, Seed
-                    turbScale = r.readFloat();
-                    turbStrength = r.readFloat();
-                    r.skip(4); // Octave
-                }
-                case 6 -> gravity = r.readVec3(); // Gravity
-                case 7 -> r.skip(16); // AttractiveForce: Force, Control, MinRange, MaxRange
-                default -> { }
-            }
-            int falloffType = r.readInt32();
-            if (falloffType != 0) {
-                r.skip(12); // Power, MaxDist, MinDist
-                if (falloffType == 2 || falloffType == 3) {
-                    r.skip(12); // Tube radius or Cone angle falloff
-                }
-            }
-            fields.add(new ForceFieldParam(type, power, pos, rot, gravity, turbScale, turbStrength));
+            return List.copyOf(fields);
         }
+        if (version >= VERSION_15) {
+            // Effekseer v1.5 (1500..1599): hasField flag precedes each slot, AND legacy LocationAbs still follows.
+            int count = r.readInt32();
+            if (count < 0 || count > 16) {
+                throw new IllegalArgumentException("Invalid Effekseer local force field count: " + count);
+            }
+            for (int i = 0; i < count; i++) {
+                int hasField = r.readInt32();
+                if (hasField == 0) continue;
+                int type = r.readInt32();
+                float power = r.readFloat();
+                Vec3 pos = r.readVec3();
+                Vec3 rot = r.readVec3();
+                if (type == 0) continue;
+                readForceFieldBody(r, version, type, power, pos, rot, fields);
+            }
+        }
+        // Legacy LocationAbsParameter (present in all versions < 1600, including v1.5 / 1500)
+        int locAbsType = r.readInt32();
+        int size = r.readInt32();
+        int end = r.position() + size;
+        if (locAbsType == 1 && size >= 12) { // Gravity
+            Vec3 g = r.readVec3();
+            fields.add(new ForceFieldParam(6, 1.0f, Vec3.ZERO, Vec3.ZERO, g, 0f, 0f));
+        }
+        r.position(end);
         return List.copyOf(fields);
+    }
+
+    private static void readForceFieldBody(EffekseerBinaryReader r, int version, int type, float power,
+                                           Vec3 pos, Vec3 rot, List<ForceFieldParam> fields) {
+        Vec3 gravity = Vec3.ZERO;
+        float turbScale = 1f;
+        float turbStrength = 0f;
+        switch (type) {
+            case 1 -> r.skip(4); // Force: Gravitation
+            case 2, 5 -> { /* Wind, Drag: no extra params */ }
+            case 3 -> { // Vortex
+                if (version >= VERSION_16_ALPHA1) r.skip(4); // VortexType
+            }
+            case 4 -> { // Turbulence
+                r.skip(8); // Type, Seed
+                turbScale = r.readFloat();
+                turbStrength = r.readFloat();
+                r.skip(4); // Octave
+            }
+            case 6 -> gravity = r.readVec3(); // Gravity
+            case 7 -> r.skip(16); // AttractiveForce: Force, Control, MinRange, MaxRange
+            default -> { }
+        }
+        int falloffType = r.readInt32();
+        if (falloffType != 0) {
+            r.skip(12); // Power, MaxDist, MinDist
+            if (falloffType == 2 || falloffType == 3) {
+                r.skip(12); // Tube radius or Cone angle falloff
+            }
+        }
+        fields.add(new ForceFieldParam(type, power, pos, rot, gravity, turbScale, turbStrength));
     }
 
     private static RotationParam readRotation(EffekseerBinaryReader r, int version) {
@@ -1075,9 +1129,12 @@ public final class EffekseerPackage {
         }
     }
 
-    private static SpriteData readSpriteData(EffekseerBinaryReader r, int version) {
+    private static SpriteData readSpriteData(EffekseerBinaryReader r, int version, @Nullable LegacyRendererHint legacyHint) {
         r.skip(4); // RenderingOrder
-        if (version < 3) r.skip(4); // AlphaBlend
+        if (version < 3) {
+            AlphaBlend blend = AlphaBlend.fromId(r.readInt32());
+            if (legacyHint != null) legacyHint.alphaBlend = blend;
+        }
         int billboard = r.readInt32();
         ColorCurveParam allColor = readAllTypeColor(r, version);
         int spriteColorType = r.readInt32();
@@ -1097,14 +1154,20 @@ public final class EffekseerPackage {
             width = Math.max(0.01f, maxX - minX);
             height = Math.max(0.01f, maxY - minY);
         }
-        if (version < 3) r.skip(4); // SpriteTexture
+        if (version < 3) {
+            int texIdx = r.readInt32();
+            if (legacyHint != null) legacyHint.colorTextureIndex = texIdx;
+        }
         return new SpriteData(billboard, allColor, width, height);
     }
 
-    private static RibbonData readRibbonData(EffekseerBinaryReader r, int version) {
+    private static RibbonData readRibbonData(EffekseerBinaryReader r, int version, @Nullable LegacyRendererHint legacyHint) {
         if (version >= 15) skipTextureUvType(r);
         if (version >= VERSION_17_ALPHA1) r.skip(4); // TimeType
-        if (version < 3) r.skip(4); // AlphaBlend
+        if (version < 3) {
+            AlphaBlend blend = AlphaBlend.fromId(r.readInt32());
+            if (legacyHint != null) legacyHint.alphaBlend = blend;
+        }
         boolean viewpointDependent = r.readInt32() != 0;
         ColorCurveParam allColor = readAllTypeColor(r, version);
         int ribbonColorType = r.readInt32();
@@ -1116,13 +1179,19 @@ public final class EffekseerPackage {
             right = r.readFloat();
         }
         int splineDiv = version >= 13 ? r.readInt32() : 1;
-        if (version < 3) r.skip(4); // RibbonTexture
+        if (version < 3) {
+            int texIdx = r.readInt32();
+            if (legacyHint != null) legacyHint.colorTextureIndex = texIdx;
+        }
         return new RibbonData(viewpointDependent, allColor, left, right, Math.max(1, splineDiv));
     }
 
-    private static RingData readRingData(EffekseerBinaryReader r, int version) {
+    private static RingData readRingData(EffekseerBinaryReader r, int version, @Nullable LegacyRendererHint legacyHint) {
         r.skip(4); // RenderingOrder
-        if (version < 3) r.skip(4); // AlphaBlend
+        if (version < 3) {
+            AlphaBlend blend = AlphaBlend.fromId(r.readInt32());
+            if (legacyHint != null) legacyHint.alphaBlend = blend;
+        }
         int billboard = r.readInt32();
         boolean crescent = false;
         if (version >= 15) {
@@ -1142,7 +1211,10 @@ public final class EffekseerPackage {
         ColorCurveParam outerColor = readAllTypeColor(r, version);
         ColorCurveParam centerColor = readAllTypeColor(r, version);
         ColorCurveParam innerColor = readAllTypeColor(r, version);
-        if (version < 3) r.skip(4); // RingTexture
+        if (version < 3) {
+            int texIdx = r.readInt32();
+            if (legacyHint != null) legacyHint.colorTextureIndex = texIdx;
+        }
         return new RingData(billboard, crescent, Math.max(3, vertexCount),
                 viewingAngle > 0f ? viewingAngle : 360f,
                 Math.max(0.05f, Math.abs(outer.x())), outer.y(),
@@ -1243,7 +1315,7 @@ public final class EffekseerPackage {
         return switch (type) {
             case 0 -> new ColorCurveParam(0, r.readColorRgba(), ColorRgba.WHITE, false, List.of());
             case 1 -> {
-                r.skip(4); // color mode (RGB/HSV)
+                if (version >= 4) r.skip(2); // random_color mode + pad (RGB/HSV)
                 ColorRgba max = r.readColorRgba();
                 ColorRgba min = r.readColorRgba();
                 ColorRgba mid = new ColorRgba(
@@ -1251,12 +1323,14 @@ public final class EffekseerPackage {
                         (max.b() + min.b()) / 2, (max.a() + min.a()) / 2);
                 yield new ColorCurveParam(1, mid, mid, false, List.of());
             }
-            case 2 -> { // Easing
+            case 2 -> { // Easing (start random_color, end random_color, a/b/c floats)
+                if (version >= 4) r.skip(2);
                 ColorRgba startMax = r.readColorRgba();
                 ColorRgba startMin = r.readColorRgba();
+                if (version >= 4) r.skip(2);
                 ColorRgba endMax = r.readColorRgba();
                 ColorRgba endMin = r.readColorRgba();
-                skipEasingParams(r, version, 1);
+                r.skip(12); // easingA, easingB, easingC (always 3 floats in AllTypeColorParameter::Easing)
                 ColorRgba start = new ColorRgba((startMax.r() + startMin.r()) / 2, (startMax.g() + startMin.g()) / 2,
                         (startMax.b() + startMin.b()) / 2, (startMax.a() + startMin.a()) / 2);
                 ColorRgba end = new ColorRgba((endMax.r() + endMin.r()) / 2, (endMax.g() + endMin.g()) / 2,

@@ -65,6 +65,14 @@ public final class DirectGlRenderPass implements LumenRenderPass {
         this.vao = vao;
         this.caps = GL.getCapabilities();
         GL30C.glBindVertexArray(vao);
+        GL11C.glFrontFace(GL11C.GL_CCW);
+        GL11C.glCullFace(GL11C.GL_BACK);
+        GL11C.glDepthRange(0.0, 1.0);
+        GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+        GL11C.glDisable(GL11C.GL_COLOR_LOGIC_OP);
+        GL11C.glDisable(GL30C.GL_RASTERIZER_DISCARD);
+        GL11C.glDisable(GL32C.GL_DEPTH_CLAMP);
+        GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB);
     }
 
     @Override

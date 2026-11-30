@@ -87,8 +87,17 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             height = depthView.getHeight(0);
         }
 
-        int fbo = device.framebufferCache().getOrCreate(colorViews, depthView);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
+        int fbo = resolveExternalFbo(colorViews, depthView);
+        if (fbo > 0) {
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
+            if (GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+                fbo = device.framebufferCache().getOrCreate(colorViews, depthView);
+                GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
+            }
+        } else {
+            fbo = device.framebufferCache().getOrCreate(colorViews, depthView);
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, fbo);
+        }
 
         LumenRenderPass.RenderArea area = descriptor.renderArea();
         if (area != null) {
@@ -304,6 +313,15 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
     @Override
     public void copyTextureToTexture(LumenGpuTexture source, LumenGpuTexture destination, int mipLevel,
                                      int dstX, int dstY, int srcX, int srcY, int width, int height) {
+        boolean depth = source.getFormat().hasDepthAspect() || destination.getFormat().hasDepthAspect();
+        if (depth) {
+            device.framebufferCache().copyDepthViaShader(
+                    source.glHandle(), source.getWidth(mipLevel), source.getHeight(mipLevel),
+                    srcX, srcY, width, height,
+                    destination.glHandle(), mipLevel, dstX, dstY, width, height,
+                    destination.getFormat().hasStencilAspect());
+            return;
+        }
         int srcTarget = source instanceof DirectGlTexture glSrc ? glSrc.glTarget() : GL11C.GL_TEXTURE_2D;
         int dstTarget = destination instanceof DirectGlTexture glDst ? glDst.glTarget() : GL11C.GL_TEXTURE_2D;
         org.lwjgl.opengl.GLCapabilities caps = GL.getCapabilities();
@@ -316,9 +334,8 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
         int prevDraw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         int readFbo = device.framebufferCache().scratchReadFbo();
         int drawFbo = device.framebufferCache().scratchDrawFbo();
-        boolean depth = source.getFormat().hasDepthAspect();
-        int att = depth ? GL30C.GL_DEPTH_ATTACHMENT : GL30C.GL_COLOR_ATTACHMENT0;
-        int mask = depth ? GL11C.GL_DEPTH_BUFFER_BIT : GL11C.GL_COLOR_BUFFER_BIT;
+        int att = GL30C.GL_COLOR_ATTACHMENT0;
+        int mask = GL11C.GL_COLOR_BUFFER_BIT;
         try {
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFbo);
             GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, att, GL11C.GL_TEXTURE_2D, source.glHandle(), mipLevel);
@@ -334,6 +351,23 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, prevRead);
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, prevDraw);
         }
+    }
+
+    private static int resolveExternalFbo(List<@Nullable LumenGpuTextureView> colorViews,
+                                          @Nullable LumenGpuTextureView depthView) {
+        if (colorViews.size() != 1) return 0;
+        LumenGpuTextureView color = colorViews.get(0);
+        if (color == null || color.baseMipLevel() != 0) return 0;
+        if (!(color.texture() instanceof DirectGlTexture glColor)) return 0;
+        int extFbo = glColor.externalFboId();
+        if (extFbo <= 0) return 0;
+        if (depthView != null) {
+            if (depthView.baseMipLevel() != 0) return 0;
+            if (!(depthView.texture() instanceof DirectGlTexture glDepth) || glDepth.externalFboId() != extFbo) {
+                return 0;
+            }
+        }
+        return extFbo;
     }
 
     @Override

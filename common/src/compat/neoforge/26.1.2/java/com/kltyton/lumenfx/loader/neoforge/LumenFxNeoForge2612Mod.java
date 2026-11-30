@@ -97,13 +97,12 @@ public final class LumenFxNeoForge2612Mod {
                     DirectGlHostRuntime.onLevelUnload(level);
                 }
             });
-            NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterTranslucentParticles event) -> {
+            NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterLevel event) -> {
                 var cam = event.getLevelRenderState().cameraRenderState;
                 if (!cam.initialized) return;
                 Minecraft mc = Minecraft.getInstance();
                 float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-                var target = mc.levelRenderer.getParticlesTarget();
-                if (target == null) target = mc.getMainRenderTarget();
+                var target = mc.getMainRenderTarget();
                 Matrix4f mv = new Matrix4f(cam.viewRotationMatrix);
                 float xRot = (float) Math.toDegrees(Math.asin(Math.max(-1f, Math.min(1f, mv.m12()))));
                 float yRot = (float) Math.toDegrees(Math.atan2(mv.m02(), -mv.m22()));

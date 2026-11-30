@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.gpu.gl;
 
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +35,7 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
         this.usage = usage;
         this.size = Math.max(4L, size);
         this.glId = GL15C.glGenBuffers();
+        LumenGpuMemoryTracker.INSTANCE.onAllocate(classifyUsage(usage), this.size);
 
         GLCapabilities caps = GL.getCapabilities();
         boolean wantPersistent = (usage & (USAGE_MAP_WRITE | USAGE_MAP_READ)) != 0
@@ -159,5 +161,12 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
             persistentPointer = null;
         }
         GL15C.glDeleteBuffers(glId);
+        LumenGpuMemoryTracker.INSTANCE.onRelease(classifyUsage(usage), this.size);
+    }
+
+    private static LumenGpuMemoryTracker.Category classifyUsage(int usage) {
+        if ((usage & (USAGE_MAP_WRITE | USAGE_MAP_READ)) != 0) return LumenGpuMemoryTracker.Category.STAGING;
+        if ((usage & (USAGE_INDIRECT_PARAMETERS | USAGE_STORAGE)) != 0) return LumenGpuMemoryTracker.Category.COMPUTE_SCRATCH;
+        return LumenGpuMemoryTracker.Category.PARTICLE_BUFFER;
     }
 }

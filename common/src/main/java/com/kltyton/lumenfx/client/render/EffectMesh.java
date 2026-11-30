@@ -135,7 +135,12 @@ public final class EffectMesh {
         reset();
     }
 
-    boolean hasBounds() { return hasBounds; }
+    public boolean hasBounds() { return hasBounds; }
+    public Vec3 boundsCenter() {
+        return hasBounds
+                ? new Vec3(0.5 * (minX + maxX), 0.5 * (minY + maxY), 0.5 * (minZ + maxZ))
+                : actorPosition;
+    }
     float minX() { return minX; }
     float minY() { return minY; }
     float minZ() { return minZ; }

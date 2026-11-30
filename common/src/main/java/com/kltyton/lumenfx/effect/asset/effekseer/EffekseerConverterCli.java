@@ -1,6 +1,5 @@
 package com.kltyton.lumenfx.effect.asset.effekseer;
 
-import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,12 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Zero-dependency offline CLI converter turning Effekseer {@code .efkefc} and {@code .efk}
- * binaries (with sibling {@code .efkmodel}, {@code .efkcurve}, and {@code .efkmat} files) into
- * standard LumenFX {@code format_version = 1} JSON effect files.
+ * binaries (with sibling {@code .efkmat} metadata) into standard LumenFX {@code format_version = 1}
+ * JSON effect files. Runs directly with a single LumenFX release JAR and standard JDK 17+.
  *
  * <p>Usage:
  * {@code java -cp <lumenfx.jar> com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>}</p>
@@ -77,54 +75,12 @@ public final class EffekseerConverterCli {
         String effectName = stripExtension(sourcePath.getFileName().toString());
         Path baseDir = sourcePath.toAbsolutePath().getParent();
 
-        EffekseerEffectMapper.AssetResolver fsResolver = new EffekseerEffectMapper.AssetResolver() {
-            @Override
-            public @Nullable StaticMeshAsset resolveModel(String relativePath) {
-                Path candidate = resolveSibling(baseDir, relativePath);
-                if (candidate == null) return null;
-                try {
-                    return EffekseerModelLoader.loadAsset(Files.readAllBytes(candidate));
-                } catch (IOException | RuntimeException e) {
-                    return null;
-                }
-            }
-
-            @Override
-            public EffekseerCurveLoader.@Nullable ParsedCurve resolveCurve(String relativePath) {
-                Path candidate = resolveSibling(baseDir, relativePath);
-                if (candidate == null) return null;
-                try {
-                    return EffekseerCurveLoader.parse(Files.readAllBytes(candidate));
-                } catch (IOException | RuntimeException e) {
-                    return null;
-                }
-            }
-
-            @Override
-            public EffekseerMaterialInspector.@Nullable MaterialInfo resolveMaterial(String relativePath) {
-                Path candidate = resolveSibling(baseDir, relativePath);
-                if (candidate == null) return null;
-                try {
-                    return EffekseerMaterialInspector.inspect(Files.readAllBytes(candidate));
-                } catch (IOException | RuntimeException e) {
-                    return null;
-                }
-            }
-        };
-
-        EffekseerEffectMapper.MappedEffect mapped = EffekseerEffectMapper.map(pkg, effectName, fsResolver);
+        EffekseerStandaloneJsonWriter.StandaloneOutput out =
+                EffekseerStandaloneJsonWriter.convert(pkg, effectName, baseDir);
         Path parent = outputJsonPath.getParent();
         if (parent != null) Files.createDirectories(parent);
-        Files.writeString(outputJsonPath, mapped.toPrettyJson(), StandardCharsets.UTF_8);
-        return new ConversionResult(sourcePath, outputJsonPath, mapped.mappedEmitterCount(), mapped.warnings());
-    }
-
-    private static @Nullable Path resolveSibling(@Nullable Path baseDir, String relativePath) {
-        if (baseDir == null || relativePath == null || relativePath.isBlank()) return null;
-        String norm = EffekseerBinaryReader.normalizeRelativePath("", relativePath);
-        if (norm.isEmpty()) return null;
-        Path p = baseDir.resolve(norm).normalize();
-        return Files.isRegularFile(p) ? p : null;
+        Files.writeString(outputJsonPath, out.prettyJson(), StandardCharsets.UTF_8);
+        return new ConversionResult(sourcePath, outputJsonPath, out.emitterCount(), out.warnings());
     }
 
     private static String stripExtension(String fileName) {

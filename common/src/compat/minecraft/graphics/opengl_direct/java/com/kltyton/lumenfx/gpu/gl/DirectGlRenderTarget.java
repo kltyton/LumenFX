@@ -27,19 +27,24 @@ public final class DirectGlRenderTarget extends LumenRenderTarget {
 
     public static DirectGlRenderTarget wrapExternal(String label, int width, int height,
                                                     int colorGlId, int depthGlId) {
+        return wrapExternal(label, width, height, colorGlId, depthGlId, 0);
+    }
+
+    public static DirectGlRenderTarget wrapExternal(String label, int width, int height,
+                                                    int colorGlId, int depthGlId, int externalFboId) {
         DirectGlRenderTarget target = new DirectGlRenderTarget(label, width, height, depthGlId != 0, LumenGpuFormat.RGBA8_UNORM, false);
         if (colorGlId != 0) {
             target.colorTexture = DirectGlTexture.wrapExternal(colorGlId, label + " color",
                     LumenGpuTexture.USAGE_RENDER_ATTACHMENT | LumenGpuTexture.USAGE_TEXTURE_BINDING
                             | LumenGpuTexture.USAGE_COPY_SRC | LumenGpuTexture.USAGE_COPY_DST,
-                    LumenGpuFormat.RGBA8_UNORM, width, height);
+                    LumenGpuFormat.RGBA8_UNORM, width, height, externalFboId);
             target.colorView = new DirectGlTextureView(target.colorTexture, 0, 1);
         }
         if (depthGlId != 0) {
             target.depthTexture = DirectGlTexture.wrapExternal(depthGlId, label + " depth",
                     LumenGpuTexture.USAGE_RENDER_ATTACHMENT | LumenGpuTexture.USAGE_TEXTURE_BINDING
                             | LumenGpuTexture.USAGE_COPY_SRC | LumenGpuTexture.USAGE_COPY_DST,
-                    LumenGpuFormat.D32_FLOAT, width, height);
+                    LumenGpuFormat.D32_FLOAT, width, height, externalFboId);
             target.depthView = new DirectGlTextureView(target.depthTexture, 0, 1);
         }
         return target;

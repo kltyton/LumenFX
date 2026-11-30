@@ -7,6 +7,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 
 public final class ShaderpackCompat {
     public static final String IRIS_MOD_ID = "iris";
+    public static final String SODIUM_MOD_ID = "sodium";
     public static final String MINIMUM_IRIS_VERSION = "1.11.4";
 
     private ShaderpackCompat() {
@@ -14,6 +15,23 @@ public final class ShaderpackCompat {
 
     public static boolean isIrisPresent() {
         return LumenPlatform.isModLoaded(IRIS_MOD_ID);
+    }
+
+    public static boolean isSodiumPresent() {
+        return LumenPlatform.isModLoaded(SODIUM_MOD_ID);
+    }
+
+    public static boolean isShaderpackActive() {
+        return isShaderPackInUse();
+    }
+
+    /**
+     * When an Iris shaderpack or deferred Vibrant Visuals host pipeline owns translucent composition,
+     * LumenFX routes particles through the shaderpack composite stage rather than vanilla OIT buckets.
+     */
+    public static boolean shouldBypassVanillaOit() {
+        return isShaderPackInUse()
+                || com.kltyton.lumenfx.client.compat.vibrant.VibrantVisualsCompat.isHostVibrantModeDetected();
     }
 
     public static boolean isSupportedIrisPresent() {

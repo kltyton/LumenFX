@@ -94,6 +94,10 @@ public final class LumenMcCompat {
         return 0;
     }
 
+    public static int extractRenderTargetFboGlId(Object target) {
+        return 0;
+    }
+
     public static int extractTextureGlId(Object texture) {
         if (texture instanceof AbstractTexture abs) {
             GpuTexture gpu = abs.getTexture();

@@ -96,6 +96,17 @@ public final class EffekseerEffectMapper {
         root.add("materials", materials);
         root.add("emitters", emitters);
 
+        float[] lods = pkg.lodDistances();
+        if (lods.length >= 3 && (lods[0] > 0f || lods[1] > 0f || lods[2] > 0f)) {
+            JsonObject lodObj = new JsonObject();
+            JsonArray distArr = new JsonArray();
+            distArr.add(lods[0]);
+            distArr.add(lods[1]);
+            distArr.add(lods[2]);
+            lodObj.add("distances", distArr);
+            root.add("lod", lodObj);
+        }
+
         JsonObject meta = new JsonObject();
         meta.addProperty("from_efkefc", pkg.fromEfkEfcContainer());
         meta.addProperty("container_version", pkg.containerVersion());
@@ -185,8 +196,13 @@ public final class EffekseerEffectMapper {
         if (rc.materialType() == 128 && rc.materialIndex() >= 0 && rc.materialIndex() < pkg.materials().size()) {
             String matPath = pkg.materials().get(rc.materialIndex());
             EffekseerMaterialInspector.MaterialInfo info = resolver.resolveMaterial(matPath);
-            if (info != null && info.hasRefraction()) {
-                mat.addProperty("scene_color", true);
+            if (info != null) {
+                if (info.hasRefraction()) {
+                    mat.addProperty("scene_color", true);
+                }
+                if (info.lit()) {
+                    mat.addProperty("lit", true);
+                }
             }
         }
 

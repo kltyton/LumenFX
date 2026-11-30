@@ -249,6 +249,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         json = JsonParser.parseReader(reader).getAsJsonObject();
                     }
                 }
+                resolveVibrantTextureSets(resources, json);
                 Map<Identifier, DirectionalShadowResources.Asset> effectDirectionalShadows = new HashMap<>();
                 Map<Identifier, VolumetricLightmapResources.Asset> effectVolumetricLightmaps = new HashMap<>();
                 Map<Identifier, SkyLightReflectionResources.Asset> effectSkyReflections = new HashMap<>();
@@ -623,6 +624,30 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     try { targets.values().forEach(RenderTargetTexture::close); }
                     finally { mipPrograms.close(); }
                 }
+            }
+        }
+    }
+
+    private static void resolveVibrantTextureSets(ResourceManager resources, JsonObject effectJson) {
+        if (!effectJson.has("materials") || !effectJson.get("materials").isJsonObject()) return;
+        JsonObject materials = effectJson.getAsJsonObject("materials");
+        for (var entry : new ArrayList<>(materials.entrySet())) {
+            if (!entry.getValue().isJsonObject()) continue;
+            JsonObject mat = entry.getValue().getAsJsonObject();
+            var refEl = mat.has("vibrant_texture_set") ? mat.get("vibrant_texture_set") : mat.get("texture_set");
+            if (refEl == null || !refEl.isJsonPrimitive() || !refEl.getAsJsonPrimitive().isString()) continue;
+            String rawId = refEl.getAsString().trim();
+            if (rawId.isEmpty()) continue;
+            Identifier setId = Identifier.parse(rawId.endsWith(".texture_set.json") ? rawId : rawId + ".texture_set.json");
+            var resOpt = resources.getResource(setId);
+            if (resOpt.isEmpty()) continue;
+            try (var reader = resOpt.get().openAsReader()) {
+                var parsed = com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader.parse(
+                        JsonParser.parseReader(reader).getAsJsonObject());
+                materials.add(entry.getKey(),
+                        com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge.applyToMaterialJson(mat, parsed, setId));
+            } catch (Exception ex) {
+                LOGGER.warn("Failed to resolve Vibrant texture_set {} for material {}: {}", setId, entry.getKey(), ex.getMessage());
             }
         }
     }

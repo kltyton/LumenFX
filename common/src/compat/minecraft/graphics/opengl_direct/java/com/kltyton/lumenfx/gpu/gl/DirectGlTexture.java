@@ -23,19 +23,25 @@ public final class DirectGlTexture implements LumenGpuTexture {
     private final int depthOrLayers;
     private final int mipLevels;
     private final boolean owned;
+    private final int externalFboId;
     private final @Nullable Object storageMetadata;
     private boolean closed;
 
     public static DirectGlTexture wrapExternal(int glId, String label, int usage, LumenGpuFormat format,
                                                int width, int height) {
-        return new DirectGlTexture(glId, GL11C.GL_TEXTURE_2D, usage, label, format, width, height, 1, 1, false, null);
+        return wrapExternal(glId, label, usage, format, width, height, 0);
+    }
+
+    public static DirectGlTexture wrapExternal(int glId, String label, int usage, LumenGpuFormat format,
+                                               int width, int height, int externalFboId) {
+        return new DirectGlTexture(glId, GL11C.GL_TEXTURE_2D, usage, label, format, width, height, 1, 1, false, externalFboId, null);
     }
 
     public static DirectGlTexture adopt(int glId, int glTarget, @Nullable String label, int usage,
                                         @Nullable LumenGpuFormat format, int width, int height,
                                         int depthOrLayers, int mipLevels, boolean owned,
                                         @Nullable Object storageMetadata) {
-        return new DirectGlTexture(glId, glTarget, usage, label, format, width, height, depthOrLayers, mipLevels, owned, storageMetadata);
+        return new DirectGlTexture(glId, glTarget, usage, label, format, width, height, depthOrLayers, mipLevels, owned, 0, storageMetadata);
     }
 
     public static DirectGlTexture createOwned(String label, int usage, LumenGpuFormat format,
@@ -87,12 +93,12 @@ public final class DirectGlTexture implements LumenGpuTexture {
         } finally {
             GL11C.glBindTexture(target, prev);
         }
-        return new DirectGlTexture(id, target, usage, label, format, width, height, depthOrLayers, mipLevels, true, null);
+        return new DirectGlTexture(id, target, usage, label, format, width, height, depthOrLayers, mipLevels, true, 0, null);
     }
 
     private DirectGlTexture(int glId, int target, int usage, String label, @Nullable LumenGpuFormat format,
                             int width, int height, int depthOrLayers, int mipLevels, boolean owned,
-                            @Nullable Object storageMetadata) {
+                            int externalFboId, @Nullable Object storageMetadata) {
         this.glId = glId;
         this.target = target;
         this.usage = usage;
@@ -103,8 +109,12 @@ public final class DirectGlTexture implements LumenGpuTexture {
         this.depthOrLayers = Math.max(1, depthOrLayers);
         this.mipLevels = Math.max(1, mipLevels);
         this.owned = owned;
+        this.externalFboId = externalFboId;
         this.storageMetadata = storageMetadata;
     }
+
+    public boolean isOwned() { return owned; }
+    public int externalFboId() { return externalFboId; }
 
     @Override public int glTarget() { return target; }
     @Override public @Nullable Object sampledStorageMetadata() { return storageMetadata; }

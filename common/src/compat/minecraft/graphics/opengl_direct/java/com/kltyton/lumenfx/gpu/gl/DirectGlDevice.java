@@ -51,8 +51,12 @@ public final class DirectGlDevice implements LumenGpuDevice {
     public boolean isHostDepthReversedZ() { return hostDepthReversedZ; }
     public void setHostDepthReversedZ(boolean reversedZ) { this.hostDepthReversedZ = reversedZ; }
 
-    DirectGlFramebufferCache framebufferCache() { return framebufferCache; }
+    public DirectGlFramebufferCache framebufferCache() { return framebufferCache; }
     public DirectGlTransientMemory transientMemory() { return transientMemory; }
+
+    public void invalidateFramebuffers() {
+        framebufferCache.clear();
+    }
 
     int sharedVao() {
         if (sharedVao == 0) {
@@ -250,13 +254,7 @@ public final class DirectGlDevice implements LumenGpuDevice {
     }
 
     DirectGlCompiledPipeline resolveCompiledPipeline(LumenRenderPipeline pipeline) {
-        DirectGlCompiledPipeline existing = compiledPipelines.get(pipeline);
-        if (existing != null && existing.isValid()) {
-            return existing;
-        }
-        DirectGlCompiledPipeline compiled = DirectGlCompiledPipeline.compile(pipeline, defaultShaderSource, includeResolver);
-        compiledPipelines.put(pipeline, compiled);
-        return compiled;
+        return (DirectGlCompiledPipeline) precompilePipeline(pipeline, defaultShaderSource);
     }
 
     @Override

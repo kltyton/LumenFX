@@ -101,6 +101,10 @@ public final class LumenMcCompat {
         return target instanceof com.mojang.blaze3d.pipeline.RenderTarget rt ? rt.getDepthTextureId() : 0;
     }
 
+    public static int extractRenderTargetFboGlId(Object target) {
+        return target instanceof com.mojang.blaze3d.pipeline.RenderTarget rt ? rt.frameBufferId : 0;
+    }
+
     public static int extractTextureGlId(Object texture) {
         return texture instanceof net.minecraft.client.renderer.texture.AbstractTexture abs ? abs.getId() : 0;
     }
