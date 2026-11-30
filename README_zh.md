@@ -109,7 +109,7 @@
 
 ## 核心特性
 
-- **跨引擎统一运行时**：单一公共 Java API（`VfxEffects`）即可播放 LumenFX JSON、Photon `.fx`、Unity ParticleSystem 导出资源及 Unreal Engine Niagara CPU/GPU 与 SimCache 特效。
+- **跨引擎统一运行时**：单一公共 Java API（`VfxEffects`）即可播放 LumenFX JSON、Photon `.fx`、Effekseer `.efkefc` / `.efk`、Unity ParticleSystem 导出资源及 Unreal Engine Niagara CPU/GPU、`.uasset` 与 SimCache 特效。
 - **丰富渲染模式、内置 HDR 泛光与全版本原生 OpenGL 对等管线**：全版本（1.20.1–26.3）支持精灵（公告板 / 速度拉伸 / 水平 / 垂直）、丝带拖尾、光束（Beam）、3D 网格、Nanite 簇级 LOD 网格、3D 高斯泼溅（Gaussian Splatting）、运行时虚拟纹理（RVT）、Groom 毛发发丝、体积雾与体积材质、延迟贴花、动态点光源/聚光灯、深度软粒子及 3D OpenAL 空间音频，无需光影即可呈现 HDR 泛光。
 - **Niagara GPU 零回读直出与自定义 GLSL 材质**：GPU 模拟的 Niagara 粒子直接从 OpenGL/Vulkan 存储缓冲渲染并进行 GPU 距离排序（无 CPU 回读上限）；支持自定义 GLSL 片元/顶点着色器（`assets/<namespace>/shaders/vfx/*.fsh`）、多纹理采样器、场景深度/颜色采样与完整混合/深度控制。
 - **动态图形后端自适应与无损着色器打包（Minecraft 26.2 & 26.3）**：
@@ -156,7 +156,7 @@ repositories {
 
 dependencies {
     // 按需替换为上表中对应版本与加载器的 Artifact ID
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.3.4'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.0'
 }
 ```
 
