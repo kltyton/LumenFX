@@ -2,9 +2,9 @@
   <strong>English</strong> | <a href="Niagara-and-Unity-Workflow-zh">简体中文</a>
 </p>
 
-# Niagara, Unity & Photon Workflow
+# Niagara, Unity, Effekseer & Photon Workflow
 
-LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**. None of the Unity, Unreal, or compiler binaries are shipped inside the Minecraft mod JAR.
+LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**, while providing built-in pure-Java runtime loaders for **Effekseer (`.efkefc` / `.efk`)**, **UE5 `.uasset`**, and **Photon `.fx`**. None of the Unity, Unreal Editor, or .NET compiler binaries are shipped inside the Minecraft mod JAR.
 
 ---
 
@@ -53,18 +53,40 @@ The offline Niagara compiler lives in `tools/compiler/` (.NET 10) alongside the 
 3. Optional texture mip/compression baking via `./gradlew.bat bakeEffectTextures` for `.lftex.json` sidecars.
 4. Package the generated `assets/<namespace>/lumenfx/...` files into your mod or resource pack.
 
+### Option C — Direct UE5 `.uasset` Loader & Zero-Dependency CLI
+
+For Unreal Engine 4.26–5.8 `.uasset` (with optional paired `.uexp`) Niagara packages, LumenFX includes a pure-Java parser and standalone CLI converter directly inside the mod JAR:
+
+```powershell
+java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
+```
+
 ### Supported Niagara Runtime Capabilities
 
 - **CPU VectorVM**: Executes compiled system/emitter Spawn & Update bytecode with persistent ID tables, LUT/curve sampling, curl noise & 3D vector fields (`.lfvf`), and Niagara integration.
-- **GPU Simulation (SPIR-V Compute)**: Compiles Niagara GPU compute stages and executes them natively on the active GPU backend (Vulkan or OpenGL compute) with SSBO state persistence and proper instance draining/reclamation.
+- **GPU Simulation (SPIR-V Compute & GPU Ribbon)**: Compiles Niagara GPU compute stages and executes them natively on the active GPU backend (Vulkan or OpenGL compute) with SSBO state persistence, GPU ribbon aggregation/sorting, and proper instance draining/reclamation.
 - **SimCache Playback (`.lfsc`)**: Loads offline-recorded or runtime-recorded Niagara SimCaches (both CPU and GPU frames), supports seamless handoff back to live GPU simulation with full attribute restoration (`Float`, `Int`, `Half`, persistent IDs, and `AcquireTag`), and enforces per-device allocation limits safely.
-- **Renderers**: Sprite (including cutout geometry & automatic pixel coverage), Ribbon (custom profiles, Hermite adaptive tessellation, dual UVs), Mesh (multi-LOD slots), Light, Decal, and Volume.
+- **Renderers**: Sprite (including cutout geometry & automatic pixel coverage), Ribbon (GPU & CPU paths, custom profiles, Hermite adaptive tessellation, dual UVs), Mesh (multi-LOD slots), Light, Decal, and Volume.
 
 See [`tools/compiler/README.md`](https://github.com/kltyton/LumenFX/blob/main/tools/compiler/README.md) for CLI arguments and advanced options.
 
 ---
 
-## 3. Photon `.fx` Compatibility
+## 3. Effekseer (`.efkefc` / `.efk`) — Pure-Java Runtime & Single-JAR CLI
+
+LumenFX includes a built-in **pure-Java Effekseer runtime** (no native JNI/OpenGL-only libraries required) supporting both **`.efkefc`** package containers and legacy **`.efk`** binary effects across Vulkan and OpenGL on all 10 targets:
+
+- **Resource Pack Layout**: Place `.efkefc` or `.efk` files under either `assets/<namespace>/effeks/<path>.efkefc` (AAA Particles-compatible layout) or `assets/<namespace>/lumenfx/effects/<path>.efkefc`.
+- **Automatic Dependency Resolution**: Relative `.png` textures, `.efkmodel` binary meshes (versions 0–6), `.efkcurve` curves, and `.efkmat` material binaries are automatically resolved alongside the effect (parent directory, `effeks/<effectId>/`, `lumenfx/effects/<effectId>/`, lowercase MC-safe paths, and case-insensitive fallback).
+- **Java API (`EffekseerEffects`)**: Play through `VfxEffects.spawn(...)` or `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects.spawn(clientLevel, info)` with `setDynamicInput(handle, 0..3, value)` and `sendTrigger(handle, 0..3)`.
+- **Standalone Offline Converter CLI (Zero Extra Dependencies)**: Convert `.efkefc` / `.efk` files or directories into LumenFX JSON v1 directly with any LumenFX release JAR:
+  ```powershell
+  java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>
+  ```
+
+---
+
+## 4. Photon `.fx` Compatibility
 
 Because LumenFX is a fork of **Photon 26.2**, existing Photon `.fx` effects can be loaded directly through `VfxEffects.spawn(...)`:
 
@@ -74,11 +96,11 @@ Because LumenFX is a fork of **Photon 26.2**, existing Photon `.fx` effects can 
 
 ---
 
-## 4. Blockbench Authoring — ParticleCue Studio
+## 5. Blockbench Authoring — ParticleCue Studio (`1.1.0+`)
 
-For creators who want to author, tweak, or preview LumenFX assets directly alongside Minecraft models and animations without opening Unity or Unreal Engine, install **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)** (Blockbench Desktop `5.2.0+`):
+For creators who want to author, tweak, live-sync, or preview LumenFX assets directly alongside Minecraft models and animations without opening Unity or Unreal Engine, install **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)** (Blockbench Desktop `5.0.0+`):
 
 - **Direct LumenFX JSON v1 Authoring**: Build and preview `sprite`, `ribbon`, `beam`, and `.lfmesh` `mesh` emitters with interactive SVG Curve & RGBA Gradient editors, dynamic lights, volumes, decals, and collision.
 - **KilaMaterial & KilaGraph GLSL**: Compose procedural 6-module materials or wire custom GLSL shaders visually with live WebGL2 compilation diagnostics (`GLSL OK`) and native `.fsh` export.
-- **Photon `.fx` & Engine Overrides**: Edit Photon `.fx` (lossless GZIP NBT) and apply non-destructive overrides to exported Unity Shuriken / UE Niagara assets while preserving compiled programs and `.lfsc` / `.lfvf` references.
-- **Animation Keyframe & Portable Sharing**: Preview `pre_effect_script` directives right on Blockbench keyframes (with optional AnimCue Studio & PAL Bend Player Tools integration) and share projects via Portable ZIP (carrying `.fsh`/textures/`.lfmesh`) or Self-Contained `.bbmodel`.
+- **Effekseer, UE5 `.uasset`, Vibrant Visuals & Photon `.fx`**: Import and convert Effekseer (`.efkefc` / `.efk`), inspect UE5 Niagara `.uasset` and Vibrant Visuals `.texture_set.json`, edit Photon `.fx` (lossless GZIP NBT), and apply non-destructive overrides to exported Unity Shuriken / UE Niagara assets while preserving compiled programs and `.lfsc` / `.lfvf` references.
+- **Live MC Resourcepack Sync & Portable Sharing**: Sync authored effects directly to a target Minecraft resource pack (`F3+T` instant reload), preview `pre_effect_script` directives on Blockbench keyframes (with optional AnimCue Studio & PAL Bend Player Tools integration), and share projects via Portable ZIP or Self-Contained `.bbmodel`.

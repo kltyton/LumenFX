@@ -4,9 +4,9 @@
 
 ---
 
-## 1. Client Java API (`VfxEffects` & `EffectHandle`)
+## 1. Client Java API (`VfxEffects`, `EffekseerEffects` & `EffectHandle`)
 
-All effect formats (LumenFX JSON v1, Unity exports, UE5 Niagara compilations, and Photon `.fx`) share one uniform entry point on the client.
+All effect formats (LumenFX JSON v1, Effekseer `.efkefc` / `.efk`, Unity exports, UE5 Niagara compilations & `.uasset`, and Photon `.fx`) share one uniform entry point on the client. For Effekseer effects using dynamic inputs (`0..3`) or triggers (`0..3`), `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` provides `spawn(ClientLevel, EffekseerEmitterInfo)`, `setDynamicInput(handle, index, value)`, and `sendTrigger(handle, index)`.
 
 > **Version Import Note**: On Minecraft `26.1.2 / 26.2 / 26.3`, use `net.minecraft.resources.Identifier`; on `1.20.1 / 1.21.1`, use `net.minecraft.resources.ResourceLocation`.
 
@@ -101,9 +101,10 @@ Lifecycle cleanup helpers:
 
 | Pipeline | Tool Location | Coordinate / Scale Rule | Key Constraints |
 | --- | --- | --- | --- |
-| **Blockbench (`ParticleCue Studio`)** | `https://github.com/kltyton/ParticleCue-Studio` | Right-handed, `1 unit = 1 block` | Direct LumenFX JSON v1, KilaMaterial/KilaGraph GLSL, Photon `.fx`, and lossless overrides (`EngineOverride.applyOverridesLossless`) for Unity/UE5 exports. |
+| **Blockbench (`ParticleCue Studio 1.1.0+`)** | `https://github.com/kltyton/ParticleCue-Studio` | Right-handed, `1 unit = 1 block` | Direct LumenFX JSON v1, Effekseer `.efkefc`/`.efk`, UE5 `.uasset`, Vibrant Visuals `.texture_set.json`, KilaMaterial/KilaGraph GLSL, Photon `.fx`, Live MC Resourcepack Sync, and lossless overrides (`EngineOverride.applyOverridesLossless`) for Unity/UE5 exports. |
+| **Effekseer (`.efkefc` / `.efk`)** | `assets/<ns>/effeks/<path>.efkefc` or `assets/<ns>/lumenfx/effects/<path>.efkefc` | Right-handed (auto-mapped to LumenFX coordinates) | Pure-Java runtime & single-JAR `EffekseerConverterCli`; auto-resolves relative `.png`, `.efkmodel` (v0–6), `.efkcurve`, `.efkmat`. |
 | **Unity Shuriken (UPM)** | `tools/unity/` (`com.kltyton.lumenfx.exporter`) | `1 Unity unit = 1 block`; left→right handed `(x, y, -z)` (Cone Volume rotates `(x, z, -y)` to align `+Z` → `+Y`) | Zero silent skip on Validate/Export. Rejects 3D Start Rotation X/Y, `_DISTORTION_ON`, `_NORMALMAP`, `_REQUIRE_UV2`, non-readable meshes. Supports URP Shader Graph & `"LumenFxFragment"` tag. |
-| **UE5 Niagara** | `tools/unreal/LumenFxExporter` + `tools/compiler/` (.NET 10) | **`100 Unreal cm = 1 block`** (1.8-block player = 180 cm) | GPU emitters MUST have **Fixed Bounds** enabled in Niagara to prevent frustum pop-out. `GPUComputeSim` requires `UnrealSourceRoot` configured in Project Settings. |
+| **UE5 Niagara** | `tools/unreal/LumenFxExporter` + `tools/compiler/` (.NET 10) + `UAssetConverterCli` | **`100 Unreal cm = 1 block`** (1.8-block player = 180 cm) | GPU emitters MUST have **Fixed Bounds** enabled in Niagara to prevent frustum pop-out. `GPUComputeSim` requires `UnrealSourceRoot` configured in Project Settings. Direct UE 4.26–5.8 `.uasset` conversion is also available via `UAssetConverterCli`. |
 | **Photon `.fx`** | `assets/<ns>/lumenfx/effects/<path>.fx` | Native Photon coordinates | Loaded directly by `VfxEffects.spawn(...)`; supports timelines, sub-effects, beams, trails, and 3D models. |
 
 ### Lossless Override Rule for Exported Unity / UE5 Assets

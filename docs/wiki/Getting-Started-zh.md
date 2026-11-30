@@ -21,16 +21,16 @@
 
 | Minecraft 版本 | 加载器 | Artifact ID | 版本 | Java 版本 | 图形后端策略 |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.3.2` | Java 25 | 动态 Vulkan 优先 / OpenGL 自动回退 |
-| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.3.2` | Java 25 | 动态 Vulkan 优先 / OpenGL 自动回退 |
-| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.3.2` | Java 25 | 动态 Vulkan 优先 / OpenGL 自动回退 |
-| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.3.2` | Java 25 | 动态 Vulkan 优先 / OpenGL 自动回退 |
-| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.3.2` | Java 25 | 原生 OpenGL（全特性对等） |
-| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.3.2` | Java 25 | 原生 OpenGL（全特性对等） |
-| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.3.2` | Java 21 | 原生 OpenGL（全特性对等） |
-| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.3.2` | Java 21 | 原生 OpenGL（全特性对等） |
-| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.3.2` | Java 17 | 原生 OpenGL（全特性对等） |
-| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.3.2` | Java 17 | 原生 OpenGL（全特性对等） |
+| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.0` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.0` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.0` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.0` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.0` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.0` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.0` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.0` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.0` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.0` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
 
 ---
 
@@ -47,9 +47,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.3.2'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.0'
     // 可选：通过 jarJar 将 LumenFX 内嵌进你的模组
-    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.3.2,)')
+    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.0,)')
 }
 ```
 
@@ -64,7 +64,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.3.2'
+    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.0'
 }
 ```
 
@@ -72,7 +72,7 @@ dependencies {
 
 ## Java 客户端 API 快速上手
 
-所有受支持的特效格式（LumenFX JSON、Unity 导出资源、UE Niagara 编译资源与 Photon `.fx`）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。
+所有受支持的特效格式（LumenFX JSON、Effekseer `.efkefc` / `.efk`、Unity 导出资源、UE Niagara 编译资源与 `.uasset` 以及 Photon `.fx`）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。面向需要动态输入或触发器的 Effekseer 特效，也可使用 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects`（`spawn`、`setDynamicInput`、`sendTrigger`）。
 
 ### 生成特效实例
 

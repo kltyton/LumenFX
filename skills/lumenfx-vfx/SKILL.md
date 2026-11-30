@@ -2,9 +2,10 @@
 name: lumenfx-vfx
 description: >-
   Author, validate, optimize, and integrate real-time Minecraft particle VFX for LumenFX
-  (JSON v1 effects, cross-version GLSL 330 fragment shaders, Photon .fx, Unity Shuriken UPM
-  exports, UE5 Niagara compilations, Blockbench ParticleCue Studio overrides, and Java
-  VfxEffects / EffectHandle / LumenFxKeyframeBridge APIs across Minecraft 1.20.1–26.3).
+  (JSON v1 effects, cross-version GLSL 330 fragment shaders, Effekseer .efkefc/.efk, Photon .fx,
+  Unity Shuriken UPM exports, UE5 Niagara compilations & .uasset, Blockbench ParticleCue Studio
+  overrides, and Java VfxEffects / EffekseerEffects / EffectHandle / LumenFxKeyframeBridge APIs
+  across Minecraft 1.20.1–26.3).
   Use whenever creating, editing, debugging, or auditing LumenFX effects, materials, shaders,
   or animation keyframes to prevent 26.2/26.3 resource-reload crashes (such as invalid color
   stops syntax, unsupported blend enums, incomplete mesh blocks, or snippet-only GLSL),
@@ -24,7 +25,8 @@ Dedicated authoring, validation, and optimization workflow for **LumenFX** acros
 1. **Choose the Authoring Route**:
    - **Hand-authored / AI-authored Native JSON + Custom GLSL**: Fast, lightweight, version-control friendly. Put JSON at `assets/<ns>/lumenfx/effects/<path>.json` and custom shaders at `assets/<ns>/shaders/vfx/<name>.fsh`.
    - **Blockbench Visual Authoring (`ParticleCue Studio`)**: Interactive curves/gradients, KilaMaterial 6-module composer, KilaGraph GLSL node editor, and animation `Locator` preview.
-   - **Unity Shuriken (`tools/unity/`) / UE5 Niagara (`tools/unreal/` + `tools/compiler/`)**: For complex simulations, GPU compute, SimCaches (`.lfsc`), or 3D vector fields (`.lfvf`).
+   - **Effekseer `.efkefc` / `.efk`**: Pure-Java runtime loading from `assets/<ns>/effeks/<path>.efkefc` or `assets/<ns>/lumenfx/effects/<path>.efkefc` (plus standalone `EffekseerConverterCli`).
+   - **Unity Shuriken (`tools/unity/`) / UE5 Niagara (`tools/unreal/` + `tools/compiler/` + `.uasset` CLI)**: For complex simulations, GPU compute, SimCaches (`.lfsc`), or 3D vector fields (`.lfvf`).
    - **Photon `.fx`**: Legacy/existing Photon effects placed at `assets/<ns>/lumenfx/effects/<path>.fx`.
 2. **Lock the Target Compatibility Profile**:
    - **Cross-Version Safe (`--target all`, Default & Recommended)**: Strictly valid on **both** `26.2 / 26.3` (`EffectJson.java` + GLSL 330) **and** `1.20.1–26.1.2` (`ProductionEffectParser.java` + `DirectGlCustomMaterialCompiler.java`).
