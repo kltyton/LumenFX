@@ -26,6 +26,8 @@ public final class LumenFxDiagnostics {
     public static final String CAP_SHADER_PIPELINE_CACHE = "lumenfx:shader_pipeline_cache";
     public static final String CAP_OIT_COORDINATION = "lumenfx:oit_coordination";
     public static final String CAP_VIBRANT_TEXTURE_SET = "lumenfx:vibrant_texture_set";
+    public static final String CAP_BONE_SOCKET_SPI = "lumenfx:bone_socket_spi";
+    public static final String CAP_VIEWPORT_RENDERER = "lumenfx:viewport_renderer";
 
     public record TelemetrySnapshot(
             LumenGlobalFxBudget.Snapshot fxBudget,
@@ -52,6 +54,8 @@ public final class LumenFxDiagnostics {
         caps.add(CAP_SHADER_PIPELINE_CACHE);
         caps.add(CAP_OIT_COORDINATION);
         caps.add(CAP_VIBRANT_TEXTURE_SET);
+        caps.add(CAP_BONE_SOCKET_SPI);
+        caps.add(CAP_VIEWPORT_RENDERER);
         return Collections.unmodifiableSet(caps);
     }
 

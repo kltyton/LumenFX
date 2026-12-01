@@ -22,7 +22,9 @@ An effect ID such as `my_mod:magic/fireball` maps to:
 
 ---
 
-## JSON Schema (`format_version: 1`)
+## JSON Schema (`format_version: 1` / `2`)
+
+LumenFX supports `format_version` `1` and `2` (legacy aliases are migrated automatically on load; unsupported future versions fail fast with a clear schema error).
 
 Top-level JSON structure:
 
@@ -98,6 +100,7 @@ Top-level JSON structure:
 | `size_over_life` / `color` / `custom_data` | Per-particle normalized age curves for size, RGBA color, and 4 custom shader floats |
 | `atlas_columns` / `atlas_rows` / `atlas_frame` / `atlas_row` | Flipbook sprite-sheet grid dimensions, frame curve, and optional fixed row |
 | `uv_mode` / `uv_distance` | Ribbon UV mapping (`stretch` or distance-repeating) |
+| `facing` / `facing_axis` | Ribbon orientation (`screen`, `custom`, `custom_side_vector`) and optional local axis `[x, y, z]` transformed by `EffectHandle.Pose` at birth (defaults to local `+Z`) |
 | `subdivisions` / `width_segments` / `attach_head` | Ribbon longitudinal & transverse subdivision, and head-attachment toggle |
 | `sort_order` / `sort_mode` | Renderer priority and sprite sorting (`none`, `distance`, `view_depth`) |
 | `movement_threshold` | Distance jump threshold that starts a new ribbon segment instead of stretching |
@@ -136,7 +139,7 @@ Available vertex-to-fragment inputs:
 
 Uniform block `EffectFrame`:
 - `vec4 EffectClock;` (`EffectClock.x` = elapsed world seconds)
-- `vec4 MaterialParameters;` (4 floats from the material's `parameters` array)
+- `vec4 MaterialParameters;` (4 floats from the material's `parameters` array, optionally overridden per instance via `EffectHandle.setMaterialParameters(...)` or `setParameter("MaterialParameters", ...)`)
 
 Material state options:
 - `blend`: `alpha`, `additive`, `add`, `premultiplied`, `multiply`, `opaque`

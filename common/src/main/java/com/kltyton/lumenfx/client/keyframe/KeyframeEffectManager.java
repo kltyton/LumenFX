@@ -689,6 +689,8 @@ public final class KeyframeEffectManager {
 
     /** Updates non-locator actor-following bindings on client tick and prunes removed/world-mismatched hosts. */
     public static void onClientTick(@Nullable ClientLevel activeLevel) {
+        List<SocketPollRequest> socketPolls = null;
+        boolean hasSocketProviders = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount() > 0;
         synchronized (LOCK) {
             clientTickEpoch++;
             PENDING_PAIRS.clear();
@@ -696,6 +698,7 @@ public final class KeyframeEffectManager {
             Iterator<Map.Entry<Object, HostState>> it = HOSTS.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<Object, HostState> entry = it.next();
+                Object host = entry.getKey();
                 HostState state = entry.getValue();
                 Entity entity = state.entity;
                 boolean hostInvalid = activeLevel == null
@@ -726,6 +729,15 @@ public final class KeyframeEffectManager {
                         double[] actorPos = new double[] { entity.getX(), entity.getY(), entity.getZ() };
                         double[] actorVel = computeActorVelocityCmPerSec(entity);
                         binding.handle.updatePose(px, py, pz, 0.0F, 0.0F, 0.0F, 1.0F, scale, actorPos, actorVel);
+                    } else if (hasSocketProviders && entity != null && (binding.handle == null || binding.params.follow())) {
+                        if (binding.locator != null) {
+                            if (socketPolls == null) socketPolls = new ArrayList<>(4);
+                            socketPolls.add(new SocketPollRequest(host, entity, binding.locator));
+                        }
+                        if (binding.params.beamEndLocator() != null) {
+                            if (socketPolls == null) socketPolls = new ArrayList<>(4);
+                            socketPolls.add(new SocketPollRequest(host, entity, binding.params.beamEndLocator()));
+                        }
                     }
                 }
                 if (state.bindings.isEmpty() && state.lastLocatorPoses.size() > 64) {
@@ -733,7 +745,31 @@ public final class KeyframeEffectManager {
                 }
             }
         }
+        if (socketPolls != null) {
+            for (SocketPollRequest poll : socketPolls) {
+                var socket = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(
+                        poll.entity, poll.locator, 1.0F);
+                if (socket != null) {
+                    var rot = socket.rotationCopy();
+                    onLocatorSample(
+                            poll.host,
+                            poll.entity,
+                            poll.locator,
+                            socket.worldPosition().x,
+                            socket.worldPosition().y,
+                            socket.worldPosition().z,
+                            rot.x,
+                            rot.y,
+                            rot.z,
+                            rot.w,
+                            socket.actorPosition() != null ? socket.actorPosition() : poll.entity.position(),
+                            LocatorSource.ANIMATION_BONE);
+                }
+            }
+        }
     }
+
+    private record SocketPollRequest(Object host, Entity entity, String locator) { }
 
     public static void stopForHost(@Nullable Object host) {
         if (host == null) return;

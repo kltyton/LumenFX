@@ -22,7 +22,9 @@ LumenFX 直接从标准 Minecraft 资源包目录加载粒子效果、纹理、�
 
 ---
 
-## JSON 结构示例（`format_version: 1`）
+## JSON 结构示例（`format_version: 1` / `2`）
+
+LumenFX 支持 `format_version` `1` 与 `2`（加载时自动迁移兼容字段别名；遇到不受支持的更高版本会立即给出明确格式错误）。
 
 ```json
 {
@@ -96,6 +98,7 @@ LumenFX 直接从标准 Minecraft 资源包目录加载粒子效果、纹理、�
 | `size_over_life` / `color` / `custom_data` | 按归一化粒子年龄求值的尺寸倍率、RGBA 颜色与 4 个自定义着色器浮点参数 |
 | `atlas_columns` / `atlas_rows` / `atlas_frame` / `atlas_row` | 序列帧图集行列数、帧曲线与可选固定行索引 |
 | `uv_mode` / `uv_distance` | Ribbon 丝带 UV 映射模式（`stretch` 全长拉伸或按世界距离重复） |
+| `facing` / `facing_axis` | Ribbon 朝向模式（`screen`、`custom`、`custom_side_vector`）及可选局部轴 `[x, y, z]`（出生时按 `EffectHandle.Pose` 旋转，默认局部 `+Z`） |
 | `subdivisions` / `width_segments` / `attach_head` | Ribbon 纵向细分、横向细分以及停止发射后头部保持附着开关 |
 | `sort_order` / `sort_mode` | 渲染器优先级与精灵粒子排序方式（`none` / `distance` / `view_depth`） |
 | `movement_threshold` | 超过允许单步位移距离时自动断开并开启新轨迹段，避免拉丝 |
@@ -134,7 +137,7 @@ LumenFX 直接从标准 Minecraft 资源包目录加载粒子效果、纹理、�
 
 `EffectFrame` Uniform 块：
 - `vec4 EffectClock;`（`EffectClock.x` 为世界累计秒数）
-- `vec4 MaterialParameters;`（来自材质配置中的 4 项 `parameters`）
+- `vec4 MaterialParameters;`（来自材质配置中的 4 项 `parameters`，并支持通过 `EffectHandle.setMaterialParameters(...)` 或 `setParameter("MaterialParameters", ...)` 按实例动态覆盖）
 
 材质状态配置：
 - `blend`：`alpha`、`additive`、`add`、`premultiplied`、`multiply`、`opaque`
