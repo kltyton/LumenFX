@@ -21,16 +21,16 @@ All official artifacts are published to **Sighs Maven** (`https://maven.sighs.cc
 
 | Minecraft | Loader | Artifact ID | Version | Java | Backend |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.0` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.0` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.0` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.0` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.0` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.0` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.0` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.1` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.1` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.1` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.1` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.1` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.1` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
 
 ---
 
@@ -47,9 +47,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.0'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.1'
     // Optional: bundle inside your mod using jarJar
-    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.0,)')
+    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.1,)')
 }
 ```
 
@@ -64,7 +64,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.0'
+    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.1'
 }
 ```
 

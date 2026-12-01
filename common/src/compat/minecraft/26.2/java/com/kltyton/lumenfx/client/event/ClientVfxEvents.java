@@ -128,7 +128,7 @@ public final class ClientVfxEvents {
         if (current != null && current.effects() != null) current.effects().close();
     }
 
-    /** Runs before the host copies the opaque depth to its transparency targets. */
+    /** Runs after solid/cutout features so opaque particles land before transparency targets copy depth. */
     public static void onAfterOpaqueFeatures(LevelRenderState state) {
         var current = levelFrame;
         if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
@@ -137,8 +137,26 @@ public final class ClientVfxEvents {
             drawPhoton(current, PhotonStage.AFTER_OPAQUE_FEATURES);
             drawNativeOpaque();
             if (WorldHdrCapture.INSTANCE.capturingNative()) OpaqueDepthCapture.demand();
-            OpaqueDepthCapture.capture();
         }
+    }
+
+    /** Returns true when this frame needs a post-entity, pre-translucent-terrain depth snapshot. */
+    public static boolean needsTranslucentFeatureDepthCapture() {
+        var current = levelFrame;
+        return current != null && !WorldHdrCapture.INSTANCE.externalSceneOwner()
+                && !IrisParticleRenderScope.isShadowPass() && OpaqueDepthCapture.isDemanded();
+    }
+
+    /**
+     * Captures scene depth after translucent entity features (including {@code PlayerModel}, which
+     * uses {@code entityTranslucent}) and before translucent terrain (water/glass) so players
+     * occlude late/HDR particles while water cannot slice effects in half.
+     */
+    public static void onAfterTranslucentFeatures(LevelRenderState state) {
+        var current = levelFrame;
+        if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
+                || WorldHdrCapture.INSTANCE.externalSceneOwner() || IrisParticleRenderScope.isShadowPass()) return;
+        OpaqueDepthCapture.capture();
     }
 
     public static void onAfterTranslucentParticles(LevelRenderState state) {
@@ -342,6 +360,7 @@ public final class ClientVfxEvents {
             return;
         }
         capture.captureCameraProjection(state.cameraRenderState.projectionMatrix);
+        if (OpaqueDepthCapture.isDemanded()) OpaqueDepthCapture.capture();
         capture.beginComposition();
         if (frame != null) VfxEngine.INSTANCE.renderVirtualTexturePages(frame);
         SceneEffects prepared = sceneEffects;

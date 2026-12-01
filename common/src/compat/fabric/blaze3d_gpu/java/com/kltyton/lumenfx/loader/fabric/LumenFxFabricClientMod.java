@@ -96,6 +96,8 @@ public final class LumenFxFabricClientMod implements ClientModInitializer {
             LevelRenderEvents.AFTER_SOLID_FEATURES.register(context ->
                     ClientVfxEvents.onAfterOpaqueFeatures(context.levelState()));
             LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register(context ->
+                    ClientVfxEvents.onAfterTranslucentFeatures(context.levelState()));
+            LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(context ->
                     ClientVfxEvents.onAfterTranslucentParticles(context.levelState()));
         }
         LevelRenderEvents.END_MAIN.register(context ->
