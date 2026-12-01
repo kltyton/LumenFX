@@ -286,13 +286,19 @@ public final class AnimCueKeyframeBridge {
             SceneState state = SCENE_STATES.computeIfAbsent(clientScene, ignored -> new SceneState());
             ClassLoader sceneLoader = clientScene.getClass().getClassLoader();
 
-            if (Double.isFinite(state.lastSeconds) && seconds + 1.0e-4 < state.lastSeconds) {
-                // Any rewind (including short rewinds < 50ms) advances local epoch fallback cleanly.
-                state.localEpoch++;
+            String sessionIdentity = resolveSceneSessionIdentity(clientScene, remote);
+            Integer authoritativeEpoch = resolveAuthoritativeSceneEpoch(clientScene, current, remote);
+            int epoch;
+            if (authoritativeEpoch != null) {
+                // Authoritative server epoch is present: never fabricate a new epoch on client-side time jitter/rollbacks.
+                epoch = authoritativeEpoch;
+            } else {
+                if (Double.isFinite(state.lastSeconds) && seconds + 1.0e-4 < state.lastSeconds) {
+                    state.localEpoch++;
+                }
+                epoch = state.localEpoch;
             }
             state.lastSeconds = seconds;
-            String sessionIdentity = resolveSceneSessionIdentity(clientScene, remote);
-            int epoch = resolveSceneEpoch(clientScene, remote, state.localEpoch);
             state.syncEpochStream(sessionIdentity, epoch);
 
             while (state.nextParticleIndex < particles.size()) {
@@ -628,15 +634,22 @@ public final class AnimCueKeyframeBridge {
         return id != null ? String.valueOf(id) : ("scene@" + Integer.toHexString(System.identityHashCode(clientScene)));
     }
 
-    private static int resolveSceneEpoch(Object clientScene, @Nullable Object remote, int fallbackEpoch) {
-        Object ledger = tryInvokeZeroArg(clientScene, "ledger");
-        if (ledger == null) ledger = tryInvokeZeroArg(clientScene, "eventLedger");
-        Object epoch = ledger != null ? tryInvokeZeroArg(ledger, "epoch") : null;
+    public static @Nullable Integer resolveAuthoritativeSceneEpoch(
+            @Nullable Object clientScene,
+            @Nullable Object currentFrame,
+            @Nullable Object remote
+    ) {
+        Object epoch = tryInvokeZeroArg(currentFrame, "epoch");
         if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "epoch");
         if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "currentEpoch");
         if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "playEpoch");
+        if (epoch == null) {
+            Object ledger = tryInvokeZeroArg(clientScene, "ledger");
+            if (ledger == null) ledger = tryInvokeZeroArg(clientScene, "eventLedger");
+            if (ledger != null) epoch = tryInvokeZeroArg(ledger, "epoch");
+        }
         if (epoch == null) epoch = tryInvokeZeroArg(remote, "epoch");
-        return epoch instanceof Number n ? n.intValue() : fallbackEpoch;
+        return epoch instanceof Number n ? n.intValue() : null;
     }
 
     private static @Nullable Object tryInvokeZeroArg(@Nullable Object target, String methodName) {

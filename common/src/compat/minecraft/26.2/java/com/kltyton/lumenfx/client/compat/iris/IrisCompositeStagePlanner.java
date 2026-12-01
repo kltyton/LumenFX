@@ -22,12 +22,14 @@ public final class IrisCompositeStagePlanner {
     private static final Pattern IDENTIFIER_CALL = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(");
     private static final Pattern COLOR_ALIAS_REF = Pattern.compile("\\b(?:gcolor|gaux([1-4]))\\b");
     private static final Pattern DOF_CALL = Pattern.compile(
-            "\\b(?:DoWorldBlur|DoDepthOfField|DepthOfField|DoDOF|depthOfField|dofBlur|calculateDOF|calcDoF|GetDoF|SampleDoF|sampleDoF|bokehBlur|hexagonalBokeh|circleOfConfusion|calcCoC|getCoC|DoF)\\s*\\(");
+            "\\b(?:DoWorldBlur|DoDepthOfField|DepthOfField|DoDOF|depthOfField|dofBlur|noisedBlur|depthBlur|calculateDOF|calcDoF|GetDoF|SampleDoF|sampleDoF|bokehBlur|hexagonalBokeh|circleOfConfusion|calcCoC|getCoC|DoF)\\s*\\(");
     private static final Pattern DOF_IDENTIFIER = Pattern.compile(
             "\\b(?:DOF_STRENGTH|DOF_RADIUS|DOF_SAMPLES|DOF_APERTURE|DOF_QUALITY|DOF_BLUR|DoF_Strength|focalDepth|cocRadius|circleOfConfusion|dofOffsets|getPolygonOffset)\\b");
     private static final Pattern CENTER_DEPTH_SMOOTH = Pattern.compile("\\bcenterDepthSmooth\\b");
+    private static final Pattern CENTER_DEPTH_COC_DELTA = Pattern.compile(
+            "\\babs\\s*\\([^;)]*\\bcenterDepthSmooth\\b[^;)]*\\)");
     private static final Pattern DOF_CONTEXT_HINT = Pattern.compile(
-            "\\b(?:bokeh|coc|cocView|CoC|circleOfConfusion|blur|dof|DoF|dofScale|aperture|focal)\\b");
+            "(?i)\\b(?:bokeh|coc|cocView|circleOfConfusion|[A-Za-z0-9_]*blur[A-Za-z0-9_]*|dof|dofScale|aperture|focal|fovYInverse)\\b");
     private static final Pattern MOTION_BLUR_CALL = Pattern.compile(
             "\\b(?:MotionBlur|DoMotionBlur|doMotionBlur|calcMotionBlur|applyMotionBlur|ComputeMotionBlur|sampleMotionBlur)\\s*\\(");
     private static final Pattern MOTION_BLUR_IDENTIFIER = Pattern.compile(
@@ -1323,8 +1325,11 @@ public final class IrisCompositeStagePlanner {
         if (DOF_CALL.matcher(cleanedSource).find() || DOF_IDENTIFIER.matcher(cleanedSource).find()) {
             return true;
         }
-        return CENTER_DEPTH_SMOOTH.matcher(cleanedSource).find()
-                && DOF_CONTEXT_HINT.matcher(cleanedSource).find();
+        if (!CENTER_DEPTH_SMOOTH.matcher(cleanedSource).find()) {
+            return false;
+        }
+        return DOF_CONTEXT_HINT.matcher(cleanedSource).find()
+                || CENTER_DEPTH_COC_DELTA.matcher(cleanedSource).find();
     }
 
     private static boolean hasMotionBlurEvidence(String cleanedSource) {
