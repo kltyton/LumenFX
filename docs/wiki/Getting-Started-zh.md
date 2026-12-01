@@ -108,8 +108,41 @@ handle.setColor(1.0f, 0.85f, 0.4f, 1.0f);
 // 设置光束（BEAM）渲染器的世界终点坐标
 handle.setBeamEnd(targetWorldPos);
 
+// 双端点刀光扫掠（在刀根与刀尖之间按 Catmull-Rom 样条生成严丝合缝的双边缘网格，v=0..1）
+handle.setBladeSegment(bladeBaseWorldPos, bladeTipWorldPos);
+// handle.clearBladeSegment(); // 恢复默认姿态驱动丝带模式
+
+// 实例级覆盖普通 JSON 材质的 MaterialParameters（vec4），多个实例可共享同一套自定义 GLSL 着色器
+handle.setMaterialParameters(1.0f, 0.35f, 0.9f, 0.25f);
+// handle.clearMaterialParameters();
+
 // 面向需要宿主速度的 Niagara 特效，在同一步发布姿态、宿主位置与速度
 handle.setPoseAndActorPosition(pose, actorPos, velocity);
+```
+
+### GPU 预热、移动结构附着、世界环境采样与跨库 SPI
+
+```java
+// 可选主动预热 JSON GPU Compute 引擎（资源重载与首帧也会自动预热）
+VfxEffects.prewarmGpuEngine();
+
+// 采样 Minecraft 世界光照、群系色调、风场、降水与水下介质信息
+var env = VfxEffects.sampleWorldEnvironment(clientLevel, worldPos);
+
+// 将特效附着到载具/移动结构，自动继承线速度与角速度
+var attachment = new com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment(handle, localOffset);
+attachment.updateTransform(framePosition, frameRotation, 1.0f, 1.0f, 1.0f, worldTimeSeconds);
+
+// 注册零硬依赖骨骼/Socket 姿态提供器，供动画运行时提供最终世界姿态
+com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider(
+        "my_anim_runtime", 100, (entity, socketName, partialTick) -> sampleSocket(entity, socketName, partialTick));
+
+// 面向 UI 3D 视口离屏预览特效并查询后端能力
+var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer();
+var caps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
+
+// 查询只读性能遥测与运行时能力标识
+var telemetry = com.kltyton.lumenfx.api.client.LumenFxDiagnostics.snapshot();
 ```
 
 ### 渲染器附着点跟踪

@@ -333,10 +333,44 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_BLADE_SEGMENT_SWEEP));
         assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_MATERIAL_PARAMETERS_OVERRIDE));
         assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_MOVING_REFERENCE_FRAME));
+        assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_BONE_SOCKET_SPI));
+        assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_VIEWPORT_RENDERER));
         var telemetry = LumenFxDiagnostics.snapshot();
         assertNotNull(telemetry.fxBudget());
         assertNotNull(telemetry.vram());
         assertNotNull(telemetry.shaderCache());
         assertNotNull(telemetry.worldGeometryCache());
+
+        // C11/C12/L48: BoneSocket SPI priority & fault isolation + U34 Viewport capabilities
+        try {
+            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("low", 10,
+                    (entity, socket, pt) -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                            new Vec3(1, 2, 3), new Quaternionf()));
+            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("faulty", 500,
+                    (entity, socket, pt) -> { throw new RuntimeException("simulated optional mod failure"); });
+            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("high", 100,
+                    (entity, socket, pt) -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                            new Vec3(9, 8, 7), new Quaternionf()));
+            assertEquals(3, com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount());
+            assertEquals(java.util.List.of("faulty", "high", "low"),
+                    com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registeredProviderIds());
+            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.unregisterProvider("faulty");
+            assertEquals(java.util.List.of("high", "low"),
+                    com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registeredProviderIds());
+            assertNull(com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(null, "right_hand", 0.5f));
+            var normTransform = new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                    new Vec3(1, 2, 3), new Quaternionf(0, 0, 0, 2));
+            assertEquals(1.0f, normTransform.rotationCopy().lengthSquared(), 1e-4f);
+            assertThrows(IllegalArgumentException.class,
+                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                            new Vec3(Double.NaN, 0, 0), new Quaternionf()));
+        } finally {
+            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.clearProviders();
+        }
+        var viewportCaps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
+        assertFalse(viewportCaps.gpuAvailable(), "Headless test environment has no active GPU device");
+        try (var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer()) {
+            assertNull(viewport.activeHandle());
+        }
     }
 }

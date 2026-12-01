@@ -1222,6 +1222,7 @@ public final class VfxEngine {
 
     public void endSceneFrame(long previous) { sceneRegistrationBoundary = previous; }
 
+    public long resourceGeneration() { return resources.generation(); }
     public EffectTexture texture(Identifier id) { return resources.textures().get(id); }
     public RenderTargetTexture textureTarget(Identifier id) { return resources.textureTargets().get(id); }
     public @Nullable TextureMipPrograms textureMipPrograms() { return resources.textureMipPrograms(); }

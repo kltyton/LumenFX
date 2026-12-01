@@ -108,8 +108,41 @@ handle.setColor(1.0f, 0.85f, 0.4f, 1.0f);
 // Beam world endpoint (for BEAM renderers)
 handle.setBeamEnd(targetWorldPos);
 
+// Dual-endpoint melee/weapon blade ribbon sweep (Catmull-Rom between blade base & tip, v=0..1)
+handle.setBladeSegment(bladeBaseWorldPos, bladeTipWorldPos);
+// handle.clearBladeSegment(); // return to standard pose-driven ribbon behavior
+
+// Per-instance MaterialParameters (vec4) override for shared JSON GLSL shaders
+handle.setMaterialParameters(1.0f, 0.35f, 0.9f, 0.25f);
+// handle.clearMaterialParameters();
+
 // For Niagara effects that require actor velocity in source coordinates
 handle.setPoseAndActorPosition(pose, actorPos, velocity);
+```
+
+### GPU Prewarm, Moving Structures, World Environment & Cross-Mod SPIs
+
+```java
+// Optional eager prewarm of the JSON GPU compute engine (also runs automatically after reload)
+VfxEffects.prewarmGpuEngine();
+
+// Sample Minecraft world environment (sky/block light, biome tint, wind, precipitation, underwater)
+var env = VfxEffects.sampleWorldEnvironment(clientLevel, worldPos);
+
+// Attach an effect to a moving platform/vehicle with linear + angular velocity inheritance
+var attachment = new com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment(handle, localOffset);
+attachment.updateTransform(framePosition, frameRotation, 1.0f, 1.0f, 1.0f, worldTimeSeconds);
+
+// Register an optional zero-hard-dependency bone/socket pose provider for animation runtimes
+com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider(
+        "my_anim_runtime", 100, (entity, socketName, partialTick) -> sampleSocket(entity, socketName, partialTick));
+
+// Render live previews into offscreen 3D UI viewports
+var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer();
+var caps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
+
+// Query read-only runtime telemetry and capability flags
+var telemetry = com.kltyton.lumenfx.api.client.LumenFxDiagnostics.snapshot();
 ```
 
 ### Render-Driven Attachment Tracking
