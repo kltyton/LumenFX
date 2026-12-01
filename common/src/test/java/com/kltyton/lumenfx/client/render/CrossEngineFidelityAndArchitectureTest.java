@@ -490,12 +490,21 @@ final class CrossEngineFidelityAndArchitectureTest {
                     "follow=false", false, 0, 0, 0, false, null,
                     "animcue:sess-long:0:PARTICLE:0:0", null);
             assertEquals(600, spawnCount[0], "Long-scene cue #0 in same epoch must never re-fire after LRU eviction");
-            // Same cue #0 in next epoch (epoch 1) MUST fire cleanly
+            // Same cue #0 in next epoch (epoch 1) at the EXACT same timestamp MUST fire cleanly
             com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
                     null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
                     "follow=false", false, 0, 0, 0, false, null,
                     "animcue:sess-long:1:PARTICLE:0:0", null);
-            assertEquals(601, spawnCount[0], "New epoch cue #0 must fire cleanly");
+            assertEquals(601, spawnCount[0], "New epoch cue #0 at same timestamp must fire cleanly");
+            // Authoritative epoch reader prioritizes Frame.epoch() > ClientScene.epoch() > ledger().epoch() > null
+            record FakeFrame(int epoch) {}
+            record FakeScene(int epoch) {}
+            assertEquals(7, com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+                    .resolveAuthoritativeSceneEpoch(new FakeScene(3), new FakeFrame(7), null));
+            assertEquals(3, com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+                    .resolveAuthoritativeSceneEpoch(new FakeScene(3), new Object(), null));
+            assertNull(com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+                    .resolveAuthoritativeSceneEpoch(new Object(), new Object(), null));
             com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.stopForHost(fakeHost);
         } finally {
             if (prevAdapter != null) {

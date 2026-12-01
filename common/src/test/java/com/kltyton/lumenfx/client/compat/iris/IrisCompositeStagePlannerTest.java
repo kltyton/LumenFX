@@ -1132,6 +1132,53 @@ final class IrisCompositeStagePlannerTest {
                 "after_dof deferred composition must bind colortex1, not bloom colortex0");
         assertTrue(makeupPlan.afterDofAltSide(),
                 "after_dof altSide must reflect colortex1's flip bit (bit 1), not colortex0's bit 0");
+
+        // Exact preprocessed MakeUp-UltraFast 9.5c (DOF=true) structure:
+        // composite (draw=[0,1,6]), composite1 (draw=[1]) calling noisedBlur(..., 0.09, dither) using centerDepthSmooth,
+        // composite2 (draw=[1,3]), final.fsh reading colortex1.
+        String makeup95cComposite1 = """
+                uniform float centerDepthSmooth;
+                uniform sampler2D colortex1;
+                uniform float fovYInverse;
+                in vec2 texcoord;
+                vec3 noisedBlur(vec4 colorAndDepth, sampler2D image, vec2 coords, float force, float dither) {
+                    float depthAlone = colorAndDepth.a;
+                    float coc = max(abs(depthAlone - centerDepthSmooth) - 0.000075, 0.0) * fovYInverse;
+                    vec3 acc = texture2D(image, coords + vec2(coc * force * dither, 0.0)).rgb;
+                    return mix(colorAndDepth.rgb, acc, 0.5);
+                }
+                /* DRAWBUFFERS:1 */
+                void main() {
+                    vec4 blockColor = texture2D(colortex1, texcoord);
+                    float dither = 0.5;
+                    blockColor.rgb = noisedBlur(blockColor, colortex1, texcoord, 0.09, dither);
+                    gl_FragData[0] = blockColor;
+                }
+                """;
+        List<IrisCompositeStagePlanner.PassInput> makeup95cPasses = List.of(
+                new IrisCompositeStagePlanner.PassInput(
+                        "composite",
+                        "/* DRAWBUFFERS:016 */ void main() { gl_FragData[0] = vec4(0.0); gl_FragData[1] = texture2D(colortex1, texcoord); gl_FragData[2] = vec4(0.0); }",
+                        List.of(), true, false, (1 << 0) | (1 << 1) | (1 << 6), 0, 0, new int[] { 0, 1, 6 }),
+                new IrisCompositeStagePlanner.PassInput(
+                        "composite1",
+                        makeup95cComposite1,
+                        List.of(), false, false, 1 << 1, -1, 1 << 1, new int[] { 1 }),
+                new IrisCompositeStagePlanner.PassInput(
+                        "composite2",
+                        "/* DRAWBUFFERS:13 */ void main() { gl_FragData[0] = texture2D(colortex1, texcoord); gl_FragData[1] = vec4(0.0); }",
+                        List.of(), false, false, (1 << 1) | (1 << 3), -1, 0, new int[] { 1, 3 })
+        );
+        IrisCompositeStagePlanner.StagePlan makeup95cPlan = IrisCompositeStagePlanner.plan(
+                makeup95cPasses, 1 << 1, ColourEncoding.LINEAR, makeupFinalFsh);
+        assertTrue(makeup95cPlan.hasDofPass(),
+                "MakeUp 9.5c composite1 noisedBlur/centerDepthSmooth pass must be detected as DoF");
+        assertEquals(2, makeup95cPlan.afterDofPassIndex(),
+                "MakeUp 9.5c AFTER_DOF cutpoint must land immediately after composite1 (index 2, before composite2)");
+        assertEquals(1, makeup95cPlan.afterDofColorAttachment(),
+                "MakeUp 9.5c AFTER_DOF must bind colortex1");
+        assertFalse(makeup95cPlan.afterDofAltSide(),
+                "MakeUp 9.5c AFTER_DOF altSide must match composite2's colortex1 read side (main=false)");
     }
 
     @Test
