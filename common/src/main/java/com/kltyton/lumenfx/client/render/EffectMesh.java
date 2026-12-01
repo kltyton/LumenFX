@@ -81,9 +81,20 @@ public final class EffectMesh {
     private com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene;
     private com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive;
     private @Nullable MaterialParametersOverride materialParameters;
+    private volatile boolean frozen;
 
     EffectMesh(Key key) {
         this.key = key;
+    }
+
+    public boolean isFrozen() { return frozen; }
+    public void freeze() { frozen = true; }
+    public void unfreezeForReuse() { frozen = false; }
+
+    private void checkMutable() {
+        if (frozen) {
+            throw new IllegalStateException("EffectMesh is frozen while owned by an extracted frame snapshot");
+        }
     }
 
     public Key key() { return key; }
@@ -99,34 +110,35 @@ public final class EffectMesh {
     public Vec3 actorPosition() { return actorPosition; }
     public double macroUVRadius() { return macroUVRadius; }
     public boolean firstPerson() { return firstPerson; }
-    public void firstPerson(boolean value) { firstPerson = value; }
+    public void firstPerson(boolean value) { checkMutable(); firstPerson = value; }
     boolean niagaraRenderer() { return niagaraRenderer; }
-    void niagaraRenderer(boolean value) { niagaraRenderer = value; }
+    void niagaraRenderer(boolean value) { checkMutable(); niagaraRenderer = value; }
     @Nullable UnityRendererBinding unityRenderer() { return unityRenderer; }
-    void unityRenderer(@Nullable UnityRendererBinding value) { unityRenderer = value; }
+    void unityRenderer(@Nullable UnityRendererBinding value) { checkMutable(); unityRenderer = value; }
     long unityInstanceId() { return unityInstanceId; }
-    void unityInstanceId(long value) { unityInstanceId = value; }
+    void unityInstanceId(long value) { checkMutable(); unityInstanceId = value; }
     public com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene() { return emitterScene; }
-    public void emitterScene(com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData value) { emitterScene = value; }
+    public void emitterScene(com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData value) { checkMutable(); emitterScene = value; }
     public com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive() { return materialPrimitive; }
-    public void materialPrimitive(com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame frame) { materialPrimitive = frame; }
+    public void materialPrimitive(com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame frame) { checkMutable(); materialPrimitive = frame; }
     public @Nullable MaterialParametersOverride materialParameters() { return materialParameters; }
-    public void materialParameters(@Nullable MaterialParametersOverride value) { materialParameters = value; }
-    void macroUV(Vec3 position, double radius) { actorPosition = position; macroUVRadius = radius; }
-    void depth(double value) { depth = value; }
+    public void materialParameters(@Nullable MaterialParametersOverride value) { checkMutable(); materialParameters = value; }
+    void macroUV(Vec3 position, double radius) { checkMutable(); actorPosition = position; macroUVRadius = radius; }
+    void depth(double value) { checkMutable(); depth = value; }
     int floatCount() { return size; }
     float[] values() { return values; }
     float[] extraValues() { return extraValues; }
     public int materialBasisOffset() { return key.kind() == Kind.MESH ? 40 : key.particleMotion() ? key.kind() == Kind.SPRITE ? 32 : 56
             : key.kind() != Kind.RIBBON ? 12 : key.material().ribbonParticleData() ? 32 : 24; }
     boolean directionalRibbonBasis() { return directionalRibbonBasis; }
-    void directionalRibbonBasis(boolean value) { directionalRibbonBasis = value; }
+    void directionalRibbonBasis(boolean value) { checkMutable(); directionalRibbonBasis = value; }
     public boolean needsMaterialBasis() { return key.kind() == Kind.RIBBON && (directionalRibbonBasis || key.material().usesVertexBasis()); }
     public int extraFloatsPerInstance() { return materialBasisOffset() + (needsMaterialBasis() ? 28 : 0); }
     boolean needsExtra() { return key.kind() == Kind.MESH || key.particleMotion() || (key.material().dynamicSlots() & 14) != 0 || key.kind() == Kind.RIBBON && (key.material().ribbonParticleData() || needsMaterialBasis()); }
     int extraFloatCount() { return needsExtra() ? instanceCount() * extraFloatsPerInstance() : 0; }
 
     void reset() {
+        checkMutable();
         size = 0; visited = false; materialPrimitive = null; materialParameters = null; firstPerson = false; niagaraRenderer = false;
         unityRenderer = null; unityInstanceId = 0; directionalRibbonBasis = false; emitterScene = null;
         minX = minY = minZ = Float.POSITIVE_INFINITY;
@@ -135,6 +147,7 @@ public final class EffectMesh {
     }
 
     void reuse(Key nextKey) {
+        checkMutable();
         this.key = nextKey;
         reset();
     }
@@ -175,10 +188,11 @@ public final class EffectMesh {
         hasBounds = true;
     }
 
-    void visit() { visited = true; }
+    void visit() { checkMutable(); visited = true; }
     boolean visited() { return visited; }
 
     int appendInstance() {
+        checkMutable();
         int stride = key.kind().floatsPerInstance();
         int initialInstances = key.drawRun() == 0 ? 256 : 1;
         int next = Math.addExact(size, stride);

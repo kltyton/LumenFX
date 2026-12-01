@@ -42,6 +42,7 @@ public final class VfxExtractedFrame {
     private final List<EffectMesh> postOitMeshes;
     private final EffectFrame sourceFrame;
     private final Stats stats;
+    private volatile boolean released;
 
     VfxExtractedFrame(
             long frameSequence,
@@ -77,7 +78,30 @@ public final class VfxExtractedFrame {
         this.postOitMeshes = List.copyOf(postOitMeshes);
         this.sourceFrame = Objects.requireNonNull(sourceFrame, "sourceFrame");
         this.stats = Objects.requireNonNull(stats, "stats");
+        freezeAll(this.opaqueMeshes);
+        freezeAll(this.oitEligibleMeshes);
+        freezeAll(this.postOitMeshes);
     }
+
+    private static void freezeAll(List<EffectMesh> meshes) {
+        for (EffectMesh mesh : meshes) {
+            mesh.freeze();
+        }
+    }
+
+    /**
+     * Releases snapshot ownership after all render consumers have finished drawing this frame,
+     * allowing pooled {@link EffectMesh} instances to be safely reclaimed on the next frame (C03).
+     */
+    public void release() {
+        if (released) return;
+        released = true;
+        for (EffectMesh mesh : opaqueMeshes) mesh.unfreezeForReuse();
+        for (EffectMesh mesh : oitEligibleMeshes) mesh.unfreezeForReuse();
+        for (EffectMesh mesh : postOitMeshes) mesh.unfreezeForReuse();
+    }
+
+    public boolean isReleased() { return released; }
 
     public long frameSequence() { return frameSequence; }
     public long resourceGeneration() { return resourceGeneration; }

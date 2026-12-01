@@ -1096,6 +1096,42 @@ final class IrisCompositeStagePlannerTest {
         );
         assertEquals(2, IrisCompositeStagePlanner.plan(gauxAliasDofPasses, true, ColourEncoding.LINEAR).afterDofPassIndex(),
                 "gaux1 read of DoF-tainted colortex4 must advance afterDofPassIndex past composite1");
+
+        // MakeUp-UltraFast style pipeline: composite0 hands off colortex0 -> colortex1 with DoF,
+        // composite1 reuses colortex0 for bloom, final.fsh reads main scene from colortex1 and bloom from colortex0.
+        String makeupFinalFsh = """
+                uniform sampler2D colortex0;
+                uniform sampler2D colortex1;
+                in vec2 texcoord;
+                out vec4 fragColor;
+                void main() {
+                    vec3 block_color = texture2D(colortex1, texcoord).rgb;
+                    vec3 bloom_blur = texture2D(colortex0, texcoord).rgb;
+                    fragColor = vec4(block_color + bloom_blur * 0.2, 1.0);
+                }
+                """;
+        assertEquals(1, IrisCompositeStagePlanner.detectFinalSceneColorIndex(makeupFinalFsh),
+                "MakeUp-UltraFast final.fsh reading colortex1 as block_color and colortex0 as bloom must select colortex1");
+        List<IrisCompositeStagePlanner.PassInput> makeupPasses = List.of(
+                new IrisCompositeStagePlanner.PassInput(
+                        "composite",
+                        "/* DRAWBUFFERS:1 */ void main() { vec4 c = texture2D(colortex0, uv); c.rgb = DoDOF(c.rgb); gl_FragData[0] = c; }",
+                        List.of(), false, false, 1 << 1, -1, 0, new int[] { 1 }),
+                new IrisCompositeStagePlanner.PassInput(
+                        "composite1",
+                        "/* DRAWBUFFERS:0 */ void main() { vec4 b = texture2D(colortex1, uv); gl_FragData[0] = b; }",
+                        List.of(), true, false, 1 << 0, 0, 1 << 1, new int[] { 0 })
+        );
+        IrisCompositeStagePlanner.StagePlan makeupPlan = IrisCompositeStagePlanner.plan(
+                makeupPasses, (1 << 0) | (1 << 1), ColourEncoding.LINEAR, makeupFinalFsh);
+        assertEquals(0, makeupPlan.initialColorAttachment(),
+                "Initial before-composite scene sits in colortex0 before composite0 hands off to colortex1");
+        assertEquals(1, makeupPlan.afterDofPassIndex(),
+                "after_dof cutpoint must follow composite0 DoF writing colortex1");
+        assertEquals(1, makeupPlan.afterDofColorAttachment(),
+                "after_dof deferred composition must bind colortex1, not bloom colortex0");
+        assertTrue(makeupPlan.afterDofAltSide(),
+                "after_dof altSide must reflect colortex1's flip bit (bit 1), not colortex0's bit 0");
     }
 
     @Test

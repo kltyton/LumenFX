@@ -349,7 +349,11 @@ public final class ClientVfxEvents {
     }
 
     public static void onExtractLevelRenderState(ClientLevel level, LevelRenderState state, DeltaTracker deltaTracker) {
-        double time = (state.gameTime + deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0;
+        float partialTick = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(
+                level, deltaTracker.getGameTimeDeltaPartialTick(false));
+        double time = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+                level, state.gameTime, partialTick);
+        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.sampleSocketsForRender(level, partialTick);
         LumenClientPlatform.setFrameInput(state, VfxEngine.INSTANCE.capture(level,
                 com.kltyton.lumenfx.host.LumenCameraBridge.fromNative(state.cameraRenderState), time));
     }

@@ -359,18 +359,104 @@ final class CrossEngineFidelityAndArchitectureTest {
                     com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registeredProviderIds());
             assertNull(com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(null, "right_hand", 0.5f));
             var normTransform = new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
-                    new Vec3(1, 2, 3), new Quaternionf(0, 0, 0, 2));
+                    new Vec3(1, 2, 3), new Quaternionf(0, 0, 0, 2), 2.0f, 2.0f, 2.0f, null);
             assertEquals(1.0f, normTransform.rotationCopy().lengthSquared(), 1e-4f);
+            assertEquals(2.0f, normTransform.uniformScale(), 1e-4f);
+            // C03: mutating returned worldRotation must NEVER corrupt cached transform
+            Quaternionf mutated = normTransform.worldRotation();
+            mutated.set(2.0f, 0.0f, 0.0f, 0.0f);
+            assertEquals(1.0f, normTransform.worldRotation().lengthSquared(), 1e-4f,
+                    "SocketTransform.worldRotation() must return a defensive copy");
+            // C04: zero and non-finite quaternions must be rejected
+            assertThrows(IllegalArgumentException.class,
+                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                            new Vec3(0, 0, 0), new Quaternionf(0, 0, 0, 0)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                            new Vec3(0, 0, 0), new Quaternionf(Float.NaN, 0, 0, 1)));
             assertThrows(IllegalArgumentException.class,
                     () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(Double.NaN, 0, 0), new Quaternionf()));
         } finally {
             com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.clearProviders();
         }
+
+        // C03: VfxExtractedFrame freezes EffectMesh elements until release()
+        var spriteDef = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": { "m": { "blend": "alpha", "fragment_shader": "lumenfx:core/color" } },
+                  "emitters": [
+                    { "name": "s", "renderer": "sprite", "material": "m", "rate": 60, "lifetime": 1, "width": 0.5, "height": 0.5 }
+                  ]
+                }
+                """).getAsJsonObject());
+        var hFreeze = new EffectHandle(Vec3.ZERO);
+        var eFreeze = new EmitterInstance(spriteDef.emitters().get(0), 7L);
+        eFreeze.update(0.0, hFreeze.input(), true);
+        var bFreeze = new EffectMeshBuilder(0);
+        bFreeze.begin(new Vec3(0, 0, 5), new Quaternionf());
+        bFreeze.add(spriteDef, eFreeze.update(0.2, hFreeze.input(), true));
+        var builtMeshes = bFreeze.finish();
+        assertFalse(builtMeshes.isEmpty());
+        var rawFrame = new EffectFrame(1L, 0.2, builtMeshes);
+        var extracted = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+                1L, rawFrame, new Vec3(0, 0, 5), new org.joml.Matrix4f(), new org.joml.Matrix4f(),
+                false, false, null, null);
+        EffectMesh frozenMesh = extracted.postOitMeshes().get(0);
+        assertTrue(frozenMesh.isFrozen(), "Extracted EffectMesh must be frozen against mutation");
+        assertThrows(IllegalStateException.class, () -> frozenMesh.firstPerson(true));
+        extracted.release();
+        assertFalse(frozenMesh.isFrozen(), "Releasing extracted frame must unfreeze pooled meshes");
+
+        // C05: VfxGameClock honors /tick rate, /tick freeze, and /tick step
+        double t0 = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
+                0.0, Long.MIN_VALUE, 0.0f, 100L, 0.0f, 20.0f, false);
+        assertEquals(5.0, t0, 1e-6);
+        double tFast = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
+                t0, 100L, 0.0f, 102L, 0.0f, 40.0f, false);
+        assertEquals(5.05, tFast, 1e-6, "40 TPS must advance 2 ticks in 0.05s");
+        double tFrozen = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
+                tFast, 102L, 0.0f, 102L, 0.75f, 40.0f, true);
+        assertEquals(tFast, tFrozen, 1e-6, "Frozen clock without tick step must not advance");
+        double tStepped = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
+                tFrozen, 102L, 0.0f, 103L, 0.0f, 40.0f, true);
+        assertEquals(5.075, tStepped, 1e-6, "Stepped tick while frozen must advance exactly one tick");
+
+        // C13/C14: Typed MoLang parameters + authoritative event ID idempotency
+        var typedParams = com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams.fromTypedParameters(
+                java.util.Map.of("variable.scale", 2.5f, "v.follow", 0, "variable.custom_power", 42),
+                true, true, null);
+        assertEquals(2.5f, typedParams.scale(), 1e-4f);
+        assertFalse(typedParams.follow(), "Numeric 0 must evaluate to false per MoLang boolean rules");
+        assertEquals(42, typedParams.extraParameters().get("custom_power"));
+
+        // L46/L47: HdrPostProcessCoordinator native encode mode switches cleanly between vanilla & Vibrant
+        var vanillaState = HdrPostProcessCoordinator.resolve(true, false);
+        assertEquals(1, HdrPostProcessCoordinator.nativeEncodeShaderCode(vanillaState));
+        var externalState = HdrPostProcessCoordinator.resolve(true, true);
+        assertEquals(0, HdrPostProcessCoordinator.nativeEncodeShaderCode(externalState));
+
+        // U34: VfxViewportRenderer isolated preview lifecycle & backend OIT capability
         var viewportCaps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
         assertFalse(viewportCaps.gpuAvailable(), "Headless test environment has no active GPU device");
         try (var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer()) {
             assertNull(viewport.activeHandle());
+            var previewHandle = viewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 99L);
+            assertNotNull(previewHandle);
+            var previewFrame = viewport.stepPreview(new Vec3(0, 0, 5), new Quaternionf(), 0.1f);
+            assertNotNull(previewFrame);
+            assertTrue(previewFrame.hasGeometry(), "Isolated viewport preview must produce geometry headlessly");
+            assertEquals(0.1, viewport.previewClockSeconds(), 1e-5);
         }
+        var closedViewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer();
+        closedViewport.close();
+        assertTrue(closedViewport.isClosed());
+        assertThrows(IllegalStateException.class, () -> closedViewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 1L));
+
+        // C09: LumenServerCompat must be dedicated-server-safe (zero client imports/references)
+        assertEquals(3, com.kltyton.lumenfx.host.LumenServerCompat.chunkX(new net.minecraft.world.level.ChunkPos(3, -5)));
+        assertEquals(-5, com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(new net.minecraft.world.level.ChunkPos(3, -5)));
+        assertNotNull(com.kltyton.lumenfx.host.LumenServerCompat.nearestDirection(new Vec3(0, 1, 0)));
     }
 }

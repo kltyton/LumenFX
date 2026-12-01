@@ -9,7 +9,7 @@ public final class ServerCollisionWorldEvents {
     private ServerCollisionWorldEvents() { }
 
     public static void onChunkChanged(ServerLevel level, ChunkPos position) {
-        CollisionWorld.chunkChanged(level, com.kltyton.lumenfx.host.LumenMcCompat.chunkX(position), com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(position));
+        CollisionWorld.chunkChanged(level, com.kltyton.lumenfx.host.LumenServerCompat.chunkX(position), com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(position));
     }
 
     public static void onLevelUnload(ServerLevel level) {

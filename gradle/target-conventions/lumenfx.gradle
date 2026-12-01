@@ -154,10 +154,12 @@ tasks.named('processResources', ProcessResources) {
         exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     }
     from(packedShadersDir)
+    from(new File(templeRoot, 'licenses/photon/LICENSE')) {
+        into 'META-INF/licenses/photon'
+    }
     exclude 'assets/lumenfx/shaders/compute/**'
     exclude 'assets/lumenfx/shaders/fog/integrate.comp'
     exclude 'assets/lumenfx/shaders/compute/volume/preshaded.csh'
-    exclude 'META-INF/licenses/**'
     inputs.property('mixinJavaVersion', java_version)
     inputs.property('mixinNeedsRefmap', mappedMixin)
     filesMatching('*.mixins.json') {
@@ -174,7 +176,6 @@ tasks.named('jar', Jar) {
         manifest.attributes('MixinConfigs': 'lumenfx.keyframe.mixins.json')
     }
     exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
-    exclude 'META-INF/licenses/**'
     exclude 'assets/lumenfx/shaders/compute/**'
     doLast {
         lumenfxOptimizeJarLossless(archiveFile.get().asFile)
@@ -250,12 +251,19 @@ if (loader == 'fabric' && javaVersion < 25) {
     }
 }
 
-// Local Maven publication matching original artifact coordinates for neoforge-26.2 + per-target publications
-publishing {
-    publications {
-        library(MavenPublication) {
-            from components.java
-            artifactId = (loader == 'neoforge' && minecraft_version == '26.2') ? 'LumenFX' : "lumenfx-${loader}-${minecraft_version}"
+// Preserve legacy 'LumenFX' Maven coordinate alias on neoforge-26.2 using the unified production artifact
+// (without exporting build-time exact dependency versions or bundled :common project coordinates).
+if (loader == 'neoforge' && minecraft_version == '26.2') {
+    def productionOut = tasks.named('jar').flatMap { it.archiveFile }
+    publishing {
+        publications {
+            library(MavenPublication) {
+                artifact(productionOut) { builtBy tasks.named('verifyDistribution') }
+                artifact(tasks.named('sourcesJar'))
+                groupId = project.group.toString()
+                artifactId = 'LumenFX'
+                version = project.version.toString()
+            }
         }
     }
 }

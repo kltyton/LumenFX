@@ -965,6 +965,9 @@ public final class WorldHdrCapture {
     }
 
     private void exportExternalScene(ShaderpackFrame frame, LumenRenderTarget scene, @Nullable LumenRenderTarget depthSource) {
+        // External shaderpack owns final bloom/tonemapping; yield LumenFX post-processing stages (L46/L47).
+        HdrPostProcessCoordinator.resolve(composing, true);
+        HdrPostProcessCoordinator.recordExternalPostYield();
         int encoding = frame.colourEncoding().orDefaultForFormat(
                 isFloatingPointFormat(encodedWorld.getColorTexture().getFormat())).shaderCode();
         transferColor(scene, encodedWorld, encoding, Transfer.ENCODE);
@@ -1267,7 +1270,17 @@ public final class WorldHdrCapture {
     }
 
     private void encodeNativeScene(LumenRenderTarget scene, LumenRenderTarget destination) {
-        transferColor(scene, destination, 1, Transfer.ENCODE);
+        HdrPostProcessCoordinator.State postState = HdrPostProcessCoordinator.resolve(composing, externalSceneOwner());
+        if (postState.shouldRunLumenBloom()) {
+            HdrPostProcessCoordinator.recordBloomPass();
+        }
+        int encodeMode = HdrPostProcessCoordinator.nativeEncodeShaderCode(postState);
+        if (postState.shouldRunLumenTonemap()) {
+            HdrPostProcessCoordinator.recordTonemapPass();
+        } else {
+            HdrPostProcessCoordinator.recordExternalPostYield();
+        }
+        transferColor(scene, destination, encodeMode, Transfer.ENCODE);
     }
 
     public void end() {
