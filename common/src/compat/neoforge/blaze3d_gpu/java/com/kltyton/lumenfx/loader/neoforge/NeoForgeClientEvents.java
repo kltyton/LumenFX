@@ -144,6 +144,11 @@ public final class NeoForgeClientEvents {
     }
 
     @SubscribeEvent
+    public static void afterTranslucentFeatures(RenderLevelStageEvent.AfterTranslucentFeatures event) {
+        ClientVfxEvents.onAfterTranslucentFeatures(event.getLevelRenderState());
+    }
+
+    @SubscribeEvent
     public static void afterTranslucentParticles(RenderLevelStageEvent.AfterTranslucentParticles event) {
         ClientVfxEvents.onAfterTranslucentParticles(event.getLevelRenderState());
     }

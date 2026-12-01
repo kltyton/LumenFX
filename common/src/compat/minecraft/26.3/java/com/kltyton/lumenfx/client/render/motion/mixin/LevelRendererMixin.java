@@ -9,11 +9,13 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -26,6 +28,7 @@ import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -38,6 +41,7 @@ public abstract class LevelRendererMixin {
             + "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;";
     private static final String PASS = "Lcom/mojang/renderpearl/api/commands/RenderPass;)V";
     @Shadow @Final private LevelRenderState levelRenderState;
+    @Unique private RenderPass lumenfx$activeClassicPass;
 
     @WrapMethod(method = "render")
     private void lumenfx$levelFrame(GraphicsResourceAllocator allocator, boolean renderOutline, CameraRenderState camera,
@@ -89,13 +93,38 @@ public abstract class LevelRendererMixin {
             return;
         }
         // Reopen the same main attachments with load semantics after LumenFX has recorded its own passes.
-        try (var resumed = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+        var resumed = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Main translucency", mainTarget.getColorTextureView(), Optional.empty(),
-                mainTarget.getDepthTextureView(), OptionalDouble.empty())) {
+                mainTarget.getDepthTextureView(), OptionalDouble.empty());
+        this.lumenfx$activeClassicPass = resumed;
+        try {
             RenderSystem.bindDefaultUniforms(resumed);
             original.call(self, chunks, features, resumed);
+        } finally {
+            RenderPass active = this.lumenfx$activeClassicPass;
+            this.lumenfx$activeClassicPass = null;
+            if (active != null) active.close();
         }
         ClientVfxEvents.onAfterTranslucentParticles(this.levelRenderState);
+    }
+
+    @WrapOperation(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private void lumenfx$afterClassicTranslucentFeatures(FeatureRenderDispatcher.PreparedFrame features,
+            RenderPass pass, Operation<Void> original, @Local(argsOnly = true) LocalRef<RenderPass> passRef) {
+        original.call(features, pass);
+        if (this.lumenfx$activeClassicPass == pass && ClientVfxEvents.needsTranslucentFeatureDepthCapture()) {
+            this.lumenfx$activeClassicPass = null;
+            pass.close();
+            ClientVfxEvents.onAfterTranslucentFeatures(this.levelRenderState);
+            var mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            var next = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    () -> "Main translucent terrain", mainTarget.getColorTextureView(), Optional.empty(),
+                    mainTarget.getDepthTextureView(), OptionalDouble.empty());
+            RenderSystem.bindDefaultUniforms(next);
+            this.lumenfx$activeClassicPass = next;
+            passRef.set(next);
+        }
     }
 
     @Inject(method = "executeOit", at = @At("HEAD"))
@@ -106,6 +135,7 @@ public abstract class LevelRendererMixin {
     @Inject(method = "executeOit", at = @At("RETURN"))
     private void lumenfx$afterOit(CallbackInfo callback) {
         com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.endOitPass();
+        ClientVfxEvents.onAfterTranslucentFeatures(this.levelRenderState);
         ClientVfxEvents.onAfterTranslucentParticles(this.levelRenderState);
     }
 

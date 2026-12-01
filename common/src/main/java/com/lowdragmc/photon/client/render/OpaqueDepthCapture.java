@@ -30,7 +30,11 @@ public final class OpaqueDepthCapture {
         demanded = true;
     }
 
-    /** Called at AfterOpaqueFeatures. */
+    public static boolean isDemanded() {
+        return demanded;
+    }
+
+    /** Called after translucent entities (such as PlayerModel) and before translucent terrain. */
     public static void capture() {
         capturedFrom = null;
         if (!demanded) {

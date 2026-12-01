@@ -9,6 +9,7 @@ import com.kltyton.lumenfx.effect.RenderSettings;
 import com.kltyton.lumenfx.effect.render.MaterialDepth;
 import com.kltyton.lumenfx.effect.render.MaterialFog;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
+import com.lowdragmc.photon.client.render.OpaqueDepthCapture;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +20,7 @@ class OitAndFrameExtractionTest {
     @AfterEach
     void cleanup() {
         LumenOitCoordinator.INSTANCE.endFrame();
+        OpaqueDepthCapture.endFrame();
         VibrantVisualsCompat.setHostVibrantModeDetected(false);
     }
 
@@ -61,5 +63,17 @@ class OitAndFrameExtractionTest {
     void vibrantHostModeBypassesVanillaOitRouting() {
         VibrantVisualsCompat.setHostVibrantModeDetected(true);
         assertFalse(LumenOitCoordinator.INSTANCE.shouldUseNativeOit(false));
+    }
+
+    @Test
+    void opaqueDepthCaptureDemandTracksDeferredPostEntityCapture() {
+        OpaqueDepthCapture.endFrame();
+        assertFalse(OpaqueDepthCapture.isDemanded());
+
+        OpaqueDepthCapture.demand();
+        assertTrue(OpaqueDepthCapture.isDemanded());
+
+        OpaqueDepthCapture.endFrame();
+        assertFalse(OpaqueDepthCapture.isDemanded());
     }
 }
