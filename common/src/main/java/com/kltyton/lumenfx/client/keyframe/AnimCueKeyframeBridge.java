@@ -36,7 +36,10 @@ public final class AnimCueKeyframeBridge {
     private record DispatchContext(Object dispatcher, @Nullable Object handle, @Nullable Object definition) { }
 
     private static final class SceneState {
+        String activeSessionIdentity = "";
+        int activeEpoch = Integer.MIN_VALUE;
         int localEpoch;
+        int nextParticleIndex;
         double lastSeconds = Double.NEGATIVE_INFINITY;
         final java.util.Set<String> claimedEventIds = new java.util.LinkedHashSet<>();
         final Map<String, Object> previewRoleHosts = new HashMap<>();
@@ -45,7 +48,20 @@ public final class AnimCueKeyframeBridge {
             return previewRoleHosts.computeIfAbsent(roleKey, ignored -> new Object());
         }
 
-        boolean claimEvent(String eventId) {
+        void syncEpochStream(String sessionIdentity, int epoch) {
+            if (!sessionIdentity.equals(activeSessionIdentity) || epoch != activeEpoch) {
+                activeSessionIdentity = sessionIdentity;
+                activeEpoch = epoch;
+                nextParticleIndex = 0;
+                claimedEventIds.clear();
+            }
+        }
+
+        boolean isClaimed(String eventId) {
+            return claimedEventIds.contains(eventId);
+        }
+
+        boolean commitClaim(String eventId) {
             if (claimedEventIds.contains(eventId)) return false;
             if (claimedEventIds.size() >= 512) {
                 var it = claimedEventIds.iterator();
@@ -270,41 +286,59 @@ public final class AnimCueKeyframeBridge {
             SceneState state = SCENE_STATES.computeIfAbsent(clientScene, ignored -> new SceneState());
             ClassLoader sceneLoader = clientScene.getClass().getClassLoader();
 
-            if (Double.isFinite(state.lastSeconds) && seconds + 0.05 < state.lastSeconds) {
-                // Scene rewound or looped; advance local epoch fallback so new loop cues get distinct event IDs.
+            if (Double.isFinite(state.lastSeconds) && seconds + 1.0e-4 < state.lastSeconds) {
+                // Any rewind (including short rewinds < 50ms) advances local epoch fallback cleanly.
                 state.localEpoch++;
             }
             state.lastSeconds = seconds;
             String sessionIdentity = resolveSceneSessionIdentity(clientScene, remote);
-            int epoch = resolveSceneEpoch(clientScene, state.localEpoch);
+            int epoch = resolveSceneEpoch(clientScene, remote, state.localEpoch);
+            state.syncEpochStream(sessionIdentity, epoch);
 
-            for (int kfIndex = 0; kfIndex < particles.size(); kfIndex++) {
+            while (state.nextParticleIndex < particles.size()) {
+                int kfIndex = state.nextParticleIndex;
                 Object kf = particles.get(kfIndex);
                 double kfSec = ((Number) kfSecondsMethod.invoke(kf)).doubleValue();
                 if (kfSec > seconds) break;
                 long millisKey = Math.round(kfSec * 1000.0);
                 String authoritativeEventId = "animcue:" + sessionIdentity + ":" + epoch
                         + ":PARTICLE:" + kfIndex + ":" + millisKey;
-                if (!state.claimEvent(authoritativeEventId)) {
+                if (state.isClaimed(authoritativeEventId)) {
+                    state.nextParticleIndex++;
                     continue;
                 }
 
                 String role = invokeString(kfRoleMethod, kf);
-                if (nativePrimary && role == null) continue;
+                if (nativePrimary && role == null) {
+                    state.commitClaim(authoritativeEventId);
+                    state.nextParticleIndex++;
+                    continue;
+                }
 
                 String effect = invokeString(kfEffectMethod, kf);
                 String script = invokeString(kfScriptMethod, kf);
                 LumenFxKeyframeBridge.ParsedEffectId parsed = LumenFxKeyframeBridge.parseEffectId(effect);
-                if (parsed == null || !KeyframeEffectManager.isManagedEffect(effect, script)) continue;
+                if (parsed == null || !KeyframeEffectManager.isManagedEffect(effect, script)) {
+                    state.commitClaim(authoritativeEventId);
+                    state.nextParticleIndex++;
+                    continue;
+                }
                 if (!parsed.explicitLumenFx() && isHandledByVanillaOrKbr(sceneLoader, effect)) {
+                    state.commitClaim(authoritativeEventId);
+                    state.nextParticleIndex++;
                     continue;
                 }
 
                 String locator = invokeString(kfLocatorMethod, kf);
                 Entity entity = resolveRemoteEntity(clientScene, clientLevel, remote, role);
                 Vec3 pos = resolveRemotePosition(clientScene, current, entity, role);
-                if (pos == null) continue;
+                if (pos == null) {
+                    // Role/entity world pose is not yet available; defer without consuming the authoritative key.
+                    break;
+                }
 
+                state.commitClaim(authoritativeEventId);
+                state.nextParticleIndex++;
                 Object host = resolveHost(entity, clientScene, role);
                 String normLocator = (locator != null && !locator.isBlank()) ? locator.trim() : null;
                 boolean handled = KeyframeEffectManager.handleAuthoritativeKeyframe(
@@ -594,10 +628,14 @@ public final class AnimCueKeyframeBridge {
         return id != null ? String.valueOf(id) : ("scene@" + Integer.toHexString(System.identityHashCode(clientScene)));
     }
 
-    private static int resolveSceneEpoch(Object clientScene, int fallbackEpoch) {
+    private static int resolveSceneEpoch(Object clientScene, @Nullable Object remote, int fallbackEpoch) {
         Object ledger = tryInvokeZeroArg(clientScene, "ledger");
         if (ledger == null) ledger = tryInvokeZeroArg(clientScene, "eventLedger");
-        Object epoch = ledger != null ? tryInvokeZeroArg(ledger, "epoch") : tryInvokeZeroArg(clientScene, "epoch");
+        Object epoch = ledger != null ? tryInvokeZeroArg(ledger, "epoch") : null;
+        if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "epoch");
+        if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "currentEpoch");
+        if (epoch == null) epoch = tryInvokeZeroArg(clientScene, "playEpoch");
+        if (epoch == null) epoch = tryInvokeZeroArg(remote, "epoch");
         return epoch instanceof Number n ? n.intValue() : fallbackEpoch;
     }
 

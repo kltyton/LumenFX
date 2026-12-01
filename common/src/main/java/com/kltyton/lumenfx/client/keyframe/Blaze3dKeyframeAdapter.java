@@ -78,7 +78,19 @@ public final class Blaze3dKeyframeAdapter implements KeyframeEffectPlaybackAdapt
                                @Nullable double[] actorPosition,
                                @Nullable double[] actorVelocityCmPerSec) {
             float safeScale = Float.isFinite(scale) && scale > 0.0F ? scale : 1.0F;
-            EffectHandle.Pose pose = new EffectHandle.Pose(new Vec3(x, y, z), qx, qy, qz, qw, safeScale);
+            updatePose(x, y, z, qx, qy, qz, qw, safeScale, safeScale, safeScale, actorPosition, actorVelocityCmPerSec);
+        }
+
+        @Override
+        public void updatePose(double x, double y, double z,
+                               float qx, float qy, float qz, float qw,
+                               float scaleX, float scaleY, float scaleZ,
+                               @Nullable double[] actorPosition,
+                               @Nullable double[] actorVelocityCmPerSec) {
+            float sx = Float.isFinite(scaleX) && Math.abs(scaleX) > 1.0e-6F ? scaleX : 1.0F;
+            float sy = Float.isFinite(scaleY) && Math.abs(scaleY) > 1.0e-6F ? scaleY : 1.0F;
+            float sz = Float.isFinite(scaleZ) && Math.abs(scaleZ) > 1.0e-6F ? scaleZ : 1.0F;
+            EffectHandle.Pose pose = new EffectHandle.Pose(new Vec3(x, y, z), qx, qy, qz, qw, sx, sy, sz);
             if (actorPosition != null) {
                 Vec3 actorPos = new Vec3(actorPosition[0], actorPosition[1], actorPosition[2]);
                 Velocity velocity = actorVelocityCmPerSec != null

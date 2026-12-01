@@ -21,6 +21,18 @@ public interface KeyframeEffectPlaybackAdapter {
                         @Nullable double[] actorPosition,
                         @Nullable double[] actorVelocityCmPerSec);
 
+        /** 3-axis non-uniform & signed scale overload preserving socket mirroring and axis ratios (C11/C12). */
+        default void updatePose(double x, double y, double z,
+                                float qx, float qy, float qz, float qw,
+                                float scaleX, float scaleY, float scaleZ,
+                                @Nullable double[] actorPosition,
+                                @Nullable double[] actorVelocityCmPerSec) {
+            float uniform = (Math.abs(scaleX) + Math.abs(scaleY) + Math.abs(scaleZ)) / 3.0F;
+            updatePose(x, y, z, qx, qy, qz, qw,
+                    (Float.isFinite(uniform) && uniform > 1.0e-4F) ? uniform : 1.0F,
+                    actorPosition, actorVelocityCmPerSec);
+        }
+
         void setBeamEnd(double x, double y, double z);
 
         void close();

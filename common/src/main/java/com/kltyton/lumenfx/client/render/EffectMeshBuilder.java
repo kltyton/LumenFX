@@ -196,7 +196,9 @@ public final class EffectMeshBuilder {
         forwardX = forward.x; forwardY = forward.y; forwardZ = forward.z;
         shurikenRibbonJoins.view(camera, right, up, forward);
         sourceViewDirection = new Vec3(forward.x, forward.y, forward.z);
+        streams.values().removeIf(EffectMesh::isFrozen);
         streams.values().forEach(EffectMesh::reset);
+        uniquePool.removeIf(EffectMesh::isFrozen);
         uniquePoolUsed = 0;
         output.clear();
         lights.clear();
@@ -522,6 +524,14 @@ public final class EffectMeshBuilder {
         var stream = acquireStream(key, false);
         stream.visit();
         return stream;
+    }
+
+    /** Drops all pooled stream references owned by this builder (e.g. when an isolated viewport closes). */
+    public void clearPool() {
+        streams.clear();
+        uniquePool.clear();
+        uniquePoolUsed = 0;
+        pendingMeshes.clear();
     }
 
     public List<EffectMesh> finish() {

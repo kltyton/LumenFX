@@ -756,6 +756,9 @@ public final class WorldHdrCapture {
     }
 
     private void transferColor(LumenRenderTarget source, LumenRenderTarget destination, int encoding, Transfer transfer) {
+        if (transfer == Transfer.ENCODE) {
+            HdrPostProcessCoordinator.recordGpuEncodePass(externalSceneOwner(), encoding);
+        }
         var target = Objects.requireNonNull(destination.getColorTextureView());
         var input = Objects.requireNonNull(source.getColorTextureView());
         var key = new ColorTransfer(transfer, encoding, target.texture().getFormat());
@@ -965,11 +968,13 @@ public final class WorldHdrCapture {
     }
 
     private void exportExternalScene(ShaderpackFrame frame, LumenRenderTarget scene, @Nullable LumenRenderTarget depthSource) {
-        // External shaderpack owns final bloom/tonemapping; yield LumenFX post-processing stages (L46/L47).
-        HdrPostProcessCoordinator.resolve(composing, true);
+        // External shaderpack owns final bloom/tonemapping; consume coordinator handoff decision (L46/L47).
+        HdrPostProcessCoordinator.State postState = HdrPostProcessCoordinator.resolve(composing, true);
         HdrPostProcessCoordinator.recordExternalPostYield();
-        int encoding = frame.colourEncoding().orDefaultForFormat(
-                isFloatingPointFormat(encodedWorld.getColorTexture().getFormat())).shaderCode();
+        int encoding = HdrPostProcessCoordinator.externalTransferEncodeCode(
+                postState,
+                frame.colourEncoding(),
+                isFloatingPointFormat(encodedWorld.getColorTexture().getFormat()));
         transferColor(scene, encodedWorld, encoding, Transfer.ENCODE);
         if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
         externalTransfer.exportColor(encodedWorld.getColorTexture(), encodedWorld.width, encodedWorld.height,
