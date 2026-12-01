@@ -36,7 +36,7 @@ flowchart LR
 
 | 页面 | 内容概要 |
 | :--- | :--- |
-| **[[快速入门与 API\|Getting-Started-zh]]** | 玩家安装步骤、10 目标支持矩阵（`0.4.0`）、Sighs Maven 依赖配置、Java API 快速上手（`VfxEffects` / `EffekseerEffects` / `EffectHandle`）及运行时 JVM 调优参数。 |
+| **[[快速入门与 API\|Getting-Started-zh]]** | 玩家安装步骤、10 目标支持矩阵（`0.4.1`）、Sighs Maven 依赖配置、Java API 快速上手（`VfxEffects` / `EffekseerEffects` / `EffectHandle` / `VfxBoneSocketRegistry` / `VfxViewportRenderer`）及运行时 JVM 调优参数。 |
 | **[[示例特效与参考资源包\|Examples-zh]]** | 收录全部 15 组独立示例特效（`classic/*` 入门模板、`photon/*` 对标场景、`bonus/*` 复合大招）、自定义 GLSL 着色器与 `.lfmesh` 模型源码（位于 [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack)，不打入库本体 JAR）。 |
 | **[[效果格式与着色器参考\|Effect-Format-Reference-zh]]** | 资源目录约定、LumenFX JSON v1 字段表、曲线与随机范围、发射形状、渲染器与自定义 GLSL 片元着色器。 |
 | **[[Niagara、Unity、Effekseer 与 Photon 工作流\|Niagara-and-Unity-Workflow-zh]]** | Unity UPM 编辑器插件、Unreal Engine 5 编辑器插件 / Niagara 离线编译器 / `.uasset` 直接加载、纯 Java Effekseer `.efkefc` / `.efk` 运行时与单 JAR CLI 转换器、Photon `.fx`，以及通过 **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)** 在 Blockbench 中可视化创作特效与 KilaGraph 着色器。 |

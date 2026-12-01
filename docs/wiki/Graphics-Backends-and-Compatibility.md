@@ -41,13 +41,15 @@ Minecraft **1.20.1 (Forge / Fabric)**, **1.21.1 (NeoForge / Fabric)**, and **26.
 
 ---
 
-## Core Rendering & Scalability Architecture (`0.4.0`)
+## Core Rendering & Scalability Architecture (`0.4.1`)
 
-- **Renderpearl 26.2 / 26.3 & Vulkan OIT**: Deep Renderpearl integration with Order-Independent Transparency (OIT) compositing on 26.2 & 26.3 alongside automatic OpenGL fallback.
-- **Decoupled Extract / Draw & Shader/Pipeline Cache**: Separates frame extraction snapshots from backend draw submission and caches compiled shaders, pipelines, and uniform layouts across frames.
-- **GPU-Driven VFX, GPU Ribbon, Particle Budget & Dynamic LOD**: Runs eligible JSON v1 sprites and Niagara/JSON ribbons on GPU compute + indirect draw, bounded by global particle budgets (`LumenGlobalFxBudget`) and distance-based dynamic LOD (`LumenDynamicLodPolicy`).
-- **Centralized VRAM / GPU Resource Pool**: Pools transient vertex, index, uniform, and storage buffers to avoid per-frame allocations and reclaims resources cleanly on reload or world switch.
-- **Vibrant Visuals (`.texture_set.json`) & Terrain Collision Bridges**: Resolves Bedrock/Minecraft PBR texture sets (`VibrantTextureSetLoader` / `VibrantMaterialBridge`) and integrates Minecraft block/terrain collision queries.
+- **Renderpearl 26.2 / 26.3, Post-Translucent-Entity Depth Capture & Vulkan OIT**: Deep Renderpearl integration with Order-Independent Transparency (OIT) compositing on 26.2 & 26.3, capturing opaque scene depth after translucent entity rendering for accurate depth-sorted occlusion, alongside automatic OpenGL fallback.
+- **Iris Dynamic `colortexN`, DoF Deferred Injection & Linear HDR Handoff**: Dynamically plans Iris composite pass injection (including `AFTER_DOF` deferred passes for shader packs with Depth of Field) and coordinates linear HDR ownership (`HdrPostProcessCoordinator`) so shader-pack bloom and tonemapping compose cleanly without double-tonemapping.
+- **Decoupled Extract / Draw, GPU Prewarm & Shader/Pipeline Cache**: Separates immutable frame extraction snapshots (`EffectMesh` freeze tokens) from backend draw submission and prewarms/caches compiled shaders, pipelines, and uniform layouts across frames (`LumenShaderPipelineCache`).
+- **GPU-Driven VFX, Adaptive Simulation Routing, Ribbon Blade Sweeps & Per-Instance Material Overrides**: Runs eligible JSON v1 sprites and Niagara/JSON ribbons (including `CustomSideVector` / `setBladeSegment` Catmull–Rom weapon-trail sweeps and zero-leak per-instance `MaterialParametersOverride`) via `AdaptiveSimulationRouter`, bounded by global particle budgets (`LumenGlobalFxBudget`) and distance-based dynamic LOD (`LumenDynamicLodPolicy`).
+- **World Geometry / Environment Caching, Moving Reference Frames & `/tick` Clock Support**: Caches chunk block geometry and environment sampling with immediate block-change invalidation (`MinecraftWorldGeometryCache` / `MinecraftWorldEnvironmentSampler`), supports moving-structure attachment (`MovingReferenceFrame`), and tracks `/tick rate`, `/tick freeze`, and `/tick step` accurately (`VfxGameClock`).
+- **Cross-Library Interop & Isolated Preview Viewport**: Provides zero-dependency 6-DOF bone/socket attachment (`VfxBoneSocketRegistry`), an isolated offscreen/UI preview viewport (`VfxViewportRenderer`), authoritative AnimCue `epoch` event synchronization, and dedicated-server classloading isolation.
+- **Centralized VRAM / GPU Resource Pool & Vibrant Visuals**: Pools transient vertex, index, uniform, and storage buffers to avoid per-frame allocations and resolves Bedrock/Minecraft PBR texture sets (`VibrantTextureSetLoader` / `VibrantMaterialBridge`).
 - **Runtime Tuning Flags (Optional JVM Properties)**:
   - `-Dlumenfx.disableJsonGpu=true` — force CPU path for JSON particle emitters
   - `-Dlumenfx.disableNativeVm=true` — disable native SIMD Niagara VectorVM kernels

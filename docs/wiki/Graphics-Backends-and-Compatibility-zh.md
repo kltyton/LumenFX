@@ -41,13 +41,15 @@ Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与
 
 ---
 
-## 核心渲染与伸缩架构（`0.4.0`）
+## 核心渲染与伸缩架构（`0.4.1`）
 
-- **Renderpearl 26.2 / 26.3 与原版 Vulkan OIT**：深度适配 Renderpearl 并集成顺序无关透明（OIT）合成，不支持 Vulkan 或存在仅限 OpenGL 的光影模组时自动回退 OpenGL。
-- **渲染提取与绘制解耦及 Shader / Pipeline 缓存**：将每帧快照提取与后端绘制提交解耦，并缓存已编译的着色器、管线与 Uniform 布局。
-- **GPU Driven VFX、GPU Ribbon、粒子预算与动态 LOD**：符合条件的 JSON v1 精灵与丝带直接由 GPU 计算与 Indirect Draw 驱动，并由全局粒子预算（`LumenGlobalFxBudget`）与距离动态 LOD（`LumenDynamicLodPolicy`）协同控帧。
-- **集中式显存 / GPU 资源池**：统一池化顶点、索引、Uniform 与存储缓冲，减少每帧分配并在重载或切换世界时安全回收。
-- **Vibrant Visuals（`.texture_set.json`）与地形碰撞桥接**：支持解析 PBR 纹理集（`VibrantTextureSetLoader` / `VibrantMaterialBridge`）及 Minecraft 方块地形碰撞查询。
+- **Renderpearl 26.2 / 26.3、半透明实体后深度捕获与原版 Vulkan OIT**：深度适配 Renderpearl 并集成顺序无关透明（OIT）合成，在 26.2 / 26.3 上于半透明实体绘制后捕获不透明场景深度以保证准确的深度遮挡关系，不支持 Vulkan 或存在仅限 OpenGL 的光影模组时自动回退 OpenGL。
+- **Iris 动态 `colortexN`、景深后延迟注入（`AFTER_DOF`）与线性 HDR 交接**：按当前光影包管线动态规划 Iris 合成阶段注入点（支持开启景深的光影包在 `AFTER_DOF` 阶段写入），并通过 `HdrPostProcessCoordinator` 协调线性 HDR 输出，与光影包自带泛光和色调映射自然融合、避免重复色调映射。
+- **渲染提取与绘制解耦、GPU 预热及 Shader / Pipeline 缓存**：使用不可变冻结快照将每帧提取与后端绘制提交严格分离，并通过 `LumenShaderPipelineCache` 跨帧预热与缓存已编译着色器、管线和 Uniform 布局。
+- **GPU Driven VFX、自适应模拟路由、刀光丝带扫描与实例级材质覆写**：通过 `AdaptiveSimulationRouter` 协同 CPU/GPU 模拟，支持 JSON 丝带 `CustomSideVector` / `setBladeSegment` Catmull–Rom 武器拖尾与零泄漏的实例级 `MaterialParametersOverride`，并由全局粒子预算（`LumenGlobalFxBudget`）与距离动态 LOD（`LumenDynamicLodPolicy`）协同控帧。
+- **世界几何/环境缓存、移动参考系与 `/tick` 变速时钟**：缓存方块碰撞体与光照/环境采样并在方块变更时即时失效（`MinecraftWorldGeometryCache` / `MinecraftWorldEnvironmentSampler`），支持移动结构附着（`MovingReferenceFrame`），并通过 `VfxGameClock` 精确遵循 `/tick rate`、`/tick freeze` 与 `/tick step`。
+- **跨库生态联动与独立预览视口**：提供零前置 6-DOF 骨骼/插槽附着接口（`VfxBoneSocketRegistry`）、离屏/UI 独立预览视口（`VfxViewportRenderer`）、AnimCue 服务端权威 `epoch` 关键帧事件同步以及专用服务端类加载隔离。
+- **集中式显存 / GPU 资源池与 Vibrant Visuals**：统一池化顶点、索引、Uniform 与存储缓冲，减少每帧分配并在重载或切换世界时安全回收，同时支持解析 Bedrock/Minecraft PBR 纹理集（`VibrantTextureSetLoader` / `VibrantMaterialBridge`）。
 - **可选运行时 JVM 调优参数**：
   - `-Dlumenfx.disableJsonGpu=true` — 禁用 JSON 粒子 GPU 路径并回退 CPU 模拟
   - `-Dlumenfx.disableNativeVm=true` — 禁用 Niagara VectorVM 原生 SIMD 加速核

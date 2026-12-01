@@ -58,7 +58,7 @@ Unity 编辑器导出器已封装为标准 Unity Package Manager（UPM）插件�
 面向 Unreal Engine 4.26–5.8 的 `.uasset`（及可选配对 `.uexp`）Niagara 资源包，LumenFX 在模组 JAR 内直接内置了纯 Java 解析器与独立命令行转换器：
 
 ```powershell
-java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
+java -cp lumenfx-neoforge-26.3-0.4.1.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
 ```
 
 ### 已支持的 Niagara 运行时能力
@@ -81,7 +81,7 @@ LumenFX 内置**纯 Java Effekseer 运行时**（无需任何原生 JNI 或仅�
 - **Java API（`EffekseerEffects`）**：既可通过 `VfxEffects.spawn(...)` 统一播放，也可通过 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects.spawn(clientLevel, info)` 配合 `setDynamicInput(handle, 0..3, value)` 与 `sendTrigger(handle, 0..3)` 控制动态参数和触发槽位。
 - **单 JAR 离线转换器（零外部依赖）**：直接使用任意 LumenFX 发行 JAR 即可将 `.efkefc` / `.efk` 批量转换为 LumenFX JSON v1：
   ```powershell
-  java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>
+  java -cp lumenfx-neoforge-26.3-0.4.1.jar com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>
   ```
 
 ---

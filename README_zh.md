@@ -110,8 +110,9 @@
 ## 核心特性
 
 - **跨引擎统一运行时**：单一公共 Java API（`VfxEffects`）即可播放 LumenFX JSON、Photon `.fx`、Effekseer `.efkefc` / `.efk`、Unity ParticleSystem 导出资源及 Unreal Engine Niagara CPU/GPU、`.uasset` 与 SimCache 特效。
-- **丰富渲染模式、内置 HDR 泛光与全版本原生 OpenGL 对等管线**：全版本（1.20.1–26.3）支持精灵（公告板 / 速度拉伸 / 水平 / 垂直）、丝带拖尾、光束（Beam）、3D 网格、Nanite 簇级 LOD 网格、3D 高斯泼溅（Gaussian Splatting）、运行时虚拟纹理（RVT）、Groom 毛发发丝、体积雾与体积材质、延迟贴花、动态点光源/聚光灯、深度软粒子及 3D OpenAL 空间音频，无需光影即可呈现 HDR 泛光。
-- **Niagara GPU 零回读直出与自定义 GLSL 材质**：GPU 模拟的 Niagara 粒子直接从 OpenGL/Vulkan 存储缓冲渲染并进行 GPU 距离排序（无 CPU 回读上限）；支持自定义 GLSL 片元/顶点着色器（`assets/<namespace>/shaders/vfx/*.fsh`）、多纹理采样器、场景深度/颜色采样与完整混合/深度控制。
+- **丰富渲染模式、内置 HDR 泛光与全版本原生 OpenGL 对等管线**：全版本（1.20.1–26.3）支持精灵（公告板 / 速度拉伸 / 水平 / 垂直）、丝带拖尾（支持 `CustomSideVector` / `setBladeSegment` 刀光双端扫描）、光束（Beam）、3D 网格、Nanite 簇级 LOD 网格、3D 高斯泼溅（Gaussian Splatting）、运行时虚拟纹理（RVT）、Groom 毛发发丝、体积雾与体积材质、延迟贴花、动态点光源/聚光灯、深度软粒子、实例级材质覆写（`MaterialParametersOverride`）及 3D OpenAL 空间音频，无需光影即可呈现 HDR 泛光。
+- **Niagara GPU 零回读直出、Iris 光影深度融合与自定义 GLSL 材质**：GPU 模拟的 Niagara 粒子直接从 OpenGL/Vulkan 存储缓冲渲染并进行 GPU 距离排序（无 CPU 回读上限）；支持自定义 GLSL 片元/顶点着色器（`assets/<namespace>/shaders/vfx/*.fsh`）、半透明实体后不透明深度捕获、Iris 动态 `colortexN` / 景深后延迟注入（`AFTER_DOF`）与线性 HDR 交接。
+- **跨库生态接口、`/tick` 变速时钟与独立预览视口**：提供零前置 6-DOF 骨骼插槽注册表（`VfxBoneSocketRegistry`）、离屏/UI 独立预览视口（`VfxViewportRenderer`）、移动参考系（`MovingReferenceFrame`）、`/tick rate` / `/tick freeze` / `/tick step` 变速时钟支持（`VfxGameClock`）及专用服务端类加载隔离。
 - **动态图形后端自适应与无损着色器打包（Minecraft 26.2 & 26.3）**：
   - 每个版本目标仅发布**单一统一 JAR**，采用无损计算着色器打包（`compute.lfpack`）显著缩小包体并完整支持资源包覆盖；
   - 当系统显卡驱动及已装渲染模组支持 Vulkan 时（包含独立运行与 Sodium 共装），**默认自动启用 Vulkan**；
