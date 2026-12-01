@@ -131,6 +131,8 @@ public class ParticleEmitterSimulation {
     private double clockOrigin = Double.NaN, hostTime;
     private double started = Double.NaN, previousTime;
     private EffectHandle.Pose previousPose;
+    private EffectHandle.@Nullable BladeSegment previousBladeSegment;
+    private EffectHandle.@Nullable BladeSegment currentBladeSegment;
     private long ribbon;
     private boolean wasEmitting;
     private boolean hadEmissionInput;
@@ -312,6 +314,10 @@ public class ParticleEmitterSimulation {
         return false;
     }
 
+    public void setBladeSegment(EffectHandle.@Nullable BladeSegment bladeSegment) {
+        this.currentBladeSegment = bladeSegment;
+    }
+
     protected StepPlan simulate(double nextHostTime, Pose input, boolean emitting, boolean sampled,
                     @Nullable Vec3 physicsVelocity, @Nullable Level level, @Nullable Pose geometryPose,
                     UnityCollisionLayers collisionLayers, Map<Identifier, StaticMeshGeometry> emissionGeometry,
@@ -379,6 +385,7 @@ public class ParticleEmitterSimulation {
             previousTime = started;
             if (motion.shurikenClock != null) motion.shurikenClock.reset(started, previousTime);
             previousPose = inherited == null ? input : inherited.pose();
+            previousBladeSegment = currentBladeSegment;
             emission.reset();
             wasEmitting = false;
             hadEmissionInput = false;
@@ -578,7 +585,10 @@ public class ParticleEmitterSimulation {
         if (active && !wasEmitting) {
             ribbon++;
             emission.reset();
-            if (!hadEmissionInput && inherited == null) previousPose = input;
+            if (!hadEmissionInput && inherited == null) {
+                previousPose = input;
+                previousBladeSegment = currentBladeSegment;
+            }
         }
         if (emitting && elapsed >= 0) {
             stepBirths.clear();
@@ -591,6 +601,22 @@ public class ParticleEmitterSimulation {
                 stepBirths.sort(Comparator.comparingDouble(ScheduledBirth::time)
                         .thenComparingInt(ScheduledBirth::order)
                         .thenComparingInt(ScheduledBirth::index));
+                var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+                if (budget.combinedPressure() > 0.85f && stepBirths.size() > 1) {
+                    int allowed = budget.scaleSpawnCount(stepBirths.size(),
+                            com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy.Tier.FULL);
+                    if (allowed <= 0) {
+                        stepBirths.clear();
+                    } else if (allowed < stepBirths.size()) {
+                        int orig = stepBirths.size();
+                        List<ScheduledBirth> kept = new ArrayList<>(allowed);
+                        for (int k = 0; k < allowed; k++) {
+                            kept.add(stepBirths.get((int) ((long) k * orig / allowed)));
+                        }
+                        stepBirths.clear();
+                        stepBirths.addAll(kept);
+                    }
+                }
             }
             emittedInitial = true;
         }
@@ -602,6 +628,7 @@ public class ParticleEmitterSimulation {
         advanceActiveThrough(now, now, input, true);
         previousTime = now;
         previousPose = input;
+        previousBladeSegment = currentBladeSegment;
     }
 
     private void advanceActiveThrough(double localTarget, double finalNow, Pose input, boolean finalSlice) {
@@ -964,6 +991,31 @@ public class ParticleEmitterSimulation {
                 definition.mass().sample(age, particleRandom), definition.integration() == EmitterDefinition.Integration.NIAGARA
                         ? NiagaraRandom.unit(particleId, sampling.dragSeed(), (instanceSeed << 16) | sampling.dragContext()) : particleRandom,
                 r, g, b, a);
+        if (definition.renderer() == EmitterDefinition.Renderer.RIBBON) {
+            if (currentBladeSegment != null) {
+                double frac = now == previousTime ? 1.0
+                        : com.kltyton.lumenfx.compat.LumenMath.clamp((born - previousTime) / (now - previousTime), 0.0, 1.0);
+                var prevBlade = previousBladeSegment != null ? previousBladeSegment : currentBladeSegment;
+                Vec3 bladeBase = prevBlade.base().lerp(currentBladeSegment.base(), frac);
+                Vec3 bladeTip = prevBlade.tip().lerp(currentBladeSegment.tip(), frac);
+                particle.setBladeSegment(bladeBase.x, bladeBase.y, bladeBase.z, bladeTip.x, bladeTip.y, bladeTip.z);
+                Vec3 span = bladeTip.subtract(bladeBase);
+                double spanLenSq = span.lengthSqr();
+                if (spanLenSq > 1e-12) {
+                    double inv = 1.0 / Math.sqrt(spanLenSq);
+                    particle.setRibbonFacing(span.x * inv, span.y * inv, span.z * inv);
+                }
+            } else if (definition.ribbonSettings() != null
+                    && definition.ribbonSettings().shape().facing() != com.kltyton.lumenfx.effect.render.RibbonSettings.Facing.SCREEN) {
+                var rShape = definition.ribbonSettings().shape();
+                if (definition.localSpace()) {
+                    particle.setRibbonFacing(rShape.facingAxisX(), rShape.facingAxisY(), rShape.facingAxisZ());
+                } else {
+                    Vec3 rotated = pose.transformUnitDirection(rShape.facingAxisX(), rShape.facingAxisY(), rShape.facingAxisZ());
+                    particle.setRibbonFacing(rotated.x, rotated.y, rotated.z);
+                }
+            }
+        }
         particle.unityParticleId(particleId);
         boolean flippedSpin = flipRotation == 1 || flipRotation > 0 && particleSample(rotationFlipSeed, particleId) < flipRotation;
         if (flippedSpin) particle.reverseSpin();

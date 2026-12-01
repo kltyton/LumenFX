@@ -95,6 +95,11 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
     }
     public EffectFrame(long generation, double time, List<EffectMesh> meshes) { this(generation, time, time, time, meshes, List.of(), List.of(), 0); }
 
+    public EffectFrame withMeshes(List<EffectMesh> replacementMeshes) {
+        return new EffectFrame(generation, time, engineTime, realTime, replacementMeshes, gpuSprites, gpuRibbons,
+                deltaTime, gpuMeshes, motionView, lights, decals, pointLights, volumes, directionalLights, jsonGpuBatches);
+    }
+
     public boolean hasOpaqueDepthWriters() {
         return meshes.stream().anyMatch(mesh -> writesOpaqueDepth(mesh.key().material()))
                 || gpuSprites.stream().anyMatch(sprite -> writesOpaqueDepth(sprite.material()))

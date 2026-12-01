@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.render;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
 import com.kltyton.lumenfx.effect.render.SpriteCutout;
+import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding;
 import org.jspecify.annotations.Nullable;
@@ -79,6 +80,7 @@ public final class EffectMesh {
     private boolean directionalRibbonBasis;
     private com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene;
     private com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive;
+    private @Nullable MaterialParametersOverride materialParameters;
 
     EffectMesh(Key key) {
         this.key = key;
@@ -108,6 +110,8 @@ public final class EffectMesh {
     public void emitterScene(com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData value) { emitterScene = value; }
     public com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive() { return materialPrimitive; }
     public void materialPrimitive(com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame frame) { materialPrimitive = frame; }
+    public @Nullable MaterialParametersOverride materialParameters() { return materialParameters; }
+    public void materialParameters(@Nullable MaterialParametersOverride value) { materialParameters = value; }
     void macroUV(Vec3 position, double radius) { actorPosition = position; macroUVRadius = radius; }
     void depth(double value) { depth = value; }
     int floatCount() { return size; }
@@ -123,7 +127,7 @@ public final class EffectMesh {
     int extraFloatCount() { return needsExtra() ? instanceCount() * extraFloatsPerInstance() : 0; }
 
     void reset() {
-        size = 0; visited = false; materialPrimitive = null; firstPerson = false; niagaraRenderer = false;
+        size = 0; visited = false; materialPrimitive = null; materialParameters = null; firstPerson = false; niagaraRenderer = false;
         unityRenderer = null; unityInstanceId = 0; directionalRibbonBasis = false; emitterScene = null;
         minX = minY = minZ = Float.POSITIVE_INFINITY;
         maxX = maxY = maxZ = Float.NEGATIVE_INFINITY;

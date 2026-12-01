@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
 import com.kltyton.lumenfx.api.client.component.PrimitiveOwnerVisibility;
 
 import com.kltyton.lumenfx.effect.render.depth.CustomDepthStencil;
+import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 import com.kltyton.lumenfx.effect.render.material.PrimitiveCustomData;
 import com.kltyton.lumenfx.client.material.collection.MaterialCollectionInstance;
 import com.kltyton.lumenfx.effect.material.collection.MaterialCollectionDefinition;
@@ -223,7 +224,27 @@ public final class EffectHandle implements AutoCloseable {
             values[offset + 1] = vy + w * ty + z * tx - x * tz + position.y;
             values[offset + 2] = vz + w * tz + x * ty - y * tx + position.z;
         }
+
+        /** Rotates a local direction vector by this pose's quaternion without scaling and returns a unit vector. */
+        public Vec3 transformUnitDirection(double dx, double dy, double dz) {
+            double tx = 2 * (y * dz - z * dy), ty = 2 * (z * dx - x * dz), tz = 2 * (x * dy - y * dx);
+            double rx = dx + w * tx + y * tz - z * ty;
+            double ry = dy + w * ty + z * tx - x * tz;
+            double rz = dz + w * tz + x * ty - y * tx;
+            double lenSq = rx * rx + ry * ry + rz * rz;
+            if (lenSq <= 1e-12) return new Vec3(0, 1, 0);
+            double inv = 1.0 / Math.sqrt(lenSq);
+            return new Vec3(rx * inv, ry * inv, rz * inv);
+        }
     }
+
+    /** World-space dual endpoints of a blade or weapon edge for exact two-edge Catmull-Rom ribbon sweeps. */
+    public record BladeSegment(Vec3 base, Vec3 tip) {
+        public BladeSegment {
+            if (!finite(base) || !finite(tip)) throw new IllegalArgumentException("Invalid blade segment endpoints");
+        }
+    }
+
     /** Sequence advances when the caller publishes a new attachment pose. */
     public record Input(Pose pose, Vec3 beamEnd, long sequence, boolean renderTracked,
                         float red, float green, float blue, float alpha, Map<String, ParameterValue> parameters,
@@ -232,7 +253,22 @@ public final class EffectHandle implements AutoCloseable {
                         Map<String, TextureParameter> textureParameters, boolean firstPerson, PrimitiveLighting primitiveLighting,
                         CustomDepthStencil customDepthStencil, PrimitiveCustomData customPrimitiveData,
                         @Nullable Velocity ownerVelocity, NiagaraTranslucencySort niagaraTranslucencySort,
-                        boolean renderInMainPass) {
+                        boolean renderInMainPass, @Nullable BladeSegment bladeSegment,
+                        @Nullable MaterialParametersOverride defaultMaterialParameters,
+                        Map<String, MaterialParametersOverride> materialParameters) {
+        public Input(Pose pose, Vec3 beamEnd, long sequence, boolean renderTracked,
+                     float red, float green, float blue, float alpha, Map<String, ParameterValue> parameters,
+                     Map<String, ArrayParameter> arrayParameters, Vec3 actorPosition, boolean actorPositionExplicit,
+                     Map<String, RendererParameter> rendererParameters, boolean receivesDecals,
+                     Map<String, TextureParameter> textureParameters, boolean firstPerson, PrimitiveLighting primitiveLighting,
+                     CustomDepthStencil customDepthStencil, PrimitiveCustomData customPrimitiveData,
+                     @Nullable Velocity ownerVelocity, NiagaraTranslucencySort niagaraTranslucencySort,
+                     boolean renderInMainPass) {
+            this(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
+                    actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters,
+                    firstPerson, primitiveLighting, customDepthStencil, customPrimitiveData, ownerVelocity,
+                    niagaraTranslucencySort, renderInMainPass, null, null, Map.of());
+        }
         public Input(Pose pose, Vec3 beamEnd, long sequence, boolean renderTracked,
                      float red, float green, float blue, float alpha, Map<String, ParameterValue> parameters,
                      Map<String, ArrayParameter> arrayParameters, Vec3 actorPosition, boolean actorPositionExplicit,
@@ -313,6 +349,41 @@ public final class EffectHandle implements AutoCloseable {
             textureParameters = textureParameters.isEmpty() ? Map.of() : Map.copyOf(textureParameters);
             Objects.requireNonNull(customPrimitiveData);
             Objects.requireNonNull(niagaraTranslucencySort);
+            materialParameters = materialParameters == null || materialParameters.isEmpty() ? Map.of() : Map.copyOf(materialParameters);
+        }
+
+        public boolean hasBladeSegment() { return bladeSegment != null; }
+
+        public @Nullable MaterialParametersOverride resolveMaterialParameters(@Nullable String materialName) {
+            if (materialName != null && !materialParameters.isEmpty()) {
+                var named = materialParameters.get(materialName);
+                if (named != null) return named;
+            }
+            if (defaultMaterialParameters != null) return defaultMaterialParameters;
+            if (!parameters.isEmpty()) {
+                if (materialName != null && !materialName.isEmpty()) {
+                    var named = findFloatParam("lumenfx.material_parameters." + materialName);
+                    if (named != null) return named;
+                    named = findFloatParam("MaterialParameters." + materialName);
+                    if (named != null) return named;
+                }
+                var global = findFloatParam("lumenfx.material_parameters");
+                if (global != null) return global;
+                global = findFloatParam("MaterialParameters");
+                if (global != null) return global;
+            }
+            return null;
+        }
+
+        private @Nullable MaterialParametersOverride findFloatParam(String key) {
+            var exact = parameters.get(key);
+            if (exact != null) return MaterialParametersOverride.fromParameterValue(exact);
+            for (var entry : parameters.entrySet()) {
+                if (SourceNames.equal(entry.getKey(), key)) {
+                    return MaterialParametersOverride.fromParameterValue(entry.getValue());
+                }
+            }
+            return null;
         }
         private static Map<String, RendererParameter> normalizeRendererParameters(Map<String, RendererParameter> source) {
             if (source.isEmpty()) return Map.of();
@@ -352,63 +423,67 @@ public final class EffectHandle implements AutoCloseable {
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha,
                     parameters, arrayParameters, actorPosition, actorPositionExplicit, merged, receivesDecals, textureParameters, firstPerson,
                     primitiveLighting, customDepthStencil, customPrimitiveData, ownerVelocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withPrimitiveLighting(PrimitiveLighting lighting) {
             if (primitiveLighting.equals(lighting)) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
                     actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters, firstPerson,
                     lighting, customDepthStencil, customPrimitiveData, ownerVelocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withCustomDepthStencil(CustomDepthStencil depth) {
             if (customDepthStencil.equals(depth)) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
                     actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters, firstPerson,
                     primitiveLighting, depth, customPrimitiveData, ownerVelocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withCustomPrimitiveData(PrimitiveCustomData data) {
             if (customPrimitiveData == data) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
                     actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters, firstPerson,
                     primitiveLighting, customDepthStencil, data, ownerVelocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withNiagaraTranslucencySort(NiagaraTranslucencySort sort) {
             if (niagaraTranslucencySort.equals(sort)) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
                     actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters, firstPerson,
                     primitiveLighting, customDepthStencil, customPrimitiveData, ownerVelocity, sort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withRenderInMainPass(boolean mainPass) {
             if (renderInMainPass == mainPass) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha, parameters, arrayParameters,
                     actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters,
                     firstPerson, primitiveLighting, customDepthStencil, customPrimitiveData, ownerVelocity,
-                    niagaraTranslucencySort, mainPass);
+                    niagaraTranslucencySort, mainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input withPose(Pose pose) {
             if (this.pose.equals(pose)) return this;
-            return withPose(pose, sequence, actorPosition, actorPositionExplicit);
+            return withPose(pose, sequence, actorPosition, actorPositionExplicit, ownerVelocity, bladeSegment);
         }
         public Input withColor(float red, float green, float blue, float alpha) {
             if (this.red == red && this.green == green && this.blue == blue && this.alpha == alpha) return this;
             return new Input(pose, beamEnd, sequence, renderTracked, red, green, blue, alpha,
                     parameters, arrayParameters, actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters,
                     firstPerson, primitiveLighting, customDepthStencil, customPrimitiveData, ownerVelocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, bladeSegment, defaultMaterialParameters, materialParameters);
         }
         private Input withPose(Pose pose, long nextSequence, Vec3 actorPosition, boolean actorPositionExplicit) {
-            return withPose(pose, nextSequence, actorPosition, actorPositionExplicit, ownerVelocity);
+            return withPose(pose, nextSequence, actorPosition, actorPositionExplicit, ownerVelocity, null);
         }
         private Input withPose(Pose pose, long nextSequence, Vec3 actorPosition, boolean actorPositionExplicit,
                                @Nullable Velocity velocity) {
+            return withPose(pose, nextSequence, actorPosition, actorPositionExplicit, velocity, null);
+        }
+        private Input withPose(Pose pose, long nextSequence, Vec3 actorPosition, boolean actorPositionExplicit,
+                               @Nullable Velocity velocity, @Nullable BladeSegment nextBladeSegment) {
             return new Input(pose, beamEnd, nextSequence, renderTracked, red, green, blue, alpha,
                     parameters, arrayParameters, actorPosition, actorPositionExplicit, rendererParameters, receivesDecals, textureParameters,
                     firstPerson, primitiveLighting, customDepthStencil, customPrimitiveData, velocity, niagaraTranslucencySort,
-                    renderInMainPass);
+                    renderInMainPass, nextBladeSegment, defaultMaterialParameters, materialParameters);
         }
         public Input(Pose pose, Vec3 beamEnd, long sequence, boolean renderTracked,
                      float red, float green, float blue, float alpha, Map<String, ParameterValue> parameters,
@@ -551,13 +626,107 @@ public final class EffectHandle implements AutoCloseable {
         });
     }
 
+    /**
+     * Publishes exact world-space blade endpoints ({@code base} at UV {@code v=0}, {@code tip} at UV {@code v=1})
+     * so JSON ribbons sweep a dual-edge Catmull-Rom surface directly along the weapon blade regardless of swing speed
+     * or camera angle. Calling {@link #setPose(Pose)} or {@link #moveTo(Vec3)} later exits blade-segment mode.
+     */
+    public void setBladeSegment(Vec3 base, Vec3 tip) {
+        BladeSegment segment = new BladeSegment(base, tip);
+        Vec3 midpoint = base.add(tip).scale(0.5);
+        Vec3 span = tip.subtract(base);
+        double lenSq = span.lengthSqr();
+        input.updateAndGet(old -> {
+            var prevPose = old.pose();
+            Quaternionf orientation;
+            if (lenSq > 1e-12) {
+                double inv = 1.0 / Math.sqrt(lenSq);
+                orientation = new Quaternionf().rotationTo(0f, 1f, 0f,
+                        (float) (span.x * inv), (float) (span.y * inv), (float) (span.z * inv));
+            } else {
+                orientation = new Quaternionf(prevPose.x(), prevPose.y(), prevPose.z(), prevPose.w());
+            }
+            Pose nextPose = new Pose(midpoint, orientation.x, orientation.y, orientation.z, orientation.w,
+                    prevPose.scaleX(), prevPose.scaleY(), prevPose.scaleZ());
+            return old.withPose(nextPose, old.sequence() + 1,
+                    old.actorPositionExplicit() ? old.actorPosition() : midpoint, old.actorPositionExplicit(),
+                    old.ownerVelocity(), segment);
+        });
+    }
+
+    /** Exits dual-endpoint blade-segment mode while preserving the current pose. */
+    public void clearBladeSegment() {
+        input.updateAndGet(old -> old.bladeSegment() == null ? old
+                : old.withPose(old.pose(), old.sequence(), old.actorPosition(), old.actorPositionExplicit(),
+                        old.ownerVelocity(), null));
+    }
+
+    /** Overrides {@code MaterialParameters} ({@code vec4}) for all ordinary JSON materials on this handle. */
+    public void setMaterialParameters(float x, float y, float z, float w) {
+        MaterialParametersOverride override = new MaterialParametersOverride(x, y, z, w);
+        input.updateAndGet(old -> override.equals(old.defaultMaterialParameters()) ? old
+                : new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
+                        old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
+                        old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
+                        old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
+                        old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(),
+                        old.renderInMainPass(), old.bladeSegment(), override, old.materialParameters()));
+    }
+
+    /** Overrides {@code MaterialParameters} ({@code vec4}) for a named ordinary JSON material on this handle. */
+    public void setMaterialParameters(String materialName, float x, float y, float z, float w) {
+        if (materialName == null || materialName.isBlank()) {
+            throw new IllegalArgumentException("Material name must not be blank");
+        }
+        MaterialParametersOverride override = new MaterialParametersOverride(x, y, z, w);
+        input.updateAndGet(old -> {
+            if (override.equals(old.materialParameters().get(materialName))) return old;
+            Map<String, MaterialParametersOverride> next = new HashMap<>(old.materialParameters());
+            next.put(materialName, override);
+            return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
+                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
+                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
+                    old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
+                    old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(),
+                    old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), next);
+        });
+    }
+
+    /** Clears all per-instance {@code MaterialParameters} overrides on this handle. */
+    public void clearMaterialParameters() {
+        input.updateAndGet(old -> old.defaultMaterialParameters() == null && old.materialParameters().isEmpty() ? old
+                : new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
+                        old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
+                        old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
+                        old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
+                        old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(),
+                        old.renderInMainPass(), old.bladeSegment(), null, Map.of()));
+    }
+
+    /** Clears a named material's per-instance {@code MaterialParameters} override on this handle. */
+    public void clearMaterialParameters(String materialName) {
+        if (materialName == null || materialName.isBlank()) return;
+        input.updateAndGet(old -> {
+            if (!old.materialParameters().containsKey(materialName)) return old;
+            Map<String, MaterialParametersOverride> next = new HashMap<>(old.materialParameters());
+            next.remove(materialName);
+            return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
+                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
+                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
+                    old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
+                    old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(),
+                    old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), next);
+        });
+    }
+
     public void setBeamEnd(Vec3 end) {
         if (!finite(end)) throw new IllegalArgumentException("Non-finite beam endpoint");
         input.updateAndGet(old -> new Input(old.pose(), end, old.sequence(), old.renderTracked(),
                 old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
                 old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
                 old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
-                old.customPrimitiveData(), old.ownerVelocity()));
+                old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(),
+                old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters()));
         beamEndpointSet.set(true);
     }
 
@@ -577,7 +746,7 @@ public final class EffectHandle implements AutoCloseable {
         input.updateAndGet(old -> old.receivesDecals() == receivesDecals ? old
                 : new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                         old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
-                        old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), receivesDecals, old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity()));
+                        old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), receivesDecals, old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters()));
     }
 
     public void setFirstPerson(boolean firstPerson) {
@@ -585,7 +754,7 @@ public final class EffectHandle implements AutoCloseable {
                 : new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                         old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
                         old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
-                        old.textureParameters(), firstPerson, old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity()));
+                        old.textureParameters(), firstPerson, old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters()));
     }
 
     /** Render-backed anchors suspend emission while their model is culled. Existing particles still finish. */
@@ -594,7 +763,7 @@ public final class EffectHandle implements AutoCloseable {
                 old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
                 old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(),
                 old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(),
-                old.customPrimitiveData(), old.ownerVelocity()));
+                old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters()));
     }
 
     /** Publishes one scalar Niagara host parameter by its fully qualified variable name. */
@@ -610,7 +779,7 @@ public final class EffectHandle implements AutoCloseable {
             parameters.keySet().removeIf(name -> SourceNames.equal(name, variableName));
             parameters.put(variableName, value);
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
-                    old.red(), old.green(), old.blue(), old.alpha(), parameters, old.arrayParameters(), old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.red(), old.green(), old.blue(), old.alpha(), parameters, old.arrayParameters(), old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -620,7 +789,7 @@ public final class EffectHandle implements AutoCloseable {
             Map<String, ParameterValue> parameters = new HashMap<>(old.parameters());
             parameters.keySet().removeIf(name -> SourceNames.equal(name, variableName));
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
-                    old.red(), old.green(), old.blue(), old.alpha(), parameters, old.arrayParameters(), old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.red(), old.green(), old.blue(), old.alpha(), parameters, old.arrayParameters(), old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -633,7 +802,7 @@ public final class EffectHandle implements AutoCloseable {
             parameters.keySet().removeIf(name -> ArrayParameter.matchesName(name, variableName));
             parameters.put(variableName, assigned);
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
-                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), parameters, old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), parameters, old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -645,7 +814,7 @@ public final class EffectHandle implements AutoCloseable {
             Map<String, ArrayParameter> parameters = new LinkedHashMap<>(old.arrayParameters());
             parameters.keySet().removeIf(name -> ArrayParameter.matchesName(name, variableName));
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
-                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), parameters, old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), parameters, old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -658,7 +827,7 @@ public final class EffectHandle implements AutoCloseable {
             parameters.put(variableName, value);
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                     old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
-                    old.actorPosition(), old.actorPositionExplicit(), parameters, old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.actorPosition(), old.actorPositionExplicit(), parameters, old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -671,7 +840,7 @@ public final class EffectHandle implements AutoCloseable {
             parameters.keySet().removeIf(name -> SourceNames.equal(name, variableName));
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                     old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
-                    old.actorPosition(), old.actorPositionExplicit(), parameters, old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.actorPosition(), old.actorPositionExplicit(), parameters, old.receivesDecals(), old.textureParameters(), old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -684,7 +853,7 @@ public final class EffectHandle implements AutoCloseable {
             textures.put(variableName, value);
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                     old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
-                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), textures, old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), textures, old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 
@@ -696,7 +865,7 @@ public final class EffectHandle implements AutoCloseable {
             textures.keySet().removeIf(name -> SourceNames.equal(name, variableName));
             return new Input(old.pose(), old.beamEnd(), old.sequence(), old.renderTracked(),
                     old.red(), old.green(), old.blue(), old.alpha(), old.parameters(), old.arrayParameters(),
-                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), textures, old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity());
+                    old.actorPosition(), old.actorPositionExplicit(), old.rendererParameters(), old.receivesDecals(), textures, old.firstPerson(), old.primitiveLighting(), old.customDepthStencil(), old.customPrimitiveData(), old.ownerVelocity(), old.niagaraTranslucencySort(), old.renderInMainPass(), old.bladeSegment(), old.defaultMaterialParameters(), old.materialParameters());
         });
     }
 

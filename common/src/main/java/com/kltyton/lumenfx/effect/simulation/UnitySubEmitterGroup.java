@@ -23,7 +23,8 @@ public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
     public record Frame(double time, Pose root, boolean emitting, boolean stopping, boolean attachmentSampled,
                  @Nullable Vec3 physicsVelocity, @Nullable Level level, UnityCollisionLayers layers,
                  Map<Identifier, StaticMeshGeometry> emissionGeometry, Map<String, List<UnityTrigger.Collider>> triggerColliders,
-                 Map<String, Integer> manualRequests, Map<String, FieldState> forceFields) {
+                 Map<String, Integer> manualRequests, Map<String, FieldState> forceFields,
+                 com.kltyton.lumenfx.api.client.EffectHandle.@Nullable BladeSegment bladeSegment) {
         public Frame {
             forceFields = Map.copyOf(forceFields);
         }
@@ -31,9 +32,17 @@ public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
         public Frame(double time, Pose root, boolean emitting, boolean stopping, boolean attachmentSampled,
                      @Nullable Vec3 physicsVelocity, @Nullable Level level, UnityCollisionLayers layers,
                      Map<Identifier, StaticMeshGeometry> emissionGeometry, Map<String, List<UnityTrigger.Collider>> triggerColliders,
+                     Map<String, Integer> manualRequests, Map<String, FieldState> forceFields) {
+            this(time, root, emitting, stopping, attachmentSampled, physicsVelocity, level, layers, emissionGeometry,
+                    triggerColliders, manualRequests, forceFields, null);
+        }
+
+        public Frame(double time, Pose root, boolean emitting, boolean stopping, boolean attachmentSampled,
+                     @Nullable Vec3 physicsVelocity, @Nullable Level level, UnityCollisionLayers layers,
+                     Map<Identifier, StaticMeshGeometry> emissionGeometry, Map<String, List<UnityTrigger.Collider>> triggerColliders,
                      Map<String, Integer> manualRequests) {
             this(time, root, emitting, stopping, attachmentSampled, physicsVelocity, level, layers, emissionGeometry,
-                    triggerColliders, manualRequests, Map.of());
+                    triggerColliders, manualRequests, Map.of(), null);
         }
     }
 
@@ -87,6 +96,7 @@ public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
         Pose authored = authoredTransform == null ? null : transform(root, authoredTransform);
         Pose geometryPose = authored == null ? null : root;
         if (parents.isEmpty()) {
+            emitter.setBladeSegment(frame.bladeSegment());
             emitter.drainRingOnStop(frame.stopping());
             var step = emitter.simulate(frame.time(), authored == null ? root : authored, frame.emitting(),
                     frame.attachmentSampled(), frame.physicsVelocity(), frame.level(), geometryPose, frame.layers(),

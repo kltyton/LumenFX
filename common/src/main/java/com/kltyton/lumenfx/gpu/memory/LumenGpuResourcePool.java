@@ -58,6 +58,29 @@ public final class LumenGpuResourcePool implements AutoCloseable {
             long minBytes,
             LongFunction<LumenGpuBuffer> allocator
     ) {
+        return acquire(category, usage, minBytes, allocator, true);
+    }
+
+    /**
+     * Acquires a reusable buffer when the allocator's created buffers already report allocations to
+     * {@link LumenGpuMemoryTracker} directly (such as {@code Blaze3dGpuBuffer} / {@code DirectGlBuffer}).
+     */
+    public synchronized LumenGpuBuffer acquireTrackedExternally(
+            Category category,
+            int usage,
+            long minBytes,
+            LongFunction<LumenGpuBuffer> allocator
+    ) {
+        return acquire(category, usage, minBytes, allocator, false);
+    }
+
+    private LumenGpuBuffer acquire(
+            Category category,
+            int usage,
+            long minBytes,
+            LongFunction<LumenGpuBuffer> allocator,
+            boolean trackAllocation
+    ) {
         long bucket = bucketSize(minBytes);
         BucketKey key = new BucketKey(category, usage, bucket);
         Deque<PooledEntry> deque = buckets.get(key);
@@ -70,28 +93,37 @@ public final class LumenGpuResourcePool implements AutoCloseable {
                     hitCount++;
                     return entry.buffer();
                 }
-                tracker.onRelease(category, bucket);
+                if (trackAllocation) tracker.onRelease(category, bucket);
             }
         }
         missCount++;
         LumenGpuBuffer created = Objects.requireNonNull(allocator.apply(bucket), "allocator returned null");
-        tracker.onAllocate(category, Math.max(bucket, created.size()));
+        if (trackAllocation) tracker.onAllocate(category, Math.max(bucket, created.size()));
         return created;
     }
 
     /** Returns a buffer to the LRU pool (or closes it immediately if oversized or under CRITICAL pressure). */
     public synchronized void release(LumenGpuBuffer buffer, Category category, int usage, long currentFrame) {
+        release(buffer, category, usage, currentFrame, true);
+    }
+
+    /** Returns an externally memory-tracked buffer to the LRU pool without double-decrementing VRAM counters. */
+    public synchronized void releaseTrackedExternally(LumenGpuBuffer buffer, Category category, int usage, long currentFrame) {
+        release(buffer, category, usage, currentFrame, false);
+    }
+
+    private void release(LumenGpuBuffer buffer, Category category, int usage, long currentFrame, boolean trackRelease) {
         if (buffer == null) return;
         long bytes = Math.max(MIN_BUCKET_BYTES, buffer.size());
         long bucket = bucketSize(bytes);
         if (buffer.isClosed()) {
-            tracker.onRelease(category, bytes);
+            if (trackRelease) tracker.onRelease(category, bytes);
             return;
         }
         Pressure pressure = tracker.pressure();
         if (bucket > MAX_POOLABLE_BYTES || pressure == Pressure.CRITICAL) {
             buffer.close();
-            tracker.onRelease(category, bytes);
+            if (trackRelease) tracker.onRelease(category, bytes);
             evictionCount++;
             return;
         }
@@ -103,7 +135,7 @@ public final class LumenGpuResourcePool implements AutoCloseable {
             pooledCount--;
             pooledBytes = Math.max(0L, pooledBytes - bucket);
             if (!oldest.buffer().isClosed()) oldest.buffer().close();
-            tracker.onRelease(category, Math.max(bucket, oldest.buffer().size()));
+            if (trackRelease) tracker.onRelease(category, Math.max(bucket, oldest.buffer().size()));
             evictionCount++;
         }
         deque.addFirst(new PooledEntry(buffer, currentFrame));

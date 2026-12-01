@@ -3,19 +3,22 @@ package com.kltyton.lumenfx.client.render.gpu.json;
 import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
 import com.kltyton.lumenfx.client.render.compute.ShaderCapabilities;
 import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderPipelineCache;
 import java.nio.ByteBuffer;
 import java.util.List;
 import org.lwjgl.util.shaderc.Shaderc;
 
-/** MC 26.2+ dual Vulkan 1.2 + OpenGL 4.5 SPIR-V compiler via LWJGL Shaderc. */
+/** MC 26.2+ dual Vulkan 1.2 + OpenGL 4.5 SPIR-V compiler via LWJGL Shaderc with persistent cache. */
 final class JsonGpuShaderCompiler {
     private JsonGpuShaderCompiler() { }
 
     static ShaderProgram buildProgram(String name, String body, int workgroupX, List<ShaderBinding> bindings) {
         String vkSrc = "#version 450\n#define LFX_BINDING(b) set = 0, binding = b\n" + body;
         String glSrc = "#version 450\n#define LFX_BINDING(b) binding = b\n" + body;
-        byte[] vkSpv = compileSpirv(name + ".vk.comp", vkSrc, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_2);
-        byte[] glSpv = compileSpirv(name + ".gl.comp", glSrc, Shaderc.shaderc_target_env_opengl, Shaderc.shaderc_env_version_opengl_4_5);
+        byte[] vkSpv = LumenShaderPipelineCache.INSTANCE.getOrCompileBytes("json_gpu_spirv_vk12", name + ".vk.comp", vkSrc,
+                () -> compileSpirv(name + ".vk.comp", vkSrc, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_2));
+        byte[] glSpv = LumenShaderPipelineCache.INSTANCE.getOrCompileBytes("json_gpu_spirv_gl45", name + ".gl.comp", glSrc,
+                () -> compileSpirv(name + ".gl.comp", glSrc, Shaderc.shaderc_target_env_opengl, Shaderc.shaderc_env_version_opengl_4_5));
         var builder = ShaderProgram.builder(name)
                 .vulkanSpirv(vkSpv)
                 .openglSpirv(glSpv)

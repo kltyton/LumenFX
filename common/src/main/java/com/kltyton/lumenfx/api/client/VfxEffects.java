@@ -41,8 +41,29 @@ public final class VfxEffects {
         return VfxEngine.INSTANCE.hasEffect(effect);
     }
 
+    /**
+     * Eagerly initializes the GPU-driven JSON particle compute engine (compiling or loading cached shaders
+     * and allocating initial persistent buffers) so the first active effect in combat never stalls on lazy
+     * shader compilation. Safe to invoke from any thread; returns {@code true} if already ready.
+     */
+    public static boolean prewarmGpuEngine() {
+        return VfxEngine.INSTANCE.prewarmGpuEngine();
+    }
+
     public static EffectHandle spawn(ClientLevel level, Identifier effect, Vec3 position, long seed) {
         return VfxEngine.INSTANCE.spawn(level, effect, position, seed);
+    }
+
+    /** Samples block/sky lighting, fluid, weather, biome temperature, and cached surface material at {@code position}. */
+    public static com.kltyton.lumenfx.client.scene.world.MinecraftWorldEnvironmentSampler.Sample sampleWorldEnvironment(
+            ClientLevel level, Vec3 position) {
+        return com.kltyton.lumenfx.client.scene.world.MinecraftWorldEnvironmentSampler.sample(level, position);
+    }
+
+    /** Creates a moving-structure attachment binding {@code handle} at {@code localOffset} inside a rigid frame. */
+    public static com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment attachToMovingStructure(
+            EffectHandle handle, Vec3 localOffset) {
+        return new com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment(handle, localOffset);
     }
 
     /** Submits the native packed Nanite page request stream to the current world's registered resources. */

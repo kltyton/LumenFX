@@ -51,6 +51,79 @@ public final class LumenDynamicLodPolicy {
 
     private LumenDynamicLodPolicy() { }
 
+    /** Semantic priority of an effect when evaluating LOD and overdraw budgets (L34/L35). */
+    public enum Importance {
+        CRITICAL(2.0f),
+        HIGH(1.35f),
+        NORMAL(1.0f),
+        LOW(0.65f);
+
+        private final float distanceMultiplier;
+        Importance(float distanceMultiplier) { this.distanceMultiplier = distanceMultiplier; }
+        public float distanceMultiplier() { return distanceMultiplier; }
+    }
+
+    /**
+     * Evaluates the effective LOD tier using distance, projected screen coverage (0..1),
+     * semantic importance, and frame/VRAM budget pressure (L34).
+     */
+    public static Tier evaluate(
+            double distanceSq,
+            float projectedScreenCoverage,
+            Importance importance,
+            LodDistances distances,
+            float frameBudgetPressure,
+            LumenGpuMemoryTracker.Pressure vramPressure
+    ) {
+        Importance imp = importance != null ? importance : Importance.NORMAL;
+        if (imp == Importance.CRITICAL) {
+            return Tier.FULL;
+        }
+        double effectiveDistSq = distanceSq / (imp.distanceMultiplier() * imp.distanceMultiplier());
+        Tier base = evaluate(effectiveDistSq, distances, frameBudgetPressure, vramPressure);
+        // Tiny sub-pixel effects (< 0.02% screen coverage) degrade one tier under load to save fillrate.
+        if (Float.isFinite(projectedScreenCoverage) && projectedScreenCoverage >= 0f && projectedScreenCoverage < 0.0002f
+                && frameBudgetPressure > 0.75f && base != Tier.CULLED) {
+            return switch (base) {
+                case FULL -> Tier.REDUCED;
+                case REDUCED -> Tier.MINIMAL;
+                case MINIMAL, CULLED -> Tier.CULLED;
+            };
+        }
+        return base;
+    }
+
+    /**
+     * Translucent overdraw limiter (L35). Estimates frame translucent fill units and sheds low-priority
+     * distant translucent batches only when budget pressure is elevated and overdraw exceeds ceiling.
+     */
+    public static final class OverdrawGuard {
+        public static final float DEFAULT_MAX_OVERDRAW_UNITS = 12.0f;
+        private final float maxUnits;
+        private float accumulatedUnits;
+        private int shedCount;
+
+        public OverdrawGuard(float maxUnits) {
+            this.maxUnits = Math.max(1.0f, maxUnits);
+        }
+
+        public boolean accept(float estimatedCoverage, boolean firstPerson, float budgetPressure) {
+            if (firstPerson) return true;
+            float coverage = Float.isFinite(estimatedCoverage) ? Math.max(0.01f, Math.min(2.0f, estimatedCoverage)) : 0.1f;
+            float effectiveCeiling = budgetPressure <= 0.85f ? maxUnits * 2.0f
+                    : Math.max(2.0f, maxUnits / Math.max(1.0f, budgetPressure));
+            if (budgetPressure > 0.85f && accumulatedUnits + coverage > effectiveCeiling) {
+                shedCount++;
+                return false;
+            }
+            accumulatedUnits += coverage;
+            return true;
+        }
+
+        public float accumulatedUnits() { return accumulatedUnits; }
+        public int shedCount() { return shedCount; }
+    }
+
     /**
      * Evaluates the effective LOD tier for an effect at squared distance {@code distanceSq} from
      * the active camera, tightening thresholds smoothly under CPU/GPU frame budget pressure and

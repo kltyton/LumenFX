@@ -129,7 +129,7 @@ public final class EffectJson {
                                         Function<Identifier, NiagaraGroomAsset> grooms,
                                         Function<Identifier, UnityShapeTexture.Pixels> shapeTextures,
                                         Function<Identifier, NiagaraGaussianSplatAsset> gaussianSplats) {
-        if (root.get("format_version").getAsInt() != 1) throw new JsonParseException("Unsupported LumenFX format version");
+        root = com.kltyton.lumenfx.effect.asset.VfxSchemaVersion.migrateToCurrent(root);
         JsonObject rootRender = root.has("render") ? root.getAsJsonObject("render") : null;
         var rootIndirect = rootRender != null ? SceneIndirectLightingJson.read(rootRender)
                 : com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting.NONE;
