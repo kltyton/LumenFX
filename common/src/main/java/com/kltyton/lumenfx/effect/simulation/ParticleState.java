@@ -73,6 +73,39 @@ public final class ParticleState {
     private @Nullable Vec3 unityBirthDirection;
     private @Nullable MeshBirth meshBirth;
     private int atlasRow = -1;
+    private boolean hasRibbonFacing;
+    private double ribbonFacingX, ribbonFacingY, ribbonFacingZ;
+    private boolean hasBladeSegment;
+    private double bladeBaseX, bladeBaseY, bladeBaseZ;
+    private double bladeTipX, bladeTipY, bladeTipZ;
+
+    public boolean hasRibbonFacing() { return hasRibbonFacing; }
+    public double ribbonFacingX() { return ribbonFacingX; }
+    public double ribbonFacingY() { return ribbonFacingY; }
+    public double ribbonFacingZ() { return ribbonFacingZ; }
+    public void setRibbonFacing(double x, double y, double z) {
+        this.ribbonFacingX = x;
+        this.ribbonFacingY = y;
+        this.ribbonFacingZ = z;
+        this.hasRibbonFacing = true;
+    }
+
+    public boolean hasBladeSegment() { return hasBladeSegment; }
+    public double bladeBaseX() { return bladeBaseX; }
+    public double bladeBaseY() { return bladeBaseY; }
+    public double bladeBaseZ() { return bladeBaseZ; }
+    public double bladeTipX() { return bladeTipX; }
+    public double bladeTipY() { return bladeTipY; }
+    public double bladeTipZ() { return bladeTipZ; }
+    public void setBladeSegment(double baseX, double baseY, double baseZ, double tipX, double tipY, double tipZ) {
+        this.bladeBaseX = baseX;
+        this.bladeBaseY = baseY;
+        this.bladeBaseZ = baseZ;
+        this.bladeTipX = tipX;
+        this.bladeTipY = tipY;
+        this.bladeTipZ = tipZ;
+        this.hasBladeSegment = true;
+    }
 
     public ParticleState(Vec3 position, Vec3 velocity, double born, double lifetime, double width, double height,
                          double rotation, double random, long ribbon, ColorFunction.Color startColor) {

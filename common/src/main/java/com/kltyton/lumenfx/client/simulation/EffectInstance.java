@@ -358,12 +358,17 @@ public final class EffectInstance implements AutoCloseable {
                 || frameInput.customDepthStencil().enabled()) {
             return false;
         }
+        var vramPressure = com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker.INSTANCE.pressure();
         int eligibleCount = 0;
         for (int i = 0, n = frameEmitters.size(); i < n; i++) {
             EmitterFrame ef = frameEmitters.get(i);
-            if (ef.jsonGpuState != null && ef.jsonGpuMaterial != null) {
+            boolean emitterEligible = ef.jsonGpuState != null && ef.jsonGpuMaterial != null;
+            var decision = com.kltyton.lumenfx.client.simulation.budget.AdaptiveSimulationRouter.routeJsonEmitter(
+                    true, emitterEligible, frameInput, emitterEligible ? ef.jsonGpuState.definition() : null, vramPressure);
+            if (decision.useGpu()) {
                 ef.jsonGpuActiveThisFrame = true;
-                out.add(ef.jsonGpuState, ef.jsonGpuMaterial, frameInput, frameEmitting);
+                var paramsOverride = frameInput.resolveMaterialParameters(ef.jsonGpuMaterialName);
+                out.add(ef.jsonGpuState, ef.jsonGpuMaterial, paramsOverride, frameInput, frameEmitting);
                 eligibleCount++;
             }
         }
@@ -1443,6 +1448,7 @@ public final class EffectInstance implements AutoCloseable {
         private final @Nullable CullProxyDrawState proxyDraw;
         private final @Nullable JsonGpuEmitterState jsonGpuState;
         private final @Nullable MaterialDefinition jsonGpuMaterial;
+        private final @Nullable String jsonGpuMaterialName;
         private boolean jsonGpuActiveThisFrame;
         private EmitterFrame(EmitterInstance emitter, @Nullable UnityRendererBinding unityRenderer,
                              @Nullable UnityRendererBinding trailRenderer,
@@ -1459,9 +1465,11 @@ public final class EffectInstance implements AutoCloseable {
                     && JsonGpuEligibility.supportsEmitter(definition, unityDefinition, resolvedMat)) {
                 this.jsonGpuState = new JsonGpuEmitterState(unityDefinition, seed);
                 this.jsonGpuMaterial = resolvedMat;
+                this.jsonGpuMaterialName = unityDefinition.material();
             } else {
                 this.jsonGpuState = null;
                 this.jsonGpuMaterial = null;
+                this.jsonGpuMaterialName = null;
             }
         }
         private EmitterFrame(int nativeIndex) { this(nativeIndex, null); }
@@ -1473,6 +1481,7 @@ public final class EffectInstance implements AutoCloseable {
             secondary = List.of();
             jsonGpuState = null;
             jsonGpuMaterial = null;
+            jsonGpuMaterialName = null;
         }
         public int group() {
             if (unity != null) return unity.group();
@@ -1526,7 +1535,8 @@ public final class EffectInstance implements AutoCloseable {
             firstUnityLight = builder.lights().size();
             var frame = new UnitySubEmitterGroup.Frame(frameTime, frameInput.pose(), frameEmitting, handle.stopping(),
                     frameAttachmentSampled, frameUnityPhysicsVelocity, level, frameUnityCollisionLayers,
-                    frameUnityEmissionGeometry, frameUnityTriggerColliders, frameUnityManualRequests, frameUnityForceFields);
+                    frameUnityEmissionGeometry, frameUnityTriggerColliders, frameUnityManualRequests, frameUnityForceFields,
+                    frameInput.bladeSegment());
             var rootPose = frameInput.pose();
             Objects.requireNonNull(unity).simulate(frame, (simulation, step) ->
                     packUnity(builder, simulation, simulation.snapshot(step, frameInput.withPose(step.pose()),

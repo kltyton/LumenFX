@@ -509,6 +509,8 @@ public final class VfxEngine {
     private final EffectGpuRenderer renderer = new EffectGpuRenderer();
     private final JsonGpuSimulationEngine jsonGpuEngine = new JsonGpuSimulationEngine();
     private final JsonGpuSimulationEngine.SubmissionList frameJsonGpuSubmissions = new JsonGpuSimulationEngine.SubmissionList();
+    private volatile boolean jsonGpuPrewarmPending = true;
+    private long lastBudgetFrameSequence = Long.MIN_VALUE;
     private final ParticlePointShadowRenderer particleShadows = new ParticlePointShadowRenderer();
     private final ParticleCustomDepthRenderer particleCustomDepth = new ParticleCustomDepthRenderer();
     private int materialTextureFrame;
@@ -911,6 +913,10 @@ public final class VfxEngine {
         resources = next;
         jsonGpuEngine.close();
         frameJsonGpuSubmissions.clear();
+        jsonGpuPrewarmPending = true;
+        if (LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
+            prewarmGpuEngine();
+        }
         com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onResourceReload();
         pending.forEach(request -> {
             if (request.scope().resourceGeneration() != next.generation() && pending.remove(request)) {
@@ -944,6 +950,54 @@ public final class VfxEngine {
                 snapshot.gaussianSplatShaders(), snapshot.naniteMaterials())) {
             installRenderResources(prepared);
             renderResourcesReleased = false;
+            jsonGpuPrewarmPending = true;
+            prewarmGpuEngine();
+        }
+    }
+
+    /**
+     * Prewarms the GPU-driven JSON particle compute engine so the first active effect in gameplay does not stall
+     * on shader compilation. Safe to invoke from any thread; schedules onto the render thread when called off-thread.
+     */
+    public boolean prewarmGpuEngine() {
+        if (!com.kltyton.lumenfx.client.render.gpu.json.JsonGpuEligibility.isEnabled()) {
+            jsonGpuPrewarmPending = false;
+            return false;
+        }
+        if (jsonGpuEngine.isInitialized()) {
+            jsonGpuPrewarmPending = false;
+            return true;
+        }
+        if (!LumenGpu.isInstalled()) {
+            return false;
+        }
+        if (!LumenGpu.isOnRenderThread()) {
+            jsonGpuPrewarmPending = true;
+            var mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(this::prewarmGpuEngine);
+            }
+            return false;
+        }
+        if (LumenGpu.tryGetDevice() == null) {
+            jsonGpuPrewarmPending = true;
+            return false;
+        }
+        boolean ok = jsonGpuEngine.prewarm();
+        jsonGpuPrewarmPending = false;
+        return ok;
+    }
+
+    /** Advances the global FX budget and idle GPU pool reclamation once per render frame across all backends. */
+    public void beginRenderBudgetFrame(long frameSequence) {
+        if (lastBudgetFrameSequence == frameSequence) return;
+        lastBudgetFrameSequence = frameSequence;
+        var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+        budget.beginFrame();
+        com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.INSTANCE.reclaimIdle(
+                budget.frameIndex(), com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.DEFAULT_MAX_IDLE_FRAMES);
+        if (jsonGpuPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
+            prewarmGpuEngine();
         }
     }
 
@@ -1006,6 +1060,8 @@ public final class VfxEngine {
         frameCpuSplatSources.clear();
         jsonGpuEngine.close();
         frameJsonGpuSubmissions.clear();
+        jsonGpuPrewarmPending = true;
+        com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.INSTANCE.close();
         renderer.releaseBuffers();
         particleShadows.close();
         particleCustomDepth.close();
@@ -1366,6 +1422,7 @@ public final class VfxEngine {
     public void distanceFieldChunkChanged(ClientLevel level, ChunkPos position) {
         worldDistanceField.chunkChanged(level, position);
         MinecraftWaterSceneBridge.onChunkChanged(level, position);
+        com.kltyton.lumenfx.client.scene.world.MinecraftWorldGeometryCache.INSTANCE.invalidateChunk(level, position);
     }
 
     public void requestNanitePages(ClientLevel level, int[] packedStream) {
@@ -1793,7 +1850,51 @@ public final class VfxEngine {
             LumenRenderTarget target,
             @Nullable Boolean opaquePhase
     ) {
-        drawPrepared(prepared, extracted.modelView(), target, opaquePhase);
+        requireClientThread();
+        if (prepared.owner != this || prepared.closed) throw new IllegalStateException("Effect frame has no live preparation owner");
+        var view = prepared.input;
+        if (view.level() != Minecraft.getInstance().level || view.generation() != resources.generation())
+            throw new IllegalStateException("Effect frame belongs to an expired world or resource generation");
+        boolean skipOitConsumed = com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.oitBatchesConsumed();
+        List<EffectMesh> filteredMeshes;
+        if (Boolean.TRUE.equals(opaquePhase)) {
+            filteredMeshes = extracted.opaqueMeshes();
+        } else if (Boolean.FALSE.equals(opaquePhase)) {
+            if (skipOitConsumed || extracted.oitEligibleMeshes().isEmpty()) {
+                filteredMeshes = extracted.postOitMeshes();
+            } else {
+                var merged = new ArrayList<EffectMesh>(extracted.oitEligibleMeshes().size() + extracted.postOitMeshes().size());
+                merged.addAll(extracted.oitEligibleMeshes());
+                merged.addAll(extracted.postOitMeshes());
+                filteredMeshes = merged;
+            }
+        } else {
+            if (extracted.stats().culledMeshCount() == 0 && !skipOitConsumed) {
+                drawPrepared(prepared, extracted.modelView(), target, null);
+                return;
+            }
+            var merged = new ArrayList<EffectMesh>(extracted.opaqueMeshes().size()
+                    + (skipOitConsumed ? 0 : extracted.oitEligibleMeshes().size())
+                    + extracted.postOitMeshes().size());
+            merged.addAll(extracted.opaqueMeshes());
+            if (!skipOitConsumed) merged.addAll(extracted.oitEligibleMeshes());
+            merged.addAll(extracted.postOitMeshes());
+            filteredMeshes = merged;
+        }
+        var virtualTextures = resources.virtualTextures();
+        virtualTextures.beginMaterialReads(view.level(), prepared.materialTextureFrame, target.width, target.height);
+        long drawStart = System.nanoTime();
+        try (var timing = niagaraFxBudget.render()) {
+            EffectFrame baseFrame = opaquePhase == null ? prepared.frame
+                    : Boolean.FALSE.equals(opaquePhase) && prepared.postOpaque != null
+                            ? Objects.requireNonNull(prepared.lateTranslucency, "The opaque stage has not submitted Niagara")
+                            : prepared.frame.geometryPhase(opaquePhase);
+            drawSceneFrame(prepared, baseFrame.withMeshes(filteredMeshes), extracted.modelView(), target, opaquePhase);
+            finishAsyncTraceRenderFrame(prepared, target);
+        } finally {
+            com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.recordRenderNanos(System.nanoTime() - drawStart);
+            virtualTextures.materialReads().end();
+        }
     }
 
     public void drawPrepared(PreparedFrame prepared, Matrix4fc modelView, LumenRenderTarget target, Boolean opaquePhase) {
@@ -1804,11 +1905,14 @@ public final class VfxEngine {
             throw new IllegalStateException("Effect frame belongs to an expired world or resource generation");
         var virtualTextures = resources.virtualTextures();
         virtualTextures.beginMaterialReads(view.level(), prepared.materialTextureFrame, target.width, target.height);
+        long drawStart = System.nanoTime();
         try (var timing = niagaraFxBudget.render()) {
             drawScene(prepared, modelView, target, opaquePhase);
             finishAsyncTraceRenderFrame(prepared, target);
+        } finally {
+            com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.recordRenderNanos(System.nanoTime() - drawStart);
+            virtualTextures.materialReads().end();
         }
-        finally { virtualTextures.materialReads().end(); }
     }
 
     private void finishAsyncTraceRenderFrame(PreparedFrame prepared, LumenRenderTarget target) {
@@ -1826,10 +1930,14 @@ public final class VfxEngine {
     }
 
     private void drawScene(PreparedFrame prepared, Matrix4fc modelView, LumenRenderTarget target, Boolean opaquePhase) {
-        var view = prepared.input;
         EffectFrame frame = opaquePhase == null ? prepared.frame : Boolean.FALSE.equals(opaquePhase) && prepared.postOpaque != null
                 ? Objects.requireNonNull(prepared.lateTranslucency, "The opaque stage has not submitted Niagara")
                 : prepared.frame.geometryPhase(opaquePhase);
+        drawSceneFrame(prepared, frame, modelView, target, opaquePhase);
+    }
+
+    private void drawSceneFrame(PreparedFrame prepared, EffectFrame frame, Matrix4fc modelView, LumenRenderTarget target, Boolean opaquePhase) {
+        var view = prepared.input;
         var orientation = new Quaternionf(view.qx(), view.qy(), view.qz(), view.qw());
         var worldCapture = WorldHdrCapture.INSTANCE;
         var platform = NiagaraPlatforms.snapshot();
@@ -2185,7 +2293,15 @@ public final class VfxEngine {
     }
 
     public PreparedFrame prepareFrame(FrameInput view, Matrix4fc modelView, LumenRenderTarget target, NiagaraSceneInputs sceneInputs) {
-        try (var timing = niagaraFxBudget.render()) { return prepareRenderFrame(view, modelView, target, sceneInputs); }
+        long simStart = System.nanoTime();
+        try (var timing = niagaraFxBudget.render()) {
+            if (jsonGpuPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
+                prewarmGpuEngine();
+            }
+            return prepareRenderFrame(view, modelView, target, sceneInputs);
+        } finally {
+            com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.recordSimulationNanos(System.nanoTime() - simStart);
+        }
     }
 
     static boolean supportsPostOpaqueDepth(boolean composing, boolean linearTarget) {
@@ -2870,6 +2986,7 @@ public final class VfxEngine {
                 }
                 MaterialCollectionUniforms.INSTANCE.close();
                 worldDistanceField.close();
+                com.kltyton.lumenfx.client.scene.world.MinecraftWorldGeometryCache.INSTANCE.clearLevel(previousLevel);
                 resources.virtualTextures().clearWorld(previousLevel);
             }
             worldSystemSimulation.clear();

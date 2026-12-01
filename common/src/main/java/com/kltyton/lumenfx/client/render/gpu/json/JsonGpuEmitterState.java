@@ -41,6 +41,7 @@ public final class JsonGpuEmitterState {
     Object cachedPool;
     long cachedPoolGeneration = Long.MIN_VALUE;
     Object cachedPoolMaterial;
+    Object cachedPoolMaterialParameters;
     boolean cachedPoolReceivesDecals;
 
     // Zero-allocation step output fields (populated by stepEmissionInPlace)
@@ -218,9 +219,16 @@ public final class JsonGpuEmitterState {
             }
         }
 
-        // Cap per-frame spawns to maxParticles to prevent degenerate burst spikes
+        // Cap per-frame spawns to maxParticles and apply adaptive global FX budget under pressure
         int maxP = definition.maximumParticles();
         if (spawnCount > maxP) spawnCount = maxP;
+        if (spawnCount > 1) {
+            var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+            if (budget.combinedPressure() > 0.85f) {
+                spawnCount = budget.scaleSpawnCount(spawnCount,
+                        com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy.Tier.FULL);
+            }
+        }
 
         int cursorBefore = spawnCursor;
         if (spawnCount > 0) {

@@ -46,12 +46,15 @@ public final class VfxFrameExtractor {
         int culled = 0;
         int totalInstances = 0;
         Tier worstTier = Tier.FULL;
+        float pressure = activeBudget.combinedPressure();
+        var overdraw = new LumenDynamicLodPolicy.OverdrawGuard(LumenDynamicLodPolicy.OverdrawGuard.DEFAULT_MAX_OVERDRAW_UNITS);
 
         for (EffectMesh mesh : frame.meshes()) {
             int instances = mesh.instanceCount();
             if (instances <= 0) continue;
 
             // Distance-based dynamic LOD culling (skip for first-person or unbounded global meshes)
+            float estCoverage = 0.05f;
             if (!mesh.firstPerson() && mesh.hasBounds()) {
                 Vec3 center = mesh.boundsCenter();
                 double dx = center.x - cameraPosition.x;
@@ -65,15 +68,24 @@ public final class VfxFrameExtractor {
                     activeBudget.recordCulledEffect();
                     continue;
                 }
+                estCoverage = (float) Math.min(1.0, Math.max(0.01, instances * 0.02 / Math.max(1.0, distSq)));
             }
 
-            totalInstances += instances;
             if (EffectFrame.writesOpaqueDepth(mesh.material())) {
+                totalInstances += instances;
                 opaque.add(mesh);
-            } else if (nativeOitActive && VfxExtractedFrame.isNativeOitEligible(mesh.material(), shaderpackActive)) {
-                oitEligible.add(mesh);
             } else {
-                postOit.add(mesh);
+                if (!overdraw.accept(estCoverage, mesh.firstPerson(), pressure)) {
+                    culled++;
+                    activeBudget.recordCulledEffect();
+                    continue;
+                }
+                totalInstances += instances;
+                if (nativeOitActive && VfxExtractedFrame.isNativeOitEligible(mesh.material(), shaderpackActive)) {
+                    oitEligible.add(mesh);
+                } else {
+                    postOit.add(mesh);
+                }
             }
         }
 

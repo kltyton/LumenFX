@@ -359,6 +359,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         NiagaraGpuRibbonFrame gpuRibbon;
         NiagaraGpuMeshFrame gpuMesh;
         @Nullable JsonGpuDrawBatch jsonGpu;
+        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
         com.kltyton.lumenfx.client.render.niagara.SpriteCutoutBuffers cutoutBuffers;
         List<? extends MeshDrawChunk> meshChunks = List.of();
         @Nullable Map<MeshDrawChunk, LumenGpuBuffer> reversedMeshIndices;
@@ -409,7 +410,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms.@Nullable Output meshSceneChunk(NiagaraMaterialExtras.Chunk chunk) {
             return meshSceneChunks == null ? null : meshSceneChunks.get(chunk);
         }
-        void reset() { parts.clear(); bytes = 0; instances = 0; minX = minY = minZ = Float.POSITIVE_INFINITY; maxX = maxY = maxZ = Float.NEGATIVE_INFINITY; hasBounds = false; screenFull = true; commutativeAdditive = false; gpuSprite = null; gpuRibbon = null; gpuMesh = null; jsonGpu = null; modulationState = null; primitiveCapture = null; opaqueIndirectDiffuse = null; vertexTranslucencyIndirect = null; forwardTranslucencySample = null; surfaceTranslucencyEnvironment = null; unitySort = null; unityInstanceId = 0; motionColorDepth = null; if (meshCommands != null) meshCommands.clear(); if (reversedMeshIndices != null) reversedMeshIndices.clear(); extraChunks = List.of(); meshScene = null; if (meshSceneChunks != null) meshSceneChunks.clear(); }
+        void reset() { parts.clear(); bytes = 0; instances = 0; minX = minY = minZ = Float.POSITIVE_INFINITY; maxX = maxY = maxZ = Float.NEGATIVE_INFINITY; hasBounds = false; screenFull = true; commutativeAdditive = false; gpuSprite = null; gpuRibbon = null; gpuMesh = null; jsonGpu = null; materialParameters = null; modulationState = null; primitiveCapture = null; opaqueIndirectDiffuse = null; vertexTranslucencyIndirect = null; forwardTranslucencySample = null; surfaceTranslucencyEnvironment = null; unitySort = null; unityInstanceId = 0; motionColorDepth = null; if (meshCommands != null) meshCommands.clear(); if (reversedMeshIndices != null) reversedMeshIndices.clear(); extraChunks = List.of(); meshScene = null; if (meshSceneChunks != null) meshSceneChunks.clear(); }
         void reuse(EffectMesh.Key nextKey) {
             var prev = this.key;
             if (prev != nextKey && (prev.material() != nextKey.material()
@@ -426,6 +427,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             reset();
         }
         void add(EffectMesh mesh) {
+            if (parts.isEmpty()) materialParameters = mesh.materialParameters();
             parts.add(mesh);
             bytes = Math.addExact(bytes, mesh.byteSize());
             instances = Math.addExact(instances, mesh.instanceCount());
@@ -642,6 +644,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
 
     private static final class UniformSlotKey {
         MaterialDefinition material;
+        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
         boolean firstPerson;
         int widthSegments;
         SpriteCoverage coverage;
@@ -649,12 +652,16 @@ public final class EffectGpuRenderer implements AutoCloseable {
 
         UniformSlotKey() { }
 
-        UniformSlotKey set(MaterialDefinition material, boolean firstPerson, int widthSegments, SpriteCoverage coverage) {
+        UniformSlotKey set(MaterialDefinition material,
+                           com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters,
+                           boolean firstPerson, int widthSegments, SpriteCoverage coverage) {
             this.material = material;
+            this.materialParameters = materialParameters;
             this.firstPerson = firstPerson;
             this.widthSegments = widthSegments;
             this.coverage = coverage;
             int h = System.identityHashCode(material);
+            h = 31 * h + Objects.hashCode(materialParameters);
             h = 31 * h + (firstPerson ? 1 : 0);
             h = 31 * h + widthSegments;
             h = 31 * h + coverage.hashCode();
@@ -665,6 +672,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         UniformSlotKey copy() {
             var copy = new UniformSlotKey();
             copy.material = this.material;
+            copy.materialParameters = this.materialParameters;
             copy.firstPerson = this.firstPerson;
             copy.widthSegments = this.widthSegments;
             copy.coverage = this.coverage;
@@ -677,6 +685,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         @Override public boolean equals(Object o) {
             return o instanceof UniformSlotKey other
                     && material == other.material
+                    && Objects.equals(materialParameters, other.materialParameters)
                     && firstPerson == other.firstPerson
                     && widthSegments == other.widthSegments
                     && coverage.equals(other.coverage);
@@ -686,6 +695,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private static final class CoalesceKey {
         @Nullable DrawState state;
         MaterialDefinition material;
+        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
         EffectMesh.Kind kind;
         int widthSegments;
         int drawRun;
@@ -693,6 +703,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         int flags;
         SpriteCoverage coverage;
         com.kltyton.lumenfx.effect.render.@Nullable SpriteCutout cutout;
+        com.kltyton.lumenfx.effect.render.mesh.@Nullable MeshBatchGeometry meshGeometry;
         @Nullable MaterialPrimitiveFrame materialPrimitive;
         @Nullable UnityRendererBinding unityRenderer;
         long unityInstanceId;
@@ -700,16 +711,20 @@ public final class EffectGpuRenderer implements AutoCloseable {
 
         CoalesceKey() { }
 
-        CoalesceKey set(@Nullable DrawState state, EffectMesh.Key key, boolean firstPerson, boolean orderedMultiply,
+        CoalesceKey set(@Nullable DrawState state, EffectMesh.Key key,
+                        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters,
+                        boolean firstPerson, boolean orderedMultiply,
                         EffectMesh part, long unityInstanceId) {
             this.state = state;
             this.material = key.material();
+            this.materialParameters = materialParameters;
             this.kind = key.kind();
             this.widthSegments = key.widthSegments();
             this.drawRun = key.drawRun();
             this.extraFloatsPerInstance = part.extraFloatsPerInstance();
             this.coverage = key.coverage();
             this.cutout = key.cutout();
+            this.meshGeometry = key.mesh();
             this.materialPrimitive = part.materialPrimitive();
             this.unityRenderer = part.unityRenderer();
             this.unityInstanceId = unityInstanceId;
@@ -725,6 +740,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             this.flags = f;
             int h = System.identityHashCode(state);
             h = 31 * h + System.identityHashCode(this.material);
+            h = 31 * h + Objects.hashCode(this.materialParameters);
             h = 31 * h + this.kind.ordinal();
             h = 31 * h + this.widthSegments;
             h = 31 * h + this.drawRun;
@@ -732,6 +748,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             h = 31 * h + f;
             h = 31 * h + this.coverage.hashCode();
             h = 31 * h + Objects.hashCode(this.cutout);
+            h = 31 * h + Objects.hashCode(this.meshGeometry);
             h = 31 * h + Objects.hashCode(this.materialPrimitive);
             h = 31 * h + Objects.hashCode(this.unityRenderer);
             h = 31 * h + Long.hashCode(unityInstanceId);
@@ -743,6 +760,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             var copy = new CoalesceKey();
             copy.state = this.state;
             copy.material = this.material;
+            copy.materialParameters = this.materialParameters;
             copy.kind = this.kind;
             copy.widthSegments = this.widthSegments;
             copy.drawRun = this.drawRun;
@@ -750,6 +768,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             copy.flags = this.flags;
             copy.coverage = this.coverage;
             copy.cutout = this.cutout;
+            copy.meshGeometry = this.meshGeometry;
             copy.materialPrimitive = this.materialPrimitive;
             copy.unityRenderer = this.unityRenderer;
             copy.unityInstanceId = this.unityInstanceId;
@@ -763,6 +782,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             return o instanceof CoalesceKey other
                     && state == other.state
                     && material == other.material
+                    && Objects.equals(materialParameters, other.materialParameters)
                     && kind == other.kind
                     && widthSegments == other.widthSegments
                     && drawRun == other.drawRun
@@ -771,6 +791,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     && unityInstanceId == other.unityInstanceId
                     && coverage.equals(other.coverage)
                     && Objects.equals(cutout, other.cutout)
+                    && Objects.equals(meshGeometry, other.meshGeometry)
                     && Objects.equals(materialPrimitive, other.materialPrimitive)
                     && Objects.equals(unityRenderer, other.unityRenderer);
         }
@@ -1389,6 +1410,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 uniqueBatchPoolUsed++;
             }
             batch.jsonGpu = jb;
+            batch.materialParameters = jb.materialParameters();
             batch.setSortOrder(jb.sortDistance(), null);
             var material = jb.material();
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(material);
@@ -1638,7 +1660,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     batch.uniformOffset = uniqueUniformBatches.size() * block * 2;
                     uniqueUniformBatches.add(batch);
                 } else {
-                    probeUniformSlotKey.set(material, batch.firstPerson(), batch.key.widthSegments(), batch.key.coverage());
+                    probeUniformSlotKey.set(material, batch.materialParameters, batch.firstPerson(), batch.key.widthSegments(), batch.key.coverage());
                     int existing = frameUniformSlots.getInt(probeUniformSlotKey);
                     if (existing >= 0) {
                         batch.uniformOffset = existing;
@@ -1657,7 +1679,11 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     var batch = uniqueUniformBatches.get(i);
                     data.position(batch.uniformOffset);
                     data.putFloat((float) frame.time()).putFloat(materialMipBias).putFloat((float) frame.realTime()).putFloat((float) frame.engineTime());
-                    batch.key.material().writeParameters(data);
+                    if (batch.materialParameters != null) {
+                        batch.materialParameters.write(data);
+                    } else {
+                        batch.key.material().writeParameters(data);
+                    }
                     data.putFloat(frame.deltaTime()).putFloat(resolutionFraction).putFloat(1.0f / resolutionFraction).putFloat(batch.firstPerson() ? 1 : 0);
                     data.position(batch.uniformOffset + block);
                     data.putFloat(right.x).putFloat(right.y).putFloat(right.z)
@@ -4271,7 +4297,14 @@ public final class EffectGpuRenderer implements AutoCloseable {
 
     private static boolean populateCoalesceKey(CoalesceKey out, Batch batch) {
         if (batch.jsonGpu != null || batch.gpuSprite != null || batch.gpuRibbon != null || batch.gpuMesh != null) return false;
-        if (batch.key.kind() == EffectMesh.Kind.MESH || batch.parts.isEmpty()) return false;
+        if (batch.parts.isEmpty()) return false;
+        var part = com.kltyton.lumenfx.compat.LumenCollections.first(batch.parts);
+        if (batch.key.kind() == EffectMesh.Kind.MESH) {
+            if (batch.key.mesh() == null || batch.needsMeshScene() || part.emitterScene() != null
+                    || !batch.key.mesh().instanceWinding()) {
+                return false;
+            }
+        }
         var material = batch.key.material();
         if (material.macroUV()
                 || material.usesForwardTranslucency()
@@ -4279,8 +4312,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         var vertex = material.vertexMaterial();
         if (vertex != null && vertex.primitiveMatrices()) return false;
         if (batch.state != null && batch.state.key.material().singleLocalCapture()) return false;
-        var part = com.kltyton.lumenfx.compat.LumenCollections.first(batch.parts);
-        out.set(batch.state, batch.key, batch.firstPerson(), batch.orderedMultiply(), part, batch.unityInstanceId);
+        out.set(batch.state, batch.key, batch.materialParameters, batch.firstPerson(), batch.orderedMultiply(), part, batch.unityInstanceId);
         return true;
     }
 

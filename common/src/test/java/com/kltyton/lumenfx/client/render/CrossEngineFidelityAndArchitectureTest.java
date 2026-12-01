@@ -1,0 +1,342 @@
+package com.kltyton.lumenfx.client.render;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.kltyton.lumenfx.api.client.EffectHandle;
+import com.kltyton.lumenfx.api.client.LumenFxDiagnostics;
+import com.kltyton.lumenfx.api.client.VfxEffects;
+import com.kltyton.lumenfx.api.client.attachment.MovingReferenceFrame;
+import com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment;
+import com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantVisualsCompat;
+import com.kltyton.lumenfx.client.render.hdr.HdrPostProcessCoordinator;
+import com.kltyton.lumenfx.client.resource.EffectJson;
+import com.kltyton.lumenfx.client.simulation.EmitterInstance;
+import com.kltyton.lumenfx.client.simulation.budget.AdaptiveSimulationRouter;
+import com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy;
+import com.kltyton.lumenfx.effect.asset.VfxSchemaVersion;
+import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
+import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderPipelineCache;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class CrossEngineFidelityAndArchitectureTest {
+
+    @Test
+    void jsonRibbonCustomSideVectorRespectsPoseFacingAxisIndependentOfCamera() {
+        var effect = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "blade": { "blend": "additive" }
+                  },
+                  "emitters": [
+                    {
+                      "name": "slash",
+                      "renderer": "ribbon",
+                      "material": "blade",
+                      "rate": 60,
+                      "lifetime": 1.0,
+                      "width": 2.0,
+                      "attach_head": false,
+                      "ribbon": {
+                        "shape": "Plane",
+                        "facing": "CustomSideVector",
+                        "facing_axis": [0, 1, 0],
+                        "maximum_tessellation": 1,
+                        "minimum_segment_length": 0.001
+                      }
+                    }
+                  ]
+                }
+                """).getAsJsonObject());
+        var def = effect.emitters().get(0);
+        var emitter = new EmitterInstance(def, 42L);
+        var handle = new EffectHandle(Vec3.ZERO);
+        // Rotate local +Y by 90 deg around Z -> world (-1, 0, 0)
+        Quaternionf rotZ90 = new Quaternionf().rotateZ((float) (Math.PI * 0.5));
+        handle.setPose(new EffectHandle.Pose(new Vec3(0, 0, 0), rotZ90.x, rotZ90.y, rotZ90.z, rotZ90.w, 1f));
+        emitter.update(0.0, handle.input(), true);
+        handle.setPose(new EffectHandle.Pose(new Vec3(0, 0, 4), rotZ90.x, rotZ90.y, rotZ90.z, rotZ90.w, 1f));
+        var snap = emitter.update(0.1, handle.input(), true);
+
+        // Build with two drastically different camera positions; CustomSideVector offset MUST remain along X!
+        var builderA = new EffectMeshBuilder(0);
+        builderA.begin(new Vec3(0, 20, 2), new Quaternionf());
+        builderA.add(effect, snap);
+        var meshesA = builderA.finish();
+        assertEquals(1, meshesA.size());
+        assertTrue(meshesA.get(0).instanceCount() > 0);
+        float[] valsA = meshesA.get(0).values();
+
+        var builderB = new EffectMeshBuilder(1);
+        builderB.begin(new Vec3(25, -5, 2), new Quaternionf().rotateY(1.2f));
+        builderB.add(effect, snap);
+        var meshesB = builderB.finish();
+        float[] valsB = meshesB.get(0).values();
+
+        // OffsetA (indices 6,7,8) must point along +/-X with magnitude 1.0 (width 2.0 / 2) regardless of camera!
+        assertEquals(1.0f, Math.abs(valsA[6]), 1e-3f);
+        assertEquals(0.0f, Math.abs(valsA[7]), 1e-3f);
+        assertEquals(0.0f, Math.abs(valsA[8]), 1e-3f);
+        assertEquals(valsA[6], valsB[6], 1e-4f);
+        assertEquals(valsA[7], valsB[7], 1e-4f);
+        assertEquals(valsA[8], valsB[8], 1e-4f);
+    }
+
+    @Test
+    void setBladeSegmentSweepsExactBaseAndTipEndpointsAcrossCatmullRomAndAttachHead() {
+        var effect = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "trail": { "blend": "additive" }
+                  },
+                  "emitters": [
+                    {
+                      "name": "blade_trail",
+                      "renderer": "ribbon",
+                      "material": "trail",
+                      "rate": 40,
+                      "lifetime": 1.0,
+                      "width": 0.2,
+                      "subdivisions": 2,
+                      "attach_head": true
+                    }
+                  ]
+                }
+                """).getAsJsonObject());
+        var def = effect.emitters().get(0);
+        var emitter = new EmitterInstance(def, 7L);
+        var handle = new EffectHandle(Vec3.ZERO);
+
+        Vec3 base0 = new Vec3(0, 1, 0), tip0 = new Vec3(0, 3, 0);
+        Vec3 base1 = new Vec3(2, 1, 0), tip1 = new Vec3(2, 4, 0);
+        Vec3 base2 = new Vec3(4, 1, 0), tip2 = new Vec3(4, 5, 0);
+
+        handle.setBladeSegment(base0, tip0);
+        assertTrue(handle.input().hasBladeSegment());
+        emitter.update(0.0, handle.input(), true);
+        handle.setBladeSegment(base1, tip1);
+        emitter.update(0.05, handle.input(), true);
+        handle.setBladeSegment(base2, tip2);
+        var snap = emitter.update(0.10, handle.input(), true);
+
+        var builder = new EffectMeshBuilder(0);
+        Vec3 cam = new Vec3(0, 0, 10);
+        builder.begin(cam, new Quaternionf());
+        builder.add(effect, snap);
+        var meshes = builder.finish();
+        assertEquals(1, meshes.size());
+        var mesh = meshes.get(0);
+        assertTrue(mesh.instanceCount() >= 2);
+        float[] v = mesh.values();
+        int stride = EffectMesh.Kind.RIBBON.floatsPerInstance();
+        int lastOff = (mesh.instanceCount() - 1) * stride;
+
+        // End of final segment (CenterB +/- OffsetB) must hit live head bladeBase2 (v=0) and bladeTip2 (v=1)
+        Vec3 centerB = new Vec3(v[lastOff + 3] + cam.x, v[lastOff + 4] + cam.y, v[lastOff + 5] + cam.z);
+        Vec3 offsetB = new Vec3(v[lastOff + 9], v[lastOff + 10], v[lastOff + 11]);
+        Vec3 actualBase = centerB.subtract(offsetB);
+        Vec3 actualTip = centerB.add(offsetB);
+        assertEquals(base2.x, actualBase.x, 1e-3);
+        assertEquals(base2.y, actualBase.y, 1e-3);
+        assertEquals(base2.z, actualBase.z, 1e-3);
+        assertEquals(tip2.x, actualTip.x, 1e-3);
+        assertEquals(tip2.y, actualTip.y, 1e-3);
+        assertEquals(tip2.z, actualTip.z, 1e-3);
+
+        // Exiting blade mode via setPose clears bladeSegment cleanly
+        handle.setPose(EffectHandle.Pose.at(new Vec3(1, 2, 3)));
+        assertFalse(handle.input().hasBladeSegment());
+    }
+
+    @Test
+    void perInstanceMaterialParametersIsolateConcurrentHandlesSharingSameMaterial() {
+        var effect = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "shared": { "blend": "additive", "parameters": [1.0, 2.0, 3.0, 4.0] }
+                  },
+                  "emitters": [
+                    { "name": "sparks", "renderer": "sprite", "material": "shared", "rate": 20, "lifetime": 1.0 }
+                  ]
+                }
+                """).getAsJsonObject());
+        var def = effect.emitters().get(0);
+
+        var handleA = new EffectHandle(new Vec3(-5, 0, -10));
+        handleA.setMaterialParameters(0.1f, 0.2f, 0.3f, 0.4f);
+        var handleB = new EffectHandle(new Vec3(5, 0, -10));
+        handleB.setMaterialParameters("shared", 0.9f, 0.8f, 0.7f, 0.6f);
+        var handleParam = new EffectHandle(Vec3.ZERO);
+        handleParam.setParameter("MaterialParameters", EffectHandle.ParameterValue.ofFloats(5f, 6f, 7f, 8f));
+        assertEquals(new MaterialParametersOverride(5f, 6f, 7f, 8f),
+                handleParam.input().resolveMaterialParameters("shared"));
+
+        var emA = new EmitterInstance(def, 1L);
+        var emB = new EmitterInstance(def, 2L);
+        emA.update(0.0, handleA.input(), true);
+        var snapA = emA.update(0.1, handleA.input(), true);
+        emB.update(0.0, handleB.input(), true);
+        var snapB = emB.update(0.1, handleB.input(), true);
+
+        var builder = new EffectMeshBuilder(0);
+        builder.begin(Vec3.ZERO, new Quaternionf());
+        builder.add(effect, snapA);
+        builder.add(effect, snapB);
+        var meshes = builder.finish();
+        assertEquals(2, meshes.size());
+        assertEquals(new MaterialParametersOverride(0.1f, 0.2f, 0.3f, 0.4f), meshes.get(0).materialParameters());
+        assertEquals(new MaterialParametersOverride(0.9f, 0.8f, 0.7f, 0.6f), meshes.get(1).materialParameters());
+
+        // Different MaterialParameters overrides MUST NOT coalesce into the same draw batch!
+        Matrix4f vp = new Matrix4f().perspective((float) Math.toRadians(70.0), 16f / 9f, 0.1f, 200.0f);
+        var coalesced = EffectGpuRenderer.coalesceForTest(meshes, vp);
+        assertEquals(2, coalesced.size(), "Handles with distinct MaterialParameters overrides must keep separate uniform slots");
+
+        handleA.clearMaterialParameters();
+        assertNull(handleA.input().resolveMaterialParameters("shared"));
+    }
+
+    @Test
+    void shaderPipelineCachePersistsAcrossInstancesAndPrewarmIsHeadlessSafe(@TempDir Path tempDir) {
+        var cache1 = new LumenShaderPipelineCache(tempDir, 32);
+        AtomicInteger compiles = new AtomicInteger();
+        byte[] expected = "SPIRV_FAKE_BYTES_01".getBytes(StandardCharsets.UTF_8);
+
+        byte[] first = cache1.getOrCompileBytes("test_ns", "sim.comp", "void main() {}", () -> {
+            compiles.incrementAndGet();
+            return expected;
+        });
+        assertArrayEquals(expected, first);
+        assertEquals(1, compiles.get());
+
+        // Memory hit
+        byte[] second = cache1.getOrCompileBytes("test_ns", "sim.comp", "void main() {}", () -> {
+            compiles.incrementAndGet();
+            return expected;
+        });
+        assertArrayEquals(expected, second);
+        assertEquals(1, compiles.get());
+        assertEquals(1, cache1.stats().memoryHits());
+
+        // Fresh instance hits disk cache
+        var cache2 = new LumenShaderPipelineCache(tempDir, 32);
+        byte[] fromDisk = cache2.getOrCompileBytes("test_ns", "sim.comp", "void main() {}", () -> {
+            compiles.incrementAndGet();
+            return "DIFFERENT".getBytes(StandardCharsets.UTF_8);
+        });
+        assertArrayEquals(expected, fromDisk);
+        assertEquals(1, compiles.get());
+        assertEquals(1, cache2.stats().diskHits());
+
+        // Headless prewarm must safely return false without throwing
+        assertFalse(VfxEffects.prewarmGpuEngine());
+    }
+
+    @Test
+    void schemaMigrationAdaptiveRouterLodOverdrawMovingFrameHdrAndDiagnostics() {
+        // L22: VfxSchemaVersion migration (v1/v2 + legacy aliases + invalid rejection)
+        var v2 = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 2,
+                  "materials": {
+                    "m": { "blend_mode": "additive", "shader": "lumenfx:core/color" }
+                  },
+                  "emitters": [
+                    { "name": "e", "renderer": "sprite", "material": "m", "rate": 5, "lifetime": 1 }
+                  ]
+                }
+                """).getAsJsonObject());
+        assertEquals(1, v2.emitters().size());
+        assertThrows(JsonParseException.class, () -> VfxSchemaVersion.migrateToCurrent(
+                JsonParser.parseString("{\"format_version\": 99}").getAsJsonObject()));
+
+        // L32: AdaptiveSimulationRouter routes blade sweeps & critical VRAM small emitters to CPU
+        var handle = new EffectHandle(Vec3.ZERO);
+        handle.setBladeSegment(Vec3.ZERO, new Vec3(0, 2, 0));
+        var bladeRoute = AdaptiveSimulationRouter.routeJsonEmitter(
+                true, true, handle.input(), v2.emitters().get(0), LumenGpuMemoryTracker.Pressure.NORMAL);
+        assertFalse(bladeRoute.useGpu());
+        assertEquals("blade_segment_sweep", bladeRoute.reason());
+
+        handle.clearBladeSegment();
+        var gpuRoute = AdaptiveSimulationRouter.routeJsonEmitter(
+                true, true, handle.input(), v2.emitters().get(0), LumenGpuMemoryTracker.Pressure.NORMAL);
+        assertTrue(gpuRoute.useGpu());
+
+        // L34/L35: Importance/screen-coverage LOD & OverdrawGuard
+        assertEquals(LumenDynamicLodPolicy.Tier.FULL, LumenDynamicLodPolicy.evaluate(
+                10000.0, 0.00001f, LumenDynamicLodPolicy.Importance.CRITICAL,
+                LumenDynamicLodPolicy.LodDistances.DEFAULT, 1.8f, LumenGpuMemoryTracker.Pressure.CRITICAL));
+        var overdraw = new LumenDynamicLodPolicy.OverdrawGuard(2.0f);
+        assertTrue(overdraw.accept(1.5f, false, 1.2f));
+        assertFalse(overdraw.accept(1.5f, false, 1.2f));
+        assertTrue(overdraw.accept(1.5f, true, 1.2f), "First-person effects must never be shed by overdraw guard");
+
+        // L44: MovingReferenceFrame linear + angular velocity (90 deg/s yaw around Y at offset (2,0,0) -> (0,0,-pi))
+        var q0 = new Quaternionf();
+        var q1 = new Quaternionf().rotateY((float) (Math.PI * 0.5));
+        var frame = MovingReferenceFrame.fromStep(Vec3.ZERO, q0, new Vec3(1, 0, 0), q1, 1f, 1f, 1f, 1.0);
+        // At t=1, offset (2,0,0) rotated by +90 deg Y points to (0,0,-2); omega=(0, +pi/2, 0); omega x r = (-pi, 0, 0) + linear(1,0,0)
+        Vec3 vel = frame.pointVelocityMetersPerSecond(new Vec3(2, 0, 0));
+        assertEquals(1.0 - Math.PI, vel.x, 1e-3);
+        assertEquals(0.0, vel.y, 1e-3);
+        assertEquals(0.0, vel.z, 1e-3);
+
+        var attachHandle = new EffectHandle(Vec3.ZERO);
+        try (var attachment = new MovingStructureAttachment(attachHandle, new Vec3(0, 1, 0))) {
+            attachment.updateTransform(new Vec3(0, 0, 0), q0, 1f, 1f, 1f, 0.0);
+            attachment.updateTransform(new Vec3(5, 0, 0), q0, 1f, 1f, 1f, 1.0);
+            assertEquals(5.0, attachHandle.input().pose().position().x, 1e-4);
+            assertEquals(1.0, attachHandle.input().pose().position().y, 1e-4);
+            assertNotNull(attachHandle.input().ownerVelocity());
+            assertEquals(500.0, attachHandle.input().ownerVelocity().x(), 1e-3); // 5 m/s -> 500 cm/s
+        }
+
+        // L45/L46: Vibrant abstract Probe SPI & HDR/Bloom double-post prevention
+        try {
+            VibrantVisualsCompat.registerProbe(() -> VibrantVisualsCompat.LightingEnvironment.LINEAR_DEFERRED);
+            assertTrue(VibrantVisualsCompat.isHostVibrantModeDetected());
+            assertEquals(ColourEncoding.LINEAR, VibrantVisualsCompat.effectiveColourEncoding());
+            var hdrState = HdrPostProcessCoordinator.resolve(true, false);
+            assertTrue(hdrState.externalPostOwner());
+            assertFalse(hdrState.shouldRunLumenBloom(), "Must not double-bloom when Vibrant deferred lighting owns post");
+            assertFalse(hdrState.shouldRunLumenTonemap(), "Must not double-tonemap when Vibrant deferred lighting owns post");
+        } finally {
+            VibrantVisualsCompat.clearProbes();
+            VibrantVisualsCompat.setHostVibrantModeDetected(false);
+        }
+        var vanillaHdr = HdrPostProcessCoordinator.resolve(true, false);
+        assertTrue(vanillaHdr.shouldRunLumenBloom());
+        assertTrue(vanillaHdr.shouldRunLumenTonemap());
+
+        // C15/C16: Public diagnostics & capabilities
+        assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_BLADE_SEGMENT_SWEEP));
+        assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_MATERIAL_PARAMETERS_OVERRIDE));
+        assertTrue(LumenFxDiagnostics.hasCapability(LumenFxDiagnostics.CAP_MOVING_REFERENCE_FRAME));
+        var telemetry = LumenFxDiagnostics.snapshot();
+        assertNotNull(telemetry.fxBudget());
+        assertNotNull(telemetry.vram());
+        assertNotNull(telemetry.shaderCache());
+        assertNotNull(telemetry.worldGeometryCache());
+    }
+}

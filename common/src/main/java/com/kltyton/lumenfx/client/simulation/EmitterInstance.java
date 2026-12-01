@@ -98,6 +98,7 @@ public final class EmitterInstance extends ParticleEmitterSimulation {
     }
 
     Snapshot update(double now, EffectHandle.Input input, boolean emitting, Map<String, FieldState> forceFields) {
+        setBladeSegment(input.bladeSegment());
         var step = simulate(now, input.pose(), emitting, true, null, null, null,
                 UnityCollisionLayers.EMPTY, Map.of(), Map.of(), forceFields);
         return snapshot(step, input);
@@ -114,6 +115,7 @@ public final class EmitterInstance extends ParticleEmitterSimulation {
                     @Nullable Vec3 physicsVelocity, @Nullable Level level, @Nullable Pose geometryPose,
                     UnityCollisionLayers collisionLayers, Map<Identifier, StaticMeshGeometry> emissionGeometry,
                     Map<String, List<UnityTrigger.Collider>> triggerColliders) {
+        setBladeSegment(input.bladeSegment());
         var step = simulate(nextHostTime, input.pose(), emitting, sampled, physicsVelocity, level, geometryPose,
                 collisionLayers, emissionGeometry, triggerColliders);
         return snapshot(step, input);

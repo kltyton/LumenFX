@@ -11,7 +11,10 @@ import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
+import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker.Category;
+import com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -52,6 +55,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
     public static final class SubmissionList {
         JsonGpuEmitterState[] states = new JsonGpuEmitterState[64];
         MaterialDefinition[] materials = new MaterialDefinition[64];
+        @Nullable MaterialParametersOverride[] materialParameters = new MaterialParametersOverride[64];
         EffectHandle.Input[] inputs = new EffectHandle.Input[64];
         boolean[] emittings = new boolean[64];
         int size;
@@ -59,6 +63,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         public void clear() {
             Arrays.fill(states, 0, size, null);
             Arrays.fill(materials, 0, size, null);
+            Arrays.fill(materialParameters, 0, size, null);
             Arrays.fill(inputs, 0, size, null);
             size = 0;
         }
@@ -68,15 +73,23 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
 
         public void add(JsonGpuEmitterState state, MaterialDefinition material,
                         EffectHandle.Input input, boolean emitting) {
+            add(state, material, null, input, emitting);
+        }
+
+        public void add(JsonGpuEmitterState state, MaterialDefinition material,
+                        @Nullable MaterialParametersOverride paramsOverride,
+                        EffectHandle.Input input, boolean emitting) {
             if (size == states.length) {
                 int next = states.length * 2;
                 states = Arrays.copyOf(states, next);
                 materials = Arrays.copyOf(materials, next);
+                materialParameters = Arrays.copyOf(materialParameters, next);
                 inputs = Arrays.copyOf(inputs, next);
                 emittings = Arrays.copyOf(emittings, next);
             }
             states[size] = state;
             materials[size] = material;
+            materialParameters[size] = paramsOverride;
             inputs[size] = input;
             emittings[size] = emitting;
             size++;
@@ -85,6 +98,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
 
     private record PoolKey(
             MaterialDefinition material,
+            @Nullable MaterialParametersOverride materialParameters,
             EffectMesh.Kind kind,
             int widthSegments,
             int sortOrder,
@@ -160,7 +174,40 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
 
     public boolean isAvailable() {
         if (!JsonGpuEligibility.isEnabled() || initFailed) return false;
-        return ComputeRuntime.supportsStorageBufferKernels(LumenGpu.getDevice());
+        var device = LumenGpu.tryGetDevice();
+        return device != null && ComputeRuntime.supportsStorageBufferKernels(device);
+    }
+
+    public boolean isInitialized() {
+        return runtime != null && simKernel != null && spriteKernel != null && ribbonKernel != null;
+    }
+
+    /**
+     * Eagerly initializes the GPU compute runtime, compiles/loads cached compute shaders, and allocates
+     * the initial persistent particle buffer so the first gameplay effect never freezes on shader compilation.
+     * Safe to invoke repeatedly; returns {@code true} if the GPU JSON engine is ready.
+     */
+    public boolean prewarm() {
+        if (!JsonGpuEligibility.isEnabled() || initFailed) return false;
+        if (!LumenGpu.isInstalled() || !LumenGpu.isOnRenderThread()) return false;
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || !ComputeRuntime.supportsStorageBufferKernels(device)) return false;
+        if (!ensureInitialized()) return false;
+        if (particlesBuffer == null) {
+            int initialCap = 4096;
+            long bytes = (long) initialCap * PARTICLE_STATE_BYTES;
+            particlesBuffer = LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                    Category.PARTICLE_BUFFER,
+                    ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_SRC | LumenGpuBuffer.USAGE_COPY_DST),
+                    bytes,
+                    allocBytes -> device.createBuffer(
+                            () -> "LumenFX JSON GPU ParticleState",
+                            ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_SRC | LumenGpuBuffer.USAGE_COPY_DST),
+                            allocBytes));
+            allocatedParticleCapacity = (int) (particlesBuffer.size() / PARTICLE_STATE_BYTES);
+        }
+        scratch(65536);
+        return true;
     }
 
     public boolean hasLiveEmitters() {
@@ -241,12 +288,15 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         ensureEmittersCpuCapacity(activeCount * EMITTER_INSTANCE_FLOATS);
         JsonGpuEmitterState[] subStates = submissions.states;
         MaterialDefinition[] subMaterials = submissions.materials;
+        MaterialParametersOverride[] subMatParams = submissions.materialParameters;
         EffectHandle.Input[] subInputs = submissions.inputs;
         boolean[] subEmittings = submissions.emittings;
+        int totalGpuActiveSlots = 0;
 
         for (int emIdx = 0; emIdx < activeCount; emIdx++) {
             JsonGpuEmitterState state = subStates[emIdx];
             MaterialDefinition material = subMaterials[emIdx];
+            MaterialParametersOverride matParams = subMatParams[emIdx];
             EffectHandle.Input input = subInputs[emIdx];
             boolean emitting = subEmittings[emIdx];
             EmitterDefinition def = state.definition();
@@ -266,6 +316,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
 
             // Build 64-slot simulation workgroup tiles only for active slots
             int simSlots = resetGpu ? maxP : Math.min(state.spawnCursor(), maxP);
+            totalGpuActiveSlots += simSlots;
             for (int t = 0; t < simSlots; t += JsonGpuShaders.SIM_WORKGROUP) {
                 simTilesCpu.add(emIdx);
                 simTilesCpu.add(t);
@@ -313,17 +364,20 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
             boolean receivesDecals = input.receivesDecals();
             MaterialPool pool;
             if (state.cachedPool != null && state.cachedPoolGeneration == poolGeneration
-                    && state.cachedPoolMaterial == material && state.cachedPoolReceivesDecals == receivesDecals) {
+                    && state.cachedPoolMaterial == material
+                    && java.util.Objects.equals(state.cachedPoolMaterialParameters, matParams)
+                    && state.cachedPoolReceivesDecals == receivesDecals) {
                 pool = (MaterialPool) state.cachedPool;
             } else {
                 EffectMesh.Kind kind = def.renderer() == EmitterDefinition.Renderer.RIBBON
                         ? EffectMesh.Kind.RIBBON : EffectMesh.Kind.SPRITE;
                 int widthSegs = kind == EffectMesh.Kind.RIBBON ? def.widthSegments() : 1;
-                PoolKey poolKey = new PoolKey(material, kind, widthSegs, def.sortOrder(), receivesDecals);
+                PoolKey poolKey = new PoolKey(material, matParams, kind, widthSegs, def.sortOrder(), receivesDecals);
                 pool = pools.computeIfAbsent(poolKey, k -> new MaterialPool(k, nextPoolOrder++));
                 state.cachedPool = pool;
                 state.cachedPoolGeneration = poolGeneration;
                 state.cachedPoolMaterial = material;
+                state.cachedPoolMaterialParameters = matParams;
                 state.cachedPoolReceivesDecals = receivesDecals;
             }
             if (pool.activeFrame != currentFrame) {
@@ -352,6 +406,12 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
                 ribbonWorkCpu.add(poolIdx);
                 pool.maxOutputInstances += maxP * def.subdivisions();
             }
+        }
+
+        if (totalGpuActiveSlots > 0) {
+            com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.recordActiveParticles(
+                    com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.EngineKind.GPU_JSON,
+                    totalGpuActiveSlots);
         }
 
         // O(1) instant skip on steady-state frames when no emitter retired
@@ -513,20 +573,25 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
                     drawCmdsBuffer.slice((long) p * 16L, 16L),
                     pool.maxOutputInstances,
                     avgDepth,
-                    pool.poolOrder
+                    pool.poolOrder,
+                    pool.key.materialParameters()
             ));
         }
 
         return frameBatches;
     }
 
-    private static LumenGpuBuffer ensureVertexMegaBuffer(@Nullable LumenGpuBuffer current, String label, long neededBytes) {
+    private LumenGpuBuffer ensureVertexMegaBuffer(@Nullable LumenGpuBuffer current, String label, long neededBytes) {
         long minBytes = Math.max(65536L, neededBytes);
         if (current != null && current.size() >= minBytes) return current;
-        if (current != null) current.close();
+        int usage = ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_VERTEX);
         long alloc = current == null ? minBytes : Math.max(minBytes, current.size() * 2L);
-        return LumenGpu.getDevice().createBuffer(() -> label,
-                ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_VERTEX), alloc);
+        if (current != null) {
+            LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(current, Category.PARTICLE_BUFFER, usage, frameIndex);
+        }
+        return LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                Category.PARTICLE_BUFFER, usage, alloc,
+                size -> LumenGpu.getDevice().createBuffer(() -> label, usage, size));
     }
 
     private static void computeVectorFieldOriginOffset(EmitterDefinition def, Pose pose, int seedHash, double now,
@@ -651,26 +716,33 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         if (particlesBuffer != null && allocatedParticleCapacity >= neededSlots) return;
         int nextCap = Math.max(4096, Math.max(neededSlots, allocatedParticleCapacity * 2));
         long bytes = (long) nextCap * PARTICLE_STATE_BYTES;
-        LumenGpuBuffer replacement = LumenGpu.getDevice().createBuffer(
-                () -> "LumenFX JSON GPU ParticleState",
-                ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_SRC | LumenGpuBuffer.USAGE_COPY_DST), bytes);
+        int usage = ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_SRC | LumenGpuBuffer.USAGE_COPY_DST);
+        LumenGpuBuffer replacement = LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                Category.PARTICLE_BUFFER, usage, bytes,
+                allocBytes -> LumenGpu.getDevice().createBuffer(() -> "LumenFX JSON GPU ParticleState", usage, allocBytes));
         if (particlesBuffer != null && allocatedParticleCapacity > 0) {
             long copyBytes = (long) allocatedParticleCapacity * PARTICLE_STATE_BYTES;
             encoder.copyToBuffer(particlesBuffer.slice(0, copyBytes), replacement.slice(0, copyBytes));
-            particlesBuffer.close();
+            LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(particlesBuffer, Category.PARTICLE_BUFFER, usage, frameIndex);
+        } else if (particlesBuffer != null) {
+            LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(particlesBuffer, Category.PARTICLE_BUFFER, usage, frameIndex);
         }
         particlesBuffer = replacement;
-        allocatedParticleCapacity = nextCap;
+        allocatedParticleCapacity = (int) (replacement.size() / PARTICLE_STATE_BYTES);
     }
 
     private LumenGpuBuffer uploadFloats(LumenCommandEncoder encoder, @Nullable LumenGpuBuffer current, String label, float[] data, int count) {
         long bytes = Math.max(16L, (long) count * Float.BYTES);
         LumenGpuBuffer buf = current;
         if (buf == null || buf.size() < bytes) {
-            if (buf != null) buf.close();
+            int usage = ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST);
             long alloc = Math.max(bytes, current == null ? 65536L : current.size() * 2L);
-            buf = LumenGpu.getDevice().createBuffer(() -> label,
-                    ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST), alloc);
+            if (buf != null) {
+                LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(buf, Category.COMPUTE_SCRATCH, usage, frameIndex);
+            }
+            buf = LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                    Category.COMPUTE_SCRATCH, usage, alloc,
+                    allocBytes -> LumenGpu.getDevice().createBuffer(() -> label, usage, allocBytes));
         }
         ByteBuffer tmp = scratch((int) bytes);
         tmp.asFloatBuffer().put(data, 0, count);
@@ -693,10 +765,14 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         long bytes = Math.max(16L, (long) count * Integer.BYTES);
         LumenGpuBuffer buf = current;
         if (buf == null || buf.size() < bytes) {
-            if (buf != null) buf.close();
+            int usage = ComputeUsage.storageBuffer(extraUsage);
             long alloc = Math.max(bytes, current == null ? 4096L : current.size() * 2L);
-            buf = LumenGpu.getDevice().createBuffer(() -> label,
-                    ComputeUsage.storageBuffer(extraUsage), alloc);
+            if (buf != null) {
+                LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(buf, Category.COMPUTE_SCRATCH, usage, frameIndex);
+            }
+            buf = LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                    Category.COMPUTE_SCRATCH, usage, alloc,
+                    allocBytes -> LumenGpu.getDevice().createBuffer(() -> label, usage, allocBytes));
         }
         ByteBuffer tmp = scratch((int) bytes);
         tmp.asIntBuffer().put(data, 0, count);

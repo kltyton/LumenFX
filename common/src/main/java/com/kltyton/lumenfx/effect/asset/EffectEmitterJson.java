@@ -170,10 +170,19 @@ public final class EffectEmitterJson {
                     (float) number(vertex, "normal_x", 0), (float) number(vertex, "normal_y", 0),
                     (float) number(vertex, "texture_v", 0)));
         }
+        double axisX = 0.0, axisY = 1.0, axisZ = 0.0;
+        if (value.has("facing_axis") && value.get("facing_axis").isJsonArray()) {
+            var arr = value.getAsJsonArray("facing_axis");
+            if (arr.size() >= 3) {
+                axisX = arr.get(0).getAsDouble();
+                axisY = arr.get(1).getAsDouble();
+                axisZ = arr.get(2).getAsDouble();
+            }
+        }
         return new RibbonSettings.Shape(mode, facing, integer(value, "width_segments", legacyWidthSegments), integer(value, "plane_count", 2),
                 integer(value, "tube_subdivisions", 3), bool(value, "accurate_geometry", false),
                 bool(value, "material_backface_culling", false), vertices, bool(value, "use_geometry_normals", true),
-                bool(value, "custom_shape_closed", true), false);
+                bool(value, "custom_shape_closed", true), false, axisX, axisY, axisZ);
     }
 
     private static RibbonSettings.Uv ribbonUv(JsonObject value) {

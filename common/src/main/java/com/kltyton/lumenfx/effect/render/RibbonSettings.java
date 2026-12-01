@@ -35,13 +35,36 @@ public record RibbonSettings(double tension, double minimumSegmentLength, int ma
     public record ShapeVertex(float x, float y, float normalX, float normalY, float textureV) { }
     public record Shape(ShapeMode mode, Facing facing, int widthSegments, int planeCount, int tubeSubdivisions,
                         boolean accurateGeometry, boolean materialBackfaceCulling, List<ShapeVertex> vertices,
-                        boolean geometryNormals, boolean customShapeClosed, boolean interfaceShape) {
+                        boolean geometryNormals, boolean customShapeClosed, boolean interfaceShape,
+                        double facingAxisX, double facingAxisY, double facingAxisZ) {
+        public Shape(ShapeMode mode, Facing facing, int widthSegments, int planeCount, int tubeSubdivisions,
+                     boolean accurateGeometry, boolean materialBackfaceCulling, List<ShapeVertex> vertices,
+                     boolean geometryNormals, boolean customShapeClosed, boolean interfaceShape) {
+            this(mode, facing, widthSegments, planeCount, tubeSubdivisions, accurateGeometry, materialBackfaceCulling,
+                    vertices, geometryNormals, customShapeClosed, interfaceShape, 0.0, 1.0, 0.0);
+        }
         public Shape(ShapeMode mode, Facing facing, int widthSegments, int planeCount, int tubeSubdivisions,
                      boolean accurateGeometry, boolean materialBackfaceCulling, List<ShapeVertex> vertices) {
             this(mode, facing, widthSegments, planeCount, tubeSubdivisions, accurateGeometry, materialBackfaceCulling,
-                    vertices, true, true, false);
+                    vertices, true, true, false, 0.0, 1.0, 0.0);
         }
-        public Shape { vertices = List.copyOf(vertices); }
+        public Shape {
+            vertices = List.copyOf(vertices);
+            if (!Double.isFinite(facingAxisX) || !Double.isFinite(facingAxisY) || !Double.isFinite(facingAxisZ)) {
+                throw new IllegalArgumentException("Invalid ribbon facing axis");
+            }
+            double lenSq = facingAxisX * facingAxisX + facingAxisY * facingAxisY + facingAxisZ * facingAxisZ;
+            if (lenSq > 1e-12) {
+                double inv = 1.0 / Math.sqrt(lenSq);
+                facingAxisX *= inv;
+                facingAxisY *= inv;
+                facingAxisZ *= inv;
+            } else {
+                facingAxisX = 0.0;
+                facingAxisY = 1.0;
+                facingAxisZ = 0.0;
+            }
+        }
         public ShapeMode resolvedMode() {
             return switch (mode) {
                 case CUSTOM -> vertices.size() >= (interfaceShape ? 2 : 3) ? mode : ShapeMode.PLANE;

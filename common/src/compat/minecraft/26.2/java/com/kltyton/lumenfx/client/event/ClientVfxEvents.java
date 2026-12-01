@@ -90,7 +90,9 @@ public final class ClientVfxEvents {
             Matrix4f projection = new Matrix4f();
             capture.copyProjection(projection);
             var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            levelFrame = new LevelFrame(frameSequence++, frame, new Matrix4f(modelView), projection,
+            long seq = frameSequence++;
+            VfxEngine.INSTANCE.beginRenderBudgetFrame(seq);
+            levelFrame = new LevelFrame(seq, frame, new Matrix4f(modelView), projection,
                     target.width, target.height, photonFrame(state));
         } else levelFrame = null;
         return previous;
@@ -113,6 +115,7 @@ public final class ClientVfxEvents {
     public static void endLevelFrame(LevelFrame previous) {
         LevelFrame current = levelFrame;
         levelFrame = previous;
+        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.endFrame();
         if (current != null) VfxEngine.INSTANCE.endNativeGpuFrame(current.input());
     }
 

@@ -61,7 +61,7 @@ import org.jspecify.annotations.Nullable;
 
 /** One worker owns its scratch arrays and streams for the complete update/pack/upload batch. */
 public final class EffectMeshBuilder {
-    private static final int STRIDE = 64;
+    private static final int STRIDE = 72;
     private static final int X = 0, Y = 1, Z = 2, WIDTH = 3, HEIGHT = 4, ROTATION = 5;
     private static final int COLOR = 6, AGE = 10, RANDOM = 11, LIFE = 12, BORN = 13, CUSTOM = 14;
     private static final int DISTANCE = 18, SIDE = 19;
@@ -72,6 +72,7 @@ public final class EffectMeshBuilder {
     private static final int RIBBON_UP = 49;
     private static final int RIBBON_VELOCITY = 52;
     private static final int RIBBON_DIRECTION = 55, RIBBON_RIGHT = 58, RIBBON_NORMAL_FACING = 61;
+    private static final int BLADE_BASE = 64, BLADE_TIP = 67, BLADE_SCALE = 70, BLADE_VALID = 71;
 
     private static final class Points {
         double[] values = new double[STRIDE * 256];
@@ -134,6 +135,7 @@ public final class EffectMeshBuilder {
     private boolean ribbonParticleData;
     private boolean ribbonMaterialBasis;
     private boolean ribbonHasDistance, ribbonHasU0, ribbonHasU1, ribbonHasV0, ribbonHasV1, ribbonHasFacing, ribbonHasTwist;
+    private boolean ribbonHasBladeSegments;
     private record RibbonUv(double scale, double offset, double distributionScale, boolean override) { }
     private record RibbonStrip(int first, int last, double length, double countedLength,
                                double weightedLength, double weightedAngle, double weightedTwist, double weightedWidth,
@@ -316,6 +318,8 @@ public final class EffectMeshBuilder {
             var sourceMaterial = effect.materials().get(definition.material());
             var material = snapshot.nativeParticles() != null && sourceMaterial != null
                     ? snapshot.nativeParticles().material(sourceMaterial) : sourceMaterial;
+            var materialParamsOverride = snapshot.nativeParticles() == null
+                    ? snapshot.input().resolveMaterialParameters(definition.material()) : null;
             if (shadowView && definition.renderer() != EmitterDefinition.Renderer.MESH && !ParticleShadowGeometry.casts(material)) return;
             if (definition.renderer() == EmitterDefinition.Renderer.DECAL) {
                 if (snapshot.nativeParticles() != null && material != null) {
@@ -343,7 +347,7 @@ public final class EffectMeshBuilder {
                         shadowSources.add(new CpuSource(effect, snapshot));
                     if (niagara != null && !niagara.emitterDistanceVisible()) return;
                     var primitiveFrame = primitiveFrame(snapshot, material);
-                    long streamPrimitive = canShareOpaqueBatch(material, snapshot, primitiveFrame, false)
+                    long streamPrimitive = materialParamsOverride == null && canShareOpaqueBatch(material, snapshot, primitiveFrame, false)
                             ? SHARED_OPAQUE_PRIMITIVE : primitive;
                     var key = new EffectMesh.Key(material, EffectMesh.Kind.SPRITE, 1, definition.sortOrder(), streamPrimitive,
                             coverage, false, definition.spriteCutout(), null, particleMotionActive && snapshot.nativeParticles() != null,
@@ -354,6 +358,7 @@ public final class EffectMeshBuilder {
                     spriteStream.unityRenderer(unity);
                     spriteStream.unityInstanceId(snapshot.unityInstanceId());
                     spriteStream.materialPrimitive(primitiveFrame);
+                    spriteStream.materialParameters(materialParamsOverride);
                     spriteStream.firstPerson(snapshot.input().firstPerson());
                     if (streamPrimitive != SHARED_OPAQUE_PRIMITIVE) {
                         spriteStream.macroUV(snapshot.input().actorPosition(), definition.macroUVRadius());
@@ -374,7 +379,7 @@ public final class EffectMeshBuilder {
                     var primitiveFrame = primitiveFrame(snapshot, material);
                     boolean directionalBasis = snapshot.nativeParticles() != null && settings != null
                             && shadowView && !Objects.requireNonNull(meshView).pointShadow();
-                    long streamPrimitive = canShareOpaqueBatch(material, snapshot, primitiveFrame, directionalBasis)
+                    long streamPrimitive = materialParamsOverride == null && canShareOpaqueBatch(material, snapshot, primitiveFrame, directionalBasis)
                             ? SHARED_OPAQUE_PRIMITIVE : primitive;
                     var key = new EffectMesh.Key(material, EffectMesh.Kind.RIBBON, geometry == null ? definition.widthSegments() : 1,
                             definition.sortOrder(), streamPrimitive, coverage, geometry != null && geometry.disableBackfaceCulling(), null, null,
@@ -386,6 +391,7 @@ public final class EffectMeshBuilder {
                     ribbonStream.unityRenderer(unity);
                     ribbonStream.unityInstanceId(snapshot.unityInstanceId());
                     ribbonStream.materialPrimitive(primitiveFrame);
+                    ribbonStream.materialParameters(materialParamsOverride);
                     ribbonStream.firstPerson(snapshot.input().firstPerson());
                     if (snapshot.nativeParticles() != null && settings != null) {
                         ribbonStream.directionalRibbonBasis(directionalBasis);
@@ -414,6 +420,7 @@ public final class EffectMeshBuilder {
                 case BEAM -> {
                     var beamStream = stream(material, EffectMesh.Kind.RIBBON, definition.widthSegments(), definition.sortOrder(), snapshot.input().receivesDecals());
                     beamStream.materialPrimitive(primitiveFrame(snapshot, material));
+                    beamStream.materialParameters(materialParamsOverride);
                     beamStream.firstPerson(snapshot.input().firstPerson());
                     beam(beamStream, snapshot);
                 }
@@ -711,6 +718,28 @@ public final class EffectMeshBuilder {
         }
         values[p + AGE] = age; values[p + RANDOM] = random; values[p + LIFE] = particle.lifetime(); values[p + BORN] = born;
         Arrays.fill(values, p + RIBBON_UV_DISTANCE, p + STRIDE, 0);
+        if (particle.hasBladeSegment()) {
+            values[p + BLADE_BASE] = particle.bladeBaseX();
+            values[p + BLADE_BASE + 1] = particle.bladeBaseY();
+            values[p + BLADE_BASE + 2] = particle.bladeBaseZ();
+            values[p + BLADE_TIP] = particle.bladeTipX();
+            values[p + BLADE_TIP + 1] = particle.bladeTipY();
+            values[p + BLADE_TIP + 2] = particle.bladeTipZ();
+            values[p + BLADE_SCALE] = particle.sizeScale(0, age, speed, definition);
+            values[p + BLADE_VALID] = 1.0;
+            ribbonHasBladeSegments = true;
+        }
+        if (particle.hasRibbonFacing()) {
+            double fx = particle.ribbonFacingX(), fy = particle.ribbonFacingY(), fz = particle.ribbonFacingZ();
+            if (definition.localSpace()) {
+                Vec3 rotated = input.pose().transformUnitDirection(fx, fy, fz);
+                fx = rotated.x; fy = rotated.y; fz = rotated.z;
+            }
+            values[p + RIBBON_FACING] = fx;
+            values[p + RIBBON_FACING + 1] = fy;
+            values[p + RIBBON_FACING + 2] = fz;
+            ribbonHasFacing = true;
+        }
         if (ribbonParticleData) {
             particle.sampleVelocity(snapshot.time(), definition, sampledVelocity, 0);
             spriteVector(ribbonVelocity, 0, (float)(sampledVelocity[0] * 100), (float)(sampledVelocity[2] * 100),
@@ -733,6 +762,7 @@ public final class EffectMeshBuilder {
     private int samples(EmitterInstance.Snapshot snapshot) {
         nativeOrdering = snapshot.nativeParticles() != null;
         ribbonHasDistance = ribbonHasU0 = ribbonHasU1 = ribbonHasV0 = ribbonHasV1 = ribbonHasFacing = ribbonHasTwist = false;
+        ribbonHasBladeSegments = false;
         dynamicMask = nativeOrdering ? snapshot.nativeParticles().dynamicParameterMask() : 15;
         if (snapshot.nativeParticles() != null) return nativeSamples(snapshot);
         int count = snapshot.particles().size();
@@ -1085,9 +1115,43 @@ public final class EffectMeshBuilder {
         if (count != 0 && snapshot.definition().attachHead()) {
             int newest = order[count - 1];
             var particle = snapshot.particles().get(newest);
-            var head = snapshot.input().pose().position();
+            var input = snapshot.input();
+            var headBlade = input.bladeSegment();
+            var head = headBlade != null ? headBlade.base().add(headBlade.tip()).scale(0.5) : input.pose().position();
             fill(snapshot, particle, count, 0, snapshot.time(), head.x, head.y, head.z);
-            if (distance(raw.values, newest * STRIDE, count * STRIDE) != 0) { order[count] = count; count++; }
+            int headOffset = count * STRIDE;
+            if (headBlade != null) {
+                raw.values[headOffset + BLADE_BASE] = headBlade.base().x;
+                raw.values[headOffset + BLADE_BASE + 1] = headBlade.base().y;
+                raw.values[headOffset + BLADE_BASE + 2] = headBlade.base().z;
+                raw.values[headOffset + BLADE_TIP] = headBlade.tip().x;
+                raw.values[headOffset + BLADE_TIP + 1] = headBlade.tip().y;
+                raw.values[headOffset + BLADE_TIP + 2] = headBlade.tip().z;
+                raw.values[headOffset + BLADE_SCALE] = 1.0;
+                raw.values[headOffset + BLADE_VALID] = 1.0;
+                Vec3 span = headBlade.tip().subtract(headBlade.base());
+                double spanLenSq = span.lengthSqr();
+                if (spanLenSq > 1e-12) {
+                    double inv = 1.0 / Math.sqrt(spanLenSq);
+                    raw.values[headOffset + RIBBON_FACING] = span.x * inv;
+                    raw.values[headOffset + RIBBON_FACING + 1] = span.y * inv;
+                    raw.values[headOffset + RIBBON_FACING + 2] = span.z * inv;
+                    ribbonHasFacing = true;
+                }
+                ribbonHasBladeSegments = true;
+            } else if (snapshot.definition().ribbonSettings() != null
+                    && snapshot.definition().ribbonSettings().shape().facing() != RibbonSettings.Facing.SCREEN) {
+                var rShape = snapshot.definition().ribbonSettings().shape();
+                Vec3 facing = input.pose().transformUnitDirection(rShape.facingAxisX(), rShape.facingAxisY(), rShape.facingAxisZ());
+                raw.values[headOffset + RIBBON_FACING] = facing.x;
+                raw.values[headOffset + RIBBON_FACING + 1] = facing.y;
+                raw.values[headOffset + RIBBON_FACING + 2] = facing.z;
+                ribbonHasFacing = true;
+            }
+            boolean moved = distance(raw.values, newest * STRIDE, headOffset) != 0
+                    || (headBlade != null && (distance(raw.values, newest * STRIDE + BLADE_BASE, headOffset + BLADE_BASE) != 0
+                            || distance(raw.values, newest * STRIDE + BLADE_TIP, headOffset + BLADE_TIP) != 0));
+            if (moved) { order[count] = count; count++; }
         }
         int first = 0;
         sourceStrips.clear();
@@ -1353,22 +1417,46 @@ public final class EffectMeshBuilder {
         strip(mesh, first, last, definition, texture, shurikenRibbon);
     }
 
+    private boolean hasFullBladeSegments(int first, int last) {
+        if (!ribbonHasBladeSegments) return false;
+        for (int i = first; i < last; i++) {
+            if (raw.values[order[i] * STRIDE + BLADE_VALID] < 0.5) return false;
+        }
+        return true;
+    }
+
     private void strip(EffectMesh mesh, int first, int last, EmitterDefinition definition,
                        @Nullable UnityTrailTexture texture, boolean shurikenRibbon) {
         if (last - first < 2) return;
         sourceUv0 = sourceUv1 = null;
+        boolean bladeSweep = !shurikenRibbon && hasFullBladeSegments(first, last);
         dense.reserve(Math.addExact(Math.multiplyExact(last - first - 1, definition.subdivisions()), 1));
         int count = 0;
         for (int i = first; i + 1 < last; i++) {
             int a = order[i] * STRIDE, b = order[i + 1] * STRIDE;
-            if (distance(raw.values, a, b) == 0) continue;
+            boolean zeroStep = distance(raw.values, a, b) == 0
+                    && (!bladeSweep || (distance(raw.values, a + BLADE_BASE, b + BLADE_BASE) == 0
+                            && distance(raw.values, a + BLADE_TIP, b + BLADE_TIP) == 0));
+            if (zeroStep) continue;
             int before = order[Math.max(first, i - 1)] * STRIDE, after = order[Math.min(last - 1, i + 2)] * STRIDE;
             for (int step = 0; step < definition.subdivisions(); step++) {
                 double t = (double)step / definition.subdivisions();
                 int p = count++ * STRIDE;
-                for (int axis = 0; axis < 3; axis++) {
-                    dense.values[p + axis] = TrailSpline.catmullRom(raw.values[before + axis], raw.values[a + axis],
-                            raw.values[b + axis], raw.values[after + axis], t);
+                if (bladeSweep) {
+                    double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
+                    for (int axis = 0; axis < 3; axis++) {
+                        double baseVal = TrailSpline.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                                raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
+                        double tipVal = TrailSpline.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                                raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
+                        dense.values[p + axis] = 0.5 * (baseVal + tipVal);
+                        dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
+                    }
+                } else {
+                    for (int axis = 0; axis < 3; axis++) {
+                        dense.values[p + axis] = TrailSpline.catmullRom(raw.values[before + axis], raw.values[a + axis],
+                                raw.values[b + axis], raw.values[after + axis], t);
+                    }
                 }
                 for (int field = WIDTH; field < DISTANCE; field++) dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;
                 if (extraSlots != 0) for (int field = EXTRA; field < EXTRA + 12; field++)
@@ -1381,18 +1469,35 @@ public final class EffectMeshBuilder {
             }
         }
         if (count == 0) return;
-        System.arraycopy(raw.values, order[last - 1] * STRIDE, dense.values, count * STRIDE, DISTANCE);
-        if (extraSlots != 0) System.arraycopy(raw.values, order[last - 1] * STRIDE + EXTRA, dense.values, count * STRIDE + EXTRA, 12);
-        if (ribbonParticleData) System.arraycopy(raw.values, order[last - 1] * STRIDE + RIBBON_VELOCITY,
+        int lastSrc = order[last - 1] * STRIDE;
+        System.arraycopy(raw.values, lastSrc, dense.values, count * STRIDE, DISTANCE);
+        if (bladeSweep) {
+            double scale = raw.values[lastSrc + BLADE_SCALE];
+            for (int axis = 0; axis < 3; axis++) {
+                double baseVal = raw.values[lastSrc + BLADE_BASE + axis];
+                double tipVal = raw.values[lastSrc + BLADE_TIP + axis];
+                dense.values[count * STRIDE + axis] = 0.5 * (baseVal + tipVal);
+                dense.values[count * STRIDE + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
+            }
+        }
+        if (extraSlots != 0) System.arraycopy(raw.values, lastSrc + EXTRA, dense.values, count * STRIDE + EXTRA, 12);
+        if (ribbonParticleData) System.arraycopy(raw.values, lastSrc + RIBBON_VELOCITY,
                 dense.values, count * STRIDE + RIBBON_VELOCITY, 3);
         dense.values[count * STRIDE + SEGMENT_FRACTION] = last - first - 1;
         count++;
         dense.values[DISTANCE] = 0;
         for (int i = 1; i < count; i++) dense.values[i * STRIDE + DISTANCE] = dense.values[(i - 1) * STRIDE + DISTANCE] + distance(dense.values, (i - 1) * STRIDE, i * STRIDE);
         double length = dense.values[(count - 1) * STRIDE + DISTANCE];
-        if (length == 0) return;
-        if (!shurikenRibbon || ribbonMaterialBasis) writeStripSides(count);
-        if (shurikenRibbon) shurikenRibbonJoins.apply(dense.values, count, STRIDE, WIDTH, SIDE);
+        if (length == 0) {
+            if (!bladeSweep) return;
+            length = 1.0;
+        }
+        if (bladeSweep) {
+            if (ribbonMaterialBasis) writeBladeBasis(count);
+        } else {
+            if (!shurikenRibbon || ribbonMaterialBasis) writeStripSides(count);
+            if (shurikenRibbon) shurikenRibbonJoins.apply(dense.values, count, STRIDE, WIDTH, SIDE);
+        }
         for (int i = 0; i + 1 < count; i++) {
             int a = i * STRIDE, b = (i + 1) * STRIDE;
             int offset = patch(mesh, a, b, length, definition, null, null);
@@ -1587,37 +1692,85 @@ public final class EffectMeshBuilder {
                 weightedTwist, weightedWidth, minimumX, minimumY, minimumZ, maximumX, maximumY, maximumZ);
     }
 
+    private void writeBladeBasis(int count) {
+        for (int i = 0; i < count; i++) {
+            int p = i * STRIDE, before = Math.max(0, i - 1) * STRIDE, after = Math.min(count - 1, i + 1) * STRIDE;
+            double tx = dense.values[after] - dense.values[before];
+            double ty = dense.values[after + 1] - dense.values[before + 1];
+            double tz = dense.values[after + 2] - dense.values[before + 2];
+            double tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (tLen > 1e-8) { tx /= tLen; ty /= tLen; tz /= tLen; } else { tx = 1; ty = 0; tz = 0; }
+            double rx = dense.values[p + SIDE], ry = dense.values[p + SIDE + 1], rz = dense.values[p + SIDE + 2];
+            double rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            if (rLen > 1e-8) { rx /= rLen; ry /= rLen; rz /= rLen; } else { rx = 0; ry = 1; rz = 0; }
+            double nx = ty * rz - tz * ry, ny = tz * rx - tx * rz, nz = tx * ry - ty * rx;
+            double nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+            if (nLen > 1e-8) { nx /= nLen; ny /= nLen; nz /= nLen; }
+            dense.values[p + RIBBON_DIRECTION] = tx; dense.values[p + RIBBON_DIRECTION + 1] = ty; dense.values[p + RIBBON_DIRECTION + 2] = tz;
+            dense.values[p + RIBBON_RIGHT] = rx; dense.values[p + RIBBON_RIGHT + 1] = ry; dense.values[p + RIBBON_RIGHT + 2] = rz;
+            dense.values[p + RIBBON_NORMAL_FACING] = nx; dense.values[p + RIBBON_NORMAL_FACING + 1] = ny; dense.values[p + RIBBON_NORMAL_FACING + 2] = nz;
+            dense.values[p + RIBBON_UP] = -nx * rLen; dense.values[p + RIBBON_UP + 1] = -ny * rLen; dense.values[p + RIBBON_UP + 2] = -nz * rLen;
+        }
+    }
+
     private void emitSourceStrip(EffectMesh mesh, RibbonStrip strip, EmitterDefinition definition, int subdivisions) {
         int first = strip.first(), last = strip.last();
         double length = strip.length();
         RibbonSettings settings = definition.ribbonSettings();
+        boolean bladeSweep = hasFullBladeSegments(first, last);
         dense.reserve((last - first - 1) * subdivisions + 1);
         int count = 0;
         for (int i = first; i + 1 < last; i++) {
             int a = order[i] * STRIDE, b = order[i + 1] * STRIDE;
+            int before = order[Math.max(first, i - 1)] * STRIDE, after = order[Math.min(last - 1, i + 2)] * STRIDE;
             double span = raw.values[b + DISTANCE] - raw.values[a + DISTANCE];
             for (int step = 0; step < subdivisions; step++) {
                 double t = (double)step / subdivisions;
                 int p = count++ * STRIDE;
-                for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = TrailSpline.hermite(raw.values[a + axis], raw.values[b + axis],
-                        raw.values[a + TANGENT + axis] * span, raw.values[b + TANGENT + axis] * span, t);
+                if (bladeSweep) {
+                    double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
+                    for (int axis = 0; axis < 3; axis++) {
+                        double baseVal = TrailSpline.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                                raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
+                        double tipVal = TrailSpline.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                                raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
+                        dense.values[p + axis] = 0.5 * (baseVal + tipVal);
+                        dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
+                    }
+                } else {
+                    for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = TrailSpline.hermite(raw.values[a + axis], raw.values[b + axis],
+                            raw.values[a + TANGENT + axis] * span, raw.values[b + TANGENT + axis] * span, t);
+                }
                 for (int field = WIDTH; field <= DISTANCE; field++) dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;
                 if (extraSlots != 0) for (int field = EXTRA; field < EXTRA + 12; field++)
                     dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;
                 for (int field = RIBBON_UV_DISTANCE; field < RIBBON_VELOCITY + 3; field++)
                     dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;
                 dense.values[p + SEGMENT_FRACTION] = (i - first + t) / (last - first - 1);
-                sourceSide(p, a, b, t, settings);
+                if (!bladeSweep) sourceSide(p, a, b, t, settings);
                 if (mesh.key().particleMotion()) ribbonMotion.sample(p / STRIDE, a / STRIDE, b / STRIDE, t, span,
                         raw.values, a + TANGENT, b + TANGENT, settings);
             }
         }
         int end = count++ * STRIDE, lastPoint = order[last - 1] * STRIDE;
         System.arraycopy(raw.values, lastPoint, dense.values, end, DISTANCE + 1);
+        if (bladeSweep) {
+            double scale = raw.values[lastPoint + BLADE_SCALE];
+            for (int axis = 0; axis < 3; axis++) {
+                double baseVal = raw.values[lastPoint + BLADE_BASE + axis];
+                double tipVal = raw.values[lastPoint + BLADE_TIP + axis];
+                dense.values[end + axis] = 0.5 * (baseVal + tipVal);
+                dense.values[end + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
+            }
+        }
         if (extraSlots != 0) System.arraycopy(raw.values, lastPoint + EXTRA, dense.values, end + EXTRA, 12);
         System.arraycopy(raw.values, lastPoint + RIBBON_UV_DISTANCE, dense.values, end + RIBBON_UV_DISTANCE, RIBBON_VELOCITY + 3 - RIBBON_UV_DISTANCE);
         dense.values[end + SEGMENT_FRACTION] = 1;
-        sourceSide(end, lastPoint, lastPoint, 0, settings);
+        if (bladeSweep) {
+            writeBladeBasis(count);
+        } else {
+            sourceSide(end, lastPoint, lastPoint, 0, settings);
+        }
         if (mesh.key().particleMotion()) ribbonMotion.sample(end / STRIDE, lastPoint / STRIDE, lastPoint / STRIDE, 0, 0,
                 raw.values, lastPoint + TANGENT, lastPoint + TANGENT, settings);
         sourceUv0 = ribbonUv(settings.uv0(), first, last, length, ribbonHasU0);
@@ -1706,6 +1859,12 @@ public final class EffectMeshBuilder {
         double vy = customFacing ? raw.values[a + RIBBON_FACING + 1] + (raw.values[b + RIBBON_FACING + 1] - raw.values[a + RIBBON_FACING + 1]) * t : cameraY - dense.values[point + 1];
         double vz = customFacing ? raw.values[a + RIBBON_FACING + 2] + (raw.values[b + RIBBON_FACING + 2] - raw.values[a + RIBBON_FACING + 2]) * t : cameraZ - dense.values[point + 2];
         double facingLength = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (customFacing && facingLength < 1e-8) {
+            vx = raw.values[a + RIBBON_FACING];
+            vy = raw.values[a + RIBBON_FACING + 1];
+            vz = raw.values[a + RIBBON_FACING + 2];
+            facingLength = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        }
         if (facingLength > 0) { vx /= facingLength; vy /= facingLength; vz /= facingLength; }
         // Swapping UE Y/Z reverses handedness, so the transformed side is direction cross view.
         double sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
