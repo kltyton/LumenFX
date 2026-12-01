@@ -394,12 +394,47 @@ public final class KeyframeEffectManager {
                                          double fallbackX, double fallbackY, double fallbackZ,
                                          boolean fromAutoHook,
                                          @Nullable Object eventToken) {
+        return handleAuthoritativeKeyframe(level, host, entity, controllerKey, controllerName,
+                rawEffect, locator, preEffectScript, bindToActor,
+                fallbackX, fallbackY, fallbackZ, fromAutoHook, eventToken, null, null);
+    }
+
+    /**
+     * Evaluates a particle keyframe event with optional cross-bridge authoritative event identity (C14)
+     * and host-evaluated typed MoLang parameters (C13). Duplicate deliveries with the same non-blank
+     * {@code authoritativeEventId} on the same host are consumed idempotently without double-spawning.
+     */
+    public static boolean handleAuthoritativeKeyframe(@Nullable ClientLevel level,
+                                                      @Nullable Object host,
+                                                      @Nullable Entity entity,
+                                                      @Nullable Object controllerKey,
+                                                      @Nullable String controllerName,
+                                                      @Nullable String rawEffect,
+                                                      @Nullable String locator,
+                                                      @Nullable String preEffectScript,
+                                                      @Nullable Boolean bindToActor,
+                                                      double fallbackX, double fallbackY, double fallbackZ,
+                                                      boolean fromAutoHook,
+                                                      @Nullable Object eventToken,
+                                                      @Nullable String authoritativeEventId,
+                                                      @Nullable Map<String, ?> typedParameters) {
         if (fromAutoHook && !AUTO_INTERCEPT.get()) {
             return false;
         }
         KeyframeEffectPlaybackAdapter activeAdapter = adapter;
         if (activeAdapter == null || host == null) {
             return false;
+        }
+
+        String normEventId = (authoritativeEventId != null && !authoritativeEventId.isBlank())
+                ? authoritativeEventId.trim() : null;
+        if (normEventId != null) {
+            synchronized (LOCK) {
+                HostState existing = HOSTS.computeIfAbsent(host, k -> new HostState(entity));
+                if (existing.hasClaimedAuthoritativeEvent(normEventId)) {
+                    return true;
+                }
+            }
         }
 
         LumenFxKeyframeBridge.ParsedEffectId parsed = LumenFxKeyframeBridge.parseEffectId(rawEffect);
@@ -409,7 +444,9 @@ public final class KeyframeEffectManager {
         String canonicalId = resolveCanonicalId(activeAdapter, rawEffect, parsed);
         boolean hasLocator = locator != null && !locator.isBlank();
         String normLocator = hasLocator ? locator.trim() : null;
-        KeyframeEffectParams params = KeyframeEffectParams.parse(preEffectScript, bindToActor, hasLocator);
+        KeyframeEffectParams params = (typedParameters != null && !typedParameters.isEmpty())
+                ? KeyframeEffectParams.fromTypedParameters(typedParameters, bindToActor, hasLocator, preEffectScript)
+                : KeyframeEffectParams.parse(preEffectScript, bindToActor, hasLocator);
         Object effectiveToken = eventToken != null ? eventToken : currentDispatchToken();
 
         if (consumeMatchingOppositePair(host, entity, controllerKey, canonicalId, normLocator, params.stop(), fromAutoHook, effectiveToken)) {
@@ -420,6 +457,11 @@ public final class KeyframeEffectManager {
             boolean stopped = stopMatching(host, controllerKey, parsed.explicitLumenFx() || activeAdapter.hasEffect(canonicalId) ? canonicalId : null, normLocator);
             boolean handledStop = stopped || parsed.explicitLumenFx();
             if (handledStop) {
+                if (normEventId != null) {
+                    synchronized (LOCK) {
+                        HOSTS.computeIfAbsent(host, k -> new HostState(entity)).claimAuthoritativeEvent(normEventId);
+                    }
+                }
                 recordPendingPair(host, entity, controllerKey, canonicalId, normLocator, true, fromAutoHook, effectiveToken);
             }
             return handledStop;
@@ -438,7 +480,7 @@ public final class KeyframeEffectManager {
 
         KeyframeEffectRequest request = new KeyframeEffectRequest(
                 host, entity, controllerName == null ? "" : controllerName,
-                rawEffect, canonicalId, normLocator, params, parsed.explicitLumenFx());
+                rawEffect, canonicalId, normLocator, params, parsed.explicitLumenFx(), normEventId);
         for (LumenFxKeyframeBridge.Filter filter : FILTERS) {
             try {
                 if (!filter.allow(request) || request.isCancelled()) {
@@ -481,6 +523,10 @@ public final class KeyframeEffectManager {
             if (entity != null) {
                 state.entity = entity;
             }
+            if (normEventId != null && !state.claimAuthoritativeEvent(normEventId)) {
+                return true;
+            }
+            float cachedLocatorScale = 1.0F;
             if (normLocator != null) {
                 LocatorPose cached = state.lastLocatorPoses.get(normLocator);
                 if (cached != null) {
@@ -490,6 +536,7 @@ public final class KeyframeEffectManager {
                     if (finalParams.rotate()) {
                         qx = cached.qx; qy = cached.qy; qz = cached.qz; qw = cached.qw;
                     }
+                    cachedLocatorScale = cached.scale;
                     usedCachedLocator = true;
                 }
             }
@@ -531,7 +578,7 @@ public final class KeyframeEffectManager {
                 recordPendingPair(host, entity, controllerKey, canonicalId, normLocator, false, fromAutoHook, effectiveToken);
                 return true;
             }
-            float entityScale = resolveEntityScale(entity) * finalParams.scale();
+            float entityScale = resolveEntityScale(entity) * finalParams.scale() * cachedLocatorScale;
             double[] actorPos = entity != null ? new double[] { entity.getX(), entity.getY(), entity.getZ() } : null;
             double[] actorVel = computeActorVelocityCmPerSec(entity);
             handle.updatePose(spawnX, spawnY, spawnZ, qx, qy, qz, qw, entityScale, actorPos, actorVel);
@@ -604,8 +651,19 @@ public final class KeyframeEffectManager {
                                        float qx, float qy, float qz, float qw,
                                        @Nullable Vec3 actorPosition,
                                        LocatorSource source) {
+        onLocatorSample(host, entity, locatorName, worldX, worldY, worldZ,
+                qx, qy, qz, qw, 1.0F, actorPosition, source);
+    }
+
+    public static void onLocatorSample(@Nullable Object host, @Nullable Entity entity, String locatorName,
+                                       double worldX, double worldY, double worldZ,
+                                       float qx, float qy, float qz, float qw,
+                                       float socketScale,
+                                       @Nullable Vec3 actorPosition,
+                                       LocatorSource source) {
         if (host == null || locatorName == null || locatorName.isBlank()) return;
         if (!Double.isFinite(worldX) || !Double.isFinite(worldY) || !Double.isFinite(worldZ)) return;
+        float resolvedScale = (Float.isFinite(socketScale) && socketScale > 1.0e-4F) ? socketScale : 1.0F;
         LocatorSource resolvedSource = source != null ? source : LocatorSource.RENDERED_MODEL;
         KeyframeEffectPlaybackAdapter activeAdapter = adapter;
         if (activeAdapter == null) return;
@@ -619,11 +677,11 @@ public final class KeyframeEffectManager {
                 return;
             }
             state.lastLocatorPoses.put(locatorName,
-                    new LocatorPose(worldX, worldY, worldZ, qx, qy, qz, qw, resolvedSource));
+                    new LocatorPose(worldX, worldY, worldZ, qx, qy, qz, qw, resolvedScale, resolvedSource));
 
             if (state.bindings.isEmpty()) return;
             Entity resolvedEntity = entity != null ? entity : state.entity;
-            float baseScale = resolveEntityScale(resolvedEntity);
+            float baseScale = resolveEntityScale(resolvedEntity) * resolvedScale;
             double[] actorPos = actorPosition != null
                     ? new double[] { actorPosition.x, actorPosition.y, actorPosition.z }
                     : (resolvedEntity != null ? new double[] { resolvedEntity.getX(), resolvedEntity.getY(), resolvedEntity.getZ() } : null);
@@ -746,25 +804,68 @@ public final class KeyframeEffectManager {
             }
         }
         if (socketPolls != null) {
-            for (SocketPollRequest poll : socketPolls) {
-                var socket = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(
-                        poll.entity, poll.locator, 1.0F);
-                if (socket != null) {
-                    var rot = socket.rotationCopy();
-                    onLocatorSample(
-                            poll.host,
-                            poll.entity,
-                            poll.locator,
-                            socket.worldPosition().x,
-                            socket.worldPosition().y,
-                            socket.worldPosition().z,
-                            rot.x,
-                            rot.y,
-                            rot.z,
-                            rot.w,
-                            socket.actorPosition() != null ? socket.actorPosition() : poll.entity.position(),
-                            LocatorSource.ANIMATION_BONE);
+            pollSocketProviders(socketPolls, 1.0F);
+        }
+    }
+
+    /**
+     * Samples registered {@link com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry} providers
+     * at render extraction time with the actual interpolated {@code partialTick} (C05/C11/C12),
+     * propagating position, normalized rotation, and socket scale lock-free.
+     */
+    public static void sampleSocketsForRender(@Nullable ClientLevel activeLevel, float partialTick) {
+        if (activeLevel == null
+                || com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount() == 0) {
+            return;
+        }
+        List<SocketPollRequest> socketPolls = null;
+        synchronized (LOCK) {
+            if (HOSTS.isEmpty()) return;
+            for (Map.Entry<Object, HostState> entry : HOSTS.entrySet()) {
+                Object host = entry.getKey();
+                HostState state = entry.getValue();
+                Entity entity = state.entity;
+                if (entity == null || entity.isRemoved() || entity.level() != activeLevel) continue;
+                for (ActiveBinding binding : state.bindings) {
+                    if (binding.closed || binding.level != activeLevel) continue;
+                    if (binding.handle != null && !binding.handle.isAlive()) continue;
+                    if (binding.handle != null && !binding.params.follow()) continue;
+                    if (binding.locator != null) {
+                        if (socketPolls == null) socketPolls = new ArrayList<>(4);
+                        socketPolls.add(new SocketPollRequest(host, entity, binding.locator));
+                    }
+                    if (binding.params.beamEndLocator() != null) {
+                        if (socketPolls == null) socketPolls = new ArrayList<>(4);
+                        socketPolls.add(new SocketPollRequest(host, entity, binding.params.beamEndLocator()));
+                    }
                 }
+            }
+        }
+        if (socketPolls != null) {
+            pollSocketProviders(socketPolls, partialTick);
+        }
+    }
+
+    private static void pollSocketProviders(List<SocketPollRequest> socketPolls, float partialTick) {
+        for (SocketPollRequest poll : socketPolls) {
+            var socket = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(
+                    poll.entity, poll.locator, partialTick);
+            if (socket != null) {
+                var rot = socket.worldRotation();
+                onLocatorSample(
+                        poll.host,
+                        poll.entity,
+                        poll.locator,
+                        socket.worldPosition().x,
+                        socket.worldPosition().y,
+                        socket.worldPosition().z,
+                        rot.x,
+                        rot.y,
+                        rot.z,
+                        rot.w,
+                        socket.uniformScale(),
+                        socket.actorPosition() != null ? socket.actorPosition() : poll.entity.position(),
+                        LocatorSource.ANIMATION_BONE);
             }
         }
     }
@@ -895,10 +996,7 @@ public final class KeyframeEffectManager {
     }
 
     private static @Nullable double[] computeActorVelocityCmPerSec(@Nullable Entity entity) {
-        if (entity == null) return null;
-        Vec3 move = entity.getDeltaMovement();
-        double cmPerSecond = 2000.0; // 100 cm/block * 20 ticks/sec
-        return new double[] { move.x * cmPerSecond, move.z * cmPerSecond, move.y * cmPerSecond };
+        return com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.actorVelocityCmPerSec(entity);
     }
 
     private static void notifySpawnListeners(KeyframeEffectRequest request, Object rawHandle) {
@@ -912,17 +1010,38 @@ public final class KeyframeEffectManager {
     }
 
     private record LocatorPose(double x, double y, double z, float qx, float qy, float qz, float qw,
-                               LocatorSource source) { }
+                               float scale, LocatorSource source) { }
 
     private record SpawnNotification(KeyframeEffectRequest request, Object rawHandle) { }
+
+    private static final int MAX_CLAIMED_EVENTS_PER_HOST = 256;
 
     private static final class HostState {
         @Nullable Entity entity;
         final List<ActiveBinding> bindings = new ArrayList<>();
         final Map<String, LocatorPose> lastLocatorPoses = new java.util.HashMap<>();
+        final java.util.LinkedHashSet<String> claimedAuthoritativeEvents = new java.util.LinkedHashSet<>();
 
         HostState(@Nullable Entity entity) {
             this.entity = entity;
+        }
+
+        boolean hasClaimedAuthoritativeEvent(String eventId) {
+            return claimedAuthoritativeEvents.contains(eventId);
+        }
+
+        boolean claimAuthoritativeEvent(String eventId) {
+            if (claimedAuthoritativeEvents.contains(eventId)) {
+                return false;
+            }
+            if (claimedAuthoritativeEvents.size() >= MAX_CLAIMED_EVENTS_PER_HOST) {
+                Iterator<String> oldest = claimedAuthoritativeEvents.iterator();
+                if (oldest.hasNext()) {
+                    oldest.next();
+                    oldest.remove();
+                }
+            }
+            return claimedAuthoritativeEvents.add(eventId);
         }
 
         void closeAll() {

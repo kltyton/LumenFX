@@ -56,8 +56,9 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
     @Shadow @Final private CompositePass compositePass;
 
     @Unique private List<IrisCompositeStagePlanner.PassInput> lumenfx$passInputs = List.of();
-    @Unique private boolean lumenfx$colortex0AltAtEnd;
+    @Unique private int lumenfx$altAtEndMask;
     @Unique private @Nullable ColourEncoding lumenfx$cachedEncoding;
+    @Unique private @Nullable String lumenfx$cachedFinalSource;
     @Unique private IrisCompositeStagePlanner.@Nullable StagePlan lumenfx$cachedPlan;
     @Unique private @Nullable Object lumenfx$activeSession;
 
@@ -86,21 +87,32 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
         if (pass != CompositePass.COMPOSITE) {
             return;
         }
-        this.lumenfx$colortex0AltAtEnd = flipped.snapshot().contains(0);
-        this.lumenfx$passInputs = lumenfx$buildPassInputs(sources, computes, this.passes, this.lumenfx$colortex0AltAtEnd);
+        this.lumenfx$altAtEndMask = lumenfx$altMask(flipped.snapshot());
+        this.lumenfx$passInputs = lumenfx$buildPassInputs(sources, computes, this.passes, this.lumenfx$altAtEndMask);
     }
 
     @Override
     public IrisCompositeStagePlanner.StagePlan lumenfx$stagePlan(ColourEncoding initialEncoding) {
+        return lumenfx$stagePlan(initialEncoding, null);
+    }
+
+    @Override
+    public IrisCompositeStagePlanner.StagePlan lumenfx$stagePlan(
+            ColourEncoding initialEncoding,
+            @Nullable String finalFragmentSource
+    ) {
         if (this.compositePass != CompositePass.COMPOSITE) {
             return IrisCompositeStagePlanner.StagePlan.fallbackImmediate(0, initialEncoding);
         }
-        if (this.lumenfx$cachedPlan != null && this.lumenfx$cachedEncoding == initialEncoding) {
+        if (this.lumenfx$cachedPlan != null
+                && this.lumenfx$cachedEncoding == initialEncoding
+                && java.util.Objects.equals(this.lumenfx$cachedFinalSource, finalFragmentSource)) {
             return this.lumenfx$cachedPlan;
         }
         IrisCompositeStagePlanner.StagePlan plan = IrisCompositeStagePlanner.plan(
-                this.lumenfx$passInputs, this.lumenfx$colortex0AltAtEnd, initialEncoding);
+                this.lumenfx$passInputs, this.lumenfx$altAtEndMask, initialEncoding, finalFragmentSource);
         this.lumenfx$cachedEncoding = initialEncoding;
+        this.lumenfx$cachedFinalSource = finalFragmentSource;
         this.lumenfx$cachedPlan = plan;
         return plan;
     }
@@ -190,10 +202,11 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
             ProgramSource[] sources,
             ComputeSource[][] computes,
             ImmutableList<?> builtPasses,
-            boolean colortex0AltAtEnd
+            int altAtEndMask
     ) {
         record Pending(String name, @Nullable String fragment, List<String> computeSources,
-                       boolean writes0, int bufferMask, int colortex0Slot, @Nullable Boolean altBefore) { }
+                       boolean writes0, int bufferMask, int colortex0Slot, int[] drawBuffers,
+                       @Nullable Integer altBeforeMask) { }
         List<Pending> collected = new ArrayList<>(builtPasses.size());
         int passCursor = 0;
         for (int raw = 0; raw < sources.length; raw++) {
@@ -212,28 +225,43 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
                 int colortex0Slot = lumenfx$colortex0Slot(drawBuffers);
                 boolean writes0 = (bufferMask & 1) != 0;
                 ImmutableSet<Integer> altSet = passObj.lumenfx$stageReadsFromAlt();
-                Boolean altBefore = altSet != null ? altSet.contains(0) : null;
+                Integer altMask = altSet != null ? lumenfx$altMask(altSet) : null;
                 collected.add(new Pending(source.getName(), source.getFragmentSource().orElse(null),
-                        computeSources, writes0, bufferMask, colortex0Slot, altBefore));
+                        computeSources, writes0, bufferMask, colortex0Slot,
+                        drawBuffers == null ? new int[0] : drawBuffers, altMask));
             } else if (computes.length != 0 && raw < computes.length && computes[raw] != null && computes[raw].length > 0) {
                 if (passCursor >= builtPasses.size()) {
                     break;
                 }
                 CompositePassAccessor passObj = (CompositePassAccessor) builtPasses.get(passCursor++);
-                collected.add(new Pending(passObj.lumenfx$name(), null, computeSources, false, 0, -1, null));
+                collected.add(new Pending(passObj.lumenfx$name(), null, computeSources, false, 0, -1, new int[0], null));
             }
         }
-        boolean nextAlt = colortex0AltAtEnd;
+        int nextAltMask = altAtEndMask;
         IrisCompositeStagePlanner.PassInput[] resolved = new IrisCompositeStagePlanner.PassInput[collected.size()];
         for (int i = collected.size() - 1; i >= 0; i--) {
             Pending item = collected.get(i);
-            boolean alt = item.altBefore() != null ? item.altBefore() : nextAlt;
-            nextAlt = alt;
+            int altMask = item.altBeforeMask() != null ? item.altBeforeMask() : nextAltMask;
+            nextAltMask = altMask;
             resolved[i] = new IrisCompositeStagePlanner.PassInput(
-                    item.name(), item.fragment(), item.computeSources(), item.writes0(), alt,
-                    item.bufferMask(), item.colortex0Slot());
+                    item.name(), item.fragment(), item.computeSources(), item.writes0(),
+                    (altMask & 1) != 0, item.bufferMask(), item.colortex0Slot(), altMask, item.drawBuffers());
         }
         return List.of(resolved);
+    }
+
+    @Unique
+    private static int lumenfx$altMask(@Nullable Set<Integer> flippedSet) {
+        if (flippedSet == null || flippedSet.isEmpty()) {
+            return 0;
+        }
+        int mask = 0;
+        for (Integer idx : flippedSet) {
+            if (idx != null && idx >= 0 && idx < 16) {
+                mask |= (1 << idx);
+            }
+        }
+        return mask;
     }
 
     @Unique

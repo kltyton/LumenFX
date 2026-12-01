@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.render.hdr;
 import com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat;
 import com.kltyton.lumenfx.client.compat.vibrant.VibrantVisualsCompat;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Coordinates LumenFX HDR bloom, tonemapping, and volumetric exposure with Minecraft vanilla
@@ -22,8 +23,13 @@ public final class HdrPostProcessCoordinator {
             ColourEncoding colourEncoding
     ) { }
 
+    public record Metrics(long bloomPasses, long tonemapPasses, long externalPostYields) { }
+
     private static volatile float userBloomScale = 1.0f;
     private static volatile float userExposureScale = 1.0f;
+    private static final AtomicLong BLOOM_PASSES = new AtomicLong();
+    private static final AtomicLong TONEMAP_PASSES = new AtomicLong();
+    private static final AtomicLong EXTERNAL_POST_YIELDS = new AtomicLong();
 
     private HdrPostProcessCoordinator() { }
 
@@ -47,6 +53,29 @@ public final class HdrPostProcessCoordinator {
         float exposure = externalPost ? 1.0f : userExposureScale * vibrantEnv.emissiveScale();
         ColourEncoding encoding = linearTarget ? ColourEncoding.LINEAR : ColourEncoding.SRGB;
         return new State(externalPost, linearTarget, runBloom, runTonemap, bloom, exposure, encoding);
+    }
+
+    /**
+     * Resolves the shader transfer encoding code for {@link WorldHdrCapture} native composition
+     * ({@code 1} = linear-to-sRGB display encode when LumenFX owns tonemapping; {@code 0} = linear
+     * pass-through when an external post-processor such as Vibrant/deferred owns final tone mapping).
+     */
+    public static int nativeEncodeShaderCode(State state) {
+        return state != null && state.shouldRunLumenTonemap() ? 1 : 0;
+    }
+
+    public static void recordBloomPass() { BLOOM_PASSES.incrementAndGet(); }
+    public static void recordTonemapPass() { TONEMAP_PASSES.incrementAndGet(); }
+    public static void recordExternalPostYield() { EXTERNAL_POST_YIELDS.incrementAndGet(); }
+
+    public static Metrics metrics() {
+        return new Metrics(BLOOM_PASSES.get(), TONEMAP_PASSES.get(), EXTERNAL_POST_YIELDS.get());
+    }
+
+    public static void resetMetrics() {
+        BLOOM_PASSES.set(0L);
+        TONEMAP_PASSES.set(0L);
+        EXTERNAL_POST_YIELDS.set(0L);
     }
 
     public static State current() {

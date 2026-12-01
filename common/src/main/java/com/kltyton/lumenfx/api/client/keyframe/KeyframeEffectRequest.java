@@ -16,11 +16,19 @@ public final class KeyframeEffectRequest {
     private final @Nullable String locator;
     private KeyframeEffectParams params;
     private final boolean explicitLumenFx;
+    private final @Nullable String authoritativeEventId;
     private boolean cancelled;
 
     public KeyframeEffectRequest(Object host, @Nullable Entity entity, String controllerName,
                                  String rawEffectId, String resolvedEffectId, @Nullable String locator,
                                  KeyframeEffectParams params, boolean explicitLumenFx) {
+        this(host, entity, controllerName, rawEffectId, resolvedEffectId, locator, params, explicitLumenFx, null);
+    }
+
+    public KeyframeEffectRequest(Object host, @Nullable Entity entity, String controllerName,
+                                 String rawEffectId, String resolvedEffectId, @Nullable String locator,
+                                 KeyframeEffectParams params, boolean explicitLumenFx,
+                                 @Nullable String authoritativeEventId) {
         this.host = host;
         this.entity = entity;
         this.controllerName = controllerName == null ? "" : controllerName;
@@ -29,6 +37,8 @@ public final class KeyframeEffectRequest {
         this.locator = locator != null && !locator.isBlank() ? locator : null;
         this.params = params;
         this.explicitLumenFx = explicitLumenFx;
+        this.authoritativeEventId = (authoritativeEventId != null && !authoritativeEventId.isBlank())
+                ? authoritativeEventId : null;
     }
 
     public Object host() { return host; }
@@ -41,6 +51,8 @@ public final class KeyframeEffectRequest {
     public KeyframeEffectParams params() { return params; }
     public void setParams(KeyframeEffectParams params) { this.params = params; }
     public boolean explicitLumenFx() { return explicitLumenFx; }
+    /** Optional cross-bridge authoritative event identity (C14) for idempotent deduplication. */
+    public @Nullable String authoritativeEventId() { return authoritativeEventId; }
     public boolean isCancelled() { return cancelled; }
     public void cancel() { this.cancelled = true; }
 }

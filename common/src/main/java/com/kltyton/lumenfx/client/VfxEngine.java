@@ -1223,6 +1223,46 @@ public final class VfxEngine {
     public void endSceneFrame(long previous) { sceneRegistrationBoundary = previous; }
 
     public long resourceGeneration() { return resources.generation(); }
+
+    /** Looks up an immutable loaded {@link EffectDefinition} for isolated preview rendering (U34). */
+    public @Nullable EffectDefinition loadedDefinition(Identifier id) {
+        return id == null ? null : resources.definitions().get(id);
+    }
+
+    /** Renders an isolated preview {@link EffectFrame} directly into {@code target} without touching world queues (U34). */
+    public void renderIsolatedPreviewFrame(
+            EffectFrame frame,
+            Matrix4fc modelView,
+            @Nullable Matrix4fc projection,
+            Quaternionf cameraOrientation,
+            Vec3 cameraPosition,
+            LumenRenderTarget target
+    ) {
+        requireClientThread();
+        ensureRenderResources();
+        if (projection != null) {
+            var previousProjection = LumenGpu.getProjectionMatrixBuffer();
+            var previousType = LumenGpu.getProjectionType();
+            var device = LumenGpu.tryGetDevice();
+            if (device != null && previousProjection != null) {
+                com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice previewProjection;
+                try (var projBuf = device.createCommandEncoder().transientMemory().allocateGpuMapped(
+                        64, device.getDeviceInfo().limits().minUniformOffsetAlignment(),
+                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM)) {
+                    new Matrix4f(projection).get(projBuf.data().order(java.nio.ByteOrder.nativeOrder()));
+                    previewProjection = projBuf.slice();
+                }
+                LumenGpu.setProjectionMatrix(previewProjection, com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType.PERSPECTIVE);
+                try {
+                    renderer.draw(frame, modelView, cameraOrientation, target, cameraPosition);
+                } finally {
+                    LumenGpu.setProjectionMatrix(previousProjection, previousType);
+                }
+                return;
+            }
+        }
+        renderer.draw(frame, modelView, cameraOrientation, target, cameraPosition);
+    }
     public EffectTexture texture(Identifier id) { return resources.textures().get(id); }
     public RenderTargetTexture textureTarget(Identifier id) { return resources.textureTargets().get(id); }
     public @Nullable TextureMipPrograms textureMipPrograms() { return resources.textureMipPrograms(); }
@@ -1348,11 +1388,13 @@ public final class VfxEngine {
     public void distanceFieldBlockChanged(ClientLevel level, BlockPos position) {
         worldDistanceField.blockChanged(level, position);
         MinecraftWaterSceneBridge.onBlockChanged(level, position);
+        com.kltyton.lumenfx.client.scene.world.MinecraftWorldGeometryCache.INSTANCE.invalidateBlock(level, position);
     }
 
     public void recordBlockBreak(ClientLevel level, BlockPos position, net.minecraft.world.level.block.state.BlockState brokenState) {
         MinecraftChaosBridge.recordBlockBreak(level, position, brokenState);
         MinecraftWaterSceneBridge.onBlockChanged(level, position);
+        com.kltyton.lumenfx.client.scene.world.MinecraftWorldGeometryCache.INSTANCE.invalidateBlock(level, position);
     }
 
     public void recordExplosion(ClientLevel level, Vec3 centerMc, float radiusMeters, float strengthMps) {

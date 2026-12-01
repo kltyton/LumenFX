@@ -19,6 +19,10 @@ import org.jspecify.annotations.Nullable;
 public final class LumenOitFeatureRenderer implements FeatureRenderer<LumenOitSubmit> {
     public static final FeatureRendererType<LumenOitSubmit> TYPE = FeatureRendererType.create("lumenfx:oit_vfx");
 
+    static {
+        LumenOitCoordinator.INSTANCE.setBackendOitSupported(true);
+    }
+
     @Override
     public void prepareGroup(FeatureFrameContext context, List<LumenOitSubmit> submits, boolean strictlyOrdered) {
         if (submits.isEmpty() || IrisParticleRenderScope.isShadowPass() || WorldHdrCapture.INSTANCE.externalSceneOwner()) {

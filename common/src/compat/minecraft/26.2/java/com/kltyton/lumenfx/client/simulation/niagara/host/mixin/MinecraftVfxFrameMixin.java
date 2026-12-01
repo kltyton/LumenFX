@@ -16,7 +16,10 @@ abstract class MinecraftVfxFrameMixin {
         Minecraft minecraft = (Minecraft) (Object) this;
         var level = minecraft.level;
         if (advanceGameTime && level != null && minecraft.isGameLoadFinished()) {
-            double time = (level.getGameTime() + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false)) / 20.0;
+            float partialTick = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(
+                    level, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+            double time = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+                    level, level.getGameTime(), partialTick);
             VfxEngine.INSTANCE.simulateBeforeCamera(level, minecraft.gameRenderer.mainCamera(), time);
         }
     }

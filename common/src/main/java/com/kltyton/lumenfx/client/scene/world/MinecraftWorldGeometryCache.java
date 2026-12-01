@@ -153,13 +153,43 @@ public final class MinecraftWorldGeometryCache {
         return closest;
     }
 
+    /**
+     * Invalidates the cached section containing {@code pos} as well as any directly adjacent
+     * section when {@code pos} lies on a 16-block section boundary (where neighbor-dependent
+     * shapes such as fences, panes, stairs, and flowing fluids depend on adjacent blocks).
+     */
+    public synchronized void invalidateBlock(@Nullable Level level, @Nullable BlockPos pos) {
+        if (level == null || pos == null) return;
+        Map<Long, SectionData> sections = perLevel.get(level);
+        if (sections == null || sections.isEmpty()) return;
+        int sx = pos.getX() >> 4;
+        int sy = pos.getY() >> 4;
+        int sz = pos.getZ() >> 4;
+        removeSection(sections, sx, sy, sz);
+        int lx = pos.getX() & 15;
+        int ly = pos.getY() & 15;
+        int lz = pos.getZ() & 15;
+        if (lx == 0) removeSection(sections, sx - 1, sy, sz);
+        else if (lx == 15) removeSection(sections, sx + 1, sy, sz);
+        if (ly == 0) removeSection(sections, sx, sy - 1, sz);
+        else if (ly == 15) removeSection(sections, sx, sy + 1, sz);
+        if (lz == 0) removeSection(sections, sx, sy, sz - 1);
+        else if (lz == 15) removeSection(sections, sx, sy, sz + 1);
+    }
+
+    private void removeSection(Map<Long, SectionData> sections, int sx, int sy, int sz) {
+        if (sections.remove(SectionPos.asLong(sx, sy, sz)) != null) {
+            invalidations.incrementAndGet();
+        }
+    }
+
     /** Invalidates all cached vertical sections belonging to {@code chunkPos} in {@code level}. */
     public synchronized void invalidateChunk(@Nullable Level level, @Nullable ChunkPos chunkPos) {
         if (level == null || chunkPos == null) return;
         Map<Long, SectionData> sections = perLevel.get(level);
         if (sections == null || sections.isEmpty()) return;
-        int cx = com.kltyton.lumenfx.host.LumenMcCompat.chunkX(chunkPos);
-        int cz = com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(chunkPos);
+        int cx = com.kltyton.lumenfx.host.LumenServerCompat.chunkX(chunkPos);
+        int cz = com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(chunkPos);
         var it = sections.keySet().iterator();
         while (it.hasNext()) {
             long key = it.next();

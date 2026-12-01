@@ -59,8 +59,8 @@ public final class CollisionWorld implements BlockBoxSource {
         this.level = new WeakReference<>(level);
         this.client = level.isClientSide();
         this.ownerThread = Thread.currentThread();
-        this.minSection = com.kltyton.lumenfx.host.LumenMcCompat.minSection(level);
-        this.maxSection = com.kltyton.lumenfx.host.LumenMcCompat.maxSectionExclusive(level);
+        this.minSection = com.kltyton.lumenfx.host.LumenServerCompat.minSection(level);
+        this.maxSection = com.kltyton.lumenfx.host.LumenServerCompat.maxSectionExclusive(level);
     }
 
     /** The collision world of {@code level}, refreshed for the current tick. Game thread only. */

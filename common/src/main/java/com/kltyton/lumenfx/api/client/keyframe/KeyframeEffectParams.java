@@ -1,7 +1,11 @@
 package com.kltyton.lumenfx.api.client.keyframe;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import javax.annotation.Nullable;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Parsed options extracted from a Bedrock / GeckoLib particle keyframe's {@code pre_effect_script}
@@ -40,12 +44,23 @@ public final class KeyframeEffectParams {
     private final boolean restart;
     private final @Nullable Long seed;
     private final String rawScript;
+    private final Map<String, Object> extraParameters;
 
     public KeyframeEffectParams(boolean follow, boolean rotate, float scale,
                                 float red, float green, float blue, float alpha, boolean hasColor,
                                 double offsetX, double offsetY, double offsetZ,
                                 @Nullable String beamEndLocator, boolean stop, boolean restart,
                                 @Nullable Long seed, String rawScript) {
+        this(follow, rotate, scale, red, green, blue, alpha, hasColor, offsetX, offsetY, offsetZ,
+                beamEndLocator, stop, restart, seed, rawScript, Map.of());
+    }
+
+    public KeyframeEffectParams(boolean follow, boolean rotate, float scale,
+                                float red, float green, float blue, float alpha, boolean hasColor,
+                                double offsetX, double offsetY, double offsetZ,
+                                @Nullable String beamEndLocator, boolean stop, boolean restart,
+                                @Nullable Long seed, String rawScript,
+                                @Nullable Map<String, Object> extraParameters) {
         this.follow = follow;
         this.rotate = rotate;
         this.scale = Float.isFinite(scale) && scale > 0.0F ? scale : 1.0F;
@@ -62,6 +77,9 @@ public final class KeyframeEffectParams {
         this.restart = restart;
         this.seed = seed;
         this.rawScript = rawScript == null ? "" : rawScript;
+        this.extraParameters = (extraParameters == null || extraParameters.isEmpty())
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(extraParameters));
     }
 
     public boolean follow() { return follow; }
@@ -80,6 +98,113 @@ public final class KeyframeEffectParams {
     public boolean restart() { return restart; }
     public @Nullable Long seed() { return seed; }
     public String rawScript() { return rawScript; }
+    /** Host-evaluated typed custom parameters passed across animation bridges (C13). */
+    public Map<String, Object> extraParameters() { return extraParameters; }
+
+    /**
+     * Builds {@link KeyframeEffectParams} from host-evaluated typed MoLang/keyframe parameters (C13),
+     * honoring AnimCue's {@code 0/1} boolean semantics, {@code v.}/{@code variable.} prefixes, and
+     * typed numeric/vector values without re-evaluating untrusted raw expressions.
+     */
+    public static KeyframeEffectParams fromTypedParameters(
+            @Nullable Map<String, ?> evaluatedParams,
+            @Nullable Boolean bindToActor,
+            boolean hasLocator,
+            @Nullable String rawScript
+    ) {
+        KeyframeEffectParams base = parse(rawScript, bindToActor, hasLocator);
+        if (evaluatedParams == null || evaluatedParams.isEmpty()) {
+            return base;
+        }
+        boolean follow = base.follow;
+        boolean rotate = base.rotate;
+        float scale = base.scale;
+        float r = base.red, g = base.green, b = base.blue, a = base.alpha;
+        boolean hasColor = base.hasColor;
+        double ox = base.offsetX, oy = base.offsetY, oz = base.offsetZ;
+        String beamEnd = base.beamEndLocator;
+        boolean stop = base.stop;
+        boolean restart = base.restart;
+        Long seed = base.seed;
+        Map<String, Object> extras = new LinkedHashMap<>(base.extraParameters);
+
+        for (Map.Entry<String, ?> entry : evaluatedParams.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) continue;
+            String key = normalizeParamKey(entry.getKey());
+            Object rawVal = entry.getValue();
+            switch (key) {
+                case "follow", "bind", "bind_to_actor", "attach" -> follow = coerceBool(rawVal, follow);
+                case "rotate", "inherit_rotation", "rot" -> rotate = coerceBool(rawVal, rotate);
+                case "scale", "size" -> {
+                    float parsed = coerceFloat(rawVal, scale);
+                    if (Float.isFinite(parsed) && parsed > 0.0F) scale = parsed;
+                }
+                case "color", "tint" -> {
+                    float[] rgba = coerceColor(rawVal);
+                    if (rgba != null) {
+                        r = rgba[0]; g = rgba[1]; b = rgba[2]; a = rgba[3];
+                        hasColor = true;
+                    }
+                }
+                case "offset", "pos" -> {
+                    double[] vec = coerceVec3(rawVal);
+                    if (vec != null) {
+                        ox = vec[0]; oy = vec[1]; oz = vec[2];
+                    }
+                }
+                case "beam_end", "beam_target", "target_locator" -> {
+                    String s = String.valueOf(rawVal).trim();
+                    if (!s.isBlank()) beamEnd = s;
+                }
+                case "stop", "close", "end" -> stop = coerceBool(rawVal, stop);
+                case "restart", "respawn" -> restart = coerceBool(rawVal, restart);
+                case "seed" -> {
+                    if (rawVal instanceof Number n) seed = n.longValue();
+                    else {
+                        try { seed = Long.parseLong(String.valueOf(rawVal).trim()); }
+                        catch (NumberFormatException ignored) { }
+                    }
+                }
+                default -> extras.put(key, rawVal);
+            }
+        }
+        return new KeyframeEffectParams(follow, rotate, scale, r, g, b, a, hasColor,
+                ox, oy, oz, beamEnd, stop, restart, seed, base.rawScript, extras);
+    }
+
+    private static String normalizeParamKey(String rawKey) {
+        String key = rawKey.trim().toLowerCase(Locale.ROOT);
+        if (key.startsWith("v.")) key = key.substring(2);
+        else if (key.startsWith("variable.")) key = key.substring(9);
+        if (key.startsWith("lumenfx_")) key = key.substring(8);
+        else if (key.startsWith("lumenfx.")) key = key.substring(8);
+        return key;
+    }
+
+    private static boolean coerceBool(Object value, boolean fallback) {
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof Number num) return Math.abs(num.doubleValue()) > 1e-6;
+        return parseBool(String.valueOf(value).trim(), fallback);
+    }
+
+    private static float coerceFloat(Object value, float fallback) {
+        if (value instanceof Number num) return num.floatValue();
+        return parseFloat(String.valueOf(value).trim(), fallback);
+    }
+
+    private static @Nullable double[] coerceVec3(Object value) {
+        if (value instanceof Vec3 v) return new double[] { v.x, v.y, v.z };
+        if (value instanceof double[] arr && arr.length >= 3) return new double[] { arr[0], arr[1], arr[2] };
+        if (value instanceof float[] arr && arr.length >= 3) return new double[] { arr[0], arr[1], arr[2] };
+        return parseVec3(String.valueOf(value).trim());
+    }
+
+    private static @Nullable float[] coerceColor(Object value) {
+        if (value instanceof float[] arr && arr.length >= 3) {
+            return new float[] { arr[0], arr[1], arr[2], arr.length >= 4 ? arr[3] : 1.0F };
+        }
+        return parseColor(String.valueOf(value).trim());
+    }
 
     public static KeyframeEffectParams parse(@Nullable String script, @Nullable Boolean bindToActor, boolean hasLocator) {
         boolean follow = bindToActor != null ? bindToActor : hasLocator;

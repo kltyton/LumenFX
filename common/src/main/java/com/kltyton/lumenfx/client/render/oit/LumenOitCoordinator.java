@@ -20,13 +20,27 @@ public final class LumenOitCoordinator {
 
     public static final LumenOitCoordinator INSTANCE = new LumenOitCoordinator();
 
+    private volatile boolean backendOitSupported;
     private long activeFrameSequence = -1L;
     private Stage currentStage = Stage.INACTIVE;
     private boolean oitExecutedThisFrame;
     private boolean oitBatchesConsumed;
     private @Nullable VfxExtractedFrame extractedFrame;
 
+    /** Registers whether the active Minecraft host backend exposes native Wavelet OIT stages (MC 26.3+). */
+    public void setBackendOitSupported(boolean supported) {
+        this.backendOitSupported = supported;
+    }
+
+    /** Returns true when the active host backend supports native OIT (independent of per-frame execution). */
+    public boolean isBackendOitSupported() {
+        return backendOitSupported;
+    }
+
     public synchronized void beginFrame(long frameSequence, @Nullable VfxExtractedFrame frame) {
+        if (this.extractedFrame != null && this.extractedFrame != frame) {
+            this.extractedFrame.release();
+        }
         this.activeFrameSequence = frameSequence;
         this.currentStage = Stage.INACTIVE;
         this.oitExecutedThisFrame = false;
@@ -52,7 +66,10 @@ public final class LumenOitCoordinator {
 
     public synchronized void endFrame() {
         this.currentStage = Stage.INACTIVE;
-        this.extractedFrame = null;
+        if (this.extractedFrame != null) {
+            this.extractedFrame.release();
+            this.extractedFrame = null;
+        }
     }
 
     /** Returns true when MC 26.3 native OIT is active and no external shaderpack or Vibrant host owns composition. */

@@ -140,7 +140,10 @@ public final class DirectGlHostRuntime {
         LumenGpuBufferSlice projSlice;
         LumenGpuBufferSlice fogSlice;
         LumenGpuBufferSlice globalsSlice;
-        double timeSec = (level.getGameTime() + partialTick) / 20.0;
+        float effectivePartial = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(level, partialTick);
+        double timeSec = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+                level, level.getGameTime(), effectivePartial);
+        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.sampleSocketsForRender(level, effectivePartial);
         int camBlockX = (int) Math.floor(camX);
         int camBlockY = (int) Math.floor(camY);
         int camBlockZ = (int) Math.floor(camZ);

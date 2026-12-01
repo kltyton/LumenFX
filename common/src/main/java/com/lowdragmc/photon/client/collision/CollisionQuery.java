@@ -450,7 +450,7 @@ public final class CollisionQuery {
         for (var entity : level.getEntities((Entity) null, area, filter)) {
             var box = entity.getBoundingBox();
             boolean inside = box.contains(start);
-            var result = inside ? new BlockHitResult(start, com.kltyton.lumenfx.host.LumenMcCompat.nearestDirection(start.subtract(end)), BlockPos.ZERO, true)
+            var result = inside ? new BlockHitResult(start, com.kltyton.lumenfx.host.LumenServerCompat.nearestDirection(start.subtract(end)), BlockPos.ZERO, true)
                     : AABB.clip(List.of(box), start, end, BlockPos.ZERO);
             if (result == null) continue;
             var position = result.getLocation();

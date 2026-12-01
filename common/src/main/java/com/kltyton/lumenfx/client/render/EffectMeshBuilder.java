@@ -495,16 +495,25 @@ public final class EffectMeshBuilder {
     }
 
     private EffectMesh acquireStream(EffectMesh.Key key, boolean shared) {
-        if (shared) return streams.computeIfAbsent(key, EffectMesh::new);
-        EffectMesh stream;
-        if (uniquePoolUsed < uniquePool.size()) {
-            stream = uniquePool.get(uniquePoolUsed++);
-            stream.reuse(key);
-        } else {
-            stream = new EffectMesh(key);
-            uniquePool.add(stream);
-            uniquePoolUsed++;
+        if (shared) {
+            EffectMesh existing = streams.get(key);
+            if (existing != null && !existing.isFrozen()) {
+                return existing;
+            }
+            EffectMesh created = new EffectMesh(key);
+            streams.put(key, created);
+            return created;
         }
+        while (uniquePoolUsed < uniquePool.size()) {
+            EffectMesh candidate = uniquePool.get(uniquePoolUsed++);
+            if (!candidate.isFrozen()) {
+                candidate.reuse(key);
+                return candidate;
+            }
+        }
+        EffectMesh stream = new EffectMesh(key);
+        uniquePool.add(stream);
+        uniquePoolUsed++;
         return stream;
     }
 
@@ -523,7 +532,7 @@ public final class EffectMeshBuilder {
                         var key = new EffectMesh.Key(material, EffectMesh.Kind.MESH, 1, pending.snapshot().definition().sortOrder(),
                                  pending.primitive(), SpriteCoverage.DISABLED, false, null, geometry, false,
                                   pending.snapshot().nativeParticles().componentVelocity(), pending.snapshot().input().receivesDecals());
-                        var stream = streams.computeIfAbsent(key, EffectMesh::new);
+                        var stream = acquireStream(key, true);
                         stream.visit(); stream.depth(depth);
                         stream.niagaraRenderer(true);
                         stream.materialPrimitive(primitiveFrame(pending.snapshot(), material));
