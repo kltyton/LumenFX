@@ -619,6 +619,44 @@ class KeyframeCompatRuntimeTest {
         assertFalse(spawned.get(1).closed);
     }
 
+    @Test
+    void keyframeMixinPluginDetectsClassesUnderNeoForgeFmlBytecodeProvider() {
+        assertTrue(LumenFxKeyframeMixinPlugin.classExists(AnimCueKeyframeBridge.class.getName()));
+        assertFalse(LumenFxKeyframeMixinPlugin.classExists("com.example.nonexistent.AbsentKeyframeTarget"));
+
+        org.spongepowered.asm.service.IClassBytecodeProvider fmlProvider =
+                new org.spongepowered.asm.service.IClassBytecodeProvider() {
+                    @Override
+                    public org.objectweb.asm.tree.ClassNode getClassNode(String name) throws ClassNotFoundException {
+                        return getClassNode(name, true, 0);
+                    }
+
+                    @Override
+                    public org.objectweb.asm.tree.ClassNode getClassNode(String name, boolean runTransformers)
+                            throws ClassNotFoundException {
+                        return getClassNode(name, runTransformers, 0);
+                    }
+
+                    // Mixin 0.8.7 adds 3-arg overload; omit @Override so Mixin 0.8.5 (Forge 1.20.1) compiles cleanly.
+                    public org.objectweb.asm.tree.ClassNode getClassNode(String name, boolean runTransformers, int readerFlags)
+                            throws ClassNotFoundException {
+                        if (!runTransformers) {
+                            throw new IllegalArgumentException(
+                                    "FML service does not currently support retrieval of untransformed bytecode");
+                        }
+                        if ("com.kltyton.interactiveanimation.client.playback.ClientScene".equals(name)) {
+                            return new org.objectweb.asm.tree.ClassNode();
+                        }
+                        throw new ClassNotFoundException(name);
+                    }
+                };
+
+        assertTrue(LumenFxKeyframeMixinPlugin.classExistsInBytecodeProvider(
+                fmlProvider, "com.kltyton.interactiveanimation.client.playback.ClientScene"));
+        assertFalse(LumenFxKeyframeMixinPlugin.classExistsInBytecodeProvider(
+                fmlProvider, "com.example.nonexistent.AbsentKeyframeTarget"));
+    }
+
     private static final class FakeAdapter implements KeyframeEffectPlaybackAdapter {
         private final Set<String> loaded;
         private final List<FakeHandle> spawned;

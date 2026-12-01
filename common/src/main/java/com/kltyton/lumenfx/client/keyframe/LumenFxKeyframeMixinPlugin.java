@@ -5,6 +5,7 @@ import java.util.Set;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.IClassBytecodeProvider;
 import org.spongepowered.asm.service.MixinService;
 
 /**
@@ -54,9 +55,50 @@ public final class LumenFxKeyframeMixinPlugin implements IMixinConfigPlugin {
         return true;
     }
 
-    private static boolean classExists(String className) {
+    static boolean classExists(String className) {
+        if (className == null || className.isEmpty()) {
+            return false;
+        }
+        String resourcePath = className.replace('.', '/') + ".class";
+        if (hasClassResource(Thread.currentThread().getContextClassLoader(), resourcePath)
+                || hasClassResource(LumenFxKeyframeMixinPlugin.class.getClassLoader(), resourcePath)) {
+            return true;
+        }
         try {
-            return MixinService.getService().getBytecodeProvider().getClassNode(className, false) != null;
+            return classExistsInBytecodeProvider(MixinService.getService().getBytecodeProvider(), className);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean classExistsInBytecodeProvider(IClassBytecodeProvider provider, String className) {
+        if (provider == null || className == null || className.isEmpty()) {
+            return false;
+        }
+        // NeoForge FML (FMLClassBytecodeProvider) and Forge ModLauncher unconditionally throw
+        // IllegalArgumentException when runTransformers=false; probe with runTransformers=true
+        // (compatible with both Mixin 0.8.5 and 0.8.7), falling back to false only if rejected.
+        try {
+            return provider.getClassNode(className, true) != null;
+        } catch (ClassNotFoundException ignored) {
+            return false;
+        } catch (IllegalArgumentException | UnsupportedOperationException ignored) {
+            try {
+                return provider.getClassNode(className, false) != null;
+            } catch (Throwable fallbackIgnored) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean hasClassResource(ClassLoader loader, String resourcePath) {
+        if (loader == null) {
+            return false;
+        }
+        try {
+            return loader.getResource(resourcePath) != null;
         } catch (Throwable ignored) {
             return false;
         }

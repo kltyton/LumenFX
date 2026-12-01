@@ -18,8 +18,46 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "com.kltyton.interactiveanimation.scene.playback.SceneEffectDispatcher", remap = false)
 public abstract class AnimCueEffectDispatcherMixin {
-    @Inject(method = "dispatch", at = @At("HEAD"), remap = false)
-    private void lumenfx$enterDispatch(
+    private static final String DISPATCH_13 =
+            "dispatch(Lnet/minecraft/world/level/Level;"
+                    + "Lcom/kltyton/interactiveanimation/api/SceneHandle;"
+                    + "Lcom/kltyton/interactiveanimation/scene/asset/SceneDefinition;"
+                    + "Lcom/kltyton/interactiveanimation/api/PlaybackOptions;"
+                    + "ZDLjava/util/function/Supplier;"
+                    + "Lnet/minecraft/world/entity/Entity;"
+                    + "Ljava/util/function/Function;"
+                    + "Ljava/util/function/Function;"
+                    + "Ljava/util/function/BooleanSupplier;"
+                    + "Lcom/kltyton/interactiveanimation/api/molang/MolangVariableStore;"
+                    + "Lcom/kltyton/interactiveanimation/scene/event/AuthoritativeEventLedger;)V";
+
+    private static final String DISPATCH_11 =
+            "dispatch(Lnet/minecraft/world/level/Level;"
+                    + "Lcom/kltyton/interactiveanimation/api/SceneHandle;"
+                    + "Lcom/kltyton/interactiveanimation/scene/asset/SceneDefinition;"
+                    + "Lcom/kltyton/interactiveanimation/api/PlaybackOptions;"
+                    + "ZDLjava/util/function/Supplier;"
+                    + "Lnet/minecraft/world/entity/Entity;"
+                    + "Ljava/util/function/Function;"
+                    + "Ljava/util/function/Function;"
+                    + "Ljava/util/function/BooleanSupplier;)V";
+
+    @Inject(method = DISPATCH_13, at = @At("HEAD"), require = 0, remap = false)
+    private void lumenfx$enterDispatch13(
+            Level level, @Coerce Object handle, @Coerce Object definition, @Coerce Object options,
+            boolean nativePlayback, double seconds, Supplier<Vec3> primaryPos, Entity primaryEntity,
+            Function<String, Vec3> rolePos, Function<String, Entity> roleEntity,
+            BooleanSupplier closed, @Coerce Object variables, @Coerce Object ledger, CallbackInfo ci) {
+        AnimCueKeyframeBridge.enterDispatcher(this, handle, definition);
+    }
+
+    @Inject(method = DISPATCH_13, at = @At("RETURN"), require = 0, remap = false)
+    private void lumenfx$exitDispatch13(CallbackInfo ci) {
+        AnimCueKeyframeBridge.exitDispatcher(this);
+    }
+
+    @Inject(method = DISPATCH_11, at = @At("HEAD"), require = 0, remap = false)
+    private void lumenfx$enterDispatch11(
             Level level, @Coerce Object handle, @Coerce Object definition, @Coerce Object options,
             boolean nativePlayback, double seconds, Supplier<Vec3> primaryPos, Entity primaryEntity,
             Function<String, Vec3> rolePos, Function<String, Entity> roleEntity,
@@ -27,8 +65,8 @@ public abstract class AnimCueEffectDispatcherMixin {
         AnimCueKeyframeBridge.enterDispatcher(this, handle, definition);
     }
 
-    @Inject(method = "dispatch", at = @At("RETURN"), remap = false)
-    private void lumenfx$exitDispatch(CallbackInfo ci) {
+    @Inject(method = DISPATCH_11, at = @At("RETURN"), require = 0, remap = false)
+    private void lumenfx$exitDispatch11(CallbackInfo ci) {
         AnimCueKeyframeBridge.exitDispatcher(this);
     }
 }
