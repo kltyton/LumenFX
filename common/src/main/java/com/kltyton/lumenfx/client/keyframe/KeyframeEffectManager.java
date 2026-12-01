@@ -526,7 +526,7 @@ public final class KeyframeEffectManager {
             if (normEventId != null && !state.claimAuthoritativeEvent(normEventId)) {
                 return true;
             }
-            float cachedLocatorScale = 1.0F;
+            float cachedScaleX = 1.0F, cachedScaleY = 1.0F, cachedScaleZ = 1.0F;
             if (normLocator != null) {
                 LocatorPose cached = state.lastLocatorPoses.get(normLocator);
                 if (cached != null) {
@@ -536,7 +536,9 @@ public final class KeyframeEffectManager {
                     if (finalParams.rotate()) {
                         qx = cached.qx; qy = cached.qy; qz = cached.qz; qw = cached.qw;
                     }
-                    cachedLocatorScale = cached.scale;
+                    cachedScaleX = cached.scaleX;
+                    cachedScaleY = cached.scaleY;
+                    cachedScaleZ = cached.scaleZ;
                     usedCachedLocator = true;
                 }
             }
@@ -578,10 +580,12 @@ public final class KeyframeEffectManager {
                 recordPendingPair(host, entity, controllerKey, canonicalId, normLocator, false, fromAutoHook, effectiveToken);
                 return true;
             }
-            float entityScale = resolveEntityScale(entity) * finalParams.scale() * cachedLocatorScale;
+            float baseScale = resolveEntityScale(entity) * finalParams.scale();
             double[] actorPos = entity != null ? new double[] { entity.getX(), entity.getY(), entity.getZ() } : null;
             double[] actorVel = computeActorVelocityCmPerSec(entity);
-            handle.updatePose(spawnX, spawnY, spawnZ, qx, qy, qz, qw, entityScale, actorPos, actorVel);
+            handle.updatePose(spawnX, spawnY, spawnZ, qx, qy, qz, qw,
+                    baseScale * cachedScaleX, baseScale * cachedScaleY, baseScale * cachedScaleZ,
+                    actorPos, actorVel);
 
             if (finalParams.beamEndLocator() != null) {
                 LocatorPose endPose = state.lastLocatorPoses.get(finalParams.beamEndLocator());
@@ -661,9 +665,21 @@ public final class KeyframeEffectManager {
                                        float socketScale,
                                        @Nullable Vec3 actorPosition,
                                        LocatorSource source) {
+        onLocatorSample(host, entity, locatorName, worldX, worldY, worldZ,
+                qx, qy, qz, qw, socketScale, socketScale, socketScale, actorPosition, source);
+    }
+
+    public static void onLocatorSample(@Nullable Object host, @Nullable Entity entity, String locatorName,
+                                       double worldX, double worldY, double worldZ,
+                                       float qx, float qy, float qz, float qw,
+                                       float socketScaleX, float socketScaleY, float socketScaleZ,
+                                       @Nullable Vec3 actorPosition,
+                                       LocatorSource source) {
         if (host == null || locatorName == null || locatorName.isBlank()) return;
         if (!Double.isFinite(worldX) || !Double.isFinite(worldY) || !Double.isFinite(worldZ)) return;
-        float resolvedScale = (Float.isFinite(socketScale) && socketScale > 1.0e-4F) ? socketScale : 1.0F;
+        float resolvedScaleX = (Float.isFinite(socketScaleX) && Math.abs(socketScaleX) > 1.0e-6F) ? socketScaleX : 1.0F;
+        float resolvedScaleY = (Float.isFinite(socketScaleY) && Math.abs(socketScaleY) > 1.0e-6F) ? socketScaleY : 1.0F;
+        float resolvedScaleZ = (Float.isFinite(socketScaleZ) && Math.abs(socketScaleZ) > 1.0e-6F) ? socketScaleZ : 1.0F;
         LocatorSource resolvedSource = source != null ? source : LocatorSource.RENDERED_MODEL;
         KeyframeEffectPlaybackAdapter activeAdapter = adapter;
         if (activeAdapter == null) return;
@@ -677,11 +693,12 @@ public final class KeyframeEffectManager {
                 return;
             }
             state.lastLocatorPoses.put(locatorName,
-                    new LocatorPose(worldX, worldY, worldZ, qx, qy, qz, qw, resolvedScale, resolvedSource));
+                    new LocatorPose(worldX, worldY, worldZ, qx, qy, qz, qw,
+                            resolvedScaleX, resolvedScaleY, resolvedScaleZ, resolvedSource));
 
             if (state.bindings.isEmpty()) return;
             Entity resolvedEntity = entity != null ? entity : state.entity;
-            float baseScale = resolveEntityScale(resolvedEntity) * resolvedScale;
+            float baseEntityScale = resolveEntityScale(resolvedEntity);
             double[] actorPos = actorPosition != null
                     ? new double[] { actorPosition.x, actorPosition.y, actorPosition.z }
                     : (resolvedEntity != null ? new double[] { resolvedEntity.getX(), resolvedEntity.getY(), resolvedEntity.getZ() } : null);
@@ -702,7 +719,10 @@ public final class KeyframeEffectManager {
                     float rqY = binding.params.rotate() ? qy : 0.0F;
                     float rqZ = binding.params.rotate() ? qz : 0.0F;
                     float rqW = binding.params.rotate() ? qw : 1.0F;
-                    float scale = baseScale * binding.params.scale();
+                    float baseScale = baseEntityScale * binding.params.scale();
+                    float sx = baseScale * resolvedScaleX;
+                    float sy = baseScale * resolvedScaleY;
+                    float sz = baseScale * resolvedScaleZ;
 
                     if (binding.handle == null) {
                         KeyframeEffectPlaybackAdapter.BoundHandle created = activeAdapter.spawn(
@@ -714,7 +734,7 @@ public final class KeyframeEffectManager {
                             continue;
                         }
                         binding.handle = created;
-                        created.updatePose(px, py, pz, rqX, rqY, rqZ, rqW, scale, actorPos, actorVel);
+                        created.updatePose(px, py, pz, rqX, rqY, rqZ, rqW, sx, sy, sz, actorPos, actorVel);
                         if (binding.params.beamEndLocator() != null) {
                             LocatorPose endPose = state.lastLocatorPoses.get(binding.params.beamEndLocator());
                             if (endPose != null) created.setBeamEnd(endPose.x, endPose.y, endPose.z);
@@ -727,7 +747,7 @@ public final class KeyframeEffectManager {
                             continue;
                         }
                     } else if (binding.handle.isAlive()) {
-                        binding.handle.updatePose(px, py, pz, rqX, rqY, rqZ, rqW, scale, actorPos, actorVel);
+                        binding.handle.updatePose(px, py, pz, rqX, rqY, rqZ, rqW, sx, sy, sz, actorPos, actorVel);
                     } else {
                         it.remove();
                         continue;
@@ -863,7 +883,9 @@ public final class KeyframeEffectManager {
                         rot.y,
                         rot.z,
                         rot.w,
-                        socket.uniformScale(),
+                        socket.scaleX(),
+                        socket.scaleY(),
+                        socket.scaleZ(),
                         socket.actorPosition() != null ? socket.actorPosition() : poll.entity.position(),
                         LocatorSource.ANIMATION_BONE);
             }
@@ -1010,7 +1032,7 @@ public final class KeyframeEffectManager {
     }
 
     private record LocatorPose(double x, double y, double z, float qx, float qy, float qz, float qw,
-                               float scale, LocatorSource source) { }
+                               float scaleX, float scaleY, float scaleZ, LocatorSource source) { }
 
     private record SpawnNotification(KeyframeEffectRequest request, Object rawHandle) { }
 
@@ -1021,18 +1043,35 @@ public final class KeyframeEffectManager {
         final List<ActiveBinding> bindings = new ArrayList<>();
         final Map<String, LocatorPose> lastLocatorPoses = new java.util.HashMap<>();
         final java.util.LinkedHashSet<String> claimedAuthoritativeEvents = new java.util.LinkedHashSet<>();
+        final Map<String, Integer> highWaterCueIndexByEpochStream = new java.util.HashMap<>();
 
         HostState(@Nullable Entity entity) {
             this.entity = entity;
         }
 
         boolean hasClaimedAuthoritativeEvent(String eventId) {
-            return claimedAuthoritativeEvents.contains(eventId);
+            if (claimedAuthoritativeEvents.contains(eventId)) return true;
+            ParsedStreamCue parsed = parseStreamCue(eventId);
+            if (parsed != null) {
+                Integer hw = highWaterCueIndexByEpochStream.get(parsed.streamKey());
+                return hw != null && parsed.cueIndex() <= hw;
+            }
+            return false;
         }
 
         boolean claimAuthoritativeEvent(String eventId) {
-            if (claimedAuthoritativeEvents.contains(eventId)) {
+            if (hasClaimedAuthoritativeEvent(eventId)) {
                 return false;
+            }
+            ParsedStreamCue parsed = parseStreamCue(eventId);
+            if (parsed != null) {
+                Integer hw = highWaterCueIndexByEpochStream.get(parsed.streamKey());
+                if (hw == null || parsed.cueIndex() > hw) {
+                    if (highWaterCueIndexByEpochStream.size() >= 64 && hw == null) {
+                        highWaterCueIndexByEpochStream.clear();
+                    }
+                    highWaterCueIndexByEpochStream.put(parsed.streamKey(), parsed.cueIndex());
+                }
             }
             if (claimedAuthoritativeEvents.size() >= MAX_CLAIMED_EVENTS_PER_HOST) {
                 Iterator<String> oldest = claimedAuthoritativeEvents.iterator();
@@ -1042,6 +1081,23 @@ public final class KeyframeEffectManager {
                 }
             }
             return claimedAuthoritativeEvents.add(eventId);
+        }
+
+        private record ParsedStreamCue(String streamKey, int cueIndex) { }
+
+        /** Parses structured {@code <source>:<session>:<epoch>:<kind>:<index>:<millis>} keys for unbounded long-scene dedup. */
+        private static @Nullable ParsedStreamCue parseStreamCue(String eventId) {
+            int lastColon = eventId.lastIndexOf(':');
+            if (lastColon <= 0) return null;
+            int prevColon = eventId.lastIndexOf(':', lastColon - 1);
+            if (prevColon <= 0) return null;
+            try {
+                int idx = Integer.parseInt(eventId.substring(prevColon + 1, lastColon));
+                if (idx < 0) return null;
+                return new ParsedStreamCue(eventId.substring(0, prevColon), idx);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
         }
 
         void closeAll() {

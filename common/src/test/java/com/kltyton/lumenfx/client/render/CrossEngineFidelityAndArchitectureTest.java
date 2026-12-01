@@ -406,24 +406,54 @@ final class CrossEngineFidelityAndArchitectureTest {
         EffectMesh frozenMesh = extracted.postOitMeshes().get(0);
         assertTrue(frozenMesh.isFrozen(), "Extracted EffectMesh must be frozen against mutation");
         assertThrows(IllegalStateException.class, () -> frozenMesh.firstPerson(true));
+        assertThrows(IllegalStateException.class, frozenMesh::values,
+                "Frozen EffectMesh must deny direct mutable backing-array access");
+        assertThrows(IllegalStateException.class, () -> frozenMesh.unfreeze(EffectMesh.newFreezeToken()),
+                "External caller with wrong FreezeToken must not unfreeze snapshot mesh");
+        var roBuf = frozenMesh.readOnlyValues();
+        assertTrue(roBuf.remaining() > 0);
+        assertThrows(java.nio.ReadOnlyBufferException.class, () -> roBuf.put(0, 0.0f),
+                "Read-only view of frozen EffectMesh must reject writes");
         extracted.release();
         assertFalse(frozenMesh.isFrozen(), "Releasing extracted frame must unfreeze pooled meshes");
+        assertNotNull(frozenMesh.values(), "Unfrozen mesh becomes writable for pool reuse");
 
-        // C05: VfxGameClock honors /tick rate, /tick freeze, and /tick step
-        double t0 = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
-                0.0, Long.MIN_VALUE, 0.0f, 100L, 0.0f, 20.0f, false);
-        assertEquals(5.0, t0, 1e-6);
-        double tFast = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
-                t0, 100L, 0.0f, 102L, 0.0f, 40.0f, false);
-        assertEquals(5.05, tFast, 1e-6, "40 TPS must advance 2 ticks in 0.05s");
-        double tFrozen = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
-                tFast, 102L, 0.0f, 102L, 0.75f, 40.0f, true);
-        assertEquals(tFast, tFrozen, 1e-6, "Frozen clock without tick step must not advance");
-        double tStepped = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.advanceSeconds(
-                tFrozen, 102L, 0.0f, 103L, 0.0f, 40.0f, true);
-        assertEquals(5.075, tStepped, 1e-6, "Stepped tick while frozen must advance exactly one tick");
+        // C05: VfxGameClock honors /tick rate, /tick freeze, and /tick step (incl. client overshoot/rollback -> exact 3/40 s)
+        var clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.ClockState.INITIAL;
+        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 293L, 0.0f, 40.0f, true);
+        double frozenBeforeStep = clk.sampledSeconds();
+        // Simulate client transient prediction overshoot to tick 297 + partial 0.6 during /tick step 3, then settle at 296 frozen
+        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 294L, 0.5f, 40.0f, false);
+        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 297L, 0.6f, 40.0f, false);
+        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 296L, 0.0f, 40.0f, true);
+        assertEquals(3.0 / 40.0, clk.sampledSeconds() - frozenBeforeStep, 1e-9,
+                "/tick step 3 at 40 TPS must advance frozen endpoints by exactly 3/40 s (75 ms) even after client overshoot/rollback");
+        // Additional frozen frames at tick 296 must remain stationary
+        var clkStillFrozen = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 296L, 0.9f, 40.0f, true);
+        assertEquals(clk.sampledSeconds(), clkStillFrozen.sampledSeconds(), 1e-9);
 
-        // C13/C14: Typed MoLang parameters + authoritative event ID idempotency
+        // C11/C12: 3-axis non-uniform & negative signed scale preservation through Blaze3dKeyframeAdapter
+        var signedHandle = new EffectHandle(Vec3.ZERO);
+        var boundSigned = new com.kltyton.lumenfx.client.keyframe.KeyframeEffectPlaybackAdapter.BoundHandle() {
+            @Override public Object rawHandle() { return signedHandle; }
+            @Override public boolean isAlive() { return signedHandle.isAlive(); }
+            @Override public void updatePose(double x, double y, double z, float qx, float qy, float qz, float qw,
+                                             float scale, double[] actorPosition, double[] actorVelocityCmPerSec) {
+                signedHandle.setPose(new EffectHandle.Pose(new Vec3(x, y, z), qx, qy, qz, qw, scale));
+            }
+            @Override public void updatePose(double x, double y, double z, float qx, float qy, float qz, float qw,
+                                             float sx, float sy, float sz, double[] actorPosition, double[] actorVelocityCmPerSec) {
+                signedHandle.setPose(new EffectHandle.Pose(new Vec3(x, y, z), qx, qy, qz, qw, sx, sy, sz));
+            }
+            @Override public void setBeamEnd(double x, double y, double z) { }
+            @Override public void close() { signedHandle.close(); }
+        };
+        boundSigned.updatePose(1, 2, 3, 0, 0, 0, 1, -1.0f, 2.0f, 3.0f, null, null);
+        assertEquals(-1.0f, signedHandle.input().pose().scaleX(), 1e-5f);
+        assertEquals(2.0f, signedHandle.input().pose().scaleY(), 1e-5f);
+        assertEquals(3.0f, signedHandle.input().pose().scaleZ(), 1e-5f);
+
+        // C13/C14: Typed MoLang parameters + long-scene (>600 cues) authoritative event ID idempotency
         var typedParams = com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams.fromTypedParameters(
                 java.util.Map.of("variable.scale", 2.5f, "v.follow", 0, "variable.custom_power", 42),
                 true, true, null);
@@ -431,24 +461,83 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertFalse(typedParams.follow(), "Numeric 0 must evaluate to false per MoLang boolean rules");
         assertEquals(42, typedParams.extraParameters().get("custom_power"));
 
-        // L46/L47: HdrPostProcessCoordinator native encode mode switches cleanly between vanilla & Vibrant
+        var prevAdapter = com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.adapter();
+        try {
+            int[] spawnCount = { 0 };
+            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.installAdapter(
+                    new com.kltyton.lumenfx.client.keyframe.KeyframeEffectPlaybackAdapter() {
+                        @Override public boolean hasEffect(String canonicalId) { return true; }
+                        @Override public boolean requiresLevel() { return false; }
+                        @Override public BoundHandle spawn(net.minecraft.client.multiplayer.ClientLevel level, String canonicalId,
+                                                           double x, double y, double z, long seed,
+                                                           com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams params,
+                                                           boolean trackRenderSamples) {
+                            spawnCount[0]++;
+                            return boundSigned;
+                        }
+                    });
+            Object fakeHost = new Object();
+            for (int i = 0; i < 600; i++) {
+                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+                        null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
+                        "follow=false", false, 0, 0, 0, false, null,
+                        "animcue:sess-long:0:PARTICLE:" + i + ":" + (i * 50), null);
+            }
+            assertEquals(600, spawnCount[0]);
+            // Re-sending cue #0 after >512 cues in the same epoch MUST stay deduplicated!
+            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+                    null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
+                    "follow=false", false, 0, 0, 0, false, null,
+                    "animcue:sess-long:0:PARTICLE:0:0", null);
+            assertEquals(600, spawnCount[0], "Long-scene cue #0 in same epoch must never re-fire after LRU eviction");
+            // Same cue #0 in next epoch (epoch 1) MUST fire cleanly
+            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+                    null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
+                    "follow=false", false, 0, 0, 0, false, null,
+                    "animcue:sess-long:1:PARTICLE:0:0", null);
+            assertEquals(601, spawnCount[0], "New epoch cue #0 must fire cleanly");
+            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.stopForHost(fakeHost);
+        } finally {
+            if (prevAdapter != null) {
+                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.installAdapter(prevAdapter);
+            }
+        }
+
+        // L46/L47: HdrPostProcessCoordinator native & external handoff encode modes + GPU pass metrics
+        HdrPostProcessCoordinator.resetMetrics();
         var vanillaState = HdrPostProcessCoordinator.resolve(true, false);
         assertEquals(1, HdrPostProcessCoordinator.nativeEncodeShaderCode(vanillaState));
         var externalState = HdrPostProcessCoordinator.resolve(true, true);
         assertEquals(0, HdrPostProcessCoordinator.nativeEncodeShaderCode(externalState));
+        assertEquals(0, HdrPostProcessCoordinator.externalTransferEncodeCode(externalState, ColourEncoding.LINEAR, true));
+        assertEquals(0, HdrPostProcessCoordinator.externalTransferEncodeCode(externalState, ColourEncoding.UNKNOWN, true));
+        assertEquals(1, HdrPostProcessCoordinator.externalTransferEncodeCode(externalState, ColourEncoding.SRGB, false));
+        HdrPostProcessCoordinator.recordGpuEncodePass(true, 0);
+        assertEquals(0, HdrPostProcessCoordinator.metrics().lastExternalTransferMode());
+        assertEquals(1L, HdrPostProcessCoordinator.metrics().gpuEncodePasses());
 
-        // U34: VfxViewportRenderer isolated preview lifecycle & backend OIT capability
+        // U34: VfxViewportRenderer isolated preview lifecycle, handle invalidation on close, and frozen preview frames
         var viewportCaps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
         assertFalse(viewportCaps.gpuAvailable(), "Headless test environment has no active GPU device");
+        EffectHandle previewHandleRef;
         try (var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer()) {
             assertNull(viewport.activeHandle());
-            var previewHandle = viewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 99L);
-            assertNotNull(previewHandle);
-            var previewFrame = viewport.stepPreview(new Vec3(0, 0, 5), new Quaternionf(), 0.1f);
-            assertNotNull(previewFrame);
-            assertTrue(previewFrame.hasGeometry(), "Isolated viewport preview must produce geometry headlessly");
-            assertEquals(0.1, viewport.previewClockSeconds(), 1e-5);
+            previewHandleRef = viewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 99L);
+            assertNotNull(previewHandleRef);
+            assertTrue(previewHandleRef.isAlive());
+            var frame1 = viewport.stepPreview(new Vec3(0, 0, 5), new Quaternionf(), 0.1f);
+            assertNotNull(frame1);
+            assertTrue(frame1.hasGeometry(), "Isolated viewport preview must produce geometry headlessly");
+            assertTrue(frame1.meshes().get(0).isFrozen(), "Returned preview frame mesh must be frozen");
+            int frame1Instances = frame1.meshes().get(0).instanceCount();
+            var frame2 = viewport.stepPreview(new Vec3(0, 0, 5), new Quaternionf(), 0.1f);
+            assertNotNull(frame2);
+            assertEquals(frame1Instances, frame1.meshes().get(0).instanceCount(),
+                    "Subsequent stepPreview must never overwrite previously returned preview frame meshes");
+            org.junit.jupiter.api.Assertions.assertNotSame(frame1.meshes().get(0), frame2.meshes().get(0));
+            assertEquals(0.2, viewport.previewClockSeconds(), 1e-5);
         }
+        assertFalse(previewHandleRef.isAlive(), "Closing VfxViewportRenderer must immediately invalidate its preview handle");
         var closedViewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer();
         closedViewport.close();
         assertTrue(closedViewport.isClosed());

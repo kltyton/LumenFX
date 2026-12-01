@@ -123,14 +123,14 @@ final class VertexStreamRing implements AutoCloseable {
             workers.executeRanges(0, partCount, partitions, (partition, from, to) -> {
                 for (int idx = from; idx < to; idx++) {
                     EffectMesh mesh = meshes[idx];
-                    destination.copyFloats(mesh.values(), 0, offsets[idx], mesh.floatCount());
+                    mesh.copyValuesTo(destination, 0, offsets[idx], mesh.floatCount());
                 }
             });
             return;
         }
         for (int idx = 0; idx < partCount; idx++) {
             EffectMesh mesh = meshes[idx];
-            destination.copyFloats(mesh.values(), 0, offsets[idx], mesh.floatCount());
+            mesh.copyValuesTo(destination, 0, offsets[idx], mesh.floatCount());
         }
     }
 

@@ -138,7 +138,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
                 if (pw.slotIndex != s) continue;
                 int floatCount = pw.instances * pw.stride;
                 long byteOff = (long) pw.floatOffsetInSlot * Float.BYTES;
-                dstTarget.copyFloats(pw.mesh.extraValues(), pw.meshFirstInstance * pw.stride, byteOff, floatCount);
+                pw.mesh.copyExtraValuesTo(dstTarget, pw.meshFirstInstance * pw.stride, byteOff, floatCount);
                 curByteOff = Math.max(curByteOff, byteOff + (long) floatCount * Float.BYTES);
             }
             encoder.writeToBuffer(frameSlots.get(s).buffer.slice(0, curByteOff), stageBuf.slice(0, (int) curByteOff));

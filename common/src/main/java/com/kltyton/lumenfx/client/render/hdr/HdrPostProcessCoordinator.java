@@ -23,13 +23,23 @@ public final class HdrPostProcessCoordinator {
             ColourEncoding colourEncoding
     ) { }
 
-    public record Metrics(long bloomPasses, long tonemapPasses, long externalPostYields) { }
+    public record Metrics(
+            long bloomPasses,
+            long tonemapPasses,
+            long externalPostYields,
+            long gpuEncodePasses,
+            int lastNativeEncodeMode,
+            int lastExternalTransferMode
+    ) { }
 
     private static volatile float userBloomScale = 1.0f;
     private static volatile float userExposureScale = 1.0f;
     private static final AtomicLong BLOOM_PASSES = new AtomicLong();
     private static final AtomicLong TONEMAP_PASSES = new AtomicLong();
     private static final AtomicLong EXTERNAL_POST_YIELDS = new AtomicLong();
+    private static final AtomicLong GPU_ENCODE_PASSES = new AtomicLong();
+    private static volatile int lastNativeEncodeMode = -1;
+    private static volatile int lastExternalTransferMode = -1;
 
     private HdrPostProcessCoordinator() { }
 
@@ -64,18 +74,53 @@ public final class HdrPostProcessCoordinator {
         return state != null && state.shouldRunLumenTonemap() ? 1 : 0;
     }
 
+    /**
+     * Resolves the shader transfer encoding code at the external shaderpack handoff boundary (L46/L47).
+     * When an external shaderpack/pipeline owns final Bloom and Tonemapping ({@code externalPostOwner == true}),
+     * LumenFX skips Bloom and Tonemap and uses linear pass-through ({@code 0}) whenever the handoff buffer
+     * is linear (or floating-point unknown), performing an explicit boundary color-space conversion
+     * ({@code 1} for sRGB, {@code 2} for Gamma 2.2) only when the external target texture explicitly requires it.
+     */
+    public static int externalTransferEncodeCode(State state, ColourEncoding targetEncoding, boolean floatingPointTarget) {
+        if (state == null || state.externalPostOwner()) {
+            ColourEncoding resolved = targetEncoding != null
+                    ? targetEncoding.orDefaultForFormat(floatingPointTarget)
+                    : (floatingPointTarget ? ColourEncoding.LINEAR : ColourEncoding.SRGB);
+            return resolved == ColourEncoding.LINEAR ? 0 : resolved.shaderCode();
+        }
+        return nativeEncodeShaderCode(state);
+    }
+
     public static void recordBloomPass() { BLOOM_PASSES.incrementAndGet(); }
     public static void recordTonemapPass() { TONEMAP_PASSES.incrementAndGet(); }
     public static void recordExternalPostYield() { EXTERNAL_POST_YIELDS.incrementAndGet(); }
 
+    public static void recordGpuEncodePass(boolean externalHandoff, int encodeMode) {
+        GPU_ENCODE_PASSES.incrementAndGet();
+        if (externalHandoff) {
+            lastExternalTransferMode = encodeMode;
+        } else {
+            lastNativeEncodeMode = encodeMode;
+        }
+    }
+
     public static Metrics metrics() {
-        return new Metrics(BLOOM_PASSES.get(), TONEMAP_PASSES.get(), EXTERNAL_POST_YIELDS.get());
+        return new Metrics(
+                BLOOM_PASSES.get(),
+                TONEMAP_PASSES.get(),
+                EXTERNAL_POST_YIELDS.get(),
+                GPU_ENCODE_PASSES.get(),
+                lastNativeEncodeMode,
+                lastExternalTransferMode);
     }
 
     public static void resetMetrics() {
         BLOOM_PASSES.set(0L);
         TONEMAP_PASSES.set(0L);
         EXTERNAL_POST_YIELDS.set(0L);
+        GPU_ENCODE_PASSES.set(0L);
+        lastNativeEncodeMode = -1;
+        lastExternalTransferMode = -1;
     }
 
     public static State current() {

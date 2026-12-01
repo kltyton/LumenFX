@@ -107,6 +107,23 @@ public final class LumenFxKeyframeBridge {
                 rawEffect, locator, preEffectScript, bindToActor, x, y, z, false);
     }
 
+    /**
+     * Authoritative cross-bridge trigger accepting an explicit idempotent event identity (such as
+     * AnimCue's {@code sessionId:epoch:PARTICLE:index:millisKey}) and host-evaluated typed MoLang
+     * parameters without re-parsing untrusted expressions (C13/C14).
+     */
+    public static boolean triggerAuthoritative(ClientLevel level, Object host, @Nullable Entity entity,
+                                               @Nullable Object controllerKey, String controllerName,
+                                               String rawEffect, @Nullable String locator,
+                                               @Nullable String preEffectScript, @Nullable Boolean bindToActor,
+                                               double x, double y, double z,
+                                               @Nullable String authoritativeEventId,
+                                               @Nullable java.util.Map<String, ?> typedParameters) {
+        return KeyframeEffectManager.handleAuthoritativeKeyframe(level, host, entity, controllerKey, controllerName,
+                rawEffect, locator, preEffectScript, bindToActor, x, y, z,
+                false, null, authoritativeEventId, typedParameters);
+    }
+
     /** Closes and smoothly drains all active keyframe effects bound to {@code host}. */
     public static void stopForHost(Object host) {
         KeyframeEffectManager.stopForHost(host);

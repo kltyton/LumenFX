@@ -121,20 +121,32 @@ public final class VfxViewportRenderer implements AutoCloseable {
         activeHandle = null;
         activeDefinition = null;
         previewEmitters.clear();
+        previewBuilder.clearPool();
         localClockSeconds = 0.0;
         if (current != null) {
-            current.close();
+            // Immediately terminate isolated preview handle so isAlive() becomes false on stop/close (U34).
+            current.invalidate();
         }
     }
 
     /**
-     * Steps the isolated preview simulation and builds an immutable {@link EffectFrame} without touching
-     * the live world simulation queue (safe to invoke in headless unit tests or before GPU submission).
+     * Steps the isolated preview simulation and returns a deeply frozen {@link EffectFrame} snapshot
+     * that cannot be overwritten by subsequent {@code stepPreview} calls or mutated by callers (C03/U34).
      */
     public @Nullable EffectFrame stepPreview(
             Vec3 cameraPosition,
             Quaternionf cameraOrientation,
             float deltaSeconds
+    ) {
+        EffectMesh.FreezeToken snapshotToken = EffectMesh.newFreezeToken();
+        return stepPreviewInternal(cameraPosition, cameraOrientation, deltaSeconds, snapshotToken);
+    }
+
+    private @Nullable EffectFrame stepPreviewInternal(
+            Vec3 cameraPosition,
+            Quaternionf cameraOrientation,
+            float deltaSeconds,
+            EffectMesh.FreezeToken freezeToken
     ) {
         if (closed || activeHandle == null || activeDefinition == null) {
             return null;
@@ -151,6 +163,9 @@ public final class VfxViewportRenderer implements AutoCloseable {
             previewBuilder.add(activeDefinition, emitter.update(localClockSeconds, input, emitting));
         }
         List<EffectMesh> meshes = previewBuilder.finish();
+        for (EffectMesh mesh : meshes) {
+            mesh.freeze(freezeToken);
+        }
         long generation = VfxEngine.INSTANCE.resourceGeneration();
         return new EffectFrame(generation, localClockSeconds, localClockSeconds, localClockSeconds,
                 meshes, List.of(), List.of(), dt);
@@ -175,9 +190,17 @@ public final class VfxViewportRenderer implements AutoCloseable {
         Objects.requireNonNull(cameraOrientation, "cameraOrientation");
         Objects.requireNonNull(modelView, "modelView");
         Quaternionf q = new Quaternionf(cameraOrientation).normalize();
-        EffectFrame frame = stepPreview(cameraPosition, q, deltaSeconds);
-        if (frame == null || !frame.hasGeometry()) return;
-        VfxEngine.INSTANCE.renderIsolatedPreviewFrame(frame, modelView, projection, q, cameraPosition, target);
+        EffectMesh.FreezeToken transientToken = EffectMesh.newFreezeToken();
+        EffectFrame frame = stepPreviewInternal(cameraPosition, q, deltaSeconds, transientToken);
+        if (frame == null) return;
+        try {
+            if (!frame.hasGeometry()) return;
+            VfxEngine.INSTANCE.renderIsolatedPreviewFrame(frame, modelView, projection, q, cameraPosition, target);
+        } finally {
+            for (EffectMesh mesh : frame.meshes()) {
+                mesh.unfreeze(transientToken);
+            }
+        }
     }
 
     /** Backward-compatible overload accepting an explicit external clock and deriving projection from host. */

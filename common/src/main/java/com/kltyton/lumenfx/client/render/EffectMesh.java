@@ -79,20 +79,46 @@ public final class EffectMesh {
     private long unityInstanceId;
     private boolean directionalRibbonBasis;
     private com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene;
+    /** Opaque ownership token restricting {@link EffectMesh} unfreeze to the snapshot that froze it (C03). */
+    public static final class FreezeToken {
+        private FreezeToken() { }
+    }
+
+    public static FreezeToken newFreezeToken() {
+        return new FreezeToken();
+    }
+
     private com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive;
     private @Nullable MaterialParametersOverride materialParameters;
-    private volatile boolean frozen;
+    private volatile @Nullable FreezeToken freezeOwner;
 
     EffectMesh(Key key) {
         this.key = key;
     }
 
-    public boolean isFrozen() { return frozen; }
-    public void freeze() { frozen = true; }
-    public void unfreezeForReuse() { frozen = false; }
+    public boolean isFrozen() { return freezeOwner != null; }
+
+    public void freeze(FreezeToken owner) {
+        java.util.Objects.requireNonNull(owner, "owner");
+        FreezeToken current = this.freezeOwner;
+        if (current != null && current != owner) {
+            throw new IllegalStateException("EffectMesh is already frozen by another snapshot owner");
+        }
+        this.freezeOwner = owner;
+    }
+
+    public void unfreeze(FreezeToken owner) {
+        java.util.Objects.requireNonNull(owner, "owner");
+        FreezeToken current = this.freezeOwner;
+        if (current == null) return;
+        if (current != owner) {
+            throw new IllegalStateException("Cannot unfreeze EffectMesh without matching FreezeToken owner");
+        }
+        this.freezeOwner = null;
+    }
 
     private void checkMutable() {
-        if (frozen) {
+        if (freezeOwner != null) {
             throw new IllegalStateException("EffectMesh is frozen while owned by an extracted frame snapshot");
         }
     }
@@ -126,8 +152,30 @@ public final class EffectMesh {
     void macroUV(Vec3 position, double radius) { checkMutable(); actorPosition = position; macroUVRadius = radius; }
     void depth(double value) { checkMutable(); depth = value; }
     int floatCount() { return size; }
-    float[] values() { return values; }
-    float[] extraValues() { return extraValues; }
+    float[] values() { checkMutable(); return values; }
+    float[] extraValues() { checkMutable(); return extraValues; }
+
+    /** Read-only view of packed vertex/instance floats safe to inspect while frozen (C03). */
+    public java.nio.FloatBuffer readOnlyValues() {
+        return java.nio.FloatBuffer.wrap(values, 0, size).asReadOnlyBuffer();
+    }
+
+    /** Read-only view of packed extra floats safe to inspect while frozen (C03). */
+    public java.nio.FloatBuffer readOnlyExtraValues() {
+        return java.nio.FloatBuffer.wrap(extraValues, 0, extraFloatCount()).asReadOnlyBuffer();
+    }
+
+    /** Zero-copy read-only GPU staging copy safe to invoke on frozen meshes without exposing mutable arrays. */
+    void copyValuesTo(com.kltyton.lumenfx.compat.LumenOffHeapCopy.Target destination,
+                      int srcFloatOffset, long dstByteOffset, int floatCount) {
+        destination.copyFloats(values, srcFloatOffset, dstByteOffset, floatCount);
+    }
+
+    /** Zero-copy read-only GPU staging copy for extra instance floats safe to invoke on frozen meshes. */
+    void copyExtraValuesTo(com.kltyton.lumenfx.compat.LumenOffHeapCopy.Target destination,
+                           int srcFloatOffset, long dstByteOffset, int floatCount) {
+        destination.copyFloats(extraValues, srcFloatOffset, dstByteOffset, floatCount);
+    }
     public int materialBasisOffset() { return key.kind() == Kind.MESH ? 40 : key.particleMotion() ? key.kind() == Kind.SPRITE ? 32 : 56
             : key.kind() != Kind.RIBBON ? 12 : key.material().ribbonParticleData() ? 32 : 24; }
     boolean directionalRibbonBasis() { return directionalRibbonBasis; }

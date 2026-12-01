@@ -42,6 +42,7 @@ public final class VfxExtractedFrame {
     private final List<EffectMesh> postOitMeshes;
     private final EffectFrame sourceFrame;
     private final Stats stats;
+    private final EffectMesh.FreezeToken freezeToken = EffectMesh.newFreezeToken();
     private volatile boolean released;
 
     VfxExtractedFrame(
@@ -78,14 +79,14 @@ public final class VfxExtractedFrame {
         this.postOitMeshes = List.copyOf(postOitMeshes);
         this.sourceFrame = Objects.requireNonNull(sourceFrame, "sourceFrame");
         this.stats = Objects.requireNonNull(stats, "stats");
-        freezeAll(this.opaqueMeshes);
-        freezeAll(this.oitEligibleMeshes);
-        freezeAll(this.postOitMeshes);
+        freezeAll(this.opaqueMeshes, this.freezeToken);
+        freezeAll(this.oitEligibleMeshes, this.freezeToken);
+        freezeAll(this.postOitMeshes, this.freezeToken);
     }
 
-    private static void freezeAll(List<EffectMesh> meshes) {
+    private static void freezeAll(List<EffectMesh> meshes, EffectMesh.FreezeToken token) {
         for (EffectMesh mesh : meshes) {
-            mesh.freeze();
+            mesh.freeze(token);
         }
     }
 
@@ -96,9 +97,9 @@ public final class VfxExtractedFrame {
     public void release() {
         if (released) return;
         released = true;
-        for (EffectMesh mesh : opaqueMeshes) mesh.unfreezeForReuse();
-        for (EffectMesh mesh : oitEligibleMeshes) mesh.unfreezeForReuse();
-        for (EffectMesh mesh : postOitMeshes) mesh.unfreezeForReuse();
+        for (EffectMesh mesh : opaqueMeshes) mesh.unfreeze(freezeToken);
+        for (EffectMesh mesh : oitEligibleMeshes) mesh.unfreeze(freezeToken);
+        for (EffectMesh mesh : postOitMeshes) mesh.unfreeze(freezeToken);
     }
 
     public boolean isReleased() { return released; }
