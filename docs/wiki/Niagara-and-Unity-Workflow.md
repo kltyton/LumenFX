@@ -58,7 +58,7 @@ The offline Niagara compiler lives in `tools/compiler/` (.NET 10) alongside the 
 For Unreal Engine 4.26–5.8 `.uasset` (with optional paired `.uexp`) Niagara packages, LumenFX includes a pure-Java parser and standalone CLI converter directly inside the mod JAR:
 
 ```powershell
-java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
+java -cp lumenfx-neoforge-26.3-0.4.1.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
 ```
 
 ### Supported Niagara Runtime Capabilities
@@ -81,7 +81,7 @@ LumenFX includes a built-in **pure-Java Effekseer runtime** (no native JNI/OpenG
 - **Java API (`EffekseerEffects`)**: Play through `VfxEffects.spawn(...)` or `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects.spawn(clientLevel, info)` with `setDynamicInput(handle, 0..3, value)` and `sendTrigger(handle, 0..3)`.
 - **Standalone Offline Converter CLI (Zero Extra Dependencies)**: Convert `.efkefc` / `.efk` files or directories into LumenFX JSON v1 directly with any LumenFX release JAR:
   ```powershell
-  java -cp lumenfx-neoforge-26.3-0.4.0.jar com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>
+  java -cp lumenfx-neoforge-26.3-0.4.1.jar com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>
   ```
 
 ---
