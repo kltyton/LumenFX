@@ -127,7 +127,12 @@ def prepareRenderPearlSources = tasks.register('prepareRenderPearlSources') {
     inputs.files(native263Dirs.collect { fileTree(it) { include '**/*.java' } })
     outputs.dir(renderPearlOutDir)
     doLast {
-        Set<String> nativePaths = new HashSet<>()
+        Set<String> nativePaths = new HashSet<>([
+                // MC 26.3 RenderPearl already uses glEnablei/glDisablei in GlStateManager; keep these mixins 26.2-only.
+                'com/kltyton/lumenfx/client/graphics/mixin/GlBooleanStateMixin.java',
+                'com/kltyton/lumenfx/client/graphics/mixin/GlStateManagerBlendMixin.java',
+                'com/kltyton/lumenfx/client/graphics/mixin/GlCommandEncoderBlendMixin.java',
+        ])
         native263Dirs.each { File d ->
             if (d.isDirectory()) {
                 d.eachFileRecurse { File f ->
