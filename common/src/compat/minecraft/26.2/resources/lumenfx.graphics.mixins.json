@@ -4,6 +4,9 @@
   "package": "com.kltyton.lumenfx.client.graphics.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "GlBooleanStateMixin",
+    "GlCommandEncoderBlendMixin",
+    "GlStateManagerBlendMixin",
     "PreferredGraphicsApiMixin",
     "VulkanGlslCompilerMixin",
     "VulkanIntermediaryShaderMixin"
