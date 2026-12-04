@@ -95,7 +95,7 @@ public final class DepthTextureCopy implements AutoCloseable {
         Mode mode = selectMode(
                 source.getFormat(), sourceWidth, sourceHeight, source.usage(), source.glHandle() != 0,
                 destination.getFormat(), destWidth, destHeight, destination.usage(), destination.glHandle() != 0,
-                source == destination);
+                Objects.equals(source, destination));
         switch (mode) {
             case NO_OP -> { }
             case DIRECT_COPY -> encoder.copyTextureToTexture(
@@ -177,7 +177,7 @@ public final class DepthTextureCopy implements AutoCloseable {
     }
 
     private LumenGpuTextureView viewForSource(LumenGpuTexture source) {
-        if (cachedSourceView != null && cachedSourceTexture == source && !cachedSourceView.isClosed()) {
+        if (cachedSourceView != null && Objects.equals(cachedSourceTexture, source) && !cachedSourceView.isClosed()) {
             return cachedSourceView;
         }
         if (cachedSourceView != null && !cachedSourceView.isClosed()) {
@@ -189,7 +189,7 @@ public final class DepthTextureCopy implements AutoCloseable {
     }
 
     private LumenGpuTextureView viewForDest(LumenGpuTexture destination) {
-        if (cachedDestView != null && cachedDestTexture == destination && !cachedDestView.isClosed()) {
+        if (cachedDestView != null && Objects.equals(cachedDestTexture, destination) && !cachedDestView.isClosed()) {
             return cachedDestView;
         }
         if (cachedDestView != null && !cachedDestView.isClosed()) {

@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.render.scene.surface;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction;
 import com.kltyton.lumenfx.gpu.pipeline.LumenColorTargetState;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
@@ -11,6 +12,7 @@ import com.kltyton.lumenfx.gpu.LumenRenderPassDescriptor;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
@@ -69,19 +71,35 @@ public final class SceneSurfaceCapture implements AutoCloseable {
                 !materialResponse ? null : new NativeMaterialResponse(responseBase.getColorTextureView(), responseZero.getColorTextureView(), responseUnit.getColorTextureView()));
     }
 
+    static boolean matchesSourceTargets(
+            @Nullable LumenGpuTexture passColor,
+            @Nullable LumenGpuTexture passDepth,
+            @Nullable LumenGpuTexture sourceColor,
+            @Nullable LumenGpuTexture sourceDepth
+    ) {
+        return passColor != null && passDepth != null
+                && sourceColor != null && sourceDepth != null
+                && Objects.equals(passColor, sourceColor)
+                && Objects.equals(passDepth, sourceDepth);
+    }
+
     public static @Nullable Expansion expand(LumenRenderPassDescriptor descriptor) {
         SceneSurfaceCapture capture = active;
-        if (capture == null || descriptor.depthAttachment == null || descriptor.colorAttachments.size() != 1
-                || com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments) == null
-                || descriptor.depthAttachment.textureView().texture() != capture.source.getDepthTexture()
-                || com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments).textureView().texture() != capture.source.getColorTexture()) return null;
+        if (capture == null || capture.source == null || descriptor.depthAttachment == null
+                || descriptor.colorAttachments.size() != 1) return null;
+        var color = com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments);
+        if (color == null || color.textureView() == null || descriptor.depthAttachment.textureView() == null) return null;
+        if (!matchesSourceTargets(
+                color.textureView().texture(),
+                descriptor.depthAttachment.textureView().texture(),
+                capture.source.getColorTexture(),
+                capture.source.getDepthTexture())) return null;
         int attachments = capture.materialResponse ? 7 : 4;
         if (LumenGpu.getDevice().getDeviceInfo().limits().maxColorAttachments() < attachments)
             throw new IllegalStateException("World material capture requires " + attachments + " color attachments");
-        var color = com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments);
         var expanded = LumenRenderPassDescriptor.create(descriptor.label()).withColorAttachment(color.textureView(), color.clearValue())
                 .withDepthAttachment(descriptor.depthAttachment.textureView(), descriptor.depthAttachment.clearValue())
-                .withRenderArea(java.util.Objects.requireNonNull(descriptor.renderArea));
+                .withRenderArea(Objects.requireNonNull(descriptor.renderArea));
         Optional<org.joml.Vector4fc> clear = color.clearValue().isPresent() || descriptor.depthAttachment.clearValue().isPresent()
                 ? Optional.of(new Vector4f()) : Optional.empty();
         expanded.withColorAttachment(capture.albedo.getColorTextureView(), clear)
