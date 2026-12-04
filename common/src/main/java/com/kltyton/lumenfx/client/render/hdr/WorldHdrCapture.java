@@ -830,7 +830,7 @@ public final class WorldHdrCapture {
     private @Nullable LumenGpuTextureView ensurePhotonExternalOpaqueDepth(@Nullable LumenGpuTextureView source) {
         if (source == null) return null;
         LumenGpuTexture sourceTexture = source.texture();
-        if (!requiresPhotonOpaqueDepthCopy(sourceTexture.usage(), source == shaderpackOpaqueDepth)) {
+        if (!requiresPhotonOpaqueDepthCopy(sourceTexture.usage(), java.util.Objects.equals(source, shaderpackOpaqueDepth))) {
             return source;
         }
         int width = sourceTexture.getWidth(0);

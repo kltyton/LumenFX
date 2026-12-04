@@ -653,6 +653,58 @@ public final class BakedShaderAssetsTest {
                 "Issue 20: Seed/composite or offscreen passes not bound to shared depth must NOT be expanded");
         assertFalse((boolean) matchesPassMethod.invoke(null, 1280, 720, 1, 640, 360, true),
                 "Issue 20: Mismatched viewport dimensions must NOT be expanded");
+
+        // Regression: HAL wrappers (e.g. Blaze3dGpuTexture created per getColorTexture()/Blaze3dGpuTextureView)
+        // wrap the same native texture in distinct Java instances and MUST be compared via value equality, never == / !=.
+        var matchesSourceTargets = com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture.class
+                .getDeclaredMethod("matchesSourceTargets",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class);
+        matchesSourceTargets.setAccessible(true);
+        var matchesDepthTarget = com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture.class
+                .getDeclaredMethod("matchesDepthTarget",
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class,
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class);
+        matchesDepthTarget.setAccessible(true);
+
+        Object nativeColor = new Object();
+        Object nativeDepth = new Object();
+        Object otherNativeDepth = new Object();
+        java.util.function.Function<Object, com.kltyton.lumenfx.gpu.texture.LumenGpuTexture> wrapTex = delegate ->
+                (com.kltyton.lumenfx.gpu.texture.LumenGpuTexture) java.lang.reflect.Proxy.newProxyInstance(
+                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class.getClassLoader(),
+                        new Class<?>[] { com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.class },
+                        (proxy, method, args) -> switch (method.getName()) {
+                            case "nativeHandle" -> delegate;
+                            case "equals" -> proxy == args[0]
+                                    || (args[0] instanceof com.kltyton.lumenfx.gpu.texture.LumenGpuTexture other
+                                        && other.nativeHandle() == delegate);
+                            case "hashCode" -> System.identityHashCode(delegate);
+                            default -> 0;
+                        });
+        var passColorWrap = wrapTex.apply(nativeColor);
+        var srcColorWrap = wrapTex.apply(nativeColor);
+        var passDepthWrap = wrapTex.apply(nativeDepth);
+        var srcDepthWrap = wrapTex.apply(nativeDepth);
+        var otherDepthWrap = wrapTex.apply(otherNativeDepth);
+        org.junit.jupiter.api.Assertions.assertNotSame(passColorWrap, srcColorWrap);
+        org.junit.jupiter.api.Assertions.assertNotSame(passDepthWrap, srcDepthWrap);
+        assertTrue((boolean) matchesSourceTargets.invoke(null, passColorWrap, passDepthWrap, srcColorWrap, srcDepthWrap),
+                "SceneSurfaceCapture must match distinct HAL wrappers sharing the same native color & depth textures");
+        assertFalse((boolean) matchesSourceTargets.invoke(null, passColorWrap, otherDepthWrap, srcColorWrap, srcDepthWrap),
+                "SceneSurfaceCapture must reject mismatched native depth texture");
+        assertFalse((boolean) matchesSourceTargets.invoke(null, passColorWrap, passDepthWrap, null, srcDepthWrap),
+                "SceneSurfaceCapture must reject null source textures");
+        assertTrue((boolean) matchesDepthTarget.invoke(null, passDepthWrap, srcDepthWrap),
+                "PhotonOpaqueMaskCapture must match distinct HAL wrappers sharing the same native depth texture");
+        assertFalse((boolean) matchesDepthTarget.invoke(null, otherDepthWrap, srcDepthWrap),
+                "PhotonOpaqueMaskCapture must reject mismatched native depth texture");
+        assertFalse((boolean) matchesDepthTarget.invoke(null, passDepthWrap, null),
+                "PhotonOpaqueMaskCapture must reject null expected depth texture");
+        assertNotNull(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget.class.getDeclaredMethod("equals", Object.class));
+        assertNotNull(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget.class.getDeclaredMethod("hashCode"));
         assertNotNull(com.kltyton.lumenfx.client.render.scene.surface.OpaqueParticleSurfaces.class.getDeclaredMethod(
                 "beginStandalone",
                 com.kltyton.lumenfx.gpu.LumenCommandEncoder.class,

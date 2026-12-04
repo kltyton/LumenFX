@@ -70,4 +70,8 @@ public final class Blaze3dRenderTarget extends LumenRenderTarget {
     }
 
     @Override public Object nativeHandle() { return delegate; }
+    @Override public boolean equals(Object obj) {
+        return this == obj || (obj instanceof Blaze3dRenderTarget other && delegate == other.delegate);
+    }
+    @Override public int hashCode() { return System.identityHashCode(delegate); }
 }

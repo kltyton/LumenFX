@@ -82,15 +82,21 @@ public final class PhotonOpaqueMaskCapture implements AutoCloseable {
                 && colorWidth == maskWidth && colorHeight == maskHeight;
     }
 
+    static boolean matchesDepthTarget(@Nullable LumenGpuTexture passDepth, @Nullable LumenGpuTexture expectedDepth) {
+        return passDepth != null && expectedDepth != null && Objects.equals(passDepth, expectedDepth);
+    }
+
     public static SceneSurfaceCapture.@Nullable Expansion expand(LumenRenderPassDescriptor descriptor) {
         PhotonOpaqueMaskCapture capture = active;
         if (capture == null || capture.mask == null || descriptor.depthAttachment == null
+                || descriptor.depthAttachment.textureView() == null
                 || descriptor.colorAttachments.size() != 1 || com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments) == null) {
             return null;
         }
         var color = com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments);
+        if (color.textureView() == null) return null;
         var colorTex = color.textureView().texture();
-        boolean sameDepth = descriptor.depthAttachment.textureView().texture() == capture.depthTarget;
+        boolean sameDepth = matchesDepthTarget(descriptor.depthAttachment.textureView().texture(), capture.depthTarget);
         if (!matchesPass(capture.mask.width, capture.mask.height, descriptor.colorAttachments.size(),
                 colorTex.getWidth(0), colorTex.getHeight(0), sameDepth)) {
             return null;
