@@ -17,14 +17,6 @@ repositories {
     mavenLocal()
     mavenCentral()
     maven {
-        name = 'FirstDark'
-        url = uri('https://maven.firstdark.dev/snapshots')
-        content {
-            includeGroup 'com.lowdragmc.ldlib2'
-            includeGroup 'com.lowdragmc.kilagraph'
-        }
-    }
-    maven {
         name = 'Modrinth'
         url = uri('https://api.modrinth.com/maven')
         content { includeGroup 'maven.modrinth' }
@@ -38,11 +30,9 @@ dependencies {
     compileOnly "io.github.llamalad7:mixinextras-common:${extrasVersion}"
 }
 
-// Target-specific optional compat compileOnly deps (Iris/Oculus, Sodium/Embeddium, KilaGraph/LDLib2)
+// Target-specific optional compat compileOnly deps (Iris/Oculus, Sodium/Embeddium)
 def irisCoord = findProperty('iris_mod')?.toString()
 def sodiumCoord = findProperty('sodium_mod')?.toString()
-def ldlibCoord = findProperty('ldlib2_mod')?.toString()
-def kilaCoord = findProperty('kilagraph_mod')?.toString()
 
 if (irisCoord) {
     dependencies.add(loader == 'fabric' && javaVersion < 25 ? 'modCompileOnly' : 'compileOnly', irisCoord)
@@ -68,12 +58,6 @@ if (sodiumCoord) {
     } else {
         dependencies.add(loader == 'fabric' && javaVersion < 25 ? 'modCompileOnly' : 'compileOnly', sodiumCoord)
     }
-}
-if (ldlibCoord) {
-    dependencies.add('compileOnly', ldlibCoord) { transitive = false }
-}
-if (kilaCoord) {
-    dependencies.add('compileOnly', kilaCoord) { transitive = false }
 }
 
 // Access Transformer / Access Widener wiring per loader
@@ -154,8 +138,14 @@ tasks.named('processResources', ProcessResources) {
         exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     }
     from(packedShadersDir)
-    from(new File(templeRoot, 'licenses/photon/LICENSE')) {
-        into 'META-INF/licenses/photon'
+    from(new File(templeRoot, 'LICENSE')) {
+        into 'META-INF/licenses/lumenfx'
+    }
+    from(new File(templeRoot, 'NOTICE')) {
+        into 'META-INF/licenses/lumenfx'
+    }
+    from(new File(commonRoot, 'src/main/resources/META-INF/licenses/lumenfx/ATTRIBUTION.txt')) {
+        into 'META-INF/licenses/lumenfx'
     }
     exclude 'assets/lumenfx/shaders/compute/**'
     exclude 'assets/lumenfx/shaders/fog/integrate.comp'

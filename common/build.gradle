@@ -26,7 +26,6 @@ repositories { mavenCentral() }
 def usesBlaze3dGpu = minecraft in ['26.2', '26.3']
 def usesRenderPearl = minecraft == '26.3'
 def usesIdentifier = minecraft in ['26.2', '26.3', '26.1.2']
-def hasKilaGraph = loader == 'neoforge' && usesBlaze3dGpu
 if (usesRenderPearl) {
     apply from: new File(templeRoot, 'gradle/target-conventions/renderpearl-263.gradle')
 }
@@ -59,9 +58,6 @@ if (minecraft != '26.2') {
 }
 layers.add(new File(commonRoot, "src/compat/${loader}"))
 layers.add(new File(commonRoot, "src/compat/${loader}/${usesBlaze3dGpu ? 'blaze3d_gpu' : 'opengl_direct'}"))
-if (hasKilaGraph) {
-    layers.add(new File(commonRoot, 'src/compat/kilagraph/enabled'))
-}
 layers.add(new File(commonRoot, "src/compat/${loader}/${minecraft}"))
 layers = layers.findAll { it.isDirectory() }
 

@@ -5,7 +5,7 @@
 <h1 align="center">LumenFX</h1>
 
 <p align="center">
-  <strong>面向 Minecraft 的资源驱动跨引擎粒子特效运行库——原生支持 Unity ParticleSystem、Unreal Engine Niagara、Photon <code>.fx</code>、动态光源、体积光雾、自定义 GLSL 着色器与 3D 网格粒子，并在 26.2 / 26.3 自动适配 Vulkan / OpenGL 渲染。</strong>
+  <strong>面向 Minecraft 的资源驱动跨引擎粒子特效运行库——原生支持 Unity ParticleSystem、Unreal Engine Niagara、Effekseer、动态光源、体积光雾、自定义 GLSL 着色器与 3D 网格粒子，并在 26.2 / 26.3 自动适配 Vulkan / OpenGL 渲染。</strong>
 </p>
 
 <p align="center">
@@ -14,18 +14,18 @@
 
 ---
 
-## 分支关系与项目渊源
+## 独立架构与开源许可声明
 
-**LumenFX 是 [Photon](https://github.com/Low-Drag-MC/Photon)（[KilaBash](https://github.com/KilaBash) / Low-Drag-MC 著作的 Photon 26.2）的独立衍生分支（Fork）。**
+**LumenFX 是一款独立原创、基于 MIT 许可证开源的 Minecraft 跨引擎 VFX 运行库。**
 
-在继承 Photon 粒子模拟核心、时间线、曲线与 `.fx` 特效播放能力的基础上，LumenFX 将运行层重构并扩展为**超轻量、资源驱动的客户端 VFX 运行库**：
+> **代码清退与独立声明：** 本仓库已**彻底移除**此前包含的全部源自或对应 Photon（`com.lowdragmc.photon.*`、`assets/photon/**`，CC BY-NC-SA 4.0）、LDLib2 迁移适配层（`internal/photon/**`）、KilaGraph 桥接（`compat/kilagraph/**`）及 `expr` 的源代码、着色器与模型资源。LumenFX 为独立项目，与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何从属、授权或衍生关系。LumenFX 原创代码与离线工具均遵循 [MIT 许可证](LICENSE)（详见 [NOTICE](NOTICE) 与 [开源许可与净室声明](docs/wiki/Fork-and-Licensing-zh.md)）。
 
-- **极致轻量、无重型外部前置与游戏内编辑器**——彻底解耦外部 `LDLib2` 与 `KilaGraph` 强依赖（KilaGraph 着色器图仍以纯可选软兼容方式保留），运行 JAR 不含编辑器、演示贴图或重复冗余文件，所有特效均以标准 Minecraft 资源包形式加载（`assets/<namespace>/lumenfx/...`）。
-- **跨引擎资产兼容与前端编辑器插件**——同时运行 LumenFX 原生 JSON、Photon `.fx`、**Unity ParticleSystem（Shuriken）**（配套标准 **Unity UPM 编辑器插件**）与 **Unreal Engine Niagara**（CPU VectorVM、GPU SPIR-V 计算与 SimCache `.lfsc`，配套 **UE5 编辑器插件** 与离线编译器）。
+核心架构特点：
+
+- **极致轻量、无重型外部前置与游戏内编辑器**——零重型外部前置依赖，运行 JAR 不含编辑器、演示贴图或冗余文件，所有特效均以标准 Minecraft 资源包形式加载（`assets/<namespace>/lumenfx/...`）。
+- **跨引擎资产兼容与前端编辑器插件**——同时运行 LumenFX 原生 JSON、纯 Java **Effekseer（`.efkefc` / `.efk`）**、**Unity ParticleSystem（Shuriken）**（配套标准 **Unity UPM 编辑器插件**）与 **Unreal Engine Niagara**（CPU VectorVM、GPU SPIR-V 计算、`.uasset` 直接加载与 SimCache `.lfsc`，配套 **UE5 编辑器插件** 与离线编译器）。
 - **原生软兼容 GeckoLib（4.x / 5.x）、KBR / KBR-Lite、PAL / PALMore 与合拍（AnimCue）粒子关键帧**——全部 10 个目标均为零前置纯可选联动：独立 GeckoLib 与 PAL / PALMore 保持原生回调接口语义（回调中调用 `LumenFxKeyframeBridge.trigger(...)` 即可自动追踪 3D 定位点、玩家骨骼与 bend 变形并在停止/重置时自动清理）；共装 KBR / KBR-Lite 与合拍（AnimCue 0.1.2+）时按原版 → KBR → LumenFX 优先级自动分流且支持联机服务端同步与多参与者定位点隔离。
 - **多版本多加载器统一交付**——完整覆盖 Minecraft **1.20.1、1.21.1、26.1.2、26.2 与 26.3**（Forge、NeoForge、Fabric），每个目标仅交付单一统一 JAR；26.2 与 26.3 提供**动态 Vulkan 优先 / OpenGL 自动回退**，1.20.1 / 1.21.1 / 26.1.2 提供全特性原生 OpenGL 管线。
-
-源自 Photon 26.2 的代码文件完整保留 KilaBash 的署名与版权声明，遵循随附的 [Photon 许可证（CC BY-NC-SA 4.0）](licenses/photon/LICENSE)；LumenFX 原创代码与离线工具采用 [MIT 许可证](LICENSE)。
 
 ---
 
@@ -33,7 +33,7 @@
 
 以下全部 10 组画面均由 LumenFX 在游戏内实时渲染截屏——**无需安装任何光影模组即可呈现动态光源、体积雾、HDR 泛光与自定义着色器效果**。展示中涉及的所有特效资产均已整理至可直接加载的 [`examples/showcase-pack/`](examples/showcase-pack/README.md) 资源包中。
 
-### 核心能力展示（Photon 同款场景对标）
+### 核心能力展示
 
 <table>
 <tr>
@@ -109,7 +109,7 @@
 
 ## 核心特性
 
-- **跨引擎统一运行时**：单一公共 Java API（`VfxEffects`）即可播放 LumenFX JSON、Photon `.fx`、Effekseer `.efkefc` / `.efk`、Unity ParticleSystem 导出资源及 Unreal Engine Niagara CPU/GPU、`.uasset` 与 SimCache 特效。
+- **跨引擎统一运行时**：单一公共 Java API（`VfxEffects`）即可播放 LumenFX JSON、Effekseer `.efkefc` / `.efk`、Unity ParticleSystem 导出资源及 Unreal Engine Niagara CPU/GPU、`.uasset` 与 SimCache 特效。
 - **丰富渲染模式、内置 HDR 泛光与全版本原生 OpenGL 对等管线**：全版本（1.20.1–26.3）支持精灵（公告板 / 速度拉伸 / 水平 / 垂直）、丝带拖尾（支持 `CustomSideVector` / `setBladeSegment` 刀光双端扫描）、光束（Beam）、3D 网格、Nanite 簇级 LOD 网格、3D 高斯泼溅（Gaussian Splatting）、运行时虚拟纹理（RVT）、Groom 毛发发丝、体积雾与体积材质、延迟贴花、动态点光源/聚光灯、深度软粒子、实例级材质覆写（`MaterialParametersOverride`）及 3D OpenAL 空间音频，无需光影即可呈现 HDR 泛光。
 - **Niagara GPU 零回读直出、Iris 光影深度融合与自定义 GLSL 材质**：GPU 模拟的 Niagara 粒子直接从 OpenGL/Vulkan 存储缓冲渲染并进行 GPU 距离排序（无 CPU 回读上限）；支持自定义 GLSL 片元/顶点着色器（`assets/<namespace>/shaders/vfx/*.fsh`）、半透明实体后不透明深度捕获、Iris 动态 `colortexN` / 景深后延迟注入（`AFTER_DOF`）与线性 HDR 交接。
 - **跨库生态接口、`/tick` 变速时钟与独立预览视口**：提供零前置 6-DOF 骨骼插槽注册表（`VfxBoneSocketRegistry`）、离屏/UI 独立预览视口（`VfxViewportRenderer`）、移动参考系（`MovingReferenceFrame`）、`/tick rate` / `/tick freeze` / `/tick step` 变速时钟支持（`VfxGameClock`）及专用服务端类加载隔离。
@@ -118,7 +118,7 @@
   - 当系统显卡驱动及已装渲染模组支持 Vulkan 时（包含独立运行与 Sodium 共装），**默认自动启用 Vulkan**；
   - 当环境不支持 Vulkan 或检测到必须使用 OpenGL 的渲染模组（如 Iris）时，**自动无缝回退至 OpenGL**；
   - 始终尊重用户的显式图形后端参数（`--graphicsBackend`）、视频设置及原版崩溃恢复。
-- **Fabric API 与可选兼容**：Fabric 版需要对应 Minecraft 版本的 Fabric API。LDLib2、KilaGraph、Iris、Sodium、GeckoLib、KBR / KBR-Lite、PAL / PALMore 与合拍（AnimCue）均为可选。
+- **Fabric API 与可选兼容**：Fabric 版需要对应 Minecraft 版本的 Fabric API。Iris、Sodium、GeckoLib、KBR / KBR-Lite、PAL / PALMore 与合拍（AnimCue）均为可选。
 - **动画粒子关键帧兼容（GeckoLib、KBR / KBR-Lite、PAL / PALMore、合拍 AnimCue）**：独立 GeckoLib 与 PAL / PALMore 保持原有回调接口、不做自动生成粒子，通过 `LumenFxKeyframeBridge.trigger(...)` 触发后自动提供 3D 定位点、玩家弯曲骨骼（含 PALMore 3 轴 bend）姿态跟随与重置清理；共装 KBR / KBR-Lite 时自动分流并避免未知 ID 报错；支持合拍（AnimCue 0.1.2+）本地与联机场景按原版 → KBR → LumenFX 优先级自动播放与骨骼跟随。
 - **无锁工作窃取多线程模拟与零拷贝 GPU 上传**：全版本采用持久化无锁工作窃取线程池、LPT 负载排序、主线程重叠调度、预编译 Niagara 参数绑定、指令提升 VectorVM 与多帧环形缓冲直写。
 
@@ -183,7 +183,7 @@ if (!effect.isAlive()) {
 effect.close(); // 停止新粒子发射，让已有粒子自然播放完毕后回收
 ```
 
-效果 ID `my_mod:magic/trail` 会自动解析至 `assets/my_mod/lumenfx/effects/magic/trail.json`（或 Photon `.fx` 资产）。
+效果 ID `my_mod:magic/trail` 会自动解析至 `assets/my_mod/lumenfx/effects/magic/trail.json`。
 
 ---
 
@@ -206,7 +206,8 @@ LumenFX/
 │   ├── wiki/               # GitHub Wiki 中英双语文档源
 │   └── publishing/         # CurseForge / MC百科 简介文案、图标与实机展示截图
 ├── buildSrc/ & gradle/     # 多目标构建约定插件与配置
-└── licenses/               # 第三方署名与许可证（Photon CC BY-NC-SA 4.0、expr）
+├── LICENSE                 # MIT 开源许可证（LumenFX 原创代码与离线工具）
+└── NOTICE                  # 第三方许可与代码清退独立声明
 ```
 
 ---
@@ -217,10 +218,10 @@ LumenFX/
 - **[GitHub 中文 Wiki 完整文档](https://github.com/kltyton/LumenFX/wiki/Home-zh)**（同步存档于 [`docs/wiki/`](docs/wiki/Home-zh.md)）：
   - [快速入门与 API 指南](docs/wiki/Getting-Started-zh.md)
   - [效果 JSON 与自定义 GLSL 材质参考](docs/wiki/Effect-Format-Reference-zh.md)
-  - [Niagara、Unity 与 Photon 工作流](docs/wiki/Niagara-and-Unity-Workflow-zh.md)
+  - [Niagara、Unity 与 Effekseer 工作流](docs/wiki/Niagara-and-Unity-Workflow-zh.md)
   - [GeckoLib 与 KBR 粒子关键帧集成](docs/wiki/GeckoLib-and-KBR-Keyframes-zh.md)
   - [图形后端与模组兼容说明](docs/wiki/Graphics-Backends-and-Compatibility-zh.md)
-  - [Photon 分支关系与开源许可说明](docs/wiki/Fork-and-Licensing-zh.md)
+  - [开源许可与净室声明](docs/wiki/Fork-and-Licensing-zh.md)
   - [AI Agent Skill（实验性功能）](docs/wiki/AI-Agent-Skill-zh.md)
 - **AI Agent Skill（实验性功能）**：
   - [`skills/lumenfx-vfx/`](skills/lumenfx-vfx/SKILL.md) — 面向 Codex、Antigravity、Claude Code 与 Cursor 的开放规范 LumenFX 专用技能包，包含 `SKILL.md`、源码核验的 JSON v1 与跨版本 GLSL 330 参考手册、参考模板及零依赖 Python 校验脚本 `validate_lumenfx_effect.py`（支持 `npx skills add kltyton/LumenFX --skill lumenfx-vfx`）。
@@ -245,9 +246,8 @@ cd targets\fabric-26.2
 
 ---
 
-## 开源许可与鸣谢
+## 开源许可与声明
 
 - **LumenFX 原创代码与离线工具**：采用 [MIT 许可证](LICENSE)。
-- **源自 Photon 的运行层代码**：衍生自 **KilaBash** / Low-Drag-MC 开发的 [Photon](https://github.com/Low-Drag-MC/Photon)（Photon 26.2），依据 [知识共享署名-非商业性使用-相同方式共享 4.0 国际许可协议（CC BY-NC-SA 4.0）](licenses/photon/LICENSE) 分发，请在二次分发与衍生使用时严格遵守署名与非商业条款。
-- **数学表达式解析器（`expr`）**：采用 Darius Bacon 的表达式实现，遵循 [licenses/expr/COPYING](licenses/expr/COPYING)。
-- **第三方资源与引擎组件**：沿用各自的原始许可协议。
+- **第三方引擎着色器兼容组件与编译器依赖**：保留各自原始许可协议（Epic Games Unreal Engine 着色器兼容组件遵循 Unreal Engine EULA；`tools/compiler/licenses/` 内的 MIT / Public Domain / zlib-style 组件沿用其原协议），完整明细见 [NOTICE](NOTICE)。
+- **独立净室声明**：此前引入的全部 Photon（`com.lowdragmc.photon.*`、`assets/photon/**`）、LDLib2 迁移适配层（`internal/photon/**`）、KilaGraph（`compat/kilagraph/**`）及 `expr` 源码与资源均已彻底清退；LumenFX 为独立项目，与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何代码衍生或从属关系。

@@ -2,18 +2,20 @@ LumenFX Attribution & Third-Party License Notice
 ================================================
 
 1. Original LumenFX Code (`com.kltyton.lumenfx.*`)
-   Copyright (c) LumenFX Contributors.
+   Copyright (c) 2026 kltyton.
+   License: MIT License (see LICENSE / META-INF/licenses/lumenfx/LICENSE).
    Includes original GPU VFX runtime, cross-engine IR/importers, world geometry/environment
    caches, BoneSocket SPI, offscreen viewport renderer facade, shader/pipeline cache,
    diagnostics, and Minecraft multi-version host compatibility layers.
 
-2. Photon-Derived Components (`com.lowdragmc.photon.*`)
-   Contains portions derived from Photon (Copyright (c) 2025 Photon by KilaBash).
-   License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
-   Canonical License URL: https://creativecommons.org/licenses/by-nc-sa/4.0/
-   Full License Text: META-INF/licenses/photon/LICENSE
+2. Third-Party Engine Shader Compatibility Components
+   Portions of Niagara sorting and offline shader compatibility utilities retain:
+   Copyright Epic Games, Inc. All Rights Reserved.
+   Governed by the Unreal Engine EULA.
 
-   Indication of Changes:
-   - Adapted for LumenFX's unified multi-version Minecraft architecture (1.20.1 through 26.3),
-     RenderPearl/Blaze3D/DirectGL rendering abstraction, dedicated-server collision isolation,
-     and cross-engine VFX resource playback.
+3. Non-Affiliation & Clean-Room Status
+   All previously bundled Photon (`com.lowdragmc.photon.*`, `assets/photon/**`),
+   relocated LDLib2 (`internal/photon/**`), KilaGraph (`compat/kilagraph/**`), and `expr`
+   source code and assets have been completely removed from LumenFX.
+   LumenFX is an independent project with no affiliation with or code derived from
+   Low-Drag-MC, KilaBash, Photon, LDLib2, or KilaGraph.

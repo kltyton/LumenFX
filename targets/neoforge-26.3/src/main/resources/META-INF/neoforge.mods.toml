@@ -1,6 +1,6 @@
 modLoader="javafml"
 loaderVersion="${fml_version_range}"
-license="MIT (LumenFX); Darius Bacon expr license (expr); CC BY-NC-SA 4.0 (Photon); Unreal Engine EULA (engine shader components)"
+license="${mod_license}"
 
 [[mods]]
 modId="lumenfx"

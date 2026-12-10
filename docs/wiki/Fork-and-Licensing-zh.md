@@ -2,49 +2,42 @@
   <a href="Fork-and-Licensing">English</a> | <strong>简体中文</strong>
 </p>
 
-# 分支渊源与开源许可说明
+# 开源许可与净室独立声明
 
-## 与 Photon 的分支关系
+## 项目独立性与第三方代码清退说明
 
-**LumenFX 是 [Photon](https://github.com/Low-Drag-MC/Photon)（Photon 26.2，原作者 [KilaBash](https://github.com/KilaBash) / Low-Drag-MC）的独立衍生分支（Fork）。**
+**LumenFX 是一款独立原创、基于 MIT 许可证开源的 Minecraft 跨引擎粒子特效运行库。**
 
-### 继承自 Photon 的部分
+此前曾引入本仓库、源自或对应以下项目的全部源代码、着色器、模型与适配层均已**彻底移除**：
+- **Photon**（`com.lowdragmc.photon.*`、`assets/photon/**`，CC BY-NC-SA 4.0）
+- **LDLib2**（`com.kltyton.lumenfx.internal.photon.**`）
+- **KilaGraph**（`common/src/compat/kilagraph/**`）
+- **Darius Bacon `expr`**（`expr.*`）
 
-- 核心 `.fx` 效果加载、NBT 数据迁移、时间线及嵌套子效果播放框架。
-- 基础粒子发射器架构、曲线、发射形状、碰撞与外力求解器、光束（Beam）、拖尾（Trail）、模型粒子及着色器材质接入层。
-- 函数发射形状所用的 Darius Bacon 表达式求值器（`expr`）。
-
-### LumenFX 与上游 Photon 的主要差异
-
-| 维度 | 上游 Photon | LumenFX（衍生分支） |
-| :--- | :--- | :--- |
-| **游戏内编辑器** | 内置在模组中 | **从运行 JAR 中移除**——纯资源驱动轻量化运行库 |
-| **外部引擎资产** | Photon `.fx` 制作 | 新增离线 **Unity ParticleSystem** 导出器与 **Unreal Engine Niagara**（CPU VectorVM + GPU SPIR-V + SimCache `.lfsc`）编译器 |
-| **Minecraft 26.2 后端** | 目标特定管线 | **单一统一 JAR**，支持动态 Vulkan 优先与 OpenGL 自动回退 |
-| **多版本矩阵** | 特定版本支持 | 统一多目标交付 **1.20.1、1.21.1、26.1.2 与 26.2**（Forge / NeoForge / Fabric） |
-| **渲染模组前置** | 视版本而定 | 可完全独立运行；Iris、Sodium 与 KBR 均为纯可选兼容 |
+LumenFX **不是** Photon 的衍生分支，亦与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何代码继承、授权或从属关系。后续如需支持 `.fx` 资产兼容，将仅通过完全原创的独立格式解析层或可选外部前置互操作方式实现，绝不包含任何 Photon 或 LDLib2 源码与资源。
 
 ---
 
 ## 开源许可明细
 
-LumenFX 由原创代码、源自 Photon 的运行层代码及第三方组件共同构成，各部分严格遵循各自原有的开源协议：
+当前仓库各组成部分均遵循各自对应的开源协议（同步见根目录 [`NOTICE`](https://github.com/kltyton/LumenFX/blob/main/NOTICE)）：
 
-1. **LumenFX 原创代码与离线工具**
+1. **LumenFX 原创代码、资产与离线创作工具**
    - 版权所有 © 2026 kltyton
    - 许可协议：**[MIT License](https://github.com/kltyton/LumenFX/blob/main/LICENSE)**
 
-2. **源自 Photon 的运行层源码**
-   - 版权所有 © 2025 Photon by KilaBash
-   - 许可协议：**[知识共享署名-非商业性使用-相同方式共享 4.0 国际许可协议（CC BY-NC-SA 4.0）](https://github.com/kltyton/LumenFX/blob/main/licenses/photon/LICENSE)**
-   - 所有衍生文件均保留 KilaBash / Photon 原始署名。二次分发或基于 Photon 代码继续衍生时，请严格遵守 CC BY-NC-SA 4.0 的署名、非商业性使用与相同方式共享条款。
+2. **Unreal Engine 着色器兼容组件**
+   - 涉及文件：`tools/shaders/shared/compat/*.ush`、`NiagaraMeshSceneSource.java`、`NiagaraIndexSort.java`
+   - 版权所有：Epic Games, Inc. All Rights Reserved.
+   - 许可协议：**Unreal Engine EULA**
 
-3. **表达式解析器（`expr`）**
-   - 作者 Darius Bacon — 遵循 [`licenses/expr/COPYING`](https://github.com/kltyton/LumenFX/blob/main/licenses/expr/COPYING)。
-
-4. **第三方库与 Unreal 着色器组件**
-   - 沿用各自原始许可协议（详见 `tools/compiler/licenses/` 与 `gradle.properties`）。
+3. **Niagara 离线编译器第三方依赖**
+   - 详见 `tools/compiler/licenses/`：
+     - `@threenative/raw-unreal`（MIT）
+     - Forsyth 顶点缓存优化（Public Domain）
+     - MikkTSpace（zlib-style）
+     - `K4os.Compression.LZ4`（MIT）
 
 ### 使用 LumenFX 创作的内容
 
-使用 LumenFX 的 JSON 格式、离线导出工具或公开 Java API **制作出的粒子特效、资源包、着色器或附属模组**归创作者本人所有，不受 Photon 源码 CC BY-NC-SA 4.0 条款限制（与 Photon 许可中的“Content Created Using This Mod”条款保持一致）。
+使用 LumenFX 的 JSON 格式、离线导出工具或公开 Java API 制作出的粒子特效、资源包、着色器、网格模型与附属模组均归创作者本人所有，创作者可自由选择任意分发与许可方式。
