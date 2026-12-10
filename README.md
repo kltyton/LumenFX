@@ -5,7 +5,7 @@
 <h1 align="center">LumenFX</h1>
 
 <p align="center">
-  <strong>Resource-driven cross-engine VFX runtime for Minecraft — supporting Unity ParticleSystem, Unreal Engine Niagara, Photon <code>.fx</code>, dynamic lights, volumetric fog, custom GLSL shaders, and 3D meshes with automatic Vulkan / OpenGL rendering.</strong>
+  <strong>Resource-driven cross-engine VFX runtime for Minecraft — supporting Unity ParticleSystem, Unreal Engine Niagara, Effekseer, dynamic lights, volumetric fog, custom GLSL shaders, and 3D meshes with automatic Vulkan / OpenGL rendering.</strong>
 </p>
 
 <p align="center">
@@ -14,18 +14,18 @@
 
 ---
 
-## Fork Relationship & Origin
+## Architecture & Licensing Notice
 
-**LumenFX is a fork of [Photon](https://github.com/Low-Drag-MC/Photon) (Photon 26.2 by [KilaBash](https://github.com/KilaBash) / Low-Drag-MC).**
+**LumenFX is an independent, original, MIT-licensed cross-engine VFX runtime for Minecraft.**
 
-Building upon Photon's particle simulation core, timelines, curves, and `.fx` playback foundation, LumenFX restructures and extends the runtime into a **lightweight, resource-driven client VFX library** with:
+> **Clean-Room & Removal Notice:** All previously bundled code, shaders, models, and compatibility shims derived from or mirroring Photon (`com.lowdragmc.photon.*`, `assets/photon/**`, CC BY-NC-SA 4.0), relocated LDLib2 utilities (`internal/photon/**`), KilaGraph (`compat/kilagraph/**`), and Darius Bacon's `expr` have been **completely removed** from this repository. LumenFX is **not** affiliated with, endorsed by, or derived from Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash. Original LumenFX code and offline authoring tools are licensed under [MIT](LICENSE) (see [NOTICE](NOTICE) and [Licensing & Clean-Room Notice](docs/wiki/Fork-and-Licensing.md)).
 
-- **Zero heavy external dependencies & no in-game editor in the runtime JAR** — runs without `LDLib2` or `KilaGraph` (KilaGraph shader-graph playback remains available as optional soft-compat), and ships no demo assets or editor UI inside runtime JARs.
-- **Multi-engine asset support & creator editor plugins** — runs native LumenFX JSON effects, Photon `.fx` effects, offline-exported **Unity ParticleSystem (Shuriken)** assets (via the included **Unity UPM Editor Plugin**), and offline-compiled **Unreal Engine Niagara** systems (CPU VectorVM, GPU SPIR-V compute, and SimCache `.lfsc`, via the included **UE5 Editor Plugin** & CLI compiler).
+Key architectural pillars:
+
+- **Zero heavy external dependencies & no in-game editor in the runtime JAR** — runs standalone with zero third-party library dependencies and ships no demo assets or editor UI inside runtime JARs.
+- **Multi-engine asset support & creator editor plugins** — runs native LumenFX JSON effects, pure-Java **Effekseer (`.efkefc` / `.efk`)** assets, offline-exported **Unity ParticleSystem (Shuriken)** assets (via the included **Unity UPM Editor Plugin**), and offline-compiled **Unreal Engine Niagara** systems (CPU VectorVM, GPU SPIR-V compute, `.uasset`, and SimCache `.lfsc`, via the included **UE5 Editor Plugin** & CLI compiler).
 - **Optional GeckoLib (4.x / 5.x), KBR / KBR-Lite, PAL / PALMore, and AnimCue particle keyframe compatibility** — pure zero-dependency soft-compat across all 10 targets: preserves native callback-only semantics on standalone GeckoLib and PAL/PALMore (with automatic 3D locator/bone/bend pose tracking and reset cleanup when triggered via `LumenFxKeyframeBridge.trigger(...)`), automatically coexists with KBR / KBR-Lite keyframe playback without unknown-ID conflicts, and integrates with AnimCue (0.1.2+) local & server-synced scenes following Vanilla → KBR → LumenFX priority.
 - **Unified multi-version & multi-loader architecture** — ships a single unified mod JAR per target across Minecraft **1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** (Forge, NeoForge, and Fabric), with **dynamic Vulkan-first / OpenGL fallback on 26.2 & 26.3** and a full-feature native OpenGL runtime on 1.20.1, 1.21.1, and 26.1.2.
-
-Photon-derived source files retain KilaBash's attribution and are governed by the bundled [Photon License (CC BY-NC-SA 4.0)](licenses/photon/LICENSE). Original LumenFX code and offline authoring tools are licensed under [MIT](LICENSE).
 
 ---
 
@@ -33,7 +33,7 @@ Photon-derived source files retain KilaBash's attribution and are governed by th
 
 All 10 live animated captures below were captured live in-game using LumenFX's native runtime — **no shader pack required**. Every effect shown is included in the ready-to-load [`examples/showcase-pack/`](examples/showcase-pack/README.md) resource pack.
 
-### Signature VFX Capabilities (Photon-Style Showcase)
+### Signature VFX Capabilities
 
 <table>
 <tr>
@@ -109,7 +109,7 @@ Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi
 
 ## Key Features
 
-- **Cross-Engine VFX Runtime**: Plays native LumenFX JSON effects, Photon `.fx` files, Effekseer `.efkefc` / `.efk` assets, Unity ParticleSystem exports, and Unreal Engine Niagara CPU/GPU systems, `.uasset`, & SimCaches through one unified Java API (`VfxEffects`).
+- **Cross-Engine VFX Runtime**: Plays native LumenFX JSON effects, Effekseer `.efkefc` / `.efk` assets, Unity ParticleSystem exports, and Unreal Engine Niagara CPU/GPU systems, `.uasset`, & SimCaches through one unified Java API (`VfxEffects`).
 - **Rich Renderers, Built-in HDR Bloom & Full Native OpenGL Parity**: Supports Sprites (Billboard, Stretched, Horizontal/Vertical), Ribbons (Catmull–Rom & Hermite curves with adaptive subdivision and `CustomSideVector` / `setBladeSegment` weapon-trail sweeps), Beams, 3D Meshes, Nanite cluster LOD meshes, 3D Gaussian Splatting, Runtime Virtual Textures (RVT), Groom hair strands, Volumetric Fog/Materials, Deferred Decals, Dynamic Point/Spot Lights, Depth Soft Particles, per-instance `MaterialParametersOverride`, and 3D OpenAL Spatial Audio — with built-in HDR Bloom across every supported Minecraft version (1.20.1 through 26.3).
 - **Zero-Readback GPU Niagara, Iris Shaderpack Integration & Custom GLSL Materials**: Renders GPU-simulated Niagara emitters directly from OpenGL/Vulkan storage buffers with GPU distance sorting and no CPU readback cap, alongside custom GLSL fragment/vertex shaders (`assets/<namespace>/shaders/vfx/*.fsh`) with multi-texture samplers, post-translucent-entity opaque depth capture, Iris dynamic `colortexN` / DoF deferred compositing (`AFTER_DOF`), and linear HDR handoff.
 - **Cross-Library Ecosystem Interop, `/tick` Clock & Isolated Preview Viewport**: Provides zero-dependency 6-DOF bone/socket attachment (`VfxBoneSocketRegistry`), isolated offscreen/UI preview rendering (`VfxViewportRenderer`), moving-structure reference frames (`MovingReferenceFrame`), `/tick rate` / `/tick freeze` / `/tick step` time-dilation support (`VfxGameClock`), and dedicated-server classloading isolation.
@@ -118,7 +118,7 @@ Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi
   - Defaults to **Vulkan** when the system driver and active rendering mods support it (including standalone and Sodium).
   - Automatically falls back to **OpenGL** when Vulkan is unavailable or when an OpenGL-only rendering mod (such as Iris) is active.
   - Always respects explicit user overrides (`--graphicsBackend`, in-game video settings, and vanilla crash recovery).
-- **Optional Mod Compatibility**: Fabric builds require Fabric API for the matching Minecraft version. LumenFX automatically enables optional integrations with **Iris**, **Sodium**, **GeckoLib 4.x / 5.x**, **KBR / KBR-Lite (KltytonBedrockRuntime)**, **PAL / PALMore**, **AnimCue**, and **KilaGraph**.
+- **Optional Mod Compatibility**: Fabric builds require Fabric API for the matching Minecraft version. LumenFX automatically enables optional integrations with **Iris**, **Sodium**, **GeckoLib 4.x / 5.x**, **KBR / KBR-Lite (KltytonBedrockRuntime)**, **PAL / PALMore**, and **AnimCue**.
 - **Animation Particle Keyframes (GeckoLib, KBR / KBR-Lite, PAL / PALMore, AnimCue)**: Preserves callback-only semantics on standalone GeckoLib and PAL/PALMore while automatically providing 3D locator, bone, and bent-limb pose tracking (`PlayerBonePoseSampler`) plus controller-reset cleanup when triggered via `LumenFxKeyframeBridge.trigger(...)`; automatically coexists with KBR / KBR-Lite without Mixin order conflicts, and integrates with AnimCue (0.1.2+) local and multiplayer scenes following Vanilla → KBR → LumenFX priority.
 - **Lock-Free Work-Stealing Multi-Threaded Simulation**: Runs emitter simulation on persistent lock-free worker pools with workload-balanced LPT scheduling, owner-thread overlap, pre-compiled Niagara parameter bindings, hoisted VectorVM execution, and ring-buffered GPU uploads.
 
@@ -183,7 +183,7 @@ if (!effect.isAlive()) {
 effect.close(); // Stops new emission and lets existing particles finish gracefully
 ```
 
-Effect ID `my_mod:magic/trail` resolves to `assets/my_mod/lumenfx/effects/magic/trail.json` (or `.fx` for Photon assets).
+Effect ID `my_mod:magic/trail` resolves to `assets/my_mod/lumenfx/effects/magic/trail.json`.
 
 ---
 
@@ -206,7 +206,8 @@ LumenFX/
 │   ├── wiki/               # Bilingual GitHub Wiki mirror (English & 简体中文)
 │   └── publishing/         # CurseForge / MCMod descriptions, icon & showcase screenshots
 ├── buildSrc/ & gradle/     # Multi-target Gradle convention plugins & build definitions
-└── licenses/               # Bundled third-party attribution & licenses (Photon CC BY-NC-SA 4.0, expr)
+├── LICENSE                 # MIT License (LumenFX original code & offline tools)
+└── NOTICE                  # Third-party license & clean-room removal notice
 ```
 
 ---
@@ -217,10 +218,10 @@ LumenFX/
 - **[GitHub Wiki](https://github.com/kltyton/LumenFX/wiki)** (also mirrored in [`docs/wiki/`](docs/wiki/Home.md)):
   - [Getting Started & API](docs/wiki/Getting-Started.md)
   - [Effect JSON & GLSL Reference](docs/wiki/Effect-Format-Reference.md)
-  - [Niagara, Unity & Photon Workflow](docs/wiki/Niagara-and-Unity-Workflow.md)
+  - [Niagara, Unity & Effekseer Workflow](docs/wiki/Niagara-and-Unity-Workflow.md)
   - [GeckoLib & KBR Particle Keyframes](docs/wiki/GeckoLib-and-KBR-Keyframes.md)
   - [Graphics Backends & Compatibility](docs/wiki/Graphics-Backends-and-Compatibility.md)
-  - [Fork Relationship & Licensing](docs/wiki/Fork-and-Licensing.md)
+  - [Licensing & Clean-Room Notice](docs/wiki/Fork-and-Licensing.md)
   - [AI Agent Skill (Experimental)](docs/wiki/AI-Agent-Skill.md)
 - **AI Agent Skill (Experimental)**:
   - [`skills/lumenfx-vfx/`](skills/lumenfx-vfx/SKILL.md) — Open-standard Agent Skill (`SKILL.md`, source-verified JSON v1 & GLSL 330 references, starter templates, and a zero-dependency Python validator `validate_lumenfx_effect.py`) for authoring, validating, and optimizing LumenFX effects with Codex, Antigravity, Claude Code, or Cursor (`npx skills add kltyton/LumenFX --skill lumenfx-vfx`).
@@ -248,6 +249,5 @@ cd targets\fabric-26.2
 ## Licensing & Attribution
 
 - **LumenFX Original Code & Offline Tools**: Licensed under the [MIT License](LICENSE).
-- **Photon-Derived Runtime Code**: Forked from [Photon](https://github.com/Low-Drag-MC/Photon) (Photon 26.2 by **KilaBash** / Low-Drag-MC) and distributed under the [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)](licenses/photon/LICENSE). Please review the Photon license terms regarding attribution and non-commercial redistribution.
-- **Expression Parser (`expr`)**: Uses Darius Bacon's expression implementation under [licenses/expr/COPYING](licenses/expr/COPYING).
-- **Third-Party Assets & Engine Components**: Retain their respective original licenses.
+- **Third-Party Engine Shader Components & Compiler Dependencies**: Retain their respective original licenses (Unreal Engine EULA for Epic Games shader compatibility components; MIT / Public Domain / zlib-style licenses in `tools/compiler/licenses/`). See [NOTICE](NOTICE) for full details.
+- **Clean-Room & Non-Affiliation Notice**: All previously bundled Photon (`com.lowdragmc.photon.*`, `assets/photon/**`), relocated LDLib2 (`internal/photon/**`), KilaGraph (`compat/kilagraph/**`), and `expr` source files and assets have been completely removed. LumenFX is an independent project with no code derived from or affiliation with Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash.

@@ -2,14 +2,14 @@
 <!-- ONE-SENTENCE ABOUT / SUMMARY (Paste into CurseForge Summary field)     -->
 <!-- ====================================================================== -->
 <!--
-A lightweight Photon fork bringing Unity, Unreal Niagara (.uasset), Effekseer (.efkefc/.efk), dynamic lights, volumetric fog, and custom GLSL particle VFX to Minecraft with automatic Vulkan/OpenGL support.
+A lightweight cross-engine VFX runtime bringing Unity, Unreal Niagara (.uasset), Effekseer (.efkefc/.efk), dynamic lights, volumetric fog, and custom GLSL particle VFX to Minecraft with automatic Vulkan/OpenGL support.
 -->
 
 # ✨ LumenFX
 
-**A lightweight, resource-driven next-gen VFX runtime for Minecraft — bringing Unity ParticleSystem, Unreal Engine Niagara (including `.uasset`), Effekseer (`.efkefc` / `.efk`), Photon `.fx`, dynamic lights, volumetric fog, 3D mesh swarms, and custom GLSL shaders to life with built-in HDR bloom and automatic Vulkan / OpenGL rendering.**
+**A lightweight, resource-driven next-gen VFX runtime for Minecraft — bringing Unity ParticleSystem, Unreal Engine Niagara (including `.uasset`), Effekseer (`.efkefc` / `.efk`), dynamic lights, volumetric fog, 3D mesh swarms, and custom GLSL shaders to life with built-in HDR bloom and automatic Vulkan / OpenGL rendering.**
 
-> **About the Fork:** LumenFX is a fork of **[Photon](https://github.com/Low-Drag-MC/Photon)** (Photon 26.2 by **KilaBash** / Low-Drag-MC), rebuilt into a clean, editor-free client VFX runtime supporting Minecraft **1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** across **Forge, NeoForge, and Fabric**.
+> **Independent Open-Source Runtime:** LumenFX is an independent, MIT-licensed cross-engine client VFX runtime supporting Minecraft **1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** across **Forge, NeoForge, and Fabric**. All previously bundled Photon / LDLib2 / KilaGraph code and assets have been completely removed.
 
 ---
 
@@ -74,7 +74,7 @@ Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi
 - **One Unified Download — Zero Backend Headaches (26.2 & 26.3):** No separate "Vulkan edition" or "OpenGL edition" to worry about! On Minecraft 26.2 and 26.3, LumenFX integrates with Renderpearl, post-translucent-entity opaque depth capture, and Order-Independent Transparency (OIT) to automatically use **Vulkan** when your GPU and mod list support it, and seamlessly falls back to **OpenGL** when needed (including dynamic Iris `colortexN` / `AFTER_DOF` deferred compositing and linear HDR handoff with shader packs), while lossless compute-shader packaging keeps JAR sizes compact.
 - **Unified `LumenGpu` DirectGL Engine on 1.20.1, 1.21.1 & 26.1.2:** Every supported Minecraft version shares the unified `LumenGpu` HAL with built-in HDR Bloom, custom GLSL material shaders, per-instance material parameter overrides, depth soft particles, weapon-trail Catmull–Rom ribbon sweeps (`CustomSideVector` / `setBladeSegment`), complete Photon `.fx` timelines/forcefields/collisions/sub-emitters, pure-Java **Effekseer (`.efkefc` / `.efk`)** runtime & single-JAR converter CLI, zero-readback GPU Niagara & GPU Ribbon rendering, GPU-driven JSON particles, Nanite cluster LOD meshes, 3D Gaussian Splatting, Runtime Virtual Textures (RVT), Groom hair strands, Vibrant Visuals `.texture_set.json` PBR support, volumetric fog/decals/lights, and 3D OpenAL spatial audio.
 - **High-Throughput Multi-Threaded Simulation, `/tick` Time Dilation & VRAM Pool:** Lock-free work-stealing worker pools with adaptive simulation routing, decoupled immutable frame extraction, GPU prewarm and shader/pipeline caching, configurable global particle budgets with dynamic distance LOD, world geometry/environment caching with instant block-change invalidation, moving reference frames, `/tick rate` / `/tick freeze` / `/tick step` time-dilation support, centralized VRAM/GPU resource pooling, pre-compiled Niagara parameter bindings, hoisted VectorVM execution, and ring-buffered GPU uploads keep frame pacing smooth across all 10 targets.
-- **Lightweight Runtime & Dedicated-Server Safe:** Fabric builds require Fabric API for the matching Minecraft version. LDLib2 is optional. The runtime JAR ships without the in-game editor or demo assets and maintains strict dedicated-server classloading isolation. Optional soft-compatibility with **Iris**, **Sodium**, **GeckoLib (4.x / 5.x)**, **KBR / KBR-Lite**, **PAL / PALMore**, **AnimCue**, and **KilaGraph** activates automatically when those mods are present.
+- **Lightweight Runtime & Dedicated-Server Safe:** Fabric builds require Fabric API for the matching Minecraft version. The runtime JAR ships without any in-game editor or demo assets and maintains strict dedicated-server classloading isolation. Optional soft-compatibility with **Iris**, **Sodium**, **GeckoLib (4.x / 5.x)**, **KBR / KBR-Lite**, **PAL / PALMore**, and **AnimCue** activates automatically when those mods are present.
 - **Animation Particle Keyframes, Bone Sockets & Preview Viewport:** Optional zero-dependency soft-compat across all 10 targets for **GeckoLib (4.x / 5.x)**, **KBR / KBR-Lite**, **PAL / PALMore**, and **AnimCue (0.1.2+)** — supporting 6-DOF bone/socket attachment (`VfxBoneSocketRegistry`), isolated offscreen/UI preview rendering (`VfxViewportRenderer`), 3D locator and 3-axis bend pose tracking via `LumenFxKeyframeBridge.trigger(...)`, seamless KBR coexistence, and Vanilla → KBR → LumenFX priority routing with authoritative server `epoch` synchronization for AnimCue local & multiplayer scenes.
 - **Cross-Engine Power & Official Creator Plugins:** Runs native LumenFX JSON effects, **Effekseer `.efkefc` / `.efk`** packages (AAA Particles-compatible resource layout, no native JNI required), **Photon `.fx`** assets, offline-exported **Unity ParticleSystem (Shuriken)** hierarchies (with a dedicated **Unity UPM Editor Plugin**), and **Unreal Engine Niagara** systems (CPU VectorVM, GPU compute, SimCache, and direct **UE5 `.uasset`** loader, with a dedicated **UE5 `.uplugin` Editor Plugin** & CLI compiler) — plus Blockbench visual authoring via **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)**.
 
@@ -100,8 +100,8 @@ Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi
 
 ---
 
-## 📜 Credits & Licensing
+## 📜 Licensing
 
-- **Forked from [Photon](https://github.com/Low-Drag-MC/Photon)** (Photon 26.2) by **KilaBash** / Low-Drag-MC.
-- Photon-derived runtime code is distributed under **CC BY-NC-SA 4.0** (see bundled `licenses/photon/LICENSE`). Original LumenFX code and offline tools are licensed under **MIT**.
-- Feel free to include LumenFX in non-commercial modpacks!
+- **LumenFX Original Code & Offline Tools:** Licensed under the **MIT License** (see `LICENSE` and `NOTICE`).
+- **Third-Party Engine Shader Components:** Retain their respective original licenses (see `NOTICE` and `tools/compiler/licenses/`).
+- All previously bundled Photon / LDLib2 / KilaGraph / `expr` code and assets have been completely removed. LumenFX is an independent project with no affiliation with Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash.

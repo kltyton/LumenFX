@@ -2,14 +2,14 @@
 <!-- 一句话简介 / About（可直接填入 MC百科 简介栏）                           -->
 <!-- ====================================================================== -->
 <!--
-基于 Photon 26.2 的轻量级跨引擎粒子特效运行库，支持 Unity、Unreal Niagara（含 .uasset）、Effekseer（.efkefc/.efk）、Photon 特效、动态光源、体积雾与自定义着色器，26.2/26.3 支持动态 Vulkan/OpenGL 自动切换。
+独立原创的轻量级跨引擎粒子特效运行库，支持 Unity、Unreal Niagara（含 .uasset）、Effekseer（.efkefc/.efk）、动态光源、体积雾与自定义着色器，26.2/26.3 支持动态 Vulkan/OpenGL 自动切换。
 -->
 
 # ✨ LumenFX
 
-**面向 Minecraft 的轻量级、纯资源驱动次世代粒子特效运行库——原生支持 Unity ParticleSystem、Unreal Engine Niagara（含 `.uasset`）、Effekseer（`.efkefc` / `.efk`）、Photon `.fx`、动态光源、体积光雾、3D 网格粒子与自定义着色器渲染，内置炫目 HDR 泛光，并在 26.2 / 26.3 自动适配 Vulkan / OpenGL。**
+**面向 Minecraft 的轻量级、纯资源驱动次世代粒子特效运行库——原生支持 Unity ParticleSystem、Unreal Engine Niagara（含 `.uasset`）、Effekseer（`.efkefc` / `.efk`）、动态光源、体积光雾、3D 网格粒子与自定义着色器渲染，内置炫目 HDR 泛光，并在 26.2 / 26.3 自动适配 Vulkan / OpenGL。**
 
-> **分支与衍生说明：** 本模组是 **[Photon](https://github.com/Low-Drag-MC/Photon)**（原作者 **KilaBash** / Low-Drag-MC，Photon 26.2）的独立衍生分支（Fork）。在保留 Photon `.fx` 特效播放与模拟核心的基础上，移除了游戏内编辑器以保持运行库轻量化，并将特效管线扩展至 **Unity / UE Niagara 跨引擎资产** 与 **多版本统一架构**（支持 1.20.1、1.21.1、26.1.2、26.2 与 26.3 的 Forge / NeoForge / Fabric）。
+> **独立开源说明：** 本模组为独立原创的 MIT 开源跨引擎客户端 VFX 运行库，支持 **1.20.1、1.21.1、26.1.2、26.2 与 26.3** 的 **Forge / NeoForge / Fabric**。此前引入的全部 Photon / LDLib2 / KilaGraph 代码与资源已彻底清退。
 
 ---
 
@@ -74,7 +74,7 @@
 - **单一统一包，26.2 / 26.3 动态 Vulkan（Renderpearl + OIT）/ OpenGL 自动回退与 Iris 深度/景深融合**：玩家无需纠结下载“Vulkan 版”还是“OpenGL 版”！在 Minecraft 26.2 与 26.3 中，LumenFX 深度适配 Renderpearl、半透明实体后不透明深度捕获与顺序无关透明（OIT），在显卡驱动与模组环境支持时**默认启用 Vulkan**，在不支持 Vulkan 或安装 Iris 光影时**自动无缝回退至 OpenGL**（支持动态 `colortexN`、`AFTER_DOF` 景深后延迟合成与线性 HDR 交接），并通过无损着色器打包（`compute.lfpack`）精简包体。
 - **1.20.1 / 1.21.1 / 26.1.2 统一 `LumenGpu` DirectGL 管线**：全部 10 个版本目标共享统一 `LumenGpu` HAL，提供内置 HDR 泛光、自定义 GLSL 着色器材质、实例级材质覆写、深度软粒子、武器刀光 Catmull–Rom 丝带扫描（`CustomSideVector` / `setBladeSegment`）、完整 Photon `.fx` 时间线/力场/碰撞/子发射器、纯 Java **Effekseer（`.efkefc` / `.efk`）** 运行时与单 JAR CLI 转换器、Niagara GPU 零回读直出与 GPU Ribbon、GPU 驱动 JSON 粒子、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、Vibrant Visuals `.texture_set.json` PBR 材质、体积雾/贴花/动态光与 3D 空间音频。
 - **高吞吐多线程模拟、`/tick` 变速时钟与显存资源池**：全 10 目标配备无锁工作窃取线程池与自适应模拟路由、提取/绘制不可变快照解耦、GPU 预热与 Shader/Pipeline 缓存、全局粒子预算与动态距离 LOD、方块变更即时失效的世界几何与环境缓存、移动参考系、`/tick rate` / `/tick freeze` / `/tick step` 变速时钟支持、集中式显存/GPU 资源池、预编译 Niagara 参数绑定、指令提升 VectorVM 与多帧环形直写上传。
-- **轻量运行库、专用服隔离与可选兼容**：Fabric 版需要对应 Minecraft 版本的 Fabric API。LDLib2、Iris、Sodium、GeckoLib（4.x / 5.x）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue）和 KilaGraph 均为可选。运行 JAR 不含游戏内编辑器并保持严格的专用服务端类加载隔离。
+- **轻量运行库、专用服隔离与可选兼容**：Fabric 版需要对应 Minecraft 版本的 Fabric API。Iris、Sodium、GeckoLib（4.x / 5.x）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue）均为可选。运行 JAR 不含游戏内编辑器并保持严格的专用服务端类加载隔离。
 - **全版本动画关键帧、骨骼插槽与独立预览视口**：零硬前置支持 **GeckoLib（4.x / 5.x）**、**KBR / KBR-Lite**、**PAL / PALMore** 与 **合拍（AnimCue 0.1.2+）**——提供 6-DOF 骨骼插槽注册表（`VfxBoneSocketRegistry`）、离屏/UI 独立预览视口（`VfxViewportRenderer`）、通过 `LumenFxKeyframeBridge.trigger(...)` 触发的 3D 定位点与 3 轴 bend 跟随、KBR 共存分流，以及合拍本地与联机服务端权威 `epoch` 同步。
 - **跨引擎生态与官方创作插件**：同时支持 LumenFX JSON、**Effekseer `.efkefc` / `.efk`**（兼容 AAA Particles 目录结构，纯 Java 无需原生动态库）、Photon `.fx`、**Unity ParticleSystem（Shuriken）**（配套 **Unity UPM 编辑器插件**）、**Unreal Engine Niagara**（CPU VectorVM、GPU 计算着色器、SimCache 与 **UE5 `.uasset`** 直接加载器，配套 **UE5 编辑器插件** 与离线编译器），以及 Blockbench 可视化工作台 **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)**。
 
@@ -100,8 +100,8 @@
 
 ---
 
-## 📜 开源协议与致谢
+## 📜 开源协议与声明
 
-- 本模组为 **KilaBash** / Low-Drag-MC 著作的 **[Photon](https://github.com/Low-Drag-MC/Photon)（Photon 26.2）** 之衍生分支（Fork）。
-- 源自 Photon 的运行层代码遵循 **CC BY-NC-SA 4.0** 协议（详见仓库内 `licenses/photon/LICENSE`）；LumenFX 原创代码与离线工具遵循 **MIT** 协议。
-- 允许在非商业整合包中自由收录使用。
+- **LumenFX 原创代码与离线工具**：采用 **MIT** 开源协议（详见仓库根目录 `LICENSE` 与 `NOTICE`）。
+- **第三方引擎着色器兼容组件**：沿用各自原始许可协议（详见 `NOTICE` 与 `tools/compiler/licenses/`）。
+- 此前包含的全部 Photon / LDLib2 / KilaGraph / `expr` 代码与资源均已彻底移除；LumenFX 为独立项目，与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何关系。

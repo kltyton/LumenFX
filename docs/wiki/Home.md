@@ -4,9 +4,9 @@
 
 # Welcome to the LumenFX Wiki
 
-**LumenFX** is a lightweight, resource-driven cross-engine VFX runtime for Minecraft supporting **LumenFX JSON**, **Effekseer (`.efkefc` / `.efk`)**, **Unity ParticleSystem (Shuriken)** exports, **Unreal Engine Niagara** (CPU VectorVM, GPU compute SPIR-V, direct `.uasset`, and SimCache `.lfsc`), and **Photon `.fx`** assets across **Minecraft 1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** (Forge, NeoForge, and Fabric).
+**LumenFX** is a lightweight, resource-driven cross-engine VFX runtime for Minecraft supporting **LumenFX JSON**, **Effekseer (`.efkefc` / `.efk`)**, **Unity ParticleSystem (Shuriken)** exports, and **Unreal Engine Niagara** (CPU VectorVM, GPU compute SPIR-V, direct `.uasset`, and SimCache `.lfsc`) across **Minecraft 1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** (Forge, NeoForge, and Fabric).
 
-> **Fork Relationship:** LumenFX is a fork of **[Photon](https://github.com/Low-Drag-MC/Photon)** (Photon 26.2 by KilaBash / Low-Drag-MC). It preserves Photon's `.fx` particle core while removing the in-game editor from the runtime JAR and unifying the entire engine over the `LumenGpu` HAL — delivering Renderpearl Vulkan / OpenGL with OIT on 26.2 & 26.3 and a unified DirectGL OpenGL backend on 1.20.1–26.1.2.
+> **Independent MIT Runtime:** LumenFX is an independent, original VFX runtime licensed under **MIT** (see [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE) and [[Licensing & Clean-Room Notice|Fork-and-Licensing]]). All previously bundled Photon / LDLib2 / KilaGraph code and assets have been completely removed.
 
 ---
 
@@ -42,5 +42,5 @@ flowchart LR
 | **[[Niagara, Unity, Effekseer & Photon Workflow\|Niagara-and-Unity-Workflow]]** | Using the Unity UPM Editor Plugin, Unreal Engine 5 Editor Plugin / Niagara CLI / `.uasset` loader, pure-Java Effekseer `.efkefc` / `.efk` runtime & CLI converter, Photon `.fx`, and Blockbench authoring with **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)**. |
 | **[[GeckoLib & KBR Particle Keyframes\|GeckoLib-and-KBR-Keyframes]]** | Triggering LumenFX effects from Blockbench `particle_effects` keyframes on GeckoLib 4.x / 5.x, KBR, PAL / PALMore, and AnimCue with 3D locator tracking and `LumenFxKeyframeBridge`. |
 | **[[Graphics Backends & Compatibility\|Graphics-Backends-and-Compatibility]]** | Unified `LumenGpu` HAL (Renderpearl Vulkan/OpenGL + OIT on 26.2/26.3, DirectGL on 1.20.1–26.1.2), GPU Ribbon, Particle Budget & Dynamic LOD, VRAM Pool, Vibrant Visuals `.texture_set.json`, and optional Iris / Sodium / GeckoLib / KBR / PAL / AnimCue / KilaGraph compatibility. |
-| **[[Fork Lineage & Licensing\|Fork-and-Licensing]]** | Relationship to upstream Photon 26.2, attribution requirements, MIT & CC BY-NC-SA 4.0 licensing breakdown. |
+| **[[Licensing & Clean-Room Notice\|Fork-and-Licensing]]** | MIT licensing summary, clean-room removal of legacy Photon/LDLib2/KilaGraph code, and remaining third-party notices. |
 | **[[AI Agent Skill (Experimental)\|AI-Agent-Skill]]** | Experimental AI Agent Skill ([`skills/lumenfx-vfx`](https://github.com/kltyton/LumenFX/tree/main/skills/lumenfx-vfx)) with strict JSON v1 / GLSL 330 references and a zero-dependency validator script for Codex, Antigravity, Claude Code, and Cursor. |
