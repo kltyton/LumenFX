@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.ShadercIncludeResult;
 
-/** Links LumenFX and Photon GLSL stage interfaces before RenderPearl compiles the pair to SPIR-V. */
+/** Links LumenFX GLSL stage interfaces before RenderPearl compiles the pair to SPIR-V. */
 public final class RenderPearlShaderStages implements ShaderSource {
     private static final Pattern IMPORT = Pattern.compile(
             "(?m)^\\h*#\\h*moj_import\\h+(?:<([^>]+)>|\"([^\"]+)\")\\h*");

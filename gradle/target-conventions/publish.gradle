@@ -91,9 +91,13 @@ def platform = providers.gradleProperty('publish_platform').getOrElse('none')
 if (!(platform in ['none', 'modrinth', 'curseforge', 'both', 'maven'])) {
     throw new GradleException("Unknown publish_platform: ${platform}")
 }
+def releaseChangelog = providers.environmentVariable('PUBLISH_CHANGELOG')
+        .filter { !it.isBlank() }
+        .orElse("https://github.com/kltyton/LumenFX/releases/tag/v" + mod_version)
+
 publishMods {
     file = productionFile
-    changelog = providers.environmentVariable('PUBLISH_CHANGELOG').getOrElse('See the project changelog.')
+    changelog = releaseChangelog.get()
     type = STABLE
     modLoaders.add(loader)
     if (platform in ['curseforge', 'both']) {

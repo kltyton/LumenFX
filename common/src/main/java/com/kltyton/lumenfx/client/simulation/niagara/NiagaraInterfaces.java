@@ -1397,6 +1397,10 @@ public final class NiagaraInterfaces {
         waters.computeIfAbsent(id, ignored -> new NiagaraWaterState(definition, authored));
     }
 
+    boolean hasWaters() {
+        return !waters.isEmpty();
+    }
+
     NiagaraWaterState water(String id) {
         return Objects.requireNonNull(waters.get(id), "Uninitialized Niagara Water: " + id);
     }
@@ -1906,7 +1910,7 @@ public final class NiagaraInterfaces {
 
     ArrayState array(VectorProgram.External binding) {
         if (binding.interfaceId().isEmpty()) throw new IllegalArgumentException("Niagara array interface has no instance identity");
-        ArrayState state = array(binding.interfaceId(), binding.interfaceParameter(), binding.interfaceData());
+        ArrayState state = array(binding.interfaceId(), binding.interfaceParameter(), binding.interfaceDataView());
         synchronized (state) { state.usedByCpu = true; }
         return state;
     }

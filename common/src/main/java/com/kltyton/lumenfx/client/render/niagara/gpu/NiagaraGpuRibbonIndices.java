@@ -116,6 +116,12 @@ public final class NiagaraGpuRibbonIndices implements AutoCloseable {
         else stage.dispatch(encoder, bindings, values, 1, 1, 1);
     }
 
+    public void prewarm(long initialIndexCapacity) {
+        LumenGpu.assertOnRenderThread();
+        if (closed || initialIndexCapacity <= capacity) return;
+        ensureCapacity(initialIndexCapacity);
+    }
+
     private void ensureCapacity(long count) {
         if (count <= capacity) return;
         long bytes = Math.multiplyExact(count, Integer.BYTES);

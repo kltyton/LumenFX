@@ -54,6 +54,10 @@ internal static class ScriptRuntimeSource
                 ["ResolvedDataInterfaces"] = scriptProps["ResolvedDataInterfaces"]?.DeepClone() ?? new JArray(),
                 ["ResolvedUObjects"] = scriptProps["ResolvedUObjects"]?.DeepClone() ?? new JArray()
             };
+            if (scriptProps["ScriptExecutionParamStore"] is JObject executionStore)
+                runtime[ExecutionStore] = executionStore.DeepClone();
+            if (scriptProps["ScriptExecutionBoundParameters"] is JArray rapidBindings)
+                runtime[RapidBindings] = rapidBindings.DeepClone();
             result.Add(new JArray(identity, runtime));
         }
 

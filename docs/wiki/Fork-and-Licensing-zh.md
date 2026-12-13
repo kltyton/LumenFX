@@ -14,7 +14,7 @@
 - **KilaGraph**（`common/src/compat/kilagraph/**`）
 - **Darius Bacon `expr`**（`expr.*`）
 
-LumenFX **不是** Photon 的衍生分支，亦与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何代码继承、授权或从属关系。后续如需支持 `.fx` 资产兼容，将仅通过完全原创的独立格式解析层或可选外部前置互操作方式实现，绝不包含任何 Photon 或 LDLib2 源码与资源。
+LumenFX **不是** Photon 的衍生分支，亦与 Photon、LDLib2、KilaGraph、Low-Drag-MC 或 KilaBash 无任何代码继承、授权或从属关系。`.fx` 资产兼容已通过完全原创的独立净室 NBT 解析与 LumenFX IR 编译层（`com.kltyton.lumenfx.effect.asset.fx.*`）实现，绝不包含任何 Photon 或 LDLib2 源码与资源。
 
 ---
 

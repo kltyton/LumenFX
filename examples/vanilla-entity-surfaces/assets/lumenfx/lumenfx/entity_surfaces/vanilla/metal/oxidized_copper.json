@@ -1,0 +1,25 @@
+{
+  "priority": -80,
+  "targets": {
+    "entities": [
+      "minecraft:copper_golem"
+    ],
+    "textures": [
+      "minecraft:textures/entity/copper_golem/copper_golem_oxidized.png"
+    ]
+  },
+  "material": {
+    "preset": "oxidized_copper",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.19,
+    "wet_smoothness_target": 0.68,
+    "droplet_strength": 0.64,
+    "stain_contrast": 0.48
+  },
+  "textures": {
+    "normal": "lumenfx:textures/entity_surfaces/metal/copper_golem_n.png"
+  }
+}

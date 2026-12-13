@@ -16,10 +16,34 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
 import java.util.Collections;
+import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** Component overrides feed the instance store before its concurrent parameter Tick. */
 public final class NiagaraInstanceNumericStores implements AutoCloseable {
+    // Identity-keyed weak ConcurrentMap: avoids structural InstanceStores record hashCode() on every spawn.
+    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.InstanceStores, NumericStoreDefinition> NUMERIC_OVERRIDE_CACHE =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Pre-builds and caches the numeric override layout for {@code full} ahead of first spawn. */
+    public static @Nullable NumericStoreDefinition prewarm(NiagaraDefinition.@Nullable InstanceStores full) {
+        return full == null ? null : numericOverrideDefinition(full);
+    }
+
+    private static NumericStoreDefinition numericOverrideDefinition(NiagaraDefinition.InstanceStores full) {
+        NumericStoreDefinition cached = NUMERIC_OVERRIDE_CACHE.get(full);
+        if (cached != null) return cached;
+        var overrideLayout = full.override().layout();
+        var numericVariables = new java.util.ArrayList<NiagaraParameterLayout.Variable>();
+        for (var value : overrideLayout.variables()) {
+            if (value.key().storage() == NiagaraParameterLayout.Storage.NUMERIC) numericVariables.add(value);
+        }
+        var built = new NumericStoreDefinition(
+                new NiagaraParameterLayout(numericVariables, overrideLayout.numericBytes()),
+                full.override().data(), full.override().numeric());
+        NumericStoreDefinition existing = NUMERIC_OVERRIDE_CACHE.putIfAbsent(full, built);
+        return existing != null ? existing : built;
+    }
     private final NumericStoreDefinition definition;
     private final NiagaraParameterStore instance, override;
     private final byte[] defaults, prepared;
@@ -43,9 +67,7 @@ public final class NiagaraInstanceNumericStores implements AutoCloseable {
         this.full = full;
         ownsSources = full != null && sources == null;
         this.sources = full == null ? null : sources == null ? new NiagaraParameterStoreSources(new LinkedHashMap<>()) : sources;
-        NumericStoreDefinition definition = full == null ? legacy : new NumericStoreDefinition(new NiagaraParameterLayout(
-                full.override().layout().variables().stream().filter(value -> value.key().storage() == NiagaraParameterLayout.Storage.NUMERIC).toList(),
-                full.override().layout().numericBytes()), full.override().data(), full.override().numeric());
+        NumericStoreDefinition definition = full == null ? legacy : numericOverrideDefinition(full);
         this.definition = definition;
         instance = new NiagaraParameterStore(full == null ? definition.layout() : full.instance().layout());
         override = new NiagaraParameterStore(full == null ? definition.layout() : full.override().layout(), full != null);

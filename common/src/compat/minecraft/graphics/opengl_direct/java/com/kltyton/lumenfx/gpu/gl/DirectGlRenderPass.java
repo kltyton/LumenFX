@@ -60,7 +60,8 @@ public final class DirectGlRenderPass implements LumenRenderPass {
     private @Nullable LumenGpuBuffer indexBuffer;
     private LumenIndexType indexType = LumenIndexType.INT;
     private boolean vertexBindingsDirty = true;
-    private boolean resourceBindingsDirty = true;
+    private boolean uniformBindingsDirty = true;
+    private boolean textureBindingsDirty = true;
     private boolean softwareInstancedAttrs;
     private int boundBaseInstance;
     private boolean closed;
@@ -89,7 +90,8 @@ public final class DirectGlRenderPass implements LumenRenderPass {
         DirectGlCompiledPipeline compiled = device.resolveCompiledPipeline(pipeline);
         this.activePipeline = compiled;
         this.vertexBindingsDirty = true;
-        this.resourceBindingsDirty = true;
+        this.uniformBindingsDirty = true;
+        this.textureBindingsDirty = true;
         this.softwareInstancedAttrs = false;
         this.boundBaseInstance = 0;
         if (!compiled.isValid()) {
@@ -189,8 +191,10 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     @Override
     public void bindTexture(String name, LumenGpuTextureView view, LumenGpuSampler sampler) {
+        BoundTexture prev = boundTextures.get(name);
+        if (prev != null && prev.view() == view && prev.sampler() == sampler) return;
         boundTextures.put(name, new BoundTexture(view, sampler));
-        resourceBindingsDirty = true;
+        textureBindingsDirty = true;
     }
 
     @Override
@@ -200,11 +204,19 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     @Override
     public void setUniform(String name, LumenGpuBufferSlice slice) {
+        LumenGpuBufferSlice prev = boundUniforms.get(name);
+        if (sameSlice(prev, slice)) return;
         boundUniforms.put(name, slice);
-        resourceBindingsDirty = true;
+        uniformBindingsDirty = true;
     }
 
-    private void applyResourceBindings(DirectGlCompiledPipeline compiled) {
+    private static boolean sameSlice(@Nullable LumenGpuBufferSlice a, @Nullable LumenGpuBufferSlice b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.buffer() == b.buffer() && a.offset() == b.offset() && a.length() == b.length();
+    }
+
+    private void applyUniformBindings(DirectGlCompiledPipeline compiled) {
         for (Map.Entry<String, Integer> entry : compiled.uboBindings().entrySet()) {
             LumenGpuBufferSlice slice = boundUniforms.get(entry.getKey());
             if (slice == null) continue;
@@ -226,6 +238,9 @@ public final class DirectGlRenderPass implements LumenRenderPass {
                 DirectGlDispatch.bindSampler(caps, unit, 0);
             }
         }
+    }
+
+    private void applyTextureBindings(DirectGlCompiledPipeline compiled) {
         for (Map.Entry<String, Integer> entry : compiled.samplerUnits().entrySet()) {
             BoundTexture bound = boundTextures.get(entry.getKey());
             if (bound == null) continue;
@@ -260,14 +275,16 @@ public final class DirectGlRenderPass implements LumenRenderPass {
     }
 
     @Override
-    public void setVertexBuffer(int slot, LumenGpuBufferSlice slice) {
+    public void setVertexBuffer(int slot, @Nullable LumenGpuBufferSlice slice) {
         if (slot < 0 || slot >= MAX_VERTEX_BUFFERS) return;
+        if (sameSlice(vertexBuffers[slot], slice)) return;
         vertexBuffers[slot] = slice;
         vertexBindingsDirty = true;
     }
 
     @Override
     public void setIndexBuffer(LumenGpuBuffer buffer, LumenIndexType type) {
+        if (this.indexBuffer == buffer && this.indexType == type) return;
         this.indexBuffer = buffer;
         this.indexType = type;
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, buffer.glHandle());
@@ -275,9 +292,13 @@ public final class DirectGlRenderPass implements LumenRenderPass {
 
     private boolean prepareDraw(int emulatedBaseInstance) {
         if (activePipeline == null || !activePipeline.isValid()) return false;
-        if (resourceBindingsDirty) {
-            resourceBindingsDirty = false;
-            applyResourceBindings(activePipeline);
+        if (uniformBindingsDirty) {
+            uniformBindingsDirty = false;
+            applyUniformBindings(activePipeline);
+        }
+        if (textureBindingsDirty) {
+            textureBindingsDirty = false;
+            applyTextureBindings(activePipeline);
         }
         if (!vertexBindingsDirty && boundBaseInstance == emulatedBaseInstance) return true;
         vertexBindingsDirty = false;

@@ -1,7 +1,7 @@
 package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ScalarFunction;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeArcMode;
+import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -17,21 +17,21 @@ public record UnityShapeSettings(Vec3 offset, float x, float y, float z, float w
         this(offset, x, y, z, w, radiusThickness, randomDirection, sphericalDirection, randomPosition,
                 arc, edge, donut, cone, mesh, boxThickness, alignToDirection, null);
     }
-    public record Traversal(ShapeArcMode mode, float spread, ScalarFunction speed) {
+    public record Traversal(EmissionArcMode mode, float spread, ScalarFunction speed) {
         public Traversal {
             if (mode == null || speed == null || !fraction(spread))
                 throw new IllegalArgumentException("Invalid Unity particle shape traversal");
         }
 
         public float sample(float phase, int batchIndex, int batchCount, double randomValue, boolean includeEndpoint) {
-            if (mode == ShapeArcMode.PingPong && spread > 0) {
+            if (mode == EmissionArcMode.PingPong && spread > 0) {
                 // Shuriken applies spread to the distance from this leg's starting end.
                 int leg = (int) Math.floor(phase);
-                float travelled = ShapeArcMode.applySpread(phase - leg, spread);
+                float travelled = EmissionArcMode.applySpread(phase - leg, spread);
                 return (leg & 1) == 0 ? travelled : 1 - travelled;
             }
-            if (includeEndpoint && mode == ShapeArcMode.BurstSpread && batchCount > 1)
-                return ShapeArcMode.applySpread((float) batchIndex / (batchCount - 1), spread);
+            if (includeEndpoint && mode == EmissionArcMode.BurstSpread && batchCount > 1)
+                return EmissionArcMode.applySpread((float) batchIndex / (batchCount - 1), spread);
             return mode.samplePhase(spread, phase, batchIndex, batchCount, randomValue);
         }
     }

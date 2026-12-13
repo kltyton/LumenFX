@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.kltyton.lumenfx.api.client.component.ComponentValue;
 import com.kltyton.lumenfx.api.client.VfxComponents;
+import com.kltyton.lumenfx.client.component.DynamicSceneComponentFactory;
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentFactory;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import com.kltyton.lumenfx.effect.render.component.ComponentRendererSettings;
@@ -37,7 +38,10 @@ public final class ComponentRendererJson {
                 value.get("enabled_attribute").getAsString(), value.get("visibility_attribute").getAsString(),
                 value.get("visibility_tag").getAsInt(), bindings,
                 !value.has("inherit_owner_visibility") || value.get("inherit_owner_visibility").getAsBoolean(), null);
-        var factory = VfxComponents.factory(settings.sourceClass());
+        var factory = VfxComponents.findFactory(settings.sourceClass());
+        if (factory == null) {
+            return settings.withPreparedFactory(DynamicSceneComponentFactory.prepareDeferred(settings));
+        }
         return settings.withPreparedFactory(factory instanceof StaticMeshComponentFactory mesh
                 ? mesh.prepare(settings.template(), assets) : factory.prepare(settings.template()));
     }

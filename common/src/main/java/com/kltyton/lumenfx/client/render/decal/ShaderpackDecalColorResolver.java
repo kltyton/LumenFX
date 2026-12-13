@@ -3,7 +3,7 @@ package com.kltyton.lumenfx.client.render.decal;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackMaterialSurfaces;
-import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction;
@@ -36,7 +36,7 @@ public final class ShaderpackDecalColorResolver {
         var pipeline = pipelines.computeIfAbsent(new Key(target.getColorTexture().getFormat(), sceneEncoding,
                 materialEncoding, ambient != null), ShaderpackDecalColorResolver::pipeline);
         var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-        PhotonFullscreenPass.draw("LumenFX shaderpack decal material", pipeline, target.getColorTextureView(), pass -> {
+        FullscreenQuadPass.draw("LumenFX shaderpack decal material", pipeline, target.getColorTextureView(), pass -> {
             pass.bindTexture("LfxEncodedScene", encodedScene, sampler);
             pass.bindTexture("LfxReceiverBaseDepth", surfaces.baseDepth(), sampler);
             pass.bindTexture("LfxReceiverDiffuse", response, sampler);
@@ -50,7 +50,7 @@ public final class ShaderpackDecalColorResolver {
         var bindings = LumenBindGroupLayout.builder().withSampler("LfxEncodedScene").withSampler("LfxReceiverBaseDepth")
                 .withSampler("LfxReceiverDiffuse").withSampler("LfxReceiverDepth").withSampler("LfxDecalColor");
         if (key.ambientOnly()) bindings.withSampler("LfxDecalAmbient");
-        return PhotonFullscreenPass.builder(LumenFx.id("post/shaderpack_decal_color"))
+        return FullscreenQuadPass.builder(LumenFx.id("post/shaderpack_decal_color"))
                 .withLocation(LumenFx.id("pipeline/shaderpack_decal_color/" + key.format().ordinal() + "/"
                         + key.scene().shaderCode() + "/" + key.material().shaderCode() + "/" + key.ambientOnly()))
                 .withShaderDefine("LFX_DECAL_SCENE_ENCODING", key.scene().shaderCode())

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +23,7 @@ import com.kltyton.lumenfx.client.resource.EffectJson;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance;
 import com.kltyton.lumenfx.client.simulation.budget.AdaptiveSimulationRouter;
 import com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy;
+import com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget;
 import com.kltyton.lumenfx.effect.asset.VfxSchemaVersion;
 import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
@@ -417,6 +419,119 @@ final class CrossEngineFidelityAndArchitectureTest {
         extracted.release();
         assertFalse(frozenMesh.isFrozen(), "Releasing extracted frame must unfreeze pooled meshes");
         assertNotNull(frozenMesh.values(), "Unfrozen mesh becomes writable for pool reuse");
+
+        // Regression test (Root Cause A): Camera far from world origin (250, 64, -300) must NOT double-subtract
+        // cameraPosition from camera-relative EffectMesh bounds for CPU Sprite or CPU Ribbon meshes, even under
+        // high budget pressure that shrinks farDistance below |cameraPosition|.
+        var farCam = new Vec3(250.0, 64.0, -300.0);
+        var nearEffectPos = new Vec3(250.0, 64.0, -303.5);
+        var distantEffectPos = new Vec3(450.0, 64.0, -300.0);
+        var ribbonDef = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": { "r": { "blend": "alpha", "fragment_shader": "lumenfx:core/color" } },
+                  "emitters": [
+                    { "name": "rib", "renderer": "ribbon", "material": "r", "rate": 60, "lifetime": 1, "width": 0.4, "height": 0.4 }
+                  ]
+                }
+                """).getAsJsonObject());
+        var ribbonHandle = new EffectHandle(nearEffectPos);
+        var ribbonEmitter = new EmitterInstance(ribbonDef.emitters().get(0), 11L);
+        ribbonEmitter.update(0.0, ribbonHandle.input(), true);
+        ribbonHandle.moveTo(nearEffectPos.add(0.4, 0.0, 0.0));
+        ribbonEmitter.update(0.05, ribbonHandle.input(), true);
+        ribbonHandle.moveTo(nearEffectPos.add(0.8, 0.1, 0.0));
+        var ribbonSnap = ribbonEmitter.update(0.10, ribbonHandle.input(), true);
+
+        var nearSpriteHandle = new EffectHandle(nearEffectPos);
+        var nearSpriteEmitter = new EmitterInstance(spriteDef.emitters().get(0), 13L);
+        nearSpriteEmitter.update(0.0, nearSpriteHandle.input(), true);
+        var nearSpriteSnap = nearSpriteEmitter.update(0.2, nearSpriteHandle.input(), true);
+
+        var farSpriteHandle = new EffectHandle(distantEffectPos);
+        var farSpriteEmitter = new EmitterInstance(spriteDef.emitters().get(0), 17L);
+        farSpriteEmitter.update(0.0, farSpriteHandle.input(), true);
+        var farSpriteSnap = farSpriteEmitter.update(0.2, farSpriteHandle.input(), true);
+
+        var farBuilder = new EffectMeshBuilder(0);
+        farBuilder.begin(farCam, new Quaternionf());
+        farBuilder.add(spriteDef, nearSpriteSnap);
+        farBuilder.add(ribbonDef, ribbonSnap);
+        var nearFarOriginMeshes = farBuilder.finish();
+        assertEquals(2, nearFarOriginMeshes.size(), "Expected both CPU Sprite and CPU Ribbon meshes near far-origin camera");
+
+        // Simulate elevated render pressure so farDistance shrinks to ~44.8m (well below |farCam| ~= 395.7m)
+        var pressuredBudget = new LumenGlobalFxBudget(
+                new LumenGpuMemoryTracker(64L * 1024L * 1024L), 4096, 2.0f, 2.0f);
+        for (int f = 0; f < 10; f++) {
+            pressuredBudget.recordRenderNanos(8_000_000L);
+            pressuredBudget.beginFrame();
+        }
+        var extractedNear = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+                2L, new EffectFrame(1L, 0.2, nearFarOriginMeshes), farCam,
+                new org.joml.Matrix4f(), new org.joml.Matrix4f(), false, false, pressuredBudget, null);
+        assertEquals(0, extractedNear.stats().culledMeshCount(),
+                "CPU Sprite and Ribbon near camera at (250, 64, -300) must never be culled under distance LOD");
+        assertEquals(2, extractedNear.postOitMeshes().size(),
+                "Both near-camera meshes at (250, 64, -300) must survive extraction");
+        EffectMesh firstPooledSprite = extractedNear.postOitMeshes().get(0);
+        EffectMesh firstPooledRibbon = extractedNear.postOitMeshes().get(1);
+        assertTrue(firstPooledSprite.isFrozen() && firstPooledRibbon.isFrozen());
+
+        // Regression test (Root Cause B — pool reuse): releasing extracted frame allows EffectMeshBuilder.begin()
+        // to reuse the exact pooled EffectMesh instances on the next frame instead of evicting them.
+        extractedNear.release();
+        assertFalse(firstPooledSprite.isFrozen() || firstPooledRibbon.isFrozen());
+        farBuilder.begin(farCam, new Quaternionf());
+        farBuilder.add(spriteDef, nearSpriteSnap);
+        farBuilder.add(ribbonDef, ribbonSnap);
+        var reusedMeshes = farBuilder.finish();
+        assertEquals(2, reusedMeshes.size());
+        assertSame(firstPooledSprite, reusedMeshes.get(0), "Released CPU Sprite EffectMesh must be reused from pool");
+        assertSame(firstPooledRibbon, reusedMeshes.get(1), "Released CPU Ribbon EffectMesh must be reused from pool");
+
+        // Verify genuinely distant camera-relative mesh (200m from camera) IS culled by LOD policy
+        var distantBuilder = new EffectMeshBuilder(0);
+        distantBuilder.begin(farCam, new Quaternionf());
+        distantBuilder.add(spriteDef, farSpriteSnap);
+        var distantMeshes = distantBuilder.finish();
+        assertFalse(distantMeshes.isEmpty());
+        var extractedFar = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+                3L, new EffectFrame(1L, 0.2, distantMeshes), farCam,
+                new org.joml.Matrix4f(), new org.joml.Matrix4f(), false, false, pressuredBudget, null);
+        assertEquals(1, extractedFar.stats().culledMeshCount(),
+                "Mesh genuinely 200m away from camera at (250, 64, -300) must be culled");
+        assertTrue(extractedFar.postOitMeshes().isEmpty());
+        extractedFar.release();
+
+        // Regression test (Root Cause B — single-frame budget accounting & release contract in VfxEngine.draw):
+        var singleFrameBudget = new LumenGlobalFxBudget(
+                new LumenGpuMemoryTracker(64L * 1024L * 1024L), 4096, 4.0f, 4.0f);
+        singleFrameBudget.beginFrame();
+        assertEquals(1L, singleFrameBudget.frameIndex());
+        singleFrameBudget.recordRenderNanos(2_000_000L);
+        singleFrameBudget.beginFrame();
+        assertEquals(2L, singleFrameBudget.frameIndex());
+        assertEquals(2.0f * 0.2f, singleFrameBudget.snapshot().smoothedRenderMs(), 1e-4f,
+                "Single-recorded 2ms render frame after initial 0ms frame must smooth to exactly 0.4ms, not double-counted 0.8ms");
+        var vfxEnginePath = java.nio.file.Path.of("src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
+        if (!java.nio.file.Files.exists(vfxEnginePath)) {
+            vfxEnginePath = java.nio.file.Path.of("common/src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
+        }
+        String vfxEngineSource;
+        try {
+            vfxEngineSource = java.nio.file.Files.readString(vfxEnginePath);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        int drawStart = vfxEngineSource.indexOf("public void draw(FrameInput view, Matrix4fc modelView, LumenRenderTarget target)");
+        int drawEnd = vfxEngineSource.indexOf("public com.kltyton.lumenfx.client.render.frame.VfxExtractedFrame extractFrame(", drawStart);
+        assertTrue(drawStart > 0 && drawEnd > drawStart, "Expected VfxEngine.draw method");
+        String drawBody = vfxEngineSource.substring(drawStart, drawEnd);
+        assertFalse(drawBody.contains("beginFrame("), "VfxEngine.draw must not double-call LumenGlobalFxBudget.beginFrame()");
+        assertFalse(drawBody.contains("recordRenderNanos("), "VfxEngine.draw must not double-call recordRenderNanos()");
+        assertTrue(drawBody.contains("finally") && drawBody.contains("extracted.release()"),
+                "VfxEngine.draw must always release VfxExtractedFrame in a finally block");
 
         // C05: VfxGameClock honors /tick rate, /tick freeze, and /tick step (incl. client overshoot/rollback -> exact 3/40 s)
         var clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.ClockState.INITIAL;

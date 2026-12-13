@@ -199,8 +199,19 @@ public final class IrisCompositeStagePlanner {
             boolean hasMotionBlurPass,
             int initialColorAttachment,
             int afterDofColorAttachment,
-            int afterMotionBlurColorAttachment
+            int afterMotionBlurColorAttachment,
+            int sceneReadyPassIndex,
+            boolean sceneReadyAltSide
     ) {
+        public StagePlan(int passCount, int afterDofPassIndex, boolean afterDofAltSide, ColourEncoding afterDofEncoding,
+                         int afterMotionBlurPassIndex, boolean afterMotionBlurAltSide, ColourEncoding afterMotionBlurEncoding,
+                         boolean hasDofPass, boolean hasMotionBlurPass, int initialColorAttachment,
+                         int afterDofColorAttachment, int afterMotionBlurColorAttachment) {
+            this(passCount, afterDofPassIndex, afterDofAltSide, afterDofEncoding, afterMotionBlurPassIndex,
+                    afterMotionBlurAltSide, afterMotionBlurEncoding, hasDofPass, hasMotionBlurPass,
+                    initialColorAttachment, afterDofColorAttachment, afterMotionBlurColorAttachment, 0, false);
+        }
+
         public StagePlan(
                 int passCount,
                 int afterDofPassIndex,
@@ -249,6 +260,7 @@ public final class IrisCompositeStagePlanner {
             return hasDeferredAfterDof() || hasDeferredAfterMotionBlur();
         }
 
+        /** Initial stages run at sceneReadyPassIndex, which may be inside the composite loop. */
         public EnumSet<TranslucencyPass> immediateStages() {
             EnumSet<TranslucencyPass> stages = EnumSet.of(TranslucencyPass.BEFORE_DOF);
             if (!hasDeferredAfterDof()) {
@@ -311,6 +323,7 @@ public final class IrisCompositeStagePlanner {
         int[] passWriteMasks = new int[passCount];
         int[] passComputeWriteMasks = new int[passCount];
         int[] passReadMasks = new int[passCount];
+        IrisSceneResolve resolve = new IrisSceneResolve();
 
         for (int i = 0; i < passCount; i++) {
             PassInput pass = passes.get(i);
@@ -334,11 +347,16 @@ public final class IrisCompositeStagePlanner {
             passComputeWriteMasks[i] = computeWriteMask;
             passWriteMasks[i] = pass.writtenBufferMask() | computeWriteMask;
             passReadMasks[i] = readBufferMask(fragProgram.source(), executableComputes);
+            List<FunctionDef> mains = fragProgram.functionDefs().get("main");
+            String main = mains == null || mains.isEmpty() ? fragProgram.source() : mains.get(0).body();
+            resolve.observe(i, main, pass.writtenBufferMask(), passWriteMasks[i], passReadMasks[i]);
         }
 
         // Trace which colortex attachment carries the main scene color at every composite cutpoint (0..passCount).
+        int ready = resolve.firstScenePass(passWriteMasks, passReadMasks);
+        int resolvedMask = ready == 0 ? 0 : passes.get(ready - 1).writtenBufferMask();
         int[] sceneAttachmentAt = resolveSceneAttachmentTimeline(
-                passCount, passWriteMasks, passReadMasks, finalSceneAttachment);
+                passCount, passWriteMasks, passReadMasks, finalSceneAttachment, ready, resolvedMask);
 
         ColourEncoding[] encodingBefore = new ColourEncoding[passCount + 1];
         ColourEncoding currentEncoding = initialEncoding;
@@ -347,12 +365,11 @@ public final class IrisCompositeStagePlanner {
         int lastDofIndex = -1;
         int lastMotionBlurIndex = -1;
 
-        for (int i = 0; i < passCount; i++) {
+        for (int i = ready; i < passCount; i++) {
             PassInput pass = passes.get(i);
             encodingBefore[i] = currentEncoding;
             String cleanedFragment = cleanedFragments[i];
             ReachableProgram fragProgram = fragPrograms[i];
-            String executableFragment = fragProgram.source();
             List<ReachableProgram> computePrograms = allComputePrograms.get(i);
             List<String> executableComputes = allExecutableComputes.get(i);
 
@@ -363,11 +380,11 @@ public final class IrisCompositeStagePlanner {
             boolean computeWritesScene = (passComputeWriteMasks[i] & sceneBit) != 0;
             boolean computeDof = false;
             boolean computeMotion = false;
-            for (String executableCompute : executableComputes) {
-                if (hasDofEvidence(executableCompute)) {
+            for (ReachableProgram compute : computePrograms) {
+                if (compute.hasDof()) {
                     computeDof = true;
                 }
-                if (hasMotionBlurEvidence(executableCompute)) {
+                if (compute.hasMotionBlur()) {
                     computeMotion = true;
                 }
             }
@@ -375,8 +392,8 @@ public final class IrisCompositeStagePlanner {
             int writeMask = passWriteMasks[i];
             boolean writesScene = (writeMask & sceneBit) != 0 || (sceneBufAfter == 0 && pass.writesColortex0());
             int readMask = passReadMasks[i];
-            boolean hasDof = hasDofEvidence(executableFragment) || computeDof || ((readMask & intermediateDofMask & nonSceneMask) != 0);
-            boolean hasMotion = hasMotionBlurEvidence(executableFragment) || computeMotion || ((readMask & intermediateMotionMask & nonSceneMask) != 0);
+            boolean hasDof = fragProgram.hasDof() || computeDof || ((readMask & intermediateDofMask & nonSceneMask) != 0);
+            boolean hasMotion = fragProgram.hasMotionBlur() || computeMotion || ((readMask & intermediateMotionMask & nonSceneMask) != 0);
             intermediateDofMask = updateTaintedBuffers(intermediateDofMask, writeMask & nonSceneMask, hasDof);
             intermediateMotionMask = updateTaintedBuffers(intermediateMotionMask, writeMask & nonSceneMask, hasMotion);
 
@@ -409,7 +426,7 @@ public final class IrisCompositeStagePlanner {
             afterMotionBlurPassIndex = afterDofPassIndex;
         }
 
-        int initialColorAttachment = sceneAttachmentAt[0];
+        int initialColorAttachment = sceneAttachmentAt[ready];
         int afterDofColorAttachment = afterDofPassIndex > 0 ? sceneAttachmentAt[afterDofPassIndex] : initialColorAttachment;
         int afterMotionBlurColorAttachment = afterMotionBlurPassIndex > 0 ? sceneAttachmentAt[afterMotionBlurPassIndex] : initialColorAttachment;
 
@@ -437,7 +454,9 @@ public final class IrisCompositeStagePlanner {
                 lastMotionBlurIndex >= 0,
                 initialColorAttachment,
                 afterDofColorAttachment,
-                afterMotionBlurColorAttachment
+                afterMotionBlurColorAttachment,
+                ready,
+                ready > 0 && resolveAltBefore(passes, altAtEndMask, ready, initialColorAttachment)
         );
     }
 
@@ -511,23 +530,35 @@ public final class IrisCompositeStagePlanner {
             int passCount,
             int[] passWriteMasks,
             int[] passReadMasks,
-            int finalSceneAttachment
+            int finalSceneAttachment,
+            int ready,
+            int resolvedMask
     ) {
         int[] timeline = new int[passCount + 1];
         int current = (finalSceneAttachment >= 0 && finalSceneAttachment < 16) ? finalSceneAttachment : 0;
         timeline[passCount] = current;
-        for (int i = passCount - 1; i >= 0; i--) {
+        for (int i = passCount - 1; i >= ready; i--) {
             int curBit = 1 << current;
-            if ((passWriteMasks[i] & curBit) != 0 && (passReadMasks[i] & curBit) == 0) {
+            if ((passWriteMasks[i] & curBit) != 0 && (passReadMasks[i] & resolvedMask) != 0) {
+                // Final output may sample both the lit scene and the original albedo.
+                current = Integer.numberOfTrailingZeros(resolvedMask);
+            } else if ((passWriteMasks[i] & curBit) != 0 && (passReadMasks[i] & curBit) == 0) {
                 int reads = passReadMasks[i];
-                if ((reads & 1) != 0) {
-                    current = 0;
+                // A temporal pass can route the scene through a history buffer and back.
+                // Prefer that proven input over an unrelated mask sampled from albedo.a.
+                int history = ready > 0 && i > ready && (passReadMasks[i - 1] & resolvedMask) != 0
+                        ? reads & passWriteMasks[i - 1] : 0;
+                if (Integer.bitCount(history) == 1) {
+                    current = Integer.numberOfTrailingZeros(history);
                 } else if (Integer.bitCount(reads) == 1) {
                     current = Integer.numberOfTrailingZeros(reads);
+                } else if (ready == 0 && (reads & 1) != 0) {
+                    current = 0;
                 }
             }
             timeline[i] = current;
         }
+        if (ready > 0) timeline[ready] = Integer.numberOfTrailingZeros(resolvedMask);
         return timeline;
     }
 
@@ -571,7 +602,7 @@ public final class IrisCompositeStagePlanner {
         return mask;
     }
 
-    private static int scanColorBufferRefs(String source) {
+    static int scanColorBufferRefs(String source) {
         if (source.isEmpty()) {
             return 0;
         }
@@ -602,7 +633,32 @@ public final class IrisCompositeStagePlanner {
     private record FunctionParam(String name, String type, boolean copyOut) { }
     private record FunctionDef(String returnType, List<FunctionParam> params, String body) { }
     private record ReachableProgram(String source, Map<String, String> varTypes,
-                                    Map<String, List<FunctionDef>> functionDefs) { }
+                                    Map<String, List<FunctionDef>> functionDefs, boolean hasDof, boolean hasMotionBlur) {
+        ReachableProgram(String source, Map<String, String> types, Map<String, List<FunctionDef>> defs) {
+            this(source, types, defs, hasDofEvidence(source), hasMotionBlurEvidence(source));
+        }
+    }
+
+    // Inlining removes the call name from the expression stream used to trace colour encoding.
+    // Keep stage evidence separately, only for the overload actually reached from main.
+    private static final class CallExpansion {
+        private static final Pattern PASS_THROUGH = Pattern.compile(
+                "\\s*return\\s+(?:\\w+|(?:texelFetch|texture\\w*)\\s*\\([^();]*\\)(?:\\.\\w+)?)\\s*;\\s*");
+        int nextId;
+        boolean dof;
+        boolean motionBlur;
+
+        void record(String name, FunctionDef function) {
+            String call = name + "(";
+            boolean depthCall = DOF_CALL.matcher(call).matches();
+            boolean motionCall = MOTION_BLUR_CALL.matcher(call).matches();
+            if ((!depthCall && !motionCall) || function.body().isBlank()
+                    || PASS_THROUGH.matcher(function.body()).matches()) return;
+            dof |= depthCall;
+            // A disabled wrapper may still fetch one texel for a HUD overlay.
+            motionBlur |= motionCall && MOTION_BLUR_SAMPLE_HINT.matcher(function.body()).find();
+        }
+    }
     private static final String AMBIGUOUS_ENCODING_MARKER = "__lfx_ambiguous_encoding__";
 
     private static final Pattern VAR_DECL_LINE = Pattern.compile(
@@ -670,14 +726,16 @@ public final class IrisCompositeStagePlanner {
         StringBuilder reachable = new StringBuilder();
         Set<String> active = new HashSet<>();
         active.add("main");
-        int[] callSeq = {0};
+        CallExpansion callSeq = new CallExpansion();
         for (FunctionDef mainDef : mainDefs) {
             Map<String, String> mainTypes = new HashMap<>(allVarTypes);
             collectVarDeclTypes(mainDef.body(), mainTypes);
             allVarTypes.putAll(mainTypes);
             appendExpandedExecutionOrder(mainDef.body(), functionDefs, mainTypes, allVarTypes, active, 0, null, callSeq, reachable);
         }
-        return new ReachableProgram(reachable.toString(), allVarTypes, functionDefs);
+        String execution = reachable.toString();
+        return new ReachableProgram(execution, allVarTypes, functionDefs,
+                callSeq.dof || hasDofEvidence(execution), callSeq.motionBlur || hasMotionBlurEvidence(execution));
     }
 
     private static final int MAX_CALL_EXPANSION_DEPTH = 8;
@@ -690,7 +748,7 @@ public final class IrisCompositeStagePlanner {
             Set<String> active,
             int depth,
             @Nullable String returnTarget,
-            int[] callSeq,
+            CallExpansion callSeq,
             StringBuilder out
     ) {
         if (body.isEmpty()) {
@@ -719,7 +777,7 @@ public final class IrisCompositeStagePlanner {
             Set<String> active,
             int depth,
             @Nullable String returnTarget,
-            int[] callSeq,
+            CallExpansion callSeq,
             StringBuilder out
     ) {
         String prepared = segment;
@@ -751,7 +809,7 @@ public final class IrisCompositeStagePlanner {
             Map<String, String> allVarTypes,
             Set<String> active,
             int depth,
-            int[] callSeq,
+            CallExpansion callSeq,
             StringBuilder preOut,
             StringBuilder rewrittenOut
     ) {
@@ -771,7 +829,7 @@ public final class IrisCompositeStagePlanner {
                 break;
             }
             rewrittenOut.append(text, cursor, call.start());
-            int callId = callSeq[0]++;
+            int callId = callSeq.nextId++;
             String callPrefix = "lfx_c" + callId + "_";
             String callVar = "lfx_call_" + callId;
             List<FunctionDef> defs = functionDefs.get(name);
@@ -808,6 +866,7 @@ public final class IrisCompositeStagePlanner {
                 allVarTypes.put(callVar, primary.returnType());
             }
             if (primary != null && depth + 1 < MAX_CALL_EXPANSION_DEPTH && active.add(name)) {
+                callSeq.record(name, primary);
                 List<FunctionParam> params = primary.params();
                 Map<String, String> renameMap = new HashMap<>();
                 Map<String, String> calleeTypes = new HashMap<>(varTypes);
@@ -1203,7 +1262,7 @@ public final class IrisCompositeStagePlanner {
                 || TONEMAP_CALL.matcher(probe).find();
     }
 
-    private static int findMatchingBrace(String source, int openBrace) {
+    static int findMatchingBrace(String source, int openBrace) {
         int depth = 1;
         for (int i = openBrace + 1; i < source.length(); i++) {
             char c = source.charAt(i);

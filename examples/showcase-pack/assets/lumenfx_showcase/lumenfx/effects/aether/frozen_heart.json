@@ -1,0 +1,340 @@
+{
+  "format_version": 1,
+  "materials": {
+    "field": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx_showcase:vfx/frozen_heart",
+      "render": {
+        "hdr": true
+      }
+    },
+    "glint": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/sparkle_star.png"
+      },
+      "render": {
+        "hdr": true
+      }
+    },
+    "ember": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "render": {
+        "hdr": true
+      }
+    },
+    "penumbra": {
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false
+    }
+  },
+  "emitters": [
+    {
+      "name": "penumbra",
+      "renderer": "sprite",
+      "material": "penumbra",
+      "local_space": true,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "min": 1,
+          "max": 1,
+          "cycles": 1
+        }
+      ],
+      "rate": 0,
+      "lifetime": 12,
+      "width": 7.77,
+      "height": 7.77,
+      "start_speed": 0,
+      "rotation": 0,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, 1.24, 0.2],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "color": [0.012, 0.014, 0.041, 0.76],
+      "sort_order": -3
+    },
+    {
+      "name": "frozen_heart",
+      "renderer": "sprite",
+      "material": "field",
+      "local_space": true,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "min": 1,
+          "max": 1,
+          "cycles": 1
+        }
+      ],
+      "rate": 0,
+      "lifetime": 12,
+      "width": 7.77,
+      "height": 7.77,
+      "start_speed": 0,
+      "rotation": 0,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, 1.24, 0],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "color": [1, 1, 1, 1],
+      "sort_order": -1
+    },
+    {
+      "name": "halo_stars",
+      "renderer": "sprite",
+      "material": "glint",
+      "local_space": false,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 92,
+      "rate": 34,
+      "lifetime": {
+        "min": 1.35,
+        "max": 2.65
+      },
+      "width": {
+        "min": 0.044,
+        "max": 0.174
+      },
+      "height": {
+        "min": 0.044,
+        "max": 0.174
+      },
+      "velocity_min": [-0.49, -0.76, -0.49],
+      "velocity_max": [0.49, 1.09, 0.49],
+      "shape": {
+        "type": "donut",
+        "size": [2.3, 0.52, 2.3],
+        "unity": {
+          "position": [0, 1.15, 0],
+          "rotation": [0, 0, 0, 1],
+          "donut": {
+            "ring": 2.3,
+            "tube": 0.32
+          }
+        }
+      },
+      "noise": {
+        "strength": [0.7, 0.35, 0.63],
+        "frequency": 1.06
+      },
+      "color": [
+        {
+          "keys": [
+            { "time": 0, "value": 0.036 },
+            { "time": 0.21, "value": 0.51 },
+            { "time": 0.65, "value": 0.036 },
+            { "time": 1, "value": 0.036 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0.8 },
+            { "time": 0.21, "value": 0.94 },
+            { "time": 0.65, "value": 0.8 },
+            { "time": 1, "value": 0.8 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 1 },
+            { "time": 0.21, "value": 1 },
+            { "time": 0.65, "value": 1 },
+            { "time": 1, "value": 1 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.74 },
+            { "time": 1, "value": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rising_dust",
+      "renderer": "sprite",
+      "material": "ember",
+      "local_space": false,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 165,
+      "rate": 61,
+      "lifetime": {
+        "min": 1.35,
+        "max": 2.65
+      },
+      "width": {
+        "min": 0.036,
+        "max": 0.087
+      },
+      "height": {
+        "min": 0.036,
+        "max": 0.087
+      },
+      "velocity_min": [-0.49, 0.5, -0.49],
+      "velocity_max": [0.49, 1.88, 0.49],
+      "shape": {
+        "type": "donut",
+        "size": [1.6789999999999998, 0.52, 1.6789999999999998],
+        "unity": {
+          "position": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "donut": {
+            "ring": 1.6789999999999998,
+            "tube": 0.51
+          }
+        }
+      },
+      "noise": {
+        "strength": [0.29, 0.18, 0.37],
+        "frequency": 1.06
+      },
+      "color": [
+        {
+          "keys": [
+            { "time": 0, "value": 0.036 },
+            { "time": 0.21, "value": 0.51 },
+            { "time": 0.65, "value": 0.036 },
+            { "time": 1, "value": 0.036 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0.8 },
+            { "time": 0.21, "value": 0.94 },
+            { "time": 0.65, "value": 0.8 },
+            { "time": 1, "value": 0.8 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 1 },
+            { "time": 0.21, "value": 1 },
+            { "time": 0.65, "value": 1 },
+            { "time": 1, "value": 1 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.74 },
+            { "time": 1, "value": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reflected_field",
+      "renderer": "mesh",
+      "material": "field",
+      "local_space": true,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "min": 1,
+          "max": 1,
+          "cycles": 1
+        }
+      ],
+      "rate": 0,
+      "lifetime": 12,
+      "width": 5.7,
+      "height": 5.7,
+      "start_speed": 0,
+      "rotation": 0,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, -2.125, 0],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "color": [1, 1, 1, 0.37],
+      "sort_order": -2,
+      "mesh": {
+        "entries": [
+          {
+            "asset": "lumenfx_showcase:horizontal_quad",
+            "materials": [
+              {
+                "default_material": "field"
+              }
+            ],
+            "scale": [1.0, 1.0, 1.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "pivot": [0.0, 0.0, 0.0],
+            "pivot_space": "local",
+            "lod_mode": "lod_level",
+            "lod_level": {
+              "value": 0
+            },
+            "lod_bias": {
+              "value": 0
+            },
+            "lod_distance_factor": 1.0,
+            "use_lod_range": false,
+            "lod_range_min": 0,
+            "lod_range_max": 0
+          }
+        ],
+        "facing_mode": "default",
+        "locked_axis_enabled": false,
+        "locked_axis": [0.0, 0.0, 1.0],
+        "locked_axis_space": "simulation",
+        "bounds_scale": [1.0, 1.0, 1.0],
+        "frustum_culling": true,
+        "cast_shadows": false
+      }
+    }
+  ]
+}

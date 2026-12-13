@@ -104,6 +104,12 @@ public final class VfxFrameExecutor implements AutoCloseable {
 
     public int maximumWorkers() { return maximumWorkers; }
 
+    /** Pre-creates and parks worker threads during prewarm so cold first frames avoid OS thread startup latency. */
+    public void prewarm() {
+        if (maximumWorkers <= 1) return;
+        ensurePool().prewarmThreads();
+    }
+
     public int partitions(int effects) {
         return effects < 8 ? 1 : Math.min(maximumWorkers, effects);
     }
@@ -214,6 +220,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
         private volatile @Nullable RangeTask rangeTask;
         private volatile @Nullable OwnerRequests ownerRequests;
         private volatile @Nullable Thread waiter;
+        private int batchSequence;
 
         WorkerPool(int capacity) {
             this.slots = new WorkerSlot[capacity];
@@ -222,7 +229,23 @@ public final class VfxFrameExecutor implements AutoCloseable {
             }
         }
 
+        private int nextBatchId() {
+            int next = ++batchSequence;
+            if (next <= 0) {
+                batchSequence = 1;
+                next = 1;
+            }
+            return next;
+        }
+
+        void prewarmThreads() {
+            for (WorkerSlot slot : slots) {
+                slot.ensureStarted();
+            }
+        }
+
         void runIndexed(int count, int workerCount, @Nullable Runnable ownerWork, IndexedTask task) {
+            int batchId = nextBatchId();
             nextIndex.set(0);
             failure.set(null);
             itemCount = count;
@@ -234,7 +257,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
             remainingWorkers.set(workerCount);
             // Worker slot w executes with partition = w + 1 (caller owns partition 0).
             for (int w = 0; w < workerCount; w++) {
-                slots[w].wake(w + 1);
+                slots[w].wake(batchId, w + 1);
             }
             try {
                 if (ownerWork != null) {
@@ -246,6 +269,13 @@ public final class VfxFrameExecutor implements AutoCloseable {
             } catch (Throwable error) {
                 failure.compareAndSet(null, error);
             } finally {
+                // Cancel any worker still unscheduled by the OS now that all items have been claimed (or caller failed),
+                // preventing the render thread from stalling on idle OS wakeup latency.
+                for (int w = 0; w < workerCount; w++) {
+                    if (slots[w].tryCancelPending(batchId)) {
+                        remainingWorkers.decrementAndGet();
+                    }
+                }
                 awaitWorkers();
                 indexedTask = null;
                 waiter = null;
@@ -254,6 +284,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
         }
 
         void runRangesCallerAssists(int from, int count, int partitions, RangeTask task) {
+            int batchId = nextBatchId();
             int workerCount = partitions - 1;
             failure.set(null);
             rangeFrom = from;
@@ -267,7 +298,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
             remainingWorkers.set(workerCount);
             // Workers take partitions 1..partitions-1 while caller runs partition 0 immediately.
             for (int w = 0; w < workerCount; w++) {
-                slots[w].wake(w + 1);
+                slots[w].wake(batchId, w + 1);
             }
             try {
                 int end0 = from + (int) ((long) count / partitions);
@@ -283,6 +314,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
         }
 
         void runRangesWithOwnerService(int from, int count, int partitions, OwnerRequests requests, RangeTask task) {
+            int batchId = nextBatchId();
             failure.set(null);
             rangeFrom = from;
             rangeCount = count;
@@ -294,7 +326,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
             waiter = Thread.currentThread();
             remainingWorkers.set(partitions);
             for (int p = 0; p < partitions; p++) {
-                slots[p].wake(p);
+                slots[p].wake(batchId, p);
             }
             try {
                 requests.service(partitions);
@@ -309,7 +341,7 @@ public final class VfxFrameExecutor implements AutoCloseable {
             rethrowIfFailed();
         }
 
-        private void executeWorker(int partition) {
+        private void executeWorker(WorkerSlot slot, int partition) {
             try {
                 int currentMode = mode;
                 if (currentMode == 1) {
@@ -338,6 +370,9 @@ public final class VfxFrameExecutor implements AutoCloseable {
                     OwnerRequests req = ownerRequests;
                     if (req != null) req.completePartition();
                 }
+                // Release slot state back to IDLE before decrementing remainingWorkers so the caller sees all
+                // slots IDLE as soon as awaitWorkers() observes remainingWorkers == 0.
+                slot.finishRunning();
                 if (remainingWorkers.decrementAndGet() == 0) {
                     Thread target = waiter;
                     if (target != null) LockSupport.unpark(target);
@@ -382,26 +417,38 @@ public final class VfxFrameExecutor implements AutoCloseable {
         private final int slotIndex;
         private @Nullable Thread thread;
         private volatile int pendingPartition = -1;
-        private volatile int dispatchedEpoch;
-        private int callerEpoch;
-        private int handledEpoch;
+        // 0 = IDLE, +batchId = PENDING, -batchId = RUNNING
+        private final AtomicInteger state = new AtomicInteger(0);
 
         WorkerSlot(WorkerPool pool, int slotIndex) {
             this.pool = pool;
             this.slotIndex = slotIndex;
         }
 
-        void wake(int partition) {
+        Thread ensureStarted() {
             Thread worker = thread;
             if (worker == null) {
                 worker = new Thread(this, "LumenFX-simulation-" + slotIndex);
-        worker.setDaemon(true);
-        worker.start();
+                worker.setDaemon(true);
+                worker.start();
                 thread = worker;
             }
+            return worker;
+        }
+
+        void wake(int batchId, int partition) {
+            Thread worker = ensureStarted();
             pendingPartition = partition;
-            dispatchedEpoch = ++callerEpoch;
+            state.set(batchId);
             LockSupport.unpark(worker);
+        }
+
+        boolean tryCancelPending(int batchId) {
+            return state.compareAndSet(batchId, 0);
+        }
+
+        void finishRunning() {
+            state.set(0);
         }
 
         void stop() {
@@ -414,16 +461,16 @@ public final class VfxFrameExecutor implements AutoCloseable {
         @Override
         public void run() {
             while (!pool.shutdown) {
-                int epoch = dispatchedEpoch;
-                if (epoch == handledEpoch) {
+                int current = state.get();
+                if (current <= 0) {
                     LockSupport.park(this);
                     continue;
                 }
-                int partition = pendingPartition;
-                handledEpoch = epoch;
-                if (partition >= 0) {
-                    pool.executeWorker(partition);
+                if (!state.compareAndSet(current, -current)) {
+                    continue;
                 }
+                int partition = pendingPartition;
+                pool.executeWorker(this, partition);
             }
         }
     }

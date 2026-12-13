@@ -35,7 +35,7 @@ public final class NiagaraGpuCountArena implements AutoCloseable {
         for (int emitterIndex = 0; emitterIndex < emitters.size(); emitterIndex++) {
             var emitter = emitters.get(emitterIndex);
             if (!(emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu)) continue;
-            var interfaces = gpu.metadata().getAsJsonArray("interfaces");
+            var interfaces = gpu.metadataView().getAsJsonArray("interfaces");
             if (interfaces == null) continue;
             for (var element : interfaces) {
                 JsonObject binding = element.getAsJsonObject();

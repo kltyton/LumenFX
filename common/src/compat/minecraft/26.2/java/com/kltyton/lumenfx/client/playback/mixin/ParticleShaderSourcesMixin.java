@@ -1,8 +1,6 @@
-/* Adapted from Photon by KilaBash (2025), CC BY-NC-SA 4.0. See licenses/photon/LICENSE. */
 package com.kltyton.lumenfx.client.playback.mixin;
 
 import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
-import com.lowdragmc.photon.client.render.PhotonShaderSources;
 import com.mojang.blaze3d.shaders.ShaderType;
 import net.minecraft.client.renderer.ShaderManager;
 import net.minecraft.resources.Identifier;
@@ -11,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Resolves Photon and legacy LumenFX particle shader variants from active pack shader sources. */
+/** Resolves LumenFX custom and legacy particle fragment shader variants from active pack sources. */
 @Mixin(ShaderManager.class)
 abstract class ParticleShaderSourcesMixin {
     @Inject(method = "getShader", at = @At("HEAD"), cancellable = true)
@@ -20,12 +18,8 @@ abstract class ParticleShaderSourcesMixin {
             String custom = LumenLegacyFragmentShaders.getCustomShader(id);
             if (custom != null) {
                 callback.setReturnValue(custom);
-                return;
             }
         }
-        if (!PhotonShaderSources.isAdapted(id)) return;
-        var source = PhotonShaderSources.get(id, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(type));
-        if (source != null) callback.setReturnValue(source);
     }
 
     @Inject(method = "getShader", at = @At("RETURN"), cancellable = true)

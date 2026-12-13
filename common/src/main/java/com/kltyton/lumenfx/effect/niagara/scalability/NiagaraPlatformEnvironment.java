@@ -476,6 +476,11 @@ public record NiagaraPlatformEnvironment(int quality, int availableMask, List<St
         return consoleValues.get(GPU_SORTING).bits() != 0 && (needsSort || needsCull
                 && consoleValues.get(COMPUTE_SHADERS).bits() != 0 && consoleValues.get(GPU_CULLING).bits() != 0);
     }
+
+    public boolean canReachGpuCpuParticleThreshold(boolean needsSort, boolean needsCull) {
+        if (!canSortOrCullParticlesOnGpu(needsSort, needsCull)) return false;
+        return consoleValues.get(CPU_TO_GPU_SORT).bits() >= 0 || consoleValues.get(CPU_TO_GPU_CULL).bits() >= 0;
+    }
     public TranslucentSortPolicy translucentSortPolicy() {
         return switch (consoleValues.get(TRANSLUCENCY_SORT_POLICY).bits()) {
             case 0 -> TranslucentSortPolicy.DISTANCE;

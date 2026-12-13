@@ -446,9 +446,10 @@ public final class NiagaraSystem implements AutoCloseable {
     private final Set<String> standaloneInterfaceCallbacks = new HashSet<>();
     private Map<String, String> gpuProxySourceNames = Map.of();
     private ComputeRuntime cpuTargetRuntime;
-    private final java.util.Map<String, JsonObject> materialRenderTargets = new java.util.LinkedHashMap<>();
-    private final Map<String, JsonObject> materialDimensionalTargets = new java.util.LinkedHashMap<>();
-    private final Map<String, JsonObject> materialSceneCaptures = new LinkedHashMap<>();
+    private final NiagaraSystemPlan systemPlan;
+    private final java.util.Map<String, JsonObject> materialRenderTargets;
+    private final Map<String, JsonObject> materialDimensionalTargets;
+    private final Map<String, JsonObject> materialSceneCaptures;
     private final Map<String, NiagaraDefinition.Variable> variables;
     private final NiagaraDefinition.@Nullable Variable executionStateBinding;
     private final @Nullable NiagaraSystemStateClock nativeSystemState;
@@ -466,6 +467,9 @@ public final class NiagaraSystem implements AutoCloseable {
     private final NiagaraParameterStoreSources parameterSources;
     private final NiagaraAsyncGpuTraceInstances asyncTraceInstances = new NiagaraAsyncGpuTraceInstances();
     private final NiagaraFrame frame;
+    private final long initialSeed;
+    private int seedGeneration;
+    private int systemRandomSeq;
     private int seed;
     private @Nullable Integer randomSeedOffset;
     private boolean seedOffsetsApplied;
@@ -512,7 +516,9 @@ public final class NiagaraSystem implements AutoCloseable {
     public NiagaraSystem(EffectDefinition effect, long seed, NiagaraPlatforms.Publication publication,
                          NiagaraPlatformSetProxies platformSets, @Nullable ObjectRegistry objects,
                          Map<Key, Reference> dataInterfaces, @Nullable Playback playback, Map<Key, Reference> objectParameters) {
-        definition = Objects.requireNonNull(effect.niagara());
+        long profStart = NiagaraRuntimeProfiler.begin();
+        systemPlan = NiagaraSystemPlan.of(effect);
+        definition = systemPlan.definition;
         frame = new NiagaraFrame(definition.timing().initialOwnerVelocityFromActor(), definition.lwc());
         cachePlayer = playback == null ? null : new NiagaraCachePlayer(playback.cache(), definition);
         cacheInterfaces = playback == null || playback.cache().interfaces().isEmpty() ? null
@@ -530,63 +536,48 @@ public final class NiagaraSystem implements AutoCloseable {
         frame.platform = Objects.requireNonNull(platform);
         frame.platformSequence = publication.sequence();
         fixedClock = definition.timing().fixedTick() ? new NiagaraTickClock(definition.timing()) : null;
-        limitsVariableDelta = fixedClock == null && Float.isFinite(definition.timing().maximumDelta())
-                && definition.emitters().stream().anyMatch(emitter -> emitter.simulation() instanceof NiagaraDefinition.CpuSimulation
-                    || emitter.simulation() instanceof NiagaraDefinition.GpuSimulation);
+        limitsVariableDelta = systemPlan.limitsVariableDelta;
         parameterSources.registerMutable(definition.mutableInterfaces());
-        parameterSources.register(definition.systemSpawn()); parameterSources.register(definition.systemUpdate());
-        for (var source : definition.emitters()) {
-            if (source.simulation() instanceof NiagaraDefinition.CpuSimulation cpu) {
-                parameterSources.register(cpu.spawn()); parameterSources.register(cpu.update());
-            }
-            for (var handler : source.eventHandlers()) if (handler.program() != null) parameterSources.register(handler.program());
+        for (var program : systemPlan.parameterSourcePrograms) {
+            parameterSources.register(program);
         }
-        registerPlatformInterfaces(definition.systemSpawn()); registerPlatformInterfaces(definition.systemUpdate());
-        for (var source : definition.emitters()) {
-            if (source.simulation() instanceof NiagaraDefinition.CpuSimulation cpu) {
-                registerPlatformInterfaces(cpu.spawn()); registerPlatformInterfaces(cpu.update());
-            } else if (source.simulation() instanceof NiagaraDefinition.GpuSimulation gpu)
-                registerPlatformInterfaces(gpu.metadata());
-            for (var handler : source.eventHandlers()) if (handler.program() != null) registerPlatformInterfaces(handler.program());
+        for (var entry : systemPlan.platformEntries) {
+            platformSets.register(entry.identity(), entry.source());
+            platformObjects.add(entry.identity());
         }
-        var collectionSources = NiagaraCollectionSources.collect(definition);
+        var collectionSources = systemPlan.collectionSources;
         materialCollections = collectionSources.materials(); collectionBindings = collectionSources.bindings();
-        for (var material : effect.materials().values()) for (var texture : material.instanceParameters().textureLayout()) {
-            String type = texture.dataInterface();
-            if (type == null || texture.interfaceDefinition() == null) continue;
-            Map<String, JsonObject> definitions;
-            if (type.endsWith(".NiagaraDataInterfaceRenderTarget2D")) definitions = materialRenderTargets;
-            else if (type.endsWith(".NiagaraDataInterfaceRenderTarget2DArray")
-                    || type.endsWith(".NiagaraDataInterfaceRenderTargetCube")
-                    || type.endsWith(".NiagaraDataInterfaceRenderTargetVolume")) definitions = materialDimensionalTargets;
-            else if (type.endsWith(".NiagaraDataInterfaceSceneCapture2D")) definitions = materialSceneCaptures;
-            else continue;
-            String id = Objects.requireNonNull(texture.interfaceId());
-            var data = texture.interfaceDefinition();
-            var previous = definitions.putIfAbsent(id, data);
-            if (previous != null && !previous.equals(data))
-                throw new IllegalArgumentException("Conflicting material texture interface " + id);
-        }
+        materialRenderTargets = systemPlan.materialRenderTargets;
+        materialDimensionalTargets = systemPlan.materialDimensionalTargets;
+        materialSceneCaptures = systemPlan.materialSceneCaptures;
         registerTargetInstances();
         registerMaterialInterfaces();
-        alwaysVelocity = definition.emitters().stream().flatMap(emitter -> emitter.renderers().stream())
-                .anyMatch(renderer -> renderer.motion().enabled());
+        alwaysVelocity = systemPlan.alwaysVelocity;
         for (var emitter : definition.emitters()) {
             if (emitter.simulation() instanceof NiagaraDefinition.DisabledSimulation disabled && !disabled.hasEmitter()) continue;
             interfaces.registerEmitterBounds(emitter, definition.systemFixedBoundsEnabled() ? definition.systemFixedBounds() : null);
         }
-        schedule = new NiagaraEmitterSchedule(definition.emitters());
+        schedule = systemPlan.schedule;
         events = new NiagaraEventData(definition.emitters());
-        this.seed = definition.systemDeterministic() ? definition.systemRandomSeed() : NiagaraSeed.next();
+        this.initialSeed = seed;
+        this.seed = resolveSystemSeed();
         nativeSystemState = definition.timing().systemState().runUpdate() ? null
                 : new NiagaraSystemStateClock(definition.timing().systemState(), this.seed);
+        long vmProfStart = NiagaraRuntimeProfiler.begin();
         spawn = new VectorMachine(definition.systemSpawn(), interfaces); update = new VectorMachine(definition.systemUpdate(), interfaces);
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            String label = definition.emitters().isEmpty() ? "empty"
+                    : definition.emitters().get(0).sourceName() + "(+" + (definition.emitters().size() - 1) + ")";
+            NiagaraRuntimeProfiler.recordEvent("NiagaraSystem.init.systemVm", label,
+                    "spawn+update", System.nanoTime() - vmProfStart, false);
+        }
         registerCpuInterfaces(definition.systemSpawn()); registerCpuInterfaces(definition.systemUpdate());
         current = dataset(definition.systemLayout()); destination = dataset(definition.systemLayout());
         spawnInputs = dataset(definition.spawnInputLayout()); updateInputs = dataset(definition.updateInputLayout());
         spawnInputs.count(1); updateInputs.count(1);
         spawnConstants = definition.systemSpawn().constantData();
         updateConstants = definition.systemUpdate().constantData();
+        long paramStoreProfStart = NiagaraRuntimeProfiler.begin();
         spawnParameterStore = new NiagaraScriptNumericStore(definition.systemSpawn(), parameterSources);
         updateParameterStore = new NiagaraScriptNumericStore(definition.systemUpdate(), parameterSources);
         spawnParameterStore.restoreConstants(spawnConstants); updateParameterStore.restoreConstants(updateConstants);
@@ -597,32 +588,42 @@ public final class NiagaraSystem implements AutoCloseable {
         if (definition.instanceStores() != null) interfaces.parameterStore(instanceParameterStores.instance());
         spawnInstanceBinding = new NiagaraDataSetStoreBinding(instanceParameterStores.instance(), definition.spawnInputLayout());
         updateInstanceBinding = new NiagaraDataSetStoreBinding(instanceParameterStores.instance(), definition.updateInputLayout());
-        Map<String, NiagaraDefinition.Variable> variables = new LinkedHashMap<>();
-        for (var variable : definition.systemLayout()) variables.put(variable.name(), variable);
-        this.variables = Collections.unmodifiableMap(variables);
-        executionStateBinding = variables.get("System.ExecutionState");
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            String label = definition.emitters().isEmpty() ? "empty"
+                    : definition.emitters().get(0).sourceName() + "(+" + (definition.emitters().size() - 1) + ")";
+            NiagaraRuntimeProfiler.recordEvent("NiagaraSystem.init.instanceParamStores", label,
+                    "emitters=" + definition.emitters().size(),
+                    System.nanoTime() - paramStoreProfStart, false);
+        }
+        this.variables = systemPlan.variables;
+        executionStateBinding = systemPlan.executionStateBinding;
         emitters = new NiagaraCpuEmitter[definition.emitters().size()];
-        emitterSynchronousCollision = new boolean[emitters.length];
+        emitterSynchronousCollision = systemPlan.emitterSynchronousCollision;
         gpuEmitters = new NiagaraGpuEmitterState[emitters.length];
         statelessGpu = new NiagaraStatelessGpuEmitterState[emitters.length];
         gpuParticleCounts = new int[emitters.length];
         gpuSimulations = new NiagaraGpuSimulation[emitters.length];
         gpuRenderOrigins = new Vec3[emitters.length];
-        gpuTicks = IntStream.range(0, emitters.length)
-                .mapToObj(index -> new ArrayList<NiagaraGpuEmitterState.@Nullable Step>()).toList();
-        gpuPlans = IntStream.range(0, emitters.length)
-                .mapToObj(index -> new ArrayList<List<NiagaraGpuStageSchedule.Invocation>>()).toList();
+        List<ArrayList<NiagaraGpuEmitterState.@Nullable Step>> tickLists = new ArrayList<>(emitters.length);
+        List<ArrayList<List<NiagaraGpuStageSchedule.Invocation>>> planLists = new ArrayList<>(emitters.length);
+        for (int index = 0; index < emitters.length; index++) {
+            tickLists.add(new ArrayList<>());
+            planLists.add(new ArrayList<>());
+        }
+        gpuTicks = List.copyOf(tickLists);
+        gpuPlans = List.copyOf(planLists);
         gpuTickCursor = new int[emitters.length];
         gpuTickCapacity = Math.addExact(definition.timing().activeWarmupTicks(), 100);
+        long emittersProfStart = NiagaraRuntimeProfiler.begin();
         for (int index = 0; index < emitters.length; index++) {
             var source = definition.emitters().get(index);
-            List<EmitterDefinition> renderers = source.renderers().stream().map(binding ->
-                    effect.niagaraRenderer(binding.name())).toList();
+            List<EmitterDefinition> renderers = systemPlan.emitterRenderers.get(index);
             if (source.simulation() instanceof NiagaraDefinition.DisabledSimulation) {
                 emitters[index] = new NiagaraDisabledEmitter(source, interfaces);
             } else if (source.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
                 registerGpuInterfaces(gpu);
                 gpuEmitters[index] = new NiagaraGpuEmitterState(source, this.variables, events, platform, definition.systemLayout(), parameterSources);
+                gpuEmitters[index].instanceSeed(resolveEmitterInstanceSeed(index));
                 interfaces.registerGpuParticleEmitter(source, gpuEmitters[index]::estimatedCount);
             } else if (source.simulation() instanceof NiagaraDefinition.StatelessSimulation stateless) {
                 if (stateless.target().equals("CPUSim"))
@@ -634,28 +635,24 @@ public final class NiagaraSystem implements AutoCloseable {
                 }
             } else {
                 registerCpuInterfaces(source.spawn()); registerCpuInterfaces(source.update());
-                emitterSynchronousCollision[index] = usesSynchronousCollision(source.spawn()) || usesSynchronousCollision(source.update())
-                        || source.eventHandlers().stream().anyMatch(handler -> handler.program() != null && usesSynchronousCollision(handler.program()));
                 var emitter = new NiagaraEmitter(source, renderers, this.variables, events, interfaces, platform, parameterSources);
+                emitter.configureDeterministicSeed(resolveEmitterInstanceSeed(index), deterministicSeeding());
                 emitter.bindParameters(instanceParameterStores.instance(), definition.systemLayout());
                 emitters[index] = emitter;
             }
             for (var handler : source.eventHandlers()) if (handler.program() != null) registerCpuInterfaces(handler.program());
         }
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            String label = definition.emitters().isEmpty() ? "empty"
+                    : definition.emitters().get(0).sourceName() + "(+" + (definition.emitters().size() - 1) + ")";
+            NiagaraRuntimeProfiler.recordEvent("NiagaraSystem.init.emitters", label,
+                    "count=" + emitters.length, System.nanoTime() - emittersProfStart, false);
+        }
         definition.mutableInterfaces().forEach(interfaces::registerMutable);
         var cameraObjects = parameterSources.cameras();
         cameraObjects.forEach(interfaces::registerCamera);
-        needsCamera = !cameraObjects.isEmpty() || cameraUsed(definition.systemSpawn()) || cameraUsed(definition.systemUpdate())
-                || definition.emitters().stream().anyMatch(source ->
-                    source.simulation() instanceof NiagaraDefinition.CpuSimulation cpu
-                            && (cameraUsed(cpu.spawn()) || cameraUsed(cpu.update()))
-                    || source.simulation() instanceof NiagaraDefinition.GpuSimulation gpu && cameraUsed(gpu.metadata())
-                    || source.eventHandlers().stream().anyMatch(handler -> handler.program() != null && cameraUsed(handler.program())));
-        gpuEmitterPropertiesUsed = definition.emitters().stream().anyMatch(emitter ->
-                emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu
-                        && gpu.metadata().getAsJsonArray("interfaces").asList().stream().anyMatch(item ->
-                        item.getAsJsonObject().get("class").getAsString().equals("NiagaraDataInterfaceEmitterProperties")
-                                && item.getAsJsonObject().has("shader_symbol")));
+        needsCamera = !cameraObjects.isEmpty() || systemPlan.needsStaticCamera;
+        gpuEmitterPropertiesUsed = systemPlan.gpuEmitterPropertiesUsed;
         runtimes = new byte[emitters.length][];
         rendererParameterStores = new NiagaraRendererParameterStores[emitters.length];
         rendererDataSetBindings = new NiagaraDataSetStoreBinding[emitters.length];
@@ -710,9 +707,7 @@ public final class NiagaraSystem implements AutoCloseable {
         basePlatformObjects = Set.copyOf(platformObjects);
         baseMutableInterfaces = interfaces.mutableInterfaceIds();
         parameterSources.finishObjectInitialization();
-        gpuOrder = IntStream.range(0, emitters.length).filter(this::isGpuEmitter)
-                .boxed().sorted(java.util.Comparator.comparingInt((Integer index) -> schedule.group(index)).thenComparingInt(index -> index))
-                .mapToInt(Integer::intValue).toArray();
+        gpuOrder = systemPlan.gpuOrder;
         if (!definition.platforms().active(platform)) {
             complete = true;
             for (int index = 0; index < emitters.length; index++) {
@@ -720,6 +715,13 @@ public final class NiagaraSystem implements AutoCloseable {
                 else if (statelessGpu[index] != null) statelessGpu[index].complete(4);
                 else gpuEmitters[index].complete(4);
             }
+        }
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            String systemLabel = definition.emitters().isEmpty() ? "empty"
+                    : definition.emitters().get(0).sourceName() + "(+" + (definition.emitters().size() - 1) + ")";
+            NiagaraRuntimeProfiler.recordEvent("NiagaraSystem.<init>", systemLabel,
+                    "emitters=" + emitters.length + ",gpu=" + gpuOrder.length,
+                    System.nanoTime() - profStart, false);
         }
     }
 
@@ -757,8 +759,7 @@ public final class NiagaraSystem implements AutoCloseable {
         asyncTraceInstances.reset();
         var instance = instanceParameterStores.instance();
         boolean rebind = activeMutableInterfaces != null;
-        currentCameraRequired = legacyCameraRequiresCurrent(definition.systemSpawn())
-                || legacyCameraRequiresCurrent(definition.systemUpdate());
+        currentCameraRequired = systemPlan.systemLegacyCameraRequiresCurrent;
         if (rebind) {
             spawnParameterStore.store().markInterfacesDirty();
             updateParameterStore.store().markInterfacesDirty();
@@ -770,11 +771,7 @@ public final class NiagaraSystem implements AutoCloseable {
         for (int index = 0; index < emitters.length; index++) {
             if (emitters[index] instanceof NiagaraEmitter stateful && !stateful.disabled()) {
                 stateful.forEachExecutionStore(rebind, store -> discovered.visit(store, null, true, false));
-                var emitter = definition.emitters().get(index);
-                var cpu = (NiagaraDefinition.CpuSimulation) emitter.simulation();
-                currentCameraRequired |= legacyCameraRequiresCurrent(cpu.spawn()) || legacyCameraRequiresCurrent(cpu.update())
-                        || emitter.eventHandlers().stream().anyMatch(event -> event.program() != null
-                        && legacyCameraRequiresCurrent(event.program()));
+                currentCameraRequired |= systemPlan.emitterLegacyCameraRequiresCurrent[index];
             }
             var gpuEmitter = gpuEmitters[index];
             if (gpuEmitter != null && !gpuEmitter.disabled()) {
@@ -1060,7 +1057,7 @@ public final class NiagaraSystem implements AutoCloseable {
                 var emitter = gpuEmitters[index];
                 if (emitter == null || emitter.disabled()) continue;
                 var source = definition.emitters().get(index);
-                var program = ((NiagaraDefinition.GpuSimulation)source.simulation()).metadata();
+                var program = ((NiagaraDefinition.GpuSimulation)source.simulation()).metadataView();
                 var names = new HashSet<String>();
                 for (var item : program.getAsJsonArray("interfaces")) {
                     var binding = item.getAsJsonObject();
@@ -1153,7 +1150,7 @@ public final class NiagaraSystem implements AutoCloseable {
     }
 
     private void registerGpuInterfaces(NiagaraDefinition.GpuSimulation simulation) {
-        var metadata = simulation.metadata();
+        var metadata = simulation.metadataView();
         boolean typedStore = simulation.parameterStore() != null || metadata.has("execution_store");
         for (var item : metadata.getAsJsonArray("interfaces")) {
             var binding = item.getAsJsonObject();
@@ -1622,12 +1619,15 @@ public final class NiagaraSystem implements AutoCloseable {
         destination.clear();
         frame.resetAge();
         frame.systemExecutionState = 0;
-        seed = definition.systemDeterministic() ? definition.systemRandomSeed() : NiagaraSeed.next();
+        seedGeneration++;
+        systemRandomSeq = 0;
+        seed = resolveSystemSeed();
         if (nativeSystemState != null) nativeSystemState.reset(systemSeed());
         for (int index = 0; index < emitters.length; index++) {
             if (emitters[index] instanceof NiagaraEmitter emitter) {
                 emitter.sourceSeedOffset(configuredSeedOffset());
                 emitter.resetSimulation(false);
+                emitter.configureDeterministicSeed(resolveEmitterInstanceSeed(index), deterministicSeeding());
             } else if (emitters[index] instanceof NiagaraStatelessEmitter emitter) {
                 emitter.restartKeepingSpawns();
                 statelessRestartRenderPending |= keepStatelessRenderState;
@@ -1637,6 +1637,7 @@ public final class NiagaraSystem implements AutoCloseable {
             } else if (gpuEmitters[index] != null) {
                 gpuEmitters[index].sourceSeedOffset(configuredSeedOffset());
                 gpuEmitters[index].resetSimulation(false);
+                gpuEmitters[index].instanceSeed(resolveEmitterInstanceSeed(index));
             }
         }
         // Stateless emitters can draw retained particles until the next System Spawn replaces their renderer inputs.
@@ -1750,6 +1751,10 @@ public final class NiagaraSystem implements AutoCloseable {
     public void virtualTextureInputs(NiagaraVirtualTextureInputs inputs) { virtualTextureInputs = inputs; }
     public void intDistributions(Map<String, NiagaraIntDistribution> inputs) { intDistributionInputs = inputs; }
     public void physicsField(@Nullable NiagaraPhysicsField value) { worldPhysicsField = value; }
+
+    public boolean usesWaterScene() {
+        return interfaces.hasWaters();
+    }
 
     public void waterSources(NiagaraWaterScene scene, Map<String, String> sourceOverrides) {
         waterScene = scene;
@@ -1946,6 +1951,44 @@ public final class NiagaraSystem implements AutoCloseable {
     public List<NiagaraCollectionBinding> collectionBindings() { return collectionBindings; }
     public boolean completed() { return complete; }
 
+    /**
+     * Returns whether any emitter owning a light (bit 1) or decal (bit 2) renderer is still active,
+     * avoiding full-world MRT surface capture once short-lived burst lights/decals have completed.
+     */
+    public boolean hasActiveLightOrDecalEmitters(com.kltyton.lumenfx.effect.EffectDefinition effect, int mask) {
+        int wanted = mask & 3;
+        if (wanted == 0 || complete) return false;
+        var niagaraEmitters = definition.emitters();
+        var effectEmitters = effect.emitters();
+        for (int i = 0, n = niagaraEmitters.size(); i < n; i++) {
+            var ne = niagaraEmitters.get(i);
+            int emitterBits = 0;
+            for (var nr : ne.renderers()) {
+                var comp = nr.component();
+                if (comp != null) {
+                    emitterBits |= com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(comp.sourceClass()) & 3;
+                }
+                for (int j = 0, en = effectEmitters.size(); j < en; j++) {
+                    var ee = effectEmitters.get(j);
+                    if (!ee.name().equals(nr.name())) continue;
+                    if (ee.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.LIGHT) emitterBits |= 1;
+                    else if (ee.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.DECAL) emitterBits |= 2;
+                }
+            }
+            if ((emitterBits & wanted) == 0) continue;
+            if (emitters[i] != null) {
+                if (!emitters[i].done()) return true;
+            } else if (gpuEmitters[i] != null) {
+                if (!gpuEmitters[i].done(gpuParticleCounts[i])) return true;
+            } else if (statelessGpu[i] != null) {
+                if (!statelessGpu[i].complete()) return true;
+            } else {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void prepareManualStep(double now, double engineTime, double realTime, float delta, float engineDelta,
                                   int step, int count, EffectHandle.Input input, Vec3 camera, boolean emitting,
                                   @Nullable NiagaraCameraFrame cameraFrame) {
@@ -1976,12 +2019,12 @@ public final class NiagaraSystem implements AutoCloseable {
         prepareSystemSpawnParameters(running);
         if (newborn && runsSystemSpawn()) {
             prepareSpawnExecution();
-            spawn.execute(1, new VectorDataSet[] {current, spawnInputs}, new VectorDataSet[] {destination}, 0, spawnConstants);
+            spawn.execute(1, new VectorDataSet[] {current, spawnInputs}, new VectorDataSet[] {destination}, 0, spawnConstants, nextSystemRandom(1));
             swap();
         }
         if (runsSystemUpdate() && (!newborn || updatesOnSpawn())) {
             prepareUpdateExecution(running);
-            update.execute(1, new VectorDataSet[] {current, updateInputs}, new VectorDataSet[] {destination}, 0, updateConstants);
+            update.execute(1, new VectorDataSet[] {current, updateInputs}, new VectorDataSet[] {destination}, 0, updateConstants, nextSystemRandom(2));
             swap();
         }
         finishSystemStep();
@@ -1989,7 +2032,8 @@ public final class NiagaraSystem implements AutoCloseable {
 
     public boolean requiresSoloSystemSimulation() {
         return cachePlayer != null || componentTickSettings.requiresSolo() || definition.timing().fixedTick()
-                || !frame.collections.component().isEmpty();
+                || !frame.collections.component().isEmpty()
+                || (definition.systemDeterministic() && (spawn.usesRandom() || update.usesRandom()));
     }
 
     public boolean playingCache() { return cachePlayer != null; }
@@ -2555,12 +2599,17 @@ public final class NiagaraSystem implements AutoCloseable {
         interfaces.reset();
         persistentDebugShapes.reset();
         registerDefaultInterfaceStates();
+        seedGeneration++;
+        systemRandomSeq = 0;
+        seed = resolveSystemSeed();
         for (int i = 0; i < emitters.length; i++) {
             if (emitters[i] instanceof NiagaraStatelessEmitter stateless && randomSeedOffset != null)
                 stateless.resetWithSeedOffset(randomSeedOffset);
             else if (emitters[i] != null) {
                 if (emitters[i] instanceof NiagaraEmitter stateful) stateful.sourceSeedOffset(configuredSeedOffset());
                 emitters[i].reset();
+                if (emitters[i] instanceof NiagaraEmitter stateful)
+                    stateful.configureDeterministicSeed(resolveEmitterInstanceSeed(i), deterministicSeeding());
             }
             else if (statelessGpu[i] != null) {
                 if (randomSeedOffset == null) statelessGpu[i].reset();
@@ -2570,7 +2619,9 @@ public final class NiagaraSystem implements AutoCloseable {
             }
             else {
                 gpuEmitters[i].sourceSeedOffset(configuredSeedOffset());
-                gpuEmitters[i].reset(); gpuParticleCounts[i] = 0;
+                gpuEmitters[i].reset();
+                gpuEmitters[i].instanceSeed(resolveEmitterInstanceSeed(i));
+                gpuParticleCounts[i] = 0;
                 interfaces.publishGpuParticleCounts(definition.emitters().get(i).sourceName(), 0, 0);
             }
         }
@@ -2581,13 +2632,32 @@ public final class NiagaraSystem implements AutoCloseable {
         interfaces.initializePropertyInterfaces(propertyInterfaceInputs);
         interfaces.recordChannelCache(channelCacheRequest);
         dataInterfaceRevision++;
-        seed = definition.systemDeterministic() ? definition.systemRandomSeed() : NiagaraSeed.next();
         if (nativeSystemState != null) nativeSystemState.reset(systemSeed());
         seedOffsetsApplied = true;
         complete = false;
         componentCompletionNotified = false;
         statelessRestartRenderPending = false;
         initialized = false;
+    }
+
+    private boolean deterministicSeeding() {
+        return definition.systemDeterministic() || initialSeed != 0L;
+    }
+
+    private int resolveSystemSeed() {
+        if (definition.systemDeterministic()) return definition.systemRandomSeed();
+        if (initialSeed != 0L) return NiagaraSeed.fromSeed(initialSeed ^ (seedGeneration * 0x9E3779B97F4A7C15L));
+        return NiagaraSeed.next();
+    }
+
+    private int resolveEmitterInstanceSeed(int emitterIndex) {
+        return deterministicSeeding() ? NiagaraSeed.derive(seed, emitterIndex) : NiagaraSeed.next();
+    }
+
+    @Nullable BatchRandom nextSystemRandom(int stageTag) {
+        if (!deterministicSeeding()) return null;
+        long mixed = NiagaraSeed.mix64((((long) systemSeed()) << 32) ^ (((long) stageTag) << 24) ^ (systemRandomSeq++));
+        return BatchRandom.fromSeed(mixed);
     }
 
     private int configuredSeedOffset() { return randomSeedOffset == null ? 0 : randomSeedOffset; }
@@ -3429,7 +3499,7 @@ public final class NiagaraSystem implements AutoCloseable {
         var source = definition.emitters().get(index);
         if (!(source.simulation() instanceof NiagaraDefinition.GpuSimulation gpu))
             throw new IllegalArgumentException("Not a GPU Niagara emitter");
-        var settings = gpu.metadata().getAsJsonObject("emitter_settings");
+        var settings = gpu.metadataView().getAsJsonObject("emitter_settings");
         if (GpuAllocationMode.fromSource(settings) != GpuAllocationMode.AUTOMATIC_ESTIMATE)
             return gpuPreAllocationCount(settings);
         Identifier id = Identifier.fromNamespaceAndPath(gpu.hlslSource().getNamespace(), gpu.shaderPipeline());
@@ -3518,7 +3588,7 @@ public final class NiagaraSystem implements AutoCloseable {
             if (emitter == null || emitter.disabled()) continue;
             var simulation = (NiagaraDefinition.GpuSimulation) definition.emitters().get(i).simulation();
             var authored = new LinkedHashMap<String, String>();
-            for (var item : simulation.metadata().getAsJsonArray("interfaces")) {
+            for (var item : simulation.metadataView().getAsJsonArray("interfaces")) {
                 var binding = item.getAsJsonObject();
                 if (binding.has("hair_strands") && binding.has("shader_symbol"))
                     authored.put(SourceNames.canonical(binding.get("compile_name").getAsString()),
@@ -3711,7 +3781,7 @@ public final class NiagaraSystem implements AutoCloseable {
         NiagaraGpuParticleBuffers particles = simulation.particles();
         gpuPrefixMutated = true;
         int limit = NiagaraGpuDataBuffer.maximumParticleCapacity(programs.runtime(), source.attributes());
-        var settings = gpu.metadata().getAsJsonObject("emitter_settings");
+        var settings = gpu.metadataView().getAsJsonObject("emitter_settings");
         if (GpuAllocationMode.fromSource(settings) == GpuAllocationMode.FIXED_COUNT) {
             limit = Math.min(limit, gpuPreAllocationCount(settings));
         }

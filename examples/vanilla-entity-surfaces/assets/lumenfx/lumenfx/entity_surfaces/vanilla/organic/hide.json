@@ -1,0 +1,24 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:armadillo",
+      "minecraft:hoglin",
+      "minecraft:ravager",
+      "minecraft:strider",
+      "minecraft:zoglin",
+      "minecraft:zombie_horse"
+    ]
+  },
+  "material": {
+    "preset": "leather",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.25,
+    "wet_smoothness_target": 0.68,
+    "droplet_strength": 0.62,
+    "stain_contrast": 0.51
+  }
+}

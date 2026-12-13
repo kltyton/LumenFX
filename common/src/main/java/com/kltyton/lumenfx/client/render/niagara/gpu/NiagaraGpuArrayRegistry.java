@@ -57,7 +57,7 @@ public final class NiagaraGpuArrayRegistry implements AutoCloseable {
         java.util.Set<String> writable = new java.util.HashSet<>();
         for (var emitter : emitters) {
             if (!(emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu)) continue;
-            var bindings = gpu.metadata().getAsJsonArray("interfaces");
+            var bindings = gpu.metadataView().getAsJsonArray("interfaces");
             if (bindings == null) continue;
             for (var element : bindings) {
                 JsonObject binding = element.getAsJsonObject();

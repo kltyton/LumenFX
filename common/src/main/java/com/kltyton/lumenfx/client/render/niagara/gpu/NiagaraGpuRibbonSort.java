@@ -90,6 +90,12 @@ public final class NiagaraGpuRibbonSort implements AutoCloseable {
         }, threads, 1, 1);
     }
 
+    public void prewarm(int initialCapacity) {
+        LumenGpu.assertOnRenderThread();
+        if (closed || initialCapacity <= capacity) return;
+        ensureCapacity(initialCapacity);
+    }
+
     private void ensureCapacity(int required) {
         if (required <= capacity) return;
         long bytes = Math.multiplyExact((long) required, Integer.BYTES);

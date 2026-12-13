@@ -45,7 +45,7 @@ public final class NiagaraStatelessSimulation implements AutoCloseable {
 
     public NiagaraStatelessSimulation(NiagaraDefinition.Emitter source, StatelessEmitterState state) {
         this.source = source;
-        var metadata = ((NiagaraDefinition.StatelessSimulation)source.simulation()).metadata();
+        var metadata = ((NiagaraDefinition.StatelessSimulation)source.simulation()).metadataView();
         staticWords = metadata.getAsJsonArray("static_words").asList().stream().mapToInt(value -> (int)value.getAsLong()).toArray();
         shaderParameters = state.canEverExecute() && (state.features() & 1) != 0 ? new StatelessGpuModuleParameters(metadata) : null;
         if (state.canEverExecute() && (state.features() & 2) != 0) {

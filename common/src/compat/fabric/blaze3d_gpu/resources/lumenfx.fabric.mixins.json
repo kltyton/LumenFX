@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "FabricLifecycleMixin",
-    "FabricSoundEngineMixin",
-    "FabricPackRepositoryMixin"
+    "FabricSoundEngineMixin"
   ],
   "injectors": {
     "defaultRequire": 1

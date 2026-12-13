@@ -206,6 +206,18 @@ public final class EffectMesh {
                 ? new Vec3(0.5 * (minX + maxX), 0.5 * (minY + maxY), 0.5 * (minZ + maxZ))
                 : actorPosition;
     }
+
+    /**
+     * Returns the squared distance from the camera origin {@code (0, 0, 0)} to this mesh's
+     * camera-relative bounding box (0 when unbounded or when the camera lies inside the bounds).
+     */
+    public double cameraDistanceSquared() {
+        if (!hasBounds) return 0.0;
+        double dx = 0.0 < minX ? minX : (0.0 > maxX ? -maxX : 0.0);
+        double dy = 0.0 < minY ? minY : (0.0 > maxY ? -maxY : 0.0);
+        double dz = 0.0 < minZ ? minZ : (0.0 > maxZ ? -maxZ : 0.0);
+        return dx * dx + dy * dy + dz * dz;
+    }
     float minX() { return minX; }
     float minY() { return minY; }
     float minZ() { return minZ; }

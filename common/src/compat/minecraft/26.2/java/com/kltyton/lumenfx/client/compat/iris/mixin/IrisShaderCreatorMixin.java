@@ -3,6 +3,8 @@ package com.kltyton.lumenfx.client.compat.iris.mixin;
 import com.kltyton.lumenfx.client.compat.iris.motion.IrisShaderSources;
 import com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialPrograms;
 import com.kltyton.lumenfx.client.compat.iris.particle.KbrIrisParticleCoverage;
+import com.kltyton.lumenfx.client.compat.iris.surface.IrisEntitySurfaceProgram;
+import com.kltyton.lumenfx.client.compat.iris.surface.EntitySurfaceShaderSource;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -61,10 +63,26 @@ abstract class IrisShaderCreatorMixin {
                 geometry != null || tessControl != null || tessEval != null);
         String drawFragment = coverage == null ? fragment : coverage.fragment();
         var material = isFallback ? null : IrisMaterialPrograms.prepare(drawFragment);
-        PartialShader shader = original.call(name, coverage == null ? vertex : coverage.vertex(),
-                geometry, tessControl, tessEval, material == null ? drawFragment : material.fragment(),
-                vertexFormat, isFallback);
+        String baseFragment = material == null ? drawFragment : material.fragment();
+        String baseVertex = coverage == null ? vertex : coverage.vertex();
+        var surface = EntitySurfaceShaderSource.prepareShaders(name, baseVertex, baseFragment,
+                geometry != null || tessControl != null || tessEval != null, isFallback);
+        PartialShader shader;
+        boolean surfaceActive = surface != null;
+        try {
+            shader = original.call(name, surfaceActive ? surface.vertex() : baseVertex,
+                    geometry, tessControl, tessEval, surfaceActive ? surface.fragment() : baseFragment, vertexFormat, isFallback);
+        } catch (RuntimeException ex) {
+            if (!surfaceActive) {
+                throw ex;
+            }
+            com.mojang.logging.LogUtils.getLogger().warn("Entity surface shader could not link for {}", name, ex);
+            surfaceActive = false;
+            shader = original.call(name, coverage == null ? vertex : coverage.vertex(),
+                    geometry, tessControl, tessEval, baseFragment, vertexFormat, isFallback);
+        }
         if (coverage != null) KbrIrisParticleCoverage.registerProgram(shader.program());
+        if (surfaceActive) IrisEntitySurfaceProgram.registerProgram(shader.program());
         IrisShaderSources.register(shader.program(), vertex, geometry, tessControl, tessEval,
                 fragment, vertexFormat, isFallback);
         IrisMaterialPrograms.register(shader.program(), material);

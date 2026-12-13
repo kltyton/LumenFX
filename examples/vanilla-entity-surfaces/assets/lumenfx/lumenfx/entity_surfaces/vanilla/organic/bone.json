@@ -1,0 +1,27 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:bogged",
+      "minecraft:evoker_fangs",
+      "minecraft:parched",
+      "minecraft:skeleton",
+      "minecraft:skeleton_horse",
+      "minecraft:stray",
+      "minecraft:wither",
+      "minecraft:wither_skeleton",
+      "minecraft:wither_skull"
+    ]
+  },
+  "material": {
+    "preset": "bone",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.24,
+    "wet_smoothness_target": 0.64,
+    "droplet_strength": 0.48,
+    "stain_contrast": 0.38
+  }
+}

@@ -31,6 +31,17 @@ public final class ParticleDecalDepth implements AutoCloseable {
     private @Nullable LumenTextureTarget geometry;
     private @Nullable OwnedColorTarget mask;
 
+    public int prewarm(int width, int height) {
+        LumenGpu.assertOnRenderThread();
+        if (LumenGpu.tryGetDevice() == null || width <= 0 || height <= 0) return 0;
+        if (geometry == null || geometry.width != width || geometry.height != height
+                || mask == null || mask.width != width || mask.height != height) {
+            resize(width, height);
+            return 1;
+        }
+        return 0;
+    }
+
     public LumenRenderPassDescriptor begin(LumenCommandEncoder encoder, LumenRenderTarget scene, Surfaces surfaces) {
         if (geometry == null || geometry.width != scene.width || geometry.height != scene.height) resize(scene.width, scene.height);
         var position = Objects.requireNonNull(geometry);
@@ -70,7 +81,7 @@ public final class ParticleDecalDepth implements AutoCloseable {
         var pipeline = base.toBuilder().withLocation(id).withFragmentShader(id)
                 .withColorTargetState(0, new LumenColorTargetState(Optional.empty(), base.getColorTargetStates()[0].format(), 0))
                 .withColorTargetState(1, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA32_FLOAT, LumenColorTargetState.WRITE_ALL))
-                .withColorTargetState(2, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA32_FLOAT, LumenColorTargetState.WRITE_ALL))
+                .withColorTargetState(2, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL))
                 .withShaderDefine("LFX_PARTICLE_DECAL_RECEIVER", variant.receivesDecals() ? 16392 : 16384)
                 .build();
         String original = Objects.requireNonNull(shaders.get(base.getFragmentShader(), LumenShaderType.FRAGMENT));
@@ -102,7 +113,7 @@ public final class ParticleDecalDepth implements AutoCloseable {
     }
 
     private void resize(int width, int height) {
-        var nextMask = new OwnedColorTarget("LumenFX particle decal receiver mask", width, height, LumenGpuFormat.RGBA32_FLOAT);
+        var nextMask = new OwnedColorTarget("LumenFX particle decal receiver mask", width, height, LumenGpuFormat.RGBA16_FLOAT);
         LumenTextureTarget next;
         try { next = new LumenTextureTarget("LumenFX particle decal receiver geometry", width, height, true, LumenGpuFormat.RGBA32_FLOAT); }
         catch (RuntimeException | Error failure) { nextMask.closeOnFailure(failure); throw failure; }

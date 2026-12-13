@@ -42,7 +42,7 @@ public final class CpuMeshSceneCollector implements AutoCloseable {
         long seen;
         Upload(Source source, NiagaraGpuPrograms programs) {
             name = "Niagara.CpuMesh." + source.system() + "." + source.emitter().sourceName();
-            particles = new NiagaraCpuParticleUpload(name, source.emitter().attributes(), programs.runtime());
+            particles = new NiagaraCpuParticleUpload(name, source.emitter().attributes(), programs);
         }
         @Override public void close() {
             draws.values().forEach(draw -> draw.renderer.close()); draws.clear(); particles.close();
@@ -74,6 +74,14 @@ public final class CpuMeshSceneCollector implements AutoCloseable {
                 case "Emitter" -> false;
                 default -> throw new IllegalArgumentException("Unknown mesh source mode " + data.renderer().sourceMode());
             };
+            if (particleSource && data.particles().count() == 0) {
+                Upload existing = uploads.get(key);
+                if (existing != null) {
+                    existing.seen = frame;
+                    for (Draw d : existing.draws.values()) d.seen = frame;
+                }
+                continue;
+            }
             Plan previous = plans.get(key);
             if (previous != null && previous.data().particles() != data.particles())
                 throw new IllegalStateException("CPU renderers disagree on their emitter's current dataset");

@@ -10,6 +10,23 @@ public final class ShaderpackCompat {
     public static final String SODIUM_MOD_ID = "sodium";
     public static final String MINIMUM_IRIS_VERSION = "1.11.4";
 
+    private static final InstalledIris NO_IRIS = new InstalledIris(null, false, false);
+    private static volatile InstalledIris installedIris;
+
+    private record InstalledIris(String version, boolean supported, boolean openGlOnly) { }
+
+    private static InstalledIris installedIris() {
+        InstalledIris cached = installedIris;
+        if (cached != null) return cached;
+        // Loader metadata can be unavailable during bootstrap. A discovered mod is fixed for this process.
+        String version = LumenPlatform.modVersion(IRIS_MOD_ID);
+        if (version == null) return NO_IRIS;
+        String base = baseVersion(version);
+        cached = new InstalledIris(version, isVersionAtLeast(base, 1, 11, 4), !isVersionAtLeast(base, 1, 12, 0));
+        installedIris = cached;
+        return cached;
+    }
+
     private ShaderpackCompat() {
     }
 
@@ -35,8 +52,7 @@ public final class ShaderpackCompat {
     }
 
     public static boolean isSupportedIrisPresent() {
-        final String version = irisVersion();
-        return version != null && isSupportedIrisVersion(version);
+        return installedIris().supported();
     }
 
     public static boolean isSupportedIrisVersion(final String version) {
@@ -48,12 +64,11 @@ public final class ShaderpackCompat {
      * the Vulkan-preferred edition keeps OpenGL as the default backend rather than crashing during init.
      */
     public static boolean isIrisOpenGlOnly() {
-        final String version = irisVersion();
-        return version != null && !isVersionAtLeast(baseVersion(version), 1, 12, 0);
+        return installedIris().openGlOnly();
     }
 
     public static String irisVersion() {
-        return LumenPlatform.modVersion(IRIS_MOD_ID);
+        return installedIris().version();
     }
 
     public static boolean initializeIrisBridge() {

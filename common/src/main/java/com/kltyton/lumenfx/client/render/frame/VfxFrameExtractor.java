@@ -53,14 +53,12 @@ public final class VfxFrameExtractor {
             int instances = mesh.instanceCount();
             if (instances <= 0) continue;
 
-            // Distance-based dynamic LOD culling (skip for first-person or unbounded global meshes)
+            // Distance-based dynamic LOD culling (skip for first-person or unbounded global meshes).
+            // EffectMesh min/max bounds are already camera-relative (pos - camera), so distance to the
+            // camera is measured directly from (0, 0, 0) to the AABB without subtracting cameraPosition again.
             float estCoverage = 0.05f;
             if (!mesh.firstPerson() && mesh.hasBounds()) {
-                Vec3 center = mesh.boundsCenter();
-                double dx = center.x - cameraPosition.x;
-                double dy = center.y - cameraPosition.y;
-                double dz = center.z - cameraPosition.z;
-                double distSq = dx * dx + dy * dy + dz * dz;
+                double distSq = mesh.cameraDistanceSquared();
                 Tier tier = activeBudget.evaluateLod(distSq, distances);
                 if (tier.ordinal() > worstTier.ordinal()) worstTier = tier;
                 if (!tier.isVisible()) {

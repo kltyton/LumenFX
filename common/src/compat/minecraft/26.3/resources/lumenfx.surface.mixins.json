@@ -1,0 +1,39 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kltyton.lumenfx.client.surface.adapter.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "EntityRenderStateSurfaceMixin",
+    "EntityRendererSurfaceMixin",
+    "EntityRenderDispatcherSurfaceMixin",
+    "LivingEntityRendererSurfaceMixin",
+    "AvatarRendererSurfaceMixin",
+    "RenderTypesSurfaceMixin",
+    "CustomGeometrySurfaceMixin",
+    "ModelDirectTextureSurfaceMixin",
+    "SpriteSubmitConstructedMixin",
+    "ItemSpriteSubmitAccessMixin",
+    "BlockModelSpriteSubmitAccessMixin",
+    "MovingBlockSpriteSubmitAccessMixin",
+    "ItemSpriteQuadMixin",
+    "BlockModelSpriteQuadMixin",
+    "MovingBlockSpriteQuadMixin",
+    "NativeSpriteResourceLifecycleMixin",
+    "MinecraftSpriteLifecycleMixin",
+    "sprite.PreparedSpriteDrawContextMixin",
+    "sprite.RenderSetupSurfaceAccess",
+    "sprite.RenderSetupTextureBindingAccess",
+    "sprite.RenderTypeFactoryInvoker",
+    "sprite.RenderTypeSurfaceAccess",
+    "sprite.SpriteRenderTypeAccessMixin",
+    "ModelPartSurfaceAccess",
+    "SubmitModelSurfaceNormalsMixin"
+  ],
+  "mixinextras": {
+    "minVersion": "0.5.4"
+  },
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

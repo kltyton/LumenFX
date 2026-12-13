@@ -108,7 +108,14 @@ public final class MinecraftWaterSceneBridge {
         int cx = (int) Math.floor(focus.x);
         int cz = (int) Math.floor(focus.z);
         float seconds = nowTick * 0.05f;
+        long profStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
         MinecraftWaterRegionSnapshot region = MinecraftWaterRegionSnapshot.capture(level, cx, cz, DEFAULT_RADIUS, seconds);
+        if (com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.ENABLED) {
+            com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.recordEvent(
+                    "MinecraftWaterRegionSnapshot.capture", "water_bridge",
+                    "r=" + DEFAULT_RADIUS + ",hasWater=" + region.hasAnyWater(),
+                    System.nanoTime() - profStart, false);
+        }
         if (region.hasAnyWater()) {
             MinecraftWaterBody body = new MinecraftWaterBody(0, region);
             state.scene = new NiagaraWaterScene(

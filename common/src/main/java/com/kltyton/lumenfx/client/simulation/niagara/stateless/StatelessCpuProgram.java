@@ -81,7 +81,7 @@ public final class StatelessCpuProgram {
         this.particles = particles;
         this.emitter = emitter;
         parameters = emitter.parameters();
-        JsonObject metadata = ((NiagaraDefinition.StatelessSimulation)source.simulation()).metadata();
+        JsonObject metadata = ((NiagaraDefinition.StatelessSimulation)source.simulation()).metadataView();
         canEverExecute = emitter.canEverExecute() && (emitter.features() & 2) != 0;
         ownerScale = new StatelessOwnerScale(metadata, canEverExecute);
         ownerScaleDefinition = ownerScale.definition();

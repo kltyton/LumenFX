@@ -1,0 +1,17 @@
+{
+  "pack": {
+    "description": {
+      "translate": "pack.lumenfx.vanilla_entity_surfaces.description"
+    },
+    "pack_format": 15,
+    "supported_formats": [15, 97],
+    "min_format": [
+      15,
+      0
+    ],
+    "max_format": [
+      97,
+      1
+    ]
+  }
+}

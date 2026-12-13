@@ -2,14 +2,18 @@ package com.kltyton.lumenfx.loader.neoforge;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.DirectGlHostRuntime;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+import com.kltyton.lumenfx.client.surface.command.EntitySurfaceDebugCommand;
+import com.kltyton.lumenfx.loader.neoforge.resource.VanillaSurfacePack;
+import net.neoforged.neoforge.event.GameShuttingDownEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import com.kltyton.lumenfx.common.collision.ServerCollisionWorldEvents;
 import com.kltyton.lumenfx.common.force.ServerColliderForceAuthority;
 import com.kltyton.lumenfx.common.force.ServerColliderForceSpecs;
-import com.lowdragmc.photon.client.resource.PhotonPackSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -19,7 +23,6 @@ import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.AddPackFindersEvent;
 import net.neoforged.neoforge.event.AddServerReloadListenersEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
@@ -60,21 +63,18 @@ public final class LumenFxNeoForge2612Mod {
 
     private static final class ClientInit {
         static void register(IEventBus modBus) {
+            modBus.addListener(VanillaSurfacePack::register);
+            NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> EntitySurfaceCoordinator.shutdown());
+            NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
+                    EntitySurfaceDebugCommand.register(event.getDispatcher()));
+            NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre event) -> EntitySurfaceCoordinator.onFrameStart());
             DirectGlHostRuntime.ensureInitialized();
-            modBus.addListener((AddPackFindersEvent event) -> {
-                if (event.getPackType() == PackType.CLIENT_RESOURCES) {
-                    event.addRepositorySource(PhotonPackSource.installedPacks());
-                }
-            });
             modBus.addListener((AddClientReloadListenersEvent event) -> {
                 var effects = LumenFx.id("effects");
-                var assets = LumenFx.id("photon_asset_library");
-                var photon = LumenFx.id("photon_resources");
+                var clientResources = LumenFx.id("client_resources");
                 event.addListener(effects, DirectGlHostRuntime.createEffectReloadListener());
-                event.addListener(assets, DirectGlHostRuntime.createPhotonAssetReloadListener());
-                event.addListener(photon, (ResourceManagerReloadListener) DirectGlHostRuntime::onPhotonResourcesReloaded);
-                event.addDependency(effects, photon);
-                event.addDependency(assets, photon);
+                event.addListener(clientResources, (ResourceManagerReloadListener) DirectGlHostRuntime::onClientResourcesReloaded);
+                event.addDependency(effects, clientResources);
             });
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> DirectGlHostRuntime.onClientTickPost());
             NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {

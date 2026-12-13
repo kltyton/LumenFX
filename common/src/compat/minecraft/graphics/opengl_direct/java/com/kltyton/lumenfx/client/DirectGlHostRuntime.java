@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.client.compat.iris.IrisBridge;
 import com.kltyton.lumenfx.client.event.WorldFxClientEvents;
 import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
 import com.kltyton.lumenfx.client.resource.EffectLoadFailureNotifier;
 import com.kltyton.lumenfx.client.resource.EffectResources;
 import com.kltyton.lumenfx.gpu.LumenGpuBootstrap;
@@ -16,18 +17,10 @@ import com.kltyton.lumenfx.gpu.gl.DirectGlLumenGpuBackend;
 import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.host.LumenCameraState;
+import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
 import com.kltyton.lumenfx.host.LumenMcCompat;
-import com.lowdragmc.photon.client.fx.FXPreloader;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
-import com.lowdragmc.photon.client.render.OpaqueDepthCapture;
-import com.lowdragmc.photon.client.render.PhotonDeferredLayer;
-import com.lowdragmc.photon.client.render.PhotonFXRenderState;
-import com.lowdragmc.photon.client.render.PhotonRenderOutput;
-import com.lowdragmc.photon.client.render.PhotonRenderTypes;
-import com.lowdragmc.photon.client.render.PhotonStage;
-import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
-import com.lowdragmc.photon.client.resource.PhotonAssetLibrary;
-import com.lowdragmc.photon.integration.PhotonLDLibPlugin;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -44,10 +37,13 @@ import org.lwjgl.system.MemoryStack;
 
 /**
  * Unified OpenGL direct client host runtime for MC 1.20.1, 1.21.1, and 26.1.2.
- * Drives the full shared {@link VfxEngine}, {@link WorldHdrCapture}, and Photon pipeline via {@link DirectGlLumenGpuBackend}.
+ * Drives the shared {@link VfxEngine} and {@link WorldHdrCapture} via {@link DirectGlLumenGpuBackend}.
  */
 public final class DirectGlHostRuntime {
     private static volatile boolean initialized;
+    private static long directBudgetFrameSequence = 1L;
+    private static final EntitySurfaceProfileLoader SURFACE_PROFILES =
+            new EntitySurfaceProfileLoader(EntitySurfaceCoordinator::onResourceReload);
 
     private DirectGlHostRuntime() { }
 
@@ -56,7 +52,6 @@ public final class DirectGlHostRuntime {
         if (initialized) return;
         initialized = true;
         IrisBridge.initialize();
-        PhotonLDLibPlugin.ensureLoaded();
         WorldFxClientEvents.ensureInitialized();
     }
 
@@ -64,25 +59,21 @@ public final class DirectGlHostRuntime {
         return new EffectResources();
     }
 
-    public static PreparableReloadListener createPhotonAssetReloadListener() {
-        return PhotonAssetLibrary.INSTANCE;
-    }
-
-    public static void onPhotonResourcesReloaded(ResourceManager manager) {
+    public static void onClientResourcesReloaded(ResourceManager manager) {
         ensureInitialized();
+        SURFACE_PROFILES.onResourceManagerReload(manager);
         DirectGlLumenGpuBackend backend = LumenGpuBootstrap.directBackend();
         if (backend != null) {
             backend.directDevice().invalidateFramebuffers();
         }
-        PhotonMeshCache.INSTANCE.onResourceManagerReload(manager);
-        PhotonRenderTypes.onResourceReload();
-        FXPreloader.onResourcesReloaded();
     }
 
     public static void onClientTickPost() {
         ensureInitialized();
         EffectLoadFailureNotifier.flushPending();
-        ClientLevel level = Minecraft.getInstance().level;
+        Minecraft client = Minecraft.getInstance();
+        EntitySurfaceCoordinator.onClientTick(client);
+        ClientLevel level = client.level;
         EntityLocatorAttachments.tickAll(level);
         KeyframeEffectManager.onClientTick(level);
         if (level == null) {
@@ -106,8 +97,8 @@ public final class DirectGlHostRuntime {
     public static void onLevelUnload(@Nullable ClientLevel level) {
         if (level != null) {
             WorldFxClientEvents.onLevelUnload(level);
+            EntitySurfaceCoordinator.onLevelUnload();
         }
-        PhotonFXRenderState.clearLiveObjects();
         VfxEngine.INSTANCE.disconnected();
     }
 
@@ -127,6 +118,7 @@ public final class DirectGlHostRuntime {
         }
 
         backend.beginFrame();
+        VfxEngine.INSTANCE.beginRenderBudgetFrame(directBudgetFrameSequence++);
         WorldFxClientEvents.onFrameStart();
         VfxEngine.INSTANCE.ensureRenderResources();
 
@@ -209,28 +201,18 @@ public final class DirectGlHostRuntime {
         cullFrustum.prepare(camX, camY, camZ);
         camState.cullFrustum = cullFrustum;
 
-        PhotonWorldRenderState.Frame photonFrame = PhotonFXRenderState.extractLiveFrame(level, mainCamera, camState, partialTick);
-
         long previousScene = VfxEngine.INSTANCE.beginSceneFrame();
         WorldHdrCapture capture = WorldHdrCapture.INSTANCE;
         VfxEngine.FrameInput frame = null;
         try {
             capture.beginRenderFrame();
-            if (photonFrame != null) {
-                PhotonRenderOutput.withExternalOutput(
-                        target.getColorTextureView(),
-                        target.getDepthTextureView(),
-                        null,
-                        effectiveModelView,
-                        () -> photonFrame.execute(PhotonStage.AFTER_OPAQUE_FEATURES));
-            }
             capture.begin(target, VfxEngine.INSTANCE.viewSettings(), fogSlice);
             capture.prepareProjection(new Matrix4f(projection), mc.isPaused());
             capture.captureCameraProjection(projection);
             if (capture.capturingNative()) {
-                OpaqueDepthCapture.demand();
+                SceneDepthSnapshot.demand();
             }
-            OpaqueDepthCapture.capture();
+            SceneDepthSnapshot.capture();
             frame = VfxEngine.INSTANCE.capture(level, camState, timeSec);
             capture.beginComposition();
             if (frame != null) {
@@ -239,20 +221,10 @@ public final class DirectGlHostRuntime {
                     capture.prepareFogView(effectiveModelView, frame.camera(), frame.level(), mc.getCameraEntity());
                 }
                 LumenRenderTarget drawTarget = capture.composing() ? capture.linearTarget() : target;
+                WorldSurfaceOverlayRuntime.draw(frame, effectiveModelView, drawTarget);
                 VfxEngine.INSTANCE.draw(frame, effectiveModelView, drawTarget);
             }
             capture.finishComposition();
-            PhotonRenderOutput.withExternalOutput(
-                    target.getColorTextureView(),
-                    target.getDepthTextureView(),
-                    null,
-                    effectiveModelView,
-                    () -> {
-                        if (photonFrame != null) {
-                            photonFrame.execute(PhotonStage.AFTER_TRANSLUCENT_PARTICLES);
-                        }
-                        PhotonDeferredLayer.compositePending();
-                    });
         } finally {
             try {
                 capture.end();

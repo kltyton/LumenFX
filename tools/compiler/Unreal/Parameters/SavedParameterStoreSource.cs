@@ -11,7 +11,8 @@ internal static class SavedParameterStoreSource
         Func<JObject, bool, int, JObject>? resolveObject = null)
     {
         byte[] data = NumericParameterStoreSource.Bytes(store["ParameterData"]);
-        JObject[] variables = (store["SortedParameterOffsets"] as JArray ?? new()).Cast<JObject>().ToArray();
+        JObject[] variables = (store["SortedParameterOffsets"] as JArray ?? new()).OfType<JObject>()
+            .Where(value => value.Count > 0).ToArray();
         int[] numericOffsets = variables.Where(value => value["type"] is JObject type && NiagaraTypeSource.Read(asset, type).UnderlyingType is 2 or 3)
             .Select(value => value.Value<int>("offset")).ToArray();
         JArray declarations = new(), references = new();

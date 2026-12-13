@@ -1,0 +1,38 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:bat",
+      "minecraft:camel",
+      "minecraft:camel_husk",
+      "minecraft:cat",
+      "minecraft:cow",
+      "minecraft:donkey",
+      "minecraft:fox",
+      "minecraft:goat",
+      "minecraft:horse",
+      "minecraft:llama",
+      "minecraft:mooshroom",
+      "minecraft:mule",
+      "minecraft:ocelot",
+      "minecraft:panda",
+      "minecraft:polar_bear",
+      "minecraft:rabbit",
+      "minecraft:sheep",
+      "minecraft:sniffer",
+      "minecraft:trader_llama",
+      "minecraft:wolf"
+    ]
+  },
+  "material": {
+    "preset": "fur",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.34,
+    "wet_smoothness_target": 0.49,
+    "droplet_strength": 0.28,
+    "stain_contrast": 0.78
+  }
+}

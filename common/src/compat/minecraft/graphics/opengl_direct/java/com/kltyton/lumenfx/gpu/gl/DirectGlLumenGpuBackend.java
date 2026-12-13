@@ -67,10 +67,6 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
                 String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
                 if (custom != null) return custom;
             }
-            if (com.lowdragmc.photon.client.render.PhotonShaderSources.isAdapted(id)) {
-                String adapted = com.lowdragmc.photon.client.render.PhotonShaderSources.get(id, type);
-                if (adapted != null) return adapted;
-            }
             String ext = type == LumenShaderType.VERTEX ? ".vsh" : ".fsh";
             String path = id.getPath().startsWith("shaders/") ? id.getPath() : "shaders/" + id.getPath();
             if (!path.endsWith(ext)) path = path + ext;

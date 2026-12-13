@@ -329,10 +329,10 @@ public final class TextureBaker {
     }
 
     static List<Path> sidecars(Path directory, String suffix) throws IOException {
-        try (Stream<Path> stream = Files.list(directory)) {
+        try (Stream<Path> stream = Files.walk(directory)) {
             return stream.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(suffix))
-                    .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                    .sorted(Comparator.comparing(Path::toString))
                     .toList();
         }
     }

@@ -4,7 +4,7 @@ accessWidener	v2	official
 accessible	field	com/mojang/blaze3d/systems/GpuDevice	backend	Lcom/mojang/blaze3d/systems/GpuDeviceBackend;
 accessible	class	com/mojang/blaze3d/opengl/GlDevice
 
-# PhotonPipelineReleases removes only expired Photon pipelines and unshared shaders before fenced destruction.
+# Pipeline cleanup removes expired mod-owned pipelines and unshared shaders before fenced destruction.
 accessible	field	com/mojang/blaze3d/opengl/GlDevice	pipelineCache	Ljava/util/Map;
 accessible	field	com/mojang/blaze3d/opengl/GlDevice	shaderCache	Ljava/util/Map;
 accessible	class	com/mojang/blaze3d/opengl/GlDevice$ShaderCompilationKey
@@ -12,7 +12,7 @@ accessible	field	com/mojang/blaze3d/vulkan/VulkanDevice	pipelineCache	Ljava/util
 accessible	field	com/mojang/blaze3d/vulkan/VulkanDevice	shaderCache	Ljava/util/Map;
 accessible	class	com/mojang/blaze3d/vulkan/VulkanDevice$ShaderCompilationKey
 
-# FXPreloader checks residency without triggering the synchronous decode in getTexture.
+# Texture residency lookup avoids triggering the synchronous decode in getTexture.
 accessible	field	net/minecraft/client/renderer/texture/TextureManager	byPath	Ljava/util/Map;
 
 # Compressed uploads share the host command buffer, staging pool and synchronization.
@@ -42,5 +42,7 @@ accessible	method	com/mojang/blaze3d/vulkan/glsl/SpvUniformBuffer	<init>	(Ljava/
 # IrisMaterialDrawMixin and GlRenderPassSceneCaptureMixin inspect active pipelines and wrap command-encoder draws directly.
 accessible	class	com/mojang/blaze3d/opengl/GlRenderPass
 accessible	class	com/mojang/blaze3d/opengl/GlCommandEncoder
+# GlStateManagerTextureUnitMixin shadows TEXTURES[] to extend 2D texture-unit caching beyond MC 26.2's hardcoded 12-unit ceiling.
+accessible	class	com/mojang/blaze3d/opengl/GlStateManager$TextureState
 accessible	field	net/minecraft/client/particle/ParticleEngine	resourceManager	Lnet/minecraft/client/particle/ParticleResources;
 accessible	field	net/minecraft/client/particle/ParticleResources	spriteSets	Ljava/util/Map;

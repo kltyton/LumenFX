@@ -1,0 +1,26 @@
+{
+  "priority": -80,
+  "targets": {
+    "entities": [
+      "minecraft:villager",
+      "minecraft:zombie_villager"
+    ],
+    "texture_prefixes": [
+      "minecraft:textures/entity/villager/profession/",
+      "minecraft:textures/entity/villager/type/",
+      "minecraft:textures/entity/zombie_villager/profession/",
+      "minecraft:textures/entity/zombie_villager/type/"
+    ]
+  },
+  "material": {
+    "preset": "cloth",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.36,
+    "wet_smoothness_target": 0.53,
+    "droplet_strength": 0.31,
+    "stain_contrast": 0.8
+  }
+}

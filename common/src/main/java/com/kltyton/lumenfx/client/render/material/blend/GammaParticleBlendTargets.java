@@ -2,7 +2,7 @@ package com.kltyton.lumenfx.client.render.material.blend;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
-import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
 import com.kltyton.lumenfx.gpu.pipeline.LumenColorTargetState;
@@ -30,22 +30,33 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
     private @Nullable LumenTextureTarget encoded;
     private @Nullable OwnedColorTarget coverage;
 
+    public int prewarm(int width, int height) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        int compiled = 0;
+        for (var format : new LumenGpuFormat[]{LumenGpuFormat.RGBA8_UNORM, LumenGpuFormat.RGBA32_FLOAT}) {
+            boolean existed = encodePipelines.containsKey(format);
+            device.precompilePipeline(encodePipelines.computeIfAbsent(format, colorFormat -> transferPipeline(colorFormat, false)));
+            if (!existed) compiled++;
+        }
+        for (var format : new LumenGpuFormat[]{LumenGpuFormat.RGBA16_FLOAT, LumenGpuFormat.RGBA32_FLOAT}) {
+            boolean existed = decodePipelines.containsKey(format);
+            device.precompilePipeline(decodePipelines.computeIfAbsent(format, colorFormat -> transferPipeline(colorFormat, true)));
+            if (!existed) compiled++;
+        }
+        if (width > 0 && height > 0) {
+            LumenGpuFormat format = encoded != null && encoded.getColorTexture() != null
+                    ? encoded.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
+            ensureTargets(width, height, format);
+        }
+        return compiled;
+    }
+
     public LumenRenderTarget begin(LumenRenderTarget linear, boolean floatingPoint) {
         LumenGpu.assertOnRenderThread();
         var format = floatingPoint ? LumenGpuFormat.RGBA32_FLOAT : LumenGpuFormat.RGBA8_UNORM;
-        var target = encoded;
-        if (target == null || target.width != linear.width || target.height != linear.height
-                || target.getColorTexture().getFormat() != format) {
-            releaseTargets();
-            target = new LumenTextureTarget("LumenFX Gamma blend color and depth", linear.width, linear.height, true, format);
-            encoded = target;
-            try {
-                coverage = new OwnedColorTarget("LumenFX Gamma blend coverage", linear.width, linear.height, COVERAGE_FORMAT);
-            } catch (RuntimeException | Error failure) {
-                releaseTargets();
-                throw failure;
-            }
-        }
+        var target = ensureTargets(linear.width, linear.height, format);
         var encoder = LumenGpu.getDevice().createCommandEncoder();
         target.copyDepthFrom(linear);
         var pipeline = encodePipelines.computeIfAbsent(format, colorFormat -> transferPipeline(colorFormat, false));
@@ -62,6 +73,23 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
         return target;
     }
 
+    private LumenTextureTarget ensureTargets(int width, int height, LumenGpuFormat format) {
+        var target = encoded;
+        if (target == null || target.width != width || target.height != height
+                || target.getColorTexture().getFormat() != format) {
+            releaseTargets();
+            target = new LumenTextureTarget("LumenFX Gamma blend color and depth", width, height, true, format);
+            encoded = target;
+            try {
+                coverage = new OwnedColorTarget("LumenFX Gamma blend coverage", width, height, COVERAGE_FORMAT);
+            } catch (RuntimeException | Error failure) {
+                releaseTargets();
+                throw failure;
+            }
+        }
+        return target;
+    }
+
     public @Nullable LumenGpuTextureView coverage(LumenRenderTarget target) {
         return target == encoded ? Objects.requireNonNull(coverage).getColorTextureView() : null;
     }
@@ -72,7 +100,7 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
         var format = linear.getColorTexture().getFormat();
         var pipeline = decodePipelines.computeIfAbsent(format, colorFormat -> transferPipeline(colorFormat, true));
         var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-        PhotonFullscreenPass.draw("LumenFX compose Gamma particle pixels", pipeline, linear.getColorTextureView(), pass -> {
+        FullscreenQuadPass.draw("LumenFX compose Gamma particle pixels", pipeline, linear.getColorTextureView(), pass -> {
             pass.bindTexture("ParticleSceneSampler", encodedRun.getColorTextureView(), sampler);
             pass.bindTexture("ParticleCoverageSampler", selected, sampler);
         });
@@ -83,10 +111,10 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
         var bindings = LumenBindGroupLayout.builder().withSampler("ParticleSceneSampler");
         if (decode) bindings.withSampler("ParticleCoverageSampler");
         String operation = decode ? "gamma_blend_to_linear" : "linear_to_gamma_blend";
-        var builder = PhotonFullscreenPass.builder(LumenFx.id("post/translucency/" + operation))
+        var builder = FullscreenQuadPass.builder(LumenFx.id("post/translucency/" + operation))
                 .withLocation(LumenFx.id("pipeline/" + operation + "/" + format.name().toLowerCase(Locale.ROOT)))
                 .withBindGroupLayout(bindings.build())
-                .withColorTargetState(PhotonFullscreenPass.opaqueTarget(format));
+                .withColorTargetState(FullscreenQuadPass.opaqueTarget(format));
         if (!decode) builder.withColorTargetState(1, new LumenColorTargetState(Optional.empty(), COVERAGE_FORMAT, 1));
         return builder.build();
     }

@@ -279,6 +279,14 @@ def _validate_shader_file(shader_id: str, ext: str, assets_root: Path, target: s
             )
 
 
+def _mesh_enum(obj: dict, key: str, allowed: tuple[str, ...], loc: str, findings: list[Finding]) -> None:
+    # MeshRendererJson uppercases the field before MeshRendererSettings.*.valueOf.
+    value = obj.get(key)
+    if value is not None and (not isinstance(value, str) or value.lower() not in allowed):
+        findings.append(Finding("ERROR", "INVALID_MESH_ENUM", f"{loc}.{key}",
+                                f"Unknown {key} {value!r}. Expected one of {', '.join(allowed)}."))
+
+
 def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Finding]) -> None:
     if not isinstance(mesh, dict):
         findings.append(Finding("ERROR", "INVALID_MESH", loc, "'mesh' must be an object."))
@@ -287,22 +295,29 @@ def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Findin
     if not isinstance(entries, list) or not entries:
         findings.append(Finding("ERROR", "INVALID_MESH_ENTRIES", f"{loc}.entries", "'mesh.entries' must be a non-empty array."))
         return
-    if target not in ("all", "26.2"):
-        return
+    _mesh_enum(mesh, "facing_mode", ("default", "velocity", "camera_position", "camera_plane"), loc, findings)
+    _mesh_enum(mesh, "locked_axis_space", ("simulation", "world", "local"), loc, findings)
+    _mesh_enum(mesh, "scene_transforms", ("legacy", "gpu_scene", "gpu_scene_compressed"), loc, findings)
+    full_export = target in ("all", "26.2")
     for req in ("facing_mode", "locked_axis_enabled", "locked_axis", "locked_axis_space", "bounds_scale", "frustum_culling", "cast_shadows"):
-        if req not in mesh:
+        if full_export and req not in mesh:
             findings.append(
                 Finding(
                     "ERROR",
                     "INCOMPLETE_MESH_RENDERER_262",
                     f"{loc}.{req}",
-                    f"Missing required 26.2 MeshRendererJson field '{req}' (causes NullPointerException on 26.2/26.3 reload).",
+                    f"Include '{req}' for a complete cross-version mesh export.",
                 )
             )
     for idx, entry in enumerate(entries):
         eloc = f"{loc}.entries[{idx}]"
         if not isinstance(entry, dict):
             findings.append(Finding("ERROR", "INVALID_MESH_ENTRY", eloc, "Mesh entry must be an object."))
+            continue
+        _mesh_enum(entry, "pivot_space", ("mesh", "simulation", "world", "local"), eloc, findings)
+        _mesh_enum(entry, "lod_mode", ("lod_level", "lod_bias", "by_component_bounds",
+                                      "component_origin", "per_particle"), eloc, findings)
+        if not full_export:
             continue
         for req in ("materials", "scale", "rotation", "pivot", "pivot_space", "lod_mode", "lod_level", "lod_bias", "lod_distance_factor", "use_lod_range", "lod_range_min", "lod_range_max"):
             if req not in entry:
@@ -311,14 +326,36 @@ def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Findin
                         "ERROR",
                         "INCOMPLETE_MESH_ENTRY_262",
                         f"{eloc}.{req}",
-                        f"Missing required 26.2 MeshRendererJson entry field '{req}'.",
+                        f"Include '{req}' for a complete cross-version mesh entry.",
                     )
                 )
         if "rotation" in entry and (not isinstance(entry["rotation"], list) or len(entry["rotation"]) != 4):
             findings.append(Finding("ERROR", "INVALID_MESH_ROTATION", f"{eloc}.rotation", "Mesh rotation must be a 4-element quaternion [x, y, z, w]."))
 
 
-def validate_effect(data: Any, source: str, target: str = "all", tier: str = "combat", assets_root: Path | None = None) -> tuple[list[Finding], dict[str, Any]]:
+NIAGARA_OVERFLOW_CEILING = 1_000_000
+
+
+def _lookup_niagara_effect_peaks(niagara_peaks: dict[str, Any] | None, source: str) -> dict[str, int]:
+    if not niagara_peaks:
+        return {}
+    p = Path(source)
+    for key in (source, p.name, p.stem):
+        entry = niagara_peaks.get(key)
+        if isinstance(entry, dict):
+            return {str(k).lower(): int(v) for k, v in entry.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return {}
+
+
+def validate_effect(
+    data: Any,
+    source: str,
+    target: str = "all",
+    tier: str = "combat",
+    assets_root: Path | None = None,
+    niagara_peaks: dict[str, Any] | None = None,
+    require_niagara_peaks: bool = False,
+) -> tuple[list[Finding], dict[str, Any]]:
     findings: list[Finding] = []
     strict_262 = target in ("all", "26.2")
     limits = TIERS[tier]
@@ -426,7 +463,29 @@ def validate_effect(data: Any, source: str, target: str = "all", tier: str = "co
             elif assets_root is not None:
                 _validate_shader_file(vert, ".vsh", assets_root, target, f"{mloc}.vertex_material", findings)
 
+    niagara_block = data.get("niagara") if isinstance(data.get("niagara"), dict) else None
+    is_niagara_effect = niagara_block is not None
+    niagara_renderer_to_emitter: dict[str, str] = {}
+    niagara_emitter_meta: dict[str, dict[str, Any]] = {}
+    if niagara_block is not None:
+        for ne in niagara_block.get("emitters") or []:
+            if not isinstance(ne, dict) or "disabled" in ne:
+                continue
+            ne_name = str(ne.get("name", "")).lower()
+            if not ne_name:
+                continue
+            niagara_emitter_meta[ne_name] = ne
+            niagara_renderer_to_emitter[ne_name] = ne_name
+            for r in ne.get("renderers") or []:
+                if isinstance(r, dict) and isinstance(r.get("name"), str):
+                    niagara_renderer_to_emitter[r["name"].lower()] = ne_name
+    effect_peaks = _lookup_niagara_effect_peaks(niagara_peaks, source)
+
     total_particles = 0
+    niagara_overflow_ceiling_emitters = 0
+    niagara_measured_emitters = 0
+    counted_sim_emitters: set[str] = set()
+    unique_sim_emitters: set[str] = set()
     additive_emitters = 0
     contrast_backing_emitters = 0
     visible_emitters = 0
@@ -474,7 +533,69 @@ def validate_effect(data: Any, source: str, target: str = "all", tier: str = "co
                 mp = 64
             else:
                 mp = mp_val
-        total_particles += mp
+
+        is_niagara_emitter = is_niagara_effect and str(em.get("integrator", "")).lower() == "niagara"
+        sim_emitter_name = (
+            str(em.get("source_emitter")).lower()
+            if isinstance(em.get("source_emitter"), str) and em.get("source_emitter")
+            else niagara_renderer_to_emitter.get(ename.lower(), ename.lower())
+        )
+        unique_sim_emitters.add(sim_emitter_name)
+
+        effective_budget_particles: int | None = mp
+        if is_niagara_emitter:
+            ne_meta = niagara_emitter_meta.get(sim_emitter_name, {})
+            gpu_settings = (ne_meta.get("gpu_program") or {}).get("emitter_settings") if isinstance(ne_meta.get("gpu_program"), dict) else None
+            alloc_mode = str(
+                em.get("allocation_mode")
+                or ne_meta.get("allocation_mode")
+                or (gpu_settings.get("AllocationMode") if isinstance(gpu_settings, dict) else "")
+                or "automatic_estimate"
+            ).lower()
+            fixed_count = ne_meta.get("fixed_particle_count")
+            est_alloc = ne_meta.get("particle_allocation_estimate")
+            if isinstance(gpu_settings, dict) and not fixed_count and not est_alloc:
+                pre_alloc = gpu_settings.get("PreAllocationCount")
+                if isinstance(pre_alloc, int) and pre_alloc > 0:
+                    if "fixed" in alloc_mode:
+                        fixed_count = pre_alloc
+                    elif "manual" in alloc_mode:
+                        est_alloc = pre_alloc
+
+            if sim_emitter_name in effect_peaks:
+                effective_budget_particles = effect_peaks[sim_emitter_name]
+            elif isinstance(em.get("estimated_max_particles"), int) and not isinstance(em.get("estimated_max_particles"), bool) and em["estimated_max_particles"] >= 0:
+                effective_budget_particles = em["estimated_max_particles"]
+            elif isinstance(fixed_count, int) and fixed_count > 0:
+                effective_budget_particles = fixed_count
+            elif isinstance(est_alloc, int) and est_alloc > 0:
+                effective_budget_particles = est_alloc
+            elif mp < NIAGARA_OVERFLOW_CEILING:
+                effective_budget_particles = mp
+            else:
+                # 1,000,000 is the Niagara runtime safety overflow ceiling for AutomaticEstimate emitters,
+                # not an authored live particle budget; avoid counting it as 1,000,000 concurrent particles.
+                effective_budget_particles = None
+
+            if sim_emitter_name not in counted_sim_emitters:
+                counted_sim_emitters.add(sim_emitter_name)
+                if effective_budget_particles is not None:
+                    total_particles += effective_budget_particles
+                    if sim_emitter_name in effect_peaks:
+                        niagara_measured_emitters += 1
+                else:
+                    niagara_overflow_ceiling_emitters += 1
+                    if require_niagara_peaks:
+                        findings.append(
+                            Finding(
+                                "WARN",
+                                "NIAGARA_PEAK_UNMEASURED",
+                                f"{eloc}.max_particles",
+                                f"Niagara AutomaticEstimate emitter '{sim_emitter_name}' uses runtime overflow ceiling {mp} without --niagara-peaks or estimated_max_particles.",
+                            )
+                        )
+        else:
+            total_particles += mp
 
         for sf in ("rate", "lifetime", "mass", "width", "height", "rotation", "angular_velocity", "start_speed", "drag", "size_over_life", "atlas_frame", "rate_over_distance"):
             if sf in em and em[sf] is not None:
@@ -613,12 +734,13 @@ def validate_effect(data: Any, source: str, target: str = "all", tier: str = "co
             w = max(_estimate_scalar_max(em.get("width"), 0.5), 0.05)
             h = max(_estimate_scalar_max(em.get("height"), w), 0.05)
             size_mult = max(_estimate_scalar_max(em.get("size_over_life"), 1.0), 0.1)
-            overdraw_score += mp * min(w * h * size_mult * size_mult, 16.0) * (1.35 if is_add else 1.0)
+            if effective_budget_particles is not None:
+                overdraw_score += effective_budget_particles * min(w * h * size_mult * size_mult, 16.0) * (1.35 if is_add else 1.0)
 
-    emitter_count = len(emitters)
+    emitter_count = len(unique_sim_emitters) if is_niagara_effect else len(emitters)
     if total_particles > limits["max_particles"]:
         sev = "ERROR" if total_particles > limits["max_particles"] * 2 else "WARN"
-        findings.append(Finding(sev, "PARTICLE_BUDGET_EXCEEDED", source, f"Total max_particles={total_particles} exceeds '{tier}' budget ({limits['max_particles']})."))
+        findings.append(Finding(sev, "PARTICLE_BUDGET_EXCEEDED", source, f"Total active/budget particles={total_particles} exceeds '{tier}' budget ({limits['max_particles']})."))
     if emitter_count > limits["max_emitters"]:
         findings.append(Finding("WARN", "EMITTER_COUNT_HIGH", source, f"Emitter count={emitter_count} exceeds '{tier}' guideline ({limits['max_emitters']})."))
     if light_count > limits["max_lights"]:
@@ -640,9 +762,12 @@ def validate_effect(data: Any, source: str, target: str = "all", tier: str = "co
         "target": target,
         "tier": tier,
         "emitters": emitter_count,
+        "renderers": len(emitters),
         "additive_emitters": additive_emitters,
         "contrast_backing_emitters": contrast_backing_emitters,
         "total_max_particles": total_particles,
+        "niagara_measured_emitters": niagara_measured_emitters,
+        "niagara_overflow_ceiling_emitters": niagara_overflow_ceiling_emitters,
         "dynamic_lights": light_count,
         "overdraw_score": round(overdraw_score, 2),
         "error_count": sum(1 for f in findings if f.severity == "ERROR"),
@@ -665,9 +790,15 @@ def main() -> int:
     parser.add_argument("--target", choices=("all", "26.2", "opengl_direct"), default="all", help="Parser compatibility profile (default: all = strict cross-version safe).")
     parser.add_argument("--tier", choices=sorted(TIERS.keys()), default="combat", help="Concurrency performance tier (default: combat).")
     parser.add_argument("--assets-root", type=Path, default=None, help="Optional path to resource pack 'assets/' directory to verify shaders & textures exist.")
+    parser.add_argument("--niagara-peaks", type=Path, default=None, help="Optional JSON file mapping effect name/path -> {emitter_name: peak_live_particles} from VM evaluation.")
+    parser.add_argument("--require-niagara-peaks", action="store_true", help="Warn when a Niagara AutomaticEstimate emitter lacks measured or compiler-estimated peak counts.")
     parser.add_argument("--strict", action="store_true", help="Fail with exit code 1 if any WARN is reported.")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit machine-readable JSON report.")
     args = parser.parse_args()
+
+    niagara_peaks_data: dict[str, Any] | None = None
+    if args.niagara_peaks is not None:
+        niagara_peaks_data = json.loads(args.niagara_peaks.read_text(encoding="utf-8-sig"))
 
     target_path = Path(args.path)
     files = _collect_targets(target_path)
@@ -686,7 +817,15 @@ def main() -> int:
             findings = [Finding("ERROR", "JSON_SYNTAX_ERROR", file_path.name, str(exc))]
             summary = {"source": str(file_path), "target": args.target, "tier": args.tier, "error_count": 1, "warn_count": 0}
         else:
-            findings, summary = validate_effect(data, str(file_path), target=args.target, tier=args.tier, assets_root=args.assets_root)
+            findings, summary = validate_effect(
+                data,
+                str(file_path),
+                target=args.target,
+                tier=args.tier,
+                assets_root=args.assets_root,
+                niagara_peaks=niagara_peaks_data,
+                require_niagara_peaks=args.require_niagara_peaks,
+            )
         total_errors += summary["error_count"]
         total_warns += summary["warn_count"]
         all_reports.append({"summary": summary, "findings": [asdict(f) for f in findings]})

@@ -131,7 +131,11 @@ public record VectorProgram(int temporaryRegisters, int outputRegisters, int max
             bindingInfo = bindingInfo == null ? null : bindingInfo.deepCopy();
         }
         @Override public @Nullable JsonObject interfaceData() { return interfaceData == null ? null : interfaceData.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public @Nullable JsonObject interfaceDataView() { return interfaceData; }
         @Override public @Nullable JsonObject bindingInfo() { return bindingInfo == null ? null : bindingInfo.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public @Nullable JsonObject bindingInfoView() { return bindingInfo; }
     }
     public record Instruction(Opcode opcode, int inputCount, int dataset, int function, int[] registers, int userPointerRegister) {
         public Instruction(Opcode opcode, int inputCount, int dataset, int function, int[] registers) {

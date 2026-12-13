@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
 
 import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
+import com.kltyton.lumenfx.client.render.compute.ComputeKernel;
 import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
@@ -8,6 +9,10 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -69,14 +74,51 @@ public final class NiagaraGpuSortKeyGenerator {
         }
     }
 
+    private record PreparedDispatch(NiagaraGpuComputeStage stage, ComputeKernel.Dispatch dispatch) { }
+
     /** Outputs and the cull counter belong to the caller and must remain alive through GPU execution. */
     public void generate(LumenCommandEncoder encoder, Input input, LumenGpuBufferSlice outputKeys,
                          LumenGpuBufferSlice outputIndices, @Nullable LumenGpuBufferSlice culledCounts) {
         LumenGpu.assertOnRenderThread();
         Objects.requireNonNull(encoder);
+        Objects.requireNonNull(input);
         Objects.requireNonNull(outputKeys);
         Objects.requireNonNull(outputIndices);
-        if (input.particleCount() == 0) return;
+        PreparedDispatch prepared = prepareDispatch(encoder, input, outputKeys, outputIndices, culledCounts);
+        if (prepared != null) {
+            prepared.stage().dispatchIndependentBatch(List.of(prepared.dispatch()));
+        }
+    }
+
+    /**
+     * Generates sort keys for a batch of inputs with disjoint output slices and unique cull slots,
+     * grouping dispatches by compute stage so each kernel wave shares a single barrier pair.
+     */
+    public void generateBatch(LumenCommandEncoder encoder, List<Input> inputs, LumenGpuBufferSlice outputKeys,
+                              LumenGpuBufferSlice outputIndices, @Nullable LumenGpuBufferSlice culledCounts) {
+        LumenGpu.assertOnRenderThread();
+        Objects.requireNonNull(encoder);
+        Objects.requireNonNull(inputs);
+        Objects.requireNonNull(outputKeys);
+        Objects.requireNonNull(outputIndices);
+        if (inputs.isEmpty()) return;
+        Map<NiagaraGpuComputeStage, List<ComputeKernel.Dispatch>> waves = new LinkedHashMap<>();
+        for (Input input : inputs) {
+            PreparedDispatch prepared = prepareDispatch(encoder, input, outputKeys, outputIndices, culledCounts);
+            if (prepared != null) {
+                waves.computeIfAbsent(prepared.stage(), ignored -> new ArrayList<>()).add(prepared.dispatch());
+            }
+        }
+        for (var entry : waves.entrySet()) {
+            entry.getKey().dispatchIndependentBatch(entry.getValue());
+        }
+    }
+
+    private @Nullable PreparedDispatch prepareDispatch(LumenCommandEncoder encoder, Input input,
+                                                       LumenGpuBufferSlice outputKeys,
+                                                       LumenGpuBufferSlice outputIndices,
+                                                       @Nullable LumenGpuBufferSlice culledCounts) {
+        if (input.particleCount() == 0) return null;
         Culling culling = input.culling();
         if (culling != null && culledCounts == null) throw new IllegalArgumentException("Missing Niagara cull count buffer");
         KeyLayout layout = KeyLayout.forBatch(input.batchElements(), input.highPrecision());
@@ -112,8 +154,10 @@ public final class NiagaraGpuSortKeyGenerator {
             groupsY = WRAPPED_STRIDE;
         }
         if (groupsZ > runtime.maxWorkGroups(2)) throw new IllegalArgumentException("Niagara sort dispatch exceeds device limit");
-        stage.dispatch(encoder, resources, name -> value(name, input, data.stride(), layout),
+        ComputeKernel.Dispatch dispatch = stage.prepareDispatch(encoder, resources,
+                name -> value(name, input, data.stride(), layout),
                 Math.multiplyExact(groupsX, THREADS), groupsY, groupsZ);
+        return new PreparedDispatch(stage, dispatch);
     }
 
     private static @Nullable byte[] value(String qualifiedName, Input input, int stride, KeyLayout key) {

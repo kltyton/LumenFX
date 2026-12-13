@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.scene.NiagaraWorldCollision
 import com.kltyton.lumenfx.client.resource.texture.TextureStorageFormat;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraCameraFrame;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.mesh.NiagaraStaticMeshWorlds;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.mesh.NiagaraStaticMeshWorlds.SceneField;
 import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraPlatformEnvironment;
@@ -36,6 +37,7 @@ import org.lwjgl.system.MemoryUtil;
 /** Publishes a sparse GPU distance field from block collision shapes and registered mesh fields. */
 public final class NiagaraWorldDistanceField implements AutoCloseable {
     private static final int NEW_SECTIONS_PER_FRAME = 24;
+    static final long DEFAULT_MAX_CAPTURE_NANOS_PER_FRAME = 1_500_000L;
 
     private record Request(Layout layout, long revision, List<SceneField> sceneFields) { }
     private record SectionGeometry(LevelChunkSection source, List<AABB> boxes) { }
@@ -86,6 +88,7 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
         }
     }
 
+    private final long maxCaptureNanosPerFrame;
     private final Map<Long, SectionGeometry> sections = new HashMap<>();
     private @Nullable ClientLevel level;
     private long revision;
@@ -94,10 +97,26 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
     private @Nullable Job job;
     private @Nullable Images images;
     private long publishedView = Long.MIN_VALUE;
+    private long lastCaptureFrame = Long.MIN_VALUE;
+
+    public NiagaraWorldDistanceField() {
+        this(DEFAULT_MAX_CAPTURE_NANOS_PER_FRAME);
+    }
+
+    NiagaraWorldDistanceField(long maxCaptureNanosPerFrame) {
+        this.maxCaptureNanosPerFrame = Math.max(0L, maxCaptureNanosPerFrame);
+    }
 
     public @Nullable NiagaraGlobalDistanceField prepare(ClientLevel world, NiagaraCameraFrame camera,
                                                         NiagaraPlatformEnvironment platform, int viewDistanceChunks, long viewKey) {
+        return prepare(world, camera, platform, viewDistanceChunks, viewKey, Long.MIN_VALUE);
+    }
+
+    public @Nullable NiagaraGlobalDistanceField prepare(ClientLevel world, NiagaraCameraFrame camera,
+                                                        NiagaraPlatformEnvironment platform, int viewDistanceChunks,
+                                                        long viewKey, long frameSequence) {
         LumenGpu.assertOnRenderThread();
+        long profStart = NiagaraRuntimeProfiler.begin();
         int clipmaps = platform.distanceFieldClipmapCount();
         if (clipmaps == 0) {
             close();
@@ -107,12 +126,14 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
             close();
             level = world;
         }
+        boolean uploaded = false;
         if (job != null && job.future().isDone()) {
             var completed = job.future();
             job = null;
             var replacement = upload(completed.join());
             var old = images;
             images = replacement;
+            uploaded = true;
             if (old != null) LumenGpu.queueFencedTask(old::close);
         }
         double viewDistance = (double)viewDistanceChunks * SectionPos.SECTION_SIZE * 100;
@@ -130,9 +151,26 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
             capture = new Capture(next, NiagaraWorldCollisionGeometry.sections(world, largest));
             requested = next;
         }
-        if (capture != null) captureSections(world, capture, sceneFields);
+        int capturedNew = 0;
+        if (capture != null && (frameSequence == Long.MIN_VALUE || lastCaptureFrame != frameSequence)) {
+            lastCaptureFrame = frameSequence;
+            capturedNew = captureSections(world, capture, sceneFields);
+        }
         publishedView = images != null && containsCamera(images.layout(), camera) ? viewKey : Long.MIN_VALUE;
-        return cached(world, camera, viewKey);
+        var result = cached(world, camera, viewKey);
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            long elapsed = System.nanoTime() - profStart;
+            if (capturedNew > 0 || uploaded) {
+                NiagaraRuntimeProfiler.recordEvent("NiagaraWorldDistanceField.prepare", "world",
+                        "captured=" + capturedNew + ",uploaded=" + uploaded + ",ready=" + (result != null),
+                        elapsed, capturedNew == 0 && result != null);
+            } else {
+                NiagaraRuntimeProfiler.record("NiagaraWorldDistanceField.prepare", "world",
+                        result != null ? "cached-atlas" : (job != null ? "building" : "idle"),
+                        profStart, result != null);
+            }
+        }
+        return result;
     }
 
     /** Rebind the live atlas for a viewless tick only while the camera and world still match. */
@@ -159,21 +197,35 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
         revision = Math.incrementExact(revision);
     }
 
-    private void captureSections(ClientLevel world, Capture current, List<SceneField> sceneFields) {
+    private int captureSections(ClientLevel world, Capture current, List<SceneField> sceneFields) {
         int budget = NEW_SECTIONS_PER_FRAME;
+        int capturedNew = 0;
+        int processed = 0;
+        long startNanos = System.nanoTime();
         while (current.next < current.cells.size() && budget != 0) {
-            Cell cell = current.cells.get(current.next++);
+            if (processed > 0 && maxCaptureNanosPerFrame > 0L
+                    && (System.nanoTime() - startNanos) >= maxCaptureNanosPerFrame) {
+                break;
+            }
+            Cell cell = current.cells.get(current.next);
             long key = cell.key();
             var geometry = sections.get(key);
-            if (geometry == null || geometry.source() != cell.section()) {
+            boolean miss = geometry == null || geometry.source() != cell.section();
+            current.next++;
+            processed++;
+            if (miss) {
+                long cellStart = NiagaraRuntimeProfiler.begin();
                 geometry = new SectionGeometry(cell.section(), NiagaraWorldCollisionGeometry.capture(world, cell));
                 sections.put(key, geometry);
+                NiagaraRuntimeProfiler.record("NiagaraWorldCollisionGeometry.capture", "world",
+                        "section", cellStart, false);
                 budget--;
+                capturedNew++;
             }
             current.boxes.addAll(geometry.boxes());
             current.seen.add(key);
         }
-        if (current.next != current.cells.size()) return;
+        if (current.next != current.cells.size()) return capturedNew;
         sections.keySet().retainAll(current.seen);
         List<AABB> boxes = List.copyOf(current.boxes);
         Layout layout = current.request.layout();
@@ -191,6 +243,12 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
             return new BuiltField(atlas, NiagaraDistanceFieldMip.compose(atlas, cancelled::get));
         }, com.kltyton.lumenfx.host.LumenMcCompat.backgroundExecutor("LumenFX global distance field")));
         capture = null;
+        return capturedNew;
+    }
+
+    /** Returns true while a distance field capture or async build is still in flight, or before any atlas is ready. */
+    public boolean hasPendingWork() {
+        return capture != null || job != null || images == null;
     }
 
     private static boolean containsCamera(Layout layout, NiagaraCameraFrame camera) {
@@ -257,6 +315,7 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
         var old = images;
         images = null;
         publishedView = Long.MIN_VALUE;
+        lastCaptureFrame = Long.MIN_VALUE;
         sections.clear();
         requested = null;
         level = null;

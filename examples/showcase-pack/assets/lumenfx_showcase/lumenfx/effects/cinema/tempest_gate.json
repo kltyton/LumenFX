@@ -1,0 +1,273 @@
+{
+  "format_version": 1,
+  "materials": {
+    "field": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx_showcase:vfx/tempest_gate",
+      "render": {
+        "hdr": true
+      }
+    },
+    "glint": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/sparkle_star.png"
+      },
+      "render": {
+        "hdr": true
+      }
+    },
+    "ember": {
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.07,
+      "bloom_intensity": 0.32,
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "render": {
+        "hdr": true
+      }
+    },
+    "penumbra": {
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false
+    }
+  },
+  "emitters": [
+    {
+      "name": "penumbra",
+      "renderer": "sprite",
+      "material": "penumbra",
+      "local_space": true,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "min": 1,
+          "max": 1,
+          "cycles": 1
+        }
+      ],
+      "rate": 0,
+      "lifetime": 12,
+      "width": 7.2,
+      "height": 7.2,
+      "start_speed": 0,
+      "rotation": 0,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, 1.35, 0.14],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "color": [0.009, 0.011, 0.038, 0.53],
+      "sort_order": -2
+    },
+    {
+      "name": "tempest_gate",
+      "renderer": "sprite",
+      "material": "field",
+      "local_space": true,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "min": 1,
+          "max": 1,
+          "cycles": 1
+        }
+      ],
+      "rate": 0,
+      "lifetime": 12,
+      "width": 7.2,
+      "height": 7.2,
+      "start_speed": 0,
+      "rotation": 0,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, 1.35, 0],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "color": [1, 1, 1, 1]
+    },
+    {
+      "name": "halo_stars",
+      "renderer": "sprite",
+      "material": "glint",
+      "local_space": false,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 81,
+      "rate": 30,
+      "lifetime": {
+        "min": 1.35,
+        "max": 2.65
+      },
+      "width": {
+        "min": 0.044,
+        "max": 0.174
+      },
+      "height": {
+        "min": 0.044,
+        "max": 0.174
+      },
+      "velocity_min": [-0.49, -0.76, -0.49],
+      "velocity_max": [0.49, 1.09, 0.49],
+      "shape": {
+        "type": "donut",
+        "size": [2.3, 0.52, 2.3],
+        "unity": {
+          "position": [0, 1.15, 0],
+          "rotation": [0, 0, 0, 1],
+          "donut": {
+            "ring": 2.3,
+            "tube": 0.32
+          }
+        }
+      },
+      "noise": {
+        "strength": [0.7, 0.35, 0.63],
+        "frequency": 1.06
+      },
+      "color": [
+        {
+          "keys": [
+            { "time": 0, "value": 0.29 },
+            { "time": 0.21, "value": 0.61 },
+            { "time": 0.65, "value": 0.29 },
+            { "time": 1, "value": 0.29 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0.17 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.17 },
+            { "time": 1, "value": 0.17 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 1 },
+            { "time": 0.21, "value": 1 },
+            { "time": 0.65, "value": 1 },
+            { "time": 1, "value": 1 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.74 },
+            { "time": 1, "value": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rising_dust",
+      "renderer": "sprite",
+      "material": "ember",
+      "local_space": false,
+      "duration": 12,
+      "loop": true,
+      "max_particles": 144,
+      "rate": 53,
+      "lifetime": {
+        "min": 1.35,
+        "max": 2.65
+      },
+      "width": {
+        "min": 0.036,
+        "max": 0.087
+      },
+      "height": {
+        "min": 0.036,
+        "max": 0.087
+      },
+      "velocity_min": [-0.49, 0.5, -0.49],
+      "velocity_max": [0.49, 1.88, 0.49],
+      "shape": {
+        "type": "donut",
+        "size": [1.6789999999999998, 0.52, 1.6789999999999998],
+        "unity": {
+          "position": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "donut": {
+            "ring": 1.6789999999999998,
+            "tube": 0.51
+          }
+        }
+      },
+      "noise": {
+        "strength": [0.29, 0.18, 0.37],
+        "frequency": 1.06
+      },
+      "color": [
+        {
+          "keys": [
+            { "time": 0, "value": 0.29 },
+            { "time": 0.21, "value": 0.61 },
+            { "time": 0.65, "value": 0.29 },
+            { "time": 1, "value": 0.29 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0.17 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.17 },
+            { "time": 1, "value": 0.17 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 1 },
+            { "time": 0.21, "value": 1 },
+            { "time": 0.65, "value": 1 },
+            { "time": 1, "value": 1 }
+          ]
+        },
+        {
+          "keys": [
+            { "time": 0, "value": 0 },
+            { "time": 0.21, "value": 0.92 },
+            { "time": 0.65, "value": 0.74 },
+            { "time": 1, "value": 0 }
+          ]
+        }
+      ]
+    }
+  ]
+}

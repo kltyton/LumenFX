@@ -45,7 +45,11 @@ final class StageBake {
                 ? ShaderManifest.load(options.manifest(), pipeline)
                 : ShaderManifest.loadNiagara(options.manifest(), pipeline, options.niagaraEffect(), options.niagaraEmitter(),
                         options.generatedNiagaraSource());
-        GitHead.verify(options.ueRoot(), manifest.engineHead());
+        boolean allCookedStandalone = !manifest.passes().isEmpty() && manifest.passes().stream()
+                .allMatch(p -> p.raw().has("cooked_standalone_hlsl") && p.raw().get("cooked_standalone_hlsl").getAsBoolean());
+        if (!allCookedStandalone) {
+            GitHead.verify(options.ueRoot(), manifest.engineHead());
+        }
         final Path runRoot = Files.createTempDirectory(options.workDirectory(), "shader-build-");
         try {
             final DxcCompiler dxc = new DxcCompiler(options.dxc(), options.dxcTimeout());

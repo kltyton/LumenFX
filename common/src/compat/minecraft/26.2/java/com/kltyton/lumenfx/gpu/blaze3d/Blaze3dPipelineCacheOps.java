@@ -3,8 +3,10 @@ package com.kltyton.lumenfx.gpu.blaze3d;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
 import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.opengl.GlRenderPipeline;
 import com.mojang.blaze3d.opengl.GlShaderModule;
 import com.mojang.blaze3d.pipeline.BindGroupLayout;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.blaze3d.shaders.UniformType;
@@ -22,10 +24,22 @@ import java.util.function.BiPredicate;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL41C;
 
 /** MC 26.2 Blaze3D version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
     private Blaze3dPipelineCacheOps() { }
+
+    static void realizeCompiledOpenGlProgram(@Nullable CompiledRenderPipeline compiled) {
+        if (!(compiled instanceof GlRenderPipeline gl) || !gl.isValid()) return;
+        int programId = gl.program().getProgramId();
+        if (programId > 0 && GL.getCapabilities().OpenGL41) {
+            // Force OpenGL drivers (e.g., NVIDIA) to finalize backend shader compilation during prewarm instead of first draw.
+            GL20C.glGetProgrami(programId, GL41C.GL_PROGRAM_BINARY_LENGTH);
+        }
+    }
 
     static void release(GpuDevice device, RenderPipeline nativePipeline) {
         if (device.backend instanceof GlDevice gl) {

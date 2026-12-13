@@ -142,8 +142,10 @@ public final class BakedShaderAssetsTest {
                 declaredMixinConfigs.add(modsToml.substring(start, end));
                 search = end + 1;
             }
-            assertEquals(16, declaredMixinConfigs.size(), "Expected all 16 LumenFX mixin configs in neoforge.mods.toml");
+            assertEquals(18, declaredMixinConfigs.size(), "Expected all 18 LumenFX mixin configs in neoforge.mods.toml");
+            assertTrue(declaredMixinConfigs.contains("lumenfx.neoforge.graphics.mixins.json"));
             assertTrue(declaredMixinConfigs.contains("lumenfx.keyframe.mixins.json"));
+            assertTrue(declaredMixinConfigs.contains("lumenfx.material_overlay.mixins.json"));
         } else {
             JsonObject fabricMod = readJsonResource("/fabric.mod.json");
             JsonObject suggests = fabricMod.getAsJsonObject("suggests");
@@ -153,17 +155,23 @@ public final class BakedShaderAssetsTest {
             for (JsonElement entry : fabricMod.getAsJsonArray("mixins")) {
                 declaredMixinConfigs.add(entry.getAsString());
             }
-            assertEquals(16, declaredMixinConfigs.size(), "Expected all 16 LumenFX mixin configs in fabric.mod.json");
+            assertEquals(17, declaredMixinConfigs.size(), "Expected all 17 LumenFX mixin configs in fabric.mod.json");
             assertTrue(declaredMixinConfigs.contains("lumenfx.keyframe.mixins.json"));
+            assertTrue(declaredMixinConfigs.contains("lumenfx.material_overlay.mixins.json"));
         }
-        // Verify embedded LDLib2 runtime utilities are relocated away from com.lowdragmc.lowdraglib2.* inside LumenFX's own classes
-        var relocatedPlatform = BakedShaderAssetsTest.class.getResource("/com/kltyton/lumenfx/internal/photon/core/Platform.class");
-        assertNotNull(relocatedPlatform, "Relocated Photon runtime core Platform class must exist");
-        var unrelocatedPlatform = BakedShaderAssetsTest.class.getResource("/com/lowdragmc/lowdraglib2/Platform.class");
-        if (unrelocatedPlatform != null) {
-            // Only external compileOnly LDLib2 jars may supply com.lowdragmc.lowdraglib2.*, never LumenFX's own output directory.
-            assertFalse(unrelocatedPlatform.toString().contains("/common/build/"),
-                    "Unrelocated com.lowdragmc.lowdraglib2.* classes must not be built by LumenFX: " + unrelocatedPlatform);
+        // Verify zero Photon or LDLib2 code is shipped in LumenFX's own build output
+        org.junit.jupiter.api.Assertions.assertNull(
+                BakedShaderAssetsTest.class.getResource("/com/kltyton/lumenfx/internal/photon/core/Platform.class"),
+                "Legacy internal/photon classes must not exist in LumenFX");
+        var lowdragLib = BakedShaderAssetsTest.class.getResource("/com/lowdragmc/lowdraglib2/Platform.class");
+        if (lowdragLib != null) {
+            assertFalse(lowdragLib.toString().contains("/common/build/"),
+                    "com.lowdragmc.lowdraglib2.* classes must not be built by LumenFX: " + lowdragLib);
+        }
+        var lowdragPhoton = BakedShaderAssetsTest.class.getResource("/com/lowdragmc/photon/Photon.class");
+        if (lowdragPhoton != null) {
+            assertFalse(lowdragPhoton.toString().contains("/common/build/"),
+                    "com.lowdragmc.photon.* classes must not be built by LumenFX: " + lowdragPhoton);
         }
         // Verify keyframe mixin config declares pure bytecode-probing plugin
         JsonObject keyframeMixins = readJsonResource("/lumenfx.keyframe.mixins.json");
@@ -353,40 +361,29 @@ public final class BakedShaderAssetsTest {
     }
 
     @Test
-    void photonFloatingOriginPreservesSubBlockPrecisionAtFarWorldCoordinates() {
+    void floatingOriginCollisionShiftPreservesSubBlockPrecisionAtFarWorldCoordinates() {
         double farBase = 16_777_216.0;
         var pos1 = new net.minecraft.world.phys.Vec3(farBase + 0.25, 64.0, -farBase + 0.125);
         var pos2 = new net.minecraft.world.phys.Vec3(farBase + 0.75, 64.0, -farBase + 0.625);
         // Verify raw float cast WOULD have collapsed pos1.x and pos2.x to the same float:
         assertEquals((float) pos1.x, (float) pos2.x, "Sanity: raw float cast loses 0.5-block precision at 2^24");
 
-        var origin1 = com.lowdragmc.photon.client.fx.FXRuntime.snapWorldOrigin(pos1);
-        var origin2 = com.lowdragmc.photon.client.fx.FXRuntime.snapWorldOrigin(pos2);
-        var localRoot1 = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(pos1, origin1);
-        var localRoot2 = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(pos2, origin2);
-        var worldRoot1 = com.lowdragmc.photon.client.fx.FXRuntime.toWorld(localRoot1, origin1);
-        var worldRoot2 = com.lowdragmc.photon.client.fx.FXRuntime.toWorld(localRoot2, origin2);
-        assertEquals(0.5, worldRoot2.x - worldRoot1.x, 1e-6);
-        assertEquals(0.5, worldRoot2.z - worldRoot1.z, 1e-6);
+        var origin1 = new net.minecraft.world.phys.Vec3(Math.floor(pos1.x), Math.floor(pos1.y), Math.floor(pos1.z));
+        var origin2 = new net.minecraft.world.phys.Vec3(Math.floor(pos2.x), Math.floor(pos2.y), Math.floor(pos2.z));
+        var localRoot1 = new org.joml.Vector3f((float) (pos1.x - origin1.x), (float) (pos1.y - origin1.y), (float) (pos1.z - origin1.z));
+        var localRoot2 = new org.joml.Vector3f((float) (pos2.x - origin2.x), (float) (pos2.y - origin2.y), (float) (pos2.z - origin2.z));
+        assertEquals(0.5, (origin2.x + localRoot2.x) - (origin1.x + localRoot1.x), 1e-6);
+        assertEquals(0.5, (origin2.z + localRoot2.z) - (origin1.z + localRoot1.z), 1e-6);
 
-        var end1 = new net.minecraft.world.phys.Vec3(farBase + 3.25, 65.5, -farBase + 2.125);
-        var end2 = new net.minecraft.world.phys.Vec3(farBase + 3.75, 65.5, -farBase + 2.625);
-        var localEnd1 = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(end1, origin1);
-        var localEnd2 = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(end2, origin2);
-        var worldEnd1 = com.lowdragmc.photon.client.fx.FXRuntime.toWorld(localEnd1, origin1);
-        var worldEnd2 = com.lowdragmc.photon.client.fx.FXRuntime.toWorld(localEnd2, origin2);
-        assertEquals(0.5, worldEnd2.x - worldEnd1.x, 1e-6);
-        assertEquals(0.5, worldEnd2.z - worldEnd1.z, 1e-6);
-
-        // Shifted BlockBoxSource translates world collision boxes into FX-origin space in double precision.
-        com.lowdragmc.photon.client.collision.BlockBoxSource worldBlocks = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        // Shifted WorldBoxQuery translates world collision boxes into local floating-origin space in double precision.
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery worldBlocks = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             assertEquals(farBase + 0.0, minX, 1e-6);
             out.add(farBase + 0.25, 64.0, -farBase + 0.125, farBase + 0.75, 65.0, -farBase + 0.625,
-                    com.lowdragmc.photon.client.collision.BoxBuffer.BLOCK, 1L, "stone");
+                    com.kltyton.lumenfx.common.collision.AabbList.BLOCK, 1L, "stone");
             return true;
         };
-        var shifted = com.lowdragmc.photon.client.collision.BlockBoxSource.shifted(worldBlocks, origin1.x, origin1.y, origin1.z);
-        var boxes = new com.lowdragmc.photon.client.collision.BoxBuffer();
+        var shifted = com.kltyton.lumenfx.common.collision.WorldBoxQuery.shifted(worldBlocks, origin1.x, origin1.y, origin1.z);
+        var boxes = new com.kltyton.lumenfx.common.collision.AabbList();
         assertTrue(shifted.collect(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1, null, boxes));
         assertEquals(1, boxes.size());
         assertEquals(0.25, boxes.minX(0), 1e-6);
@@ -502,15 +499,15 @@ public final class BakedShaderAssetsTest {
     }
 
     @Test
-    void photonCpuSortDistanceMatchesOriginSpaceAndMeshBoundsAndMotionOffsetContract() throws Exception {
-        // Issue 15: Photon CPU bakeJob must compute camera-to-emitter distance in the emitter's worldOrigin space.
+    void originSpaceSortDistanceAndMeshBoundsAndMotionOffsetContract() throws Exception {
+        // Issue 15: Camera-to-emitter distance computed in double-precision worldOrigin space avoids float collapse.
         net.minecraft.world.phys.Vec3 camPos = new net.minecraft.world.phys.Vec3(1_000_000.0, 64.0, 0.0);
         net.minecraft.world.phys.Vec3 worldA = new net.minecraft.world.phys.Vec3(1_000_010.75, 64.0, 0.0);
         net.minecraft.world.phys.Vec3 worldB = new net.minecraft.world.phys.Vec3(1_000_005.25, 64.0, 0.0);
-        var originA = com.lowdragmc.photon.client.fx.FXRuntime.snapWorldOrigin(worldA);
-        var originB = com.lowdragmc.photon.client.fx.FXRuntime.snapWorldOrigin(worldB);
-        var localA = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(worldA, originA);
-        var localB = com.lowdragmc.photon.client.fx.FXRuntime.toLocal(worldB, originB);
+        var originA = new net.minecraft.world.phys.Vec3(Math.floor(worldA.x), Math.floor(worldA.y), Math.floor(worldA.z));
+        var originB = new net.minecraft.world.phys.Vec3(Math.floor(worldB.x), Math.floor(worldB.y), Math.floor(worldB.z));
+        var localA = new org.joml.Vector3f((float) (worldA.x - originA.x), (float) (worldA.y - originA.y), (float) (worldA.z - originA.z));
+        var localB = new org.joml.Vector3f((float) (worldB.x - originB.x), (float) (worldB.y - originB.y), (float) (worldB.z - originB.z));
         var eyeA = new org.joml.Vector3f((float) (camPos.x - originA.x), (float) (camPos.y - originA.y), (float) (camPos.z - originA.z));
         var eyeB = new org.joml.Vector3f((float) (camPos.x - originB.x), (float) (camPos.y - originB.y), (float) (camPos.z - originB.z));
         float distSqA = localA.distanceSquared(eyeA);
@@ -518,25 +515,6 @@ public final class BakedShaderAssetsTest {
         assertEquals(10.75f * 10.75f, distSqA, 1e-2f);
         assertEquals(5.25f * 5.25f, distSqB, 1e-2f);
         assertTrue(distSqA > distSqB, "Farther emitter A must sort before closer emitter B in far-to-near order");
-
-        // Verify Emitter.bakeJob bytecode invokes PhotonCameraUtils.facingEye(Camera, Vec3) rather than 1-arg facingEye(Camera).
-        byte[] emitterBytes = readBytesResource("/com/lowdragmc/photon/client/gameobject/emitter/Emitter.class");
-        var emitterClass = new org.objectweb.asm.tree.ClassNode();
-        new org.objectweb.asm.ClassReader(emitterBytes).accept(emitterClass, 0);
-        boolean foundOriginFacingEye = false;
-        for (var method : emitterClass.methods) {
-            if (!"bakeJob".equals(method.name)) continue;
-            for (var insn = method.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-                if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call
-                        && call.owner.equals("com/lowdragmc/photon/client/render/PhotonCameraUtils")
-                        && call.name.equals("facingEye")) {
-                    assertEquals("(Lnet/minecraft/client/Camera;Lnet/minecraft/world/phys/Vec3;)Lorg/joml/Vector3f;",
-                            call.desc, "Emitter.bakeJob must use worldOrigin-relative facingEye");
-                    foundOriginFacingEye = true;
-                }
-            }
-        }
-        assertTrue(foundOriginFacingEye, "Emitter.bakeJob must invoke PhotonCameraUtils.facingEye(Camera, Vec3)");
 
         // Issue 17: Niagara Mesh asymmetric off-center bounds convert accurately to min/max local bounds.
         var meshBounds = new com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset.Bounds(
@@ -3145,6 +3123,113 @@ public final class BakedShaderAssetsTest {
             assertEquals(art.get("size").getAsInt(), bytes.length);
             assertEquals(art.get("sha256").getAsString(), HexFormat.of().formatHex(sha256.digest(bytes)));
         }
+    }
+
+    @Test
+    void niagaraMeshVertexShadersExportSmoothNormalTangentAndCookedDxilUsesMeshBasisWithLegacyCompat() throws IOException {
+        java.util.function.Function<String, String> expandGlsl = raw -> {
+            var mojExpander = new com.mojang.blaze3d.preprocessor.GlslPreprocessor() {
+                @Override
+                public String applyImport(boolean isRelative, String path) {
+                    int colon = path.indexOf(':');
+                    String namespace = colon >= 0 ? path.substring(0, colon) : "minecraft";
+                    String rel = colon >= 0 ? path.substring(colon + 1) : path;
+                    String resource = "/assets/" + namespace + "/shaders/include/" + rel;
+                    try (var stream = BakedShaderAssetsTest.class.getResourceAsStream(resource)) {
+                        assertNotNull(stream, "Missing GLSL include on classpath: " + resource);
+                        return new String(stream.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+                    } catch (IOException e) {
+                        throw new RuntimeException("Failed reading GLSL include: " + resource, e);
+                    }
+                }
+            };
+            return String.join("\n", mojExpander.process(raw)).replace("\r\n", "\n");
+        };
+
+        List<String> expectedOutputs = List.of(
+                "out vec2 effectUV;",
+                "out vec2 effectUV1;",
+                "out vec4 effectColor;",
+                "out vec4 effectParticle;",
+                "out vec4 effectCustom;",
+                "out float effectDynamicValid;",
+                "out vec3 effectParticleCenter;",
+                "out vec3 effectPosition;",
+                "out vec4 effectMeshUV01;",
+                "out vec4 effectMeshUV23;",
+                "out vec4 effectMeshUV45;",
+                "out vec4 effectMeshUV67;",
+                "out vec4 effectVertexColor;",
+                "out float effectUnmirrored;",
+                "out vec4 effectMeshVelocity;",
+                "out vec2 effectMeshSubUV0;",
+                "out vec2 effectMeshSubUV1;",
+                "out float effectSubImageLerp;",
+                "out vec3 effectNormal;",
+                "out vec4 effectTangent;"
+        );
+
+        for (String vshPath : List.of(
+                "/assets/lumenfx/shaders/core/niagara_gpu_mesh.vsh",
+                "/assets/lumenfx/shaders/core/instance_mesh.vsh")) {
+            String raw = new String(readBytesResource(vshPath), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            String expanded = expandGlsl.apply(raw);
+            assertFalse(expanded.contains("#moj_import"), "All #moj_import directives must expand for " + vshPath);
+            for (String outputDecl : expectedOutputs) {
+                assertTrue(expanded.contains(outputDecl), vshPath + " missing expected varying: " + outputDecl);
+            }
+            assertTrue(expanded.contains("mat3 cofactor = mat3(cross(linear[1], linear[2]), cross(linear[2], linear[0]), cross(linear[0], linear[1]));"),
+                    vshPath + " must include cofactor inverse-transpose normal helper");
+            assertTrue(expanded.contains("mat3 lfxMeshSmoothBasis = lfx_unity_mesh_tangent_basis(vertex, particle.linear, particle.rotation, particle.determinantSign);"),
+                    vshPath + " must compute smooth mesh basis via inverse-transpose lfx_unity_mesh_tangent_basis");
+            assertTrue(expanded.contains("effectNormal = lfxMeshSmoothBasis[2];"),
+                    vshPath + " must export smooth UE Z-up world-space effectNormal");
+            assertTrue(expanded.contains("effectTangent = vec4(lfxMeshSmoothBasis[0], effectUnmirrored);"),
+                    vshPath + " must export smooth orthonormalized effectTangent with unmirrored bitangent sign");
+            assertTrue(expanded.contains("#if LFX_MATERIAL_BASIS"),
+                    vshPath + " must keep existing #if LFX_MATERIAL_BASIS block intact");
+        }
+
+        // Legacy compiled mesh .fsh shaders without in vec3 effectNormal / in vec4 effectTangent remain valid and compatible.
+        for (String legacyFshPath : List.of(
+                "/ue_compiled/M_TranslucentNoPdo.fsh",
+                "/ue_compiled/M_MaskedMesh.fsh",
+                "/assets/lumenfx/shaders/core/effect.fsh")) {
+            String raw = new String(readBytesResource(legacyFshPath), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            assertFalse(raw.contains("effectNormal"), "Legacy fixture must not require effectNormal: " + legacyFshPath);
+            assertFalse(raw.contains("effectTangent"), "Legacy fixture must not require effectTangent: " + legacyFshPath);
+            String expanded = expandGlsl.apply(raw);
+            assertFalse(expanded.contains("#moj_import"), "Legacy shader must expand cleanly: " + legacyFshPath);
+            assertTrue(expanded.contains("void main()"), "Legacy shader must retain valid entrypoint: " + legacyFshPath);
+        }
+
+        java.nio.file.Path cookedDxilPath = java.nio.file.Path.of("tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+        if (!java.nio.file.Files.isRegularFile(cookedDxilPath)) {
+            cookedDxilPath = java.nio.file.Path.of("../tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+        }
+        assertTrue(java.nio.file.Files.isRegularFile(cookedDxilPath), "Missing CookedDxilMaterialCompiler.cs at " + cookedDxilPath);
+        String cookedDxilSrc = java.nio.file.Files.readString(cookedDxilPath);
+        assertTrue(cookedDxilSrc.contains("vertexFactory is MaterialVertexFactory.Mesh or MaterialVertexFactory.Nanite"),
+                "CookedDxilMaterialCompiler must enable smooth vertex normal/tangent path for Mesh and Nanite VFs");
+        assertTrue(cookedDxilSrc.contains("float lfx_dx_vtx_n_len = length(effectNormal);")
+                        && cookedDxilSrc.contains("vec3 lfx_dx_surf_n = lfx_dx_vtx_n_len > 1.0e-6 ? (effectNormal / lfx_dx_vtx_n_len) : ((lfx_dx_geo_len > 1.0e-8 ? (lfx_dx_geo_n / lfx_dx_geo_len) : lfx_dx_cam_to) * lfx_dx_face_sign);"),
+                "CookedDxilMaterialCompiler must use outward effectNormal without double-flipping lfx_dx_face_sign and retain dFdx/dFdy fallback");
+        assertTrue(cookedDxilSrc.contains("vec3 lfx_dx_vtx_t_ortho = effectTangent.xyz - lfx_dx_surf_n * dot(lfx_dx_surf_n, effectTangent.xyz);")
+                        && cookedDxilSrc.contains("bool lfx_dx_has_vtx_t = lfx_dx_vtx_n_len > 1.0e-6 && lfx_dx_vtx_t_len > 1.0e-6;")
+                        && cookedDxilSrc.contains("float lfx_dx_surf_sign = lfx_dx_has_vtx_t ? (effectTangent.w < 0.0 ? -1.0 : 1.0)"),
+                "CookedDxilMaterialCompiler must orthonormalize effectTangent.xyz and preserve effectTangent.w sign");
+        assertTrue(cookedDxilSrc.contains("vec3 lfx_dx_surf_n = (lfx_dx_geo_len > 1.0e-8 ? (lfx_dx_geo_n / lfx_dx_geo_len) : lfx_dx_cam_to) * lfx_dx_face_sign;"),
+                "CookedDxilMaterialCompiler must retain dFdx/dFdy geometric normal fallback for Sprite and Ribbon VFs");
+
+        java.nio.file.Path materialCookedPath = cookedDxilPath.resolveSibling("MaterialCompiler.Cooked.cs");
+        assertTrue(java.nio.file.Files.isRegularFile(materialCookedPath), "Missing MaterialCompiler.Cooked.cs at " + materialCookedPath);
+        String materialCookedSrc = java.nio.file.Files.readString(materialCookedPath);
+        assertTrue(materialCookedSrc.contains("AppendNanitePixelInput(shader, \"vec3 effectNormal\");")
+                        && materialCookedSrc.contains("AppendNanitePixelInput(shader, \"vec4 effectTangent\");"),
+                "MaterialCompiler.Cooked.cs must declare effectNormal and effectTangent mesh pixel inputs");
+        assertTrue(materialCookedSrc.contains("effectNormal = lfxNaniteGeometry.normal;")
+                        && materialCookedSrc.contains("effectTangent = vec4(lfxNaniteGeometry.tangent, lfxNaniteGeometry.tangentSign * lfxNaniteGeometry.instanceDeterminantSign);"),
+                "MaterialCompiler.Cooked.cs must populate effectNormal and effectTangent on the LFX_NANITE_MATERIAL path");
     }
 
     private static int verifyVolumeArtifactsRecursive(JsonObject node, MessageDigest sha256) throws IOException {

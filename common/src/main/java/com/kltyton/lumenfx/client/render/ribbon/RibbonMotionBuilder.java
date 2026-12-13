@@ -4,7 +4,7 @@ import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance;
 import com.kltyton.lumenfx.effect.render.RibbonSettings;
 import com.kltyton.lumenfx.effect.render.RibbonShapeGeometry;
-import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailSpline;
+import com.kltyton.lumenfx.effect.simulation.trail.TrailCurveMath;
 import java.util.Arrays;
 
 /** Previous ribbon geometry reuses the current frame's particle order, tangents and distances. */
@@ -67,7 +67,7 @@ public final class RibbonMotionBuilder {
             } else { scratch[endpoint * 3] = x; scratch[endpoint * 3 + 1] = y; scratch[endpoint * 3 + 2] = z; }
         }
         for (int axis = 0; axis < 3; axis++) {
-            points[offset + axis] = TrailSpline.hermite(rows[a + axis], rows[b + axis],
+            points[offset + axis] = TrailCurveMath.hermite(rows[a + axis], rows[b + axis],
                     scratch[axis] * span, scratch[3 + axis] * span, alpha);
         }
         double tx = mix(currentTangents[tangentA], currentTangents[tangentB], alpha);

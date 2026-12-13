@@ -109,3 +109,9 @@ Lifecycle cleanup helpers:
 
 ### Lossless Override Rule for Exported Unity / UE5 Assets
 Exported Unity/Niagara JSONs contain compiled binary/bytecode payloads (`niagara`, `spawn_program`, `update_program`, `gpu_program`, `sim_cache`, `.lfvf`, `.lfmesh`, and strict `MeshRendererJson` entries). When tweaking visual parameters (scale, speed, color tint, blend, HDR, sort order), **patch only the targeted fields in place** — never regenerate or rewrite the whole file from scratch, or you will silently strip compiled simulation programs!
+
+## Baked sequences and runtime emitters
+
+Inspect the emitter and renderer inventory first. A package with no mapped renderers cannot establish successful playback. Report the unsupported renderer or missing dependency, keep the original asset, and avoid substituting stock sprites. When the job requires native simulation parity, keep a sequence preview separate from that acceptance check.
+
+For a permitted baked look, see [Riverlight](../../../examples/riverlight-pack/README.md). Capture the licensed material in its source renderer, preserve linear alpha and edge detail, and pack frames with a known duration and grid. Its shader interpolates adjacent frames in an 8 × 8 atlas. Compare the first, mid-transition and wrap frames over bright and dark backgrounds in game. Keep attribution and license text with the pack. Describe the result as an offline sequence with real-time composition in LumenFX. State which parts still use native emitters.

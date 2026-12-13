@@ -14,6 +14,7 @@ import com.kltyton.lumenfx.client.scene.physics.NiagaraPhysicsFieldWorlds;
 import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
 import com.kltyton.lumenfx.client.scene.water.MinecraftWaterSceneBridge;
 import com.kltyton.lumenfx.client.scene.water.NiagaraWaterWorlds;
+import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
 import com.kltyton.lumenfx.client.scene.physics.NiagaraChaosWorlds;
 import com.kltyton.lumenfx.api.client.physics.NiagaraChaosScene;
 import com.kltyton.lumenfx.api.client.physics.NiagaraChaosScene.EventDemand;
@@ -82,12 +83,10 @@ import com.kltyton.lumenfx.client.render.scene.view.SourceViewLod;
 import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
 import com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds;
 import com.kltyton.lumenfx.client.playback.EffectTeardown;
-import com.kltyton.lumenfx.client.playback.PhotonEffectPlayback;
+import com.kltyton.lumenfx.client.playback.ParticleWorldClock;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.FrameEffect;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.Scope;
-import com.lowdragmc.photon.client.fx.VanillaParticleHost;
-import com.lowdragmc.photon.client.fx.FXHelper;
 import com.kltyton.lumenfx.client.simulation.EffectInstance;
 import com.kltyton.lumenfx.client.simulation.niagara.NativeVectorMath;
 import com.kltyton.lumenfx.effect.EffectDefinition;
@@ -218,11 +217,13 @@ public final class VfxEngine {
     private static final int CAP_FORWARD_TRANSLUCENCY = 1 << 22;
     private static final int CAP_LIT_VOLUME_FOG = 1 << 23;
     private static final int CAP_GAMMA_BLENDING = 1 << 24;
+    private static final int CAP_SCENE_COLOR = 1 << 25;
     private static final int NATIVE_OPAQUE_SCENE = 7 | NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER
             | NiagaraGpuBatchDispatcher.READ_PARTIAL_DEPTH | NiagaraGpuBatchDispatcher.READ_CUSTOM_DEPTH
             | NiagaraGpuBatchDispatcher.READ_SCENE_DEPTH | NiagaraGpuBatchDispatcher.READ_SCREEN_SPACE_AO
             | NiagaraGpuBatchDispatcher.POST_OPAQUE_SCENE | SCENE_VELOCITY_READER
             | SUBSURFACE_HISTORY | OPAQUE_MATERIAL_LIGHTING;
+    private static final int LINEAR_SCENE_CAPABILITIES = NATIVE_OPAQUE_SCENE | CAP_GAMMA_BLENDING | CAP_SCENE_COLOR;
     public static final VfxEngine INSTANCE = new VfxEngine();
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(VfxEngine.class);
     private volatile Map<Identifier, String> rejectedEffects = Map.of();
@@ -510,7 +511,15 @@ public final class VfxEngine {
     private final JsonGpuSimulationEngine jsonGpuEngine = new JsonGpuSimulationEngine();
     private final JsonGpuSimulationEngine.SubmissionList frameJsonGpuSubmissions = new JsonGpuSimulationEngine.SubmissionList();
     private volatile boolean jsonGpuPrewarmPending = true;
+    private volatile boolean renderPipelinesPrewarmPending = true;
+    private final java.util.concurrent.CopyOnWriteArrayList<Runnable> prewarmHooks =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private long prewarmedNiagaraDefinitionGeneration = -1L;
+    private boolean niagaraExecutionPrewarmed;
     private long lastBudgetFrameSequence = Long.MIN_VALUE;
+    private long distanceFieldNeedGeneration = -1L;
+    private @Nullable NiagaraPlatformEnvironment distanceFieldNeedPlatform;
+    private boolean resourcesNeedGlobalDistanceField;
     private final ParticlePointShadowRenderer particleShadows = new ParticlePointShadowRenderer();
     private final ParticleCustomDepthRenderer particleCustomDepth = new ParticleCustomDepthRenderer();
     private int materialTextureFrame;
@@ -607,7 +616,7 @@ public final class VfxEngine {
 
     public boolean hasEffect(Identifier id) {
         if (id == null) return false;
-        return resources.definitions().containsKey(id) || FXHelper.contains(id);
+        return resources.definitions().containsKey(id);
     }
 
     public EffectHandle spawn(ClientLevel level, Identifier id, Vec3 position, long seed) {
@@ -640,7 +649,6 @@ public final class VfxEngine {
         Resources snapshot = resources;
         EffectDefinition definition = snapshot.definitions().get(id);
         if (definition == null) {
-            if (!component && FXHelper.contains(id)) return PhotonEffectPlayback.spawn(playback, level, id, position, seed);
             String rejection = rejectedEffects.get(id);
             if (rejection != null) {
                 if (warnedRejectedEffects.add(id)) {
@@ -740,13 +748,13 @@ public final class VfxEngine {
             for (var emitter : effect.niagara().emitters()) {
                 if (emitter.simulation() instanceof NiagaraDefinition.StatelessSimulation stateless && stateless.target().equals("GPUComputeSim")) {
                     needsGpuStateless = true;
-                    needsStateless |= (stateless.metadata().get("allowed_features").getAsInt() & 1) != 0;
+                    needsStateless |= (stateless.metadataView().get("allowed_features").getAsInt() & 1) != 0;
                 }
                 if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
                     Identifier key = Identifier.fromNamespaceAndPath(gpu.hlslSource().getNamespace(), gpu.shaderPipeline());
                     PreparedNiagaraShaders shaders = niagaraShaders.get(key);
                     if (shaders == null) throw new IllegalArgumentException("Missing Niagara GPU shader bundle " + key);
-                    shaders.requireSource(gpu.metadata());
+                    shaders.requireSource(gpu.metadataView());
                     requiredNiagara.put(key, shaders);
                 }
             }
@@ -898,7 +906,6 @@ public final class VfxEngine {
                 Map.copyOf(targets), mipPrograms, virtualTextures, shadingEnergyShaders,
                 subsurfaceProfiles, specularProfiles, toonProfiles);
         try (var teardown = new EffectTeardown()) {
-            teardown.run(playback::discardPhotonEffects);
             teardown.run(this::releaseRenderResources);
         }
         volumeRenderer.materials(volumeMaterials);
@@ -914,6 +921,8 @@ public final class VfxEngine {
         jsonGpuEngine.close();
         frameJsonGpuSubmissions.clear();
         jsonGpuPrewarmPending = true;
+        renderPipelinesPrewarmPending = true;
+        niagaraExecutionPrewarmed = false;
         if (LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
             prewarmGpuEngine();
         }
@@ -951,6 +960,8 @@ public final class VfxEngine {
             installRenderResources(prepared);
             renderResourcesReleased = false;
             jsonGpuPrewarmPending = true;
+            renderPipelinesPrewarmPending = true;
+            niagaraExecutionPrewarmed = false;
             prewarmGpuEngine();
         }
     }
@@ -988,6 +999,881 @@ public final class VfxEngine {
         return ok;
     }
 
+    /** Registers a client-side prewarm callback invoked during {@link #prewarmRenderPipelines()}. */
+    public void registerPrewarmHook(Runnable hook) {
+        Objects.requireNonNull(hook, "hook");
+        prewarmHooks.addIfAbsent(hook);
+    }
+
+    /**
+     * Prewarms render graphics pipelines (composite, world surface capture, and loaded effect draw states)
+     * on the render thread outside any pass so first combat playback avoids synchronous shader compilation stalls.
+     */
+    public boolean prewarmRenderPipelines() {
+        if (!LumenGpu.isInstalled()) {
+            return false;
+        }
+        if (!LumenGpu.isOnRenderThread()) {
+            renderPipelinesPrewarmPending = true;
+            var mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(this::prewarmRenderPipelines);
+            }
+            return false;
+        }
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) {
+            renderPipelinesPrewarmPending = true;
+            return false;
+        }
+        long totalStartNs = System.nanoTime();
+        Resources snapshot = resources;
+        var platform = NiagaraPlatforms.snapshot();
+        var mainTarget = LumenGpu.mainRenderTarget();
+        int mainWidth = mainTarget != null && mainTarget.width > 0 ? mainTarget.width : 0;
+        int mainHeight = mainTarget != null && mainTarget.height > 0 ? mainTarget.height : 0;
+        if (mainWidth <= 0 || mainHeight <= 0) {
+            var mc = Minecraft.getInstance();
+            var window = mc != null ? mc.getWindow() : null;
+            if (window != null && window.getWidth() > 0 && window.getHeight() > 0) {
+                mainWidth = window.getWidth();
+                mainHeight = window.getHeight();
+            } else {
+                mainWidth = 1920;
+                mainHeight = 1080;
+            }
+        }
+        int combinedCaps = 0;
+        boolean hasNiagara = false;
+        boolean needsPostProcess = com.kltyton.lumenfx.api.client.VfxPostProcesses.activeCount() > 0;
+        boolean needsTranslucencyStages = false;
+        boolean needsModulation = false;
+        boolean needsOpaqueMask = false;
+        boolean needsOpaqueSurfaces = false;
+        boolean needsMaterialLighting = false;
+        boolean needsSubsurface = false;
+        boolean hasSceneDepthMaterial = false;
+        var skeletalMeshes = new java.util.LinkedHashSet<com.kltyton.lumenfx.effect.render.mesh.SkeletalMeshAsset>();
+        for (var effect : snapshot.definitions().values()) {
+            int caps = computeDefinitionCapabilities(effect, platform);
+            combinedCaps |= caps;
+            for (var mat : effect.materials().values()) {
+                if (mat.sceneDepth() || mat.depthProjection()) {
+                    hasSceneDepthMaterial = true;
+                }
+                var pass = mat.translucencyPass();
+                if (pass == com.kltyton.lumenfx.effect.render.TranslucencyPass.BEFORE_DOF
+                        || pass == com.kltyton.lumenfx.effect.render.TranslucencyPass.AFTER_MOTION_BLUR) {
+                    needsTranslucencyStages = true;
+                }
+                if (mat.blend() == MaterialDefinition.Blend.MODULATE
+                        || mat.blend() == MaterialDefinition.Blend.COLORED_TRANSMITTANCE) {
+                    needsModulation = true;
+                }
+                if (mat.blend() == MaterialDefinition.Blend.OPAQUE) {
+                    needsOpaqueSurfaces = true;
+                    needsOpaqueMask = true;
+                }
+                if (mat.defaultLitSurface() && !mat.blend().translucent()) {
+                    needsOpaqueSurfaces = true;
+                    needsMaterialLighting = true;
+                }
+                if ((mat.particleLightingFeatures() & MaterialDefinition.SUBSURFACE_DIFFUSION) != 0) {
+                    needsOpaqueSurfaces = true;
+                    needsSubsurface = true;
+                }
+            }
+            var niagara = effect.niagara();
+            if (niagara != null) {
+                hasNiagara = true;
+                skeletalMeshes.addAll(niagara.skeletalMeshInputs().values());
+                for (var ne : niagara.emitters()) {
+                    for (var nr : ne.renderers()) {
+                        var component = nr.component();
+                        if (component == null) continue;
+                        String sourceClass = component.sourceClass();
+                        if (sourceClass.toLowerCase(java.util.Locale.ROOT).contains("postprocesscomponent")) {
+                            needsPostProcess = true;
+                        }
+                        int outputs = com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(sourceClass);
+                        if ((outputs & 4) != 0) {
+                            needsOpaqueSurfaces = true;
+                            needsOpaqueMask = true;
+                        }
+                    }
+                }
+            }
+        }
+        boolean surfaceCaptureNeeded = (combinedCaps & (1 | 2
+                | NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER
+                | OPAQUE_MATERIAL_LIGHTING | SUBSURFACE_HISTORY)) != 0;
+        boolean materialResponseNeeded = (combinedCaps & 2) != 0;
+        boolean needsGBuffer = (combinedCaps & NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER) != 0;
+        boolean needsVelocity = (combinedCaps & SCENE_VELOCITY_READER) != 0
+                || com.kltyton.lumenfx.client.render.motion.MotionHistory.INSTANCE.isEnabled();
+        boolean needsPartialDepth = (combinedCaps & NiagaraGpuBatchDispatcher.READ_PARTIAL_DEPTH) != 0;
+        boolean needsGammaBlend = (combinedCaps & CAP_GAMMA_BLENDING) != 0;
+        boolean needsDecalDepth = materialResponseNeeded;
+        boolean needsLights = (combinedCaps & 1) != 0;
+        boolean needsSceneColor = (combinedCaps & (CAP_SCENE_COLOR | CAP_READS_OPAQUE_SCENE_COLOR)) != 0;
+        boolean needsSceneDepth = hasSceneDepthMaterial
+                || (combinedCaps & (NiagaraGpuBatchDispatcher.READ_SCENE_DEPTH
+                        | NiagaraGpuBatchDispatcher.READ_PARTIAL_DEPTH | LINEAR_SCENE_CAPABILITIES)) != 0
+                || !snapshot.definitions().isEmpty();
+        needsMaterialLighting |= (combinedCaps & OPAQUE_MATERIAL_LIGHTING) != 0;
+        needsSubsurface |= (combinedCaps & SUBSURFACE_HISTORY) != 0;
+        if (needsMaterialLighting || needsSubsurface) needsOpaqueSurfaces = true;
+
+        WorldHdrCapture.INSTANCE.prewarmPipelines(snapshot.generation(), surfaceCaptureNeeded, materialResponseNeeded);
+        WorldHdrCapture.INSTANCE.prewarmAuxiliaryTargets(needsPostProcess, needsTranslucencyStages,
+                needsModulation, needsVelocity, needsPartialDepth, needsOpaqueMask);
+        WorldHdrCapture.INSTANCE.prewarmExecutionPaths(needsLights, needsPostProcess, needsSceneColor, needsSceneDepth);
+        if (needsGBuffer) {
+            niagaraSceneGBuffer.prewarm(mainWidth, mainHeight);
+        }
+        renderer.prewarmRenderTargets(mainWidth, mainHeight, needsGammaBlend, needsDecalDepth,
+                needsOpaqueSurfaces, needsOpaqueSurfaces, needsMaterialLighting, needsSubsurface);
+        if (!skeletalMeshes.isEmpty()) {
+            int loadedLods = skeletalMeshStreaming.prewarm(skeletalMeshes);
+            int pooledBuffers = com.kltyton.lumenfx.client.render.niagara.gpu.mesh.NiagaraGpuSkeletalMeshBindings
+                    .prewarm(skeletalMeshes);
+            LOGGER.info("LumenFX pipeline prewarm [skeletal_mesh]: assets={} loadedLods={} pooledGpuBuffers={}",
+                    skeletalMeshes.size(), loadedLods, pooledBuffers);
+        }
+        if (hasNiagara) {
+            long visStartNs = System.nanoTime();
+            int visCompiled = niagaraRenderVisibility.prewarm(mainWidth, mainHeight);
+            LOGGER.info("LumenFX pipeline prewarm [visibility]: precompiled {} pipelines (viewport={}x{}, backend={}) in {} ms",
+                    visCompiled, mainWidth, mainHeight, device.getDeviceInfo().backendName(),
+                    String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - visStartNs) / 1_000_000.0));
+        }
+        boolean supportsCompute = ComputeRuntime.supportsStorageBufferKernels(device);
+        boolean computeSortingAvailable = supportsCompute && (niagaraPrograms != null
+                || (snapshot.niagaraDrawShaders() != null && snapshot.niagaraSortShaders() != null));
+        boolean computeRibbonsAvailable = niagaraPrograms != null ? niagaraPrograms.supportsRibbonGeneration()
+                : supportsCompute && snapshot.niagaraDrawShaders() != null && snapshot.niagaraIdShaders() != null
+                        && snapshot.niagaraSortShaders() != null && !snapshot.niagaraSortShaders().ribbonStages().isEmpty();
+        renderer.prewarmEffects(snapshot.generation(), snapshot.definitions().values(),
+                computeSortingAvailable, computeRibbonsAvailable,
+                effect -> snapshot.particleViews().containsKey(effect)
+                        || (computeDefinitionCapabilities(effect, platform) & LINEAR_SCENE_CAPABILITIES) != 0);
+        if (jsonGpuEngine.isAvailable()) {
+            jsonGpuEngine.prewarmEffects(snapshot.definitions().values());
+        }
+        if (niagaraPrograms != null) {
+            prewarmNiagaraGpuResources(snapshot, niagaraPrograms);
+        }
+        double defsMs = 0.0;
+        double classesMs = 0.0;
+        int initializedClasses = 0;
+        if (hasNiagara) {
+            if (prewarmedNiagaraDefinitionGeneration != snapshot.generation()) {
+                var defSummary = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimePrewarm
+                        .prewarmDefinitions(snapshot.definitions().values());
+                prewarmedNiagaraDefinitionGeneration = snapshot.generation();
+                defsMs = defSummary.elapsedNanos() / 1_000_000.0;
+                LOGGER.info("LumenFX pipeline prewarm [niagara_defs]: generation={} vmPlans={}/{} storeLayouts={} bindingPairs={} dataSetBindings={} particleLayouts={} allocHistories={} in {} ms",
+                        snapshot.generation(), defSummary.vmPlans(), defSummary.vmTotal(),
+                        defSummary.storeLayouts(), defSummary.bindingPairs(), defSummary.dataSetBindings(),
+                        defSummary.particleLayouts(), defSummary.allocHistories(),
+                        String.format(java.util.Locale.ROOT, "%.2f", defsMs));
+            }
+            var classSummary = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimePrewarm
+                    .prewarmRuntimeClassesOnce();
+            if (classSummary.executed()) {
+                classesMs = classSummary.elapsedNanos() / 1_000_000.0;
+                initializedClasses = classSummary.initializedCount();
+                LOGGER.info("LumenFX pipeline prewarm [niagara_classes]: initialized {} observed runtime classes in {} ms",
+                        initializedClasses, String.format(java.util.Locale.ROOT, "%.2f", classesMs));
+            }
+        }
+        if (!snapshot.definitions().isEmpty()) {
+            VfxFrameExecutor.INSTANCE.prewarm();
+            if (!niagaraExecutionPrewarmed) {
+                prewarmNiagaraExecution(snapshot, niagaraPrograms);
+            }
+        }
+        for (var hook : prewarmHooks) {
+            try {
+                hook.run();
+            } catch (RuntimeException ex) {
+                LOGGER.warn("LumenFX client prewarm hook failed: {}", ex.getMessage(), ex);
+            }
+        }
+        double totalMs = (System.nanoTime() - totalStartNs) / 1_000_000.0;
+        LOGGER.info("LumenFX pipeline prewarm [total]: generation={} hasNiagara={} totalMs={} niagaraDefsMs={} niagaraClassesMs={} initializedClasses={}",
+                snapshot.generation(), hasNiagara,
+                String.format(java.util.Locale.ROOT, "%.2f", totalMs),
+                String.format(java.util.Locale.ROOT, "%.2f", defsMs),
+                String.format(java.util.Locale.ROOT, "%.2f", classesMs),
+                initializedClasses);
+        renderPipelinesPrewarmPending = false;
+        return true;
+    }
+
+    private void prewarmNiagaraGpuResources(Resources snapshot, NiagaraGpuPrograms programs) {
+        final int maxParticlePrewarmSlots = 128;
+        final long maxParticlePrewarmBytes = 16L * 1024L * 1024L;
+        final int maxPerEmitterPrewarmCapacity = 4096;
+        var platform = NiagaraPlatforms.snapshot();
+        int gpuEmitterCount = 0;
+        int totalEmitterCount = 0;
+        boolean hasSprite = false;
+        boolean hasMesh = false;
+        boolean hasRibbon = false;
+        boolean hasSplat = false;
+        boolean hasPostOpaque = false;
+        boolean hasSkeletalMesh = false;
+        var bucketSizes = new java.util.LinkedHashMap<Long, Integer>();
+        for (var effect : snapshot.definitions().values()) {
+            var emitterBursts = new HashMap<String, Integer>();
+            for (var emitterDef : effect.emitters()) {
+                switch (emitterDef.renderer()) {
+                    case SPRITE -> hasSprite = true;
+                    case MESH -> hasMesh = true;
+                    case RIBBON, BEAM -> hasRibbon = true;
+                    case SPLAT -> hasSplat = true;
+                    default -> { }
+                }
+                int maxBurst = 0;
+                for (var burst : emitterDef.bursts()) {
+                    int burstCap = burst.maximum() == Integer.MAX_VALUE ? burst.minimum() : burst.maximum();
+                    if (burstCap > maxBurst) maxBurst = burstCap;
+                }
+                if (maxBurst > 0) emitterBursts.merge(emitterDef.name(), maxBurst, Math::max);
+            }
+            var niagara = effect.niagara();
+            if (niagara == null) continue;
+            if (!niagara.skeletalMeshInputs().isEmpty()) hasSkeletalMesh = true;
+            if (!niagara.gaussianSplatInputs().isEmpty()) hasSplat = true;
+            for (var emitter : niagara.emitters()) {
+                totalEmitterCount++;
+                if (emitter.simulation() instanceof NiagaraDefinition.StatelessSimulation stateless
+                        && stateless.target().equals("GPUComputeSim")) {
+                    gpuEmitterCount++;
+                    continue;
+                }
+                if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
+                    gpuEmitterCount++;
+                    var shaderId = com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuBatchDispatcher.shaderId(gpu);
+                    var preparedShader = snapshot.niagaraShaders().get(shaderId);
+                    var meta = gpu.metadataView();
+                    if (preparedShader != null) {
+                        com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuBatchDispatcher
+                                .prewarmStaticBinding(preparedShader, meta);
+                        if ((com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuBatchDispatcher
+                                .opaqueInputs(preparedShader, meta, platform)
+                                & NiagaraGpuBatchDispatcher.POST_OPAQUE_SCENE) != 0) {
+                            hasPostOpaque = true;
+                        }
+                    }
+                    if (!hasSkeletalMesh && meta.has("interfaces") && meta.get("interfaces").isJsonArray()) {
+                        for (var iface : meta.getAsJsonArray("interfaces")) {
+                            if (iface.isJsonObject() && iface.getAsJsonObject().has("class")
+                                    && "NiagaraDataInterfaceSkeletalMesh".equals(iface.getAsJsonObject().get("class").getAsString())) {
+                                hasSkeletalMesh = true;
+                                break;
+                            }
+                        }
+                    }
+                    var capacities = new java.util.LinkedHashSet<Integer>();
+                    capacities.add(0);
+                    var emitterSettings = meta.has("emitter_settings") && meta.get("emitter_settings").isJsonObject()
+                            ? meta.getAsJsonObject("emitter_settings") : null;
+                    if (emitterSettings != null && emitterSettings.has("PreAllocationCount")) {
+                        int preAlloc = Math.max(0, emitterSettings.get("PreAllocationCount").getAsInt());
+                        if (preAlloc > 0) capacities.add(Math.min(preAlloc, maxPerEmitterPrewarmCapacity));
+                    }
+                    int burstCap = emitterBursts.getOrDefault(emitter.name(), 0);
+                    if (burstCap > 0) capacities.add(Math.min(burstCap, maxPerEmitterPrewarmCapacity));
+                    if (emitter.maximumParticles() > 0) {
+                        capacities.add(Math.min(emitter.maximumParticles(), maxPerEmitterPrewarmCapacity));
+                    }
+                    var seenStrides = new HashSet<Integer>();
+                    for (int capacity : capacities) {
+                        int stride = com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuDataBuffer.bucketStride(capacity);
+                        if (!seenStrides.add(stride)) continue;
+                        int weight = capacity == 0 ? 3 : 2;
+                        for (long bytes : com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuDataBuffer
+                                .bufferSizesForCapacity(emitter.attributes(), capacity)) {
+                            if (bytes > 0L) {
+                                bucketSizes.merge(bytes, weight, (existing, added) -> Math.min(12, existing + added));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var pool = programs.bufferPool();
+        if (gpuEmitterCount > 0) {
+            pool.prewarmReadbacks(Math.min(48, Math.max(16, gpuEmitterCount * 4)));
+            pool.prewarmIndirectDraws(Math.min(64, Math.max(32, gpuEmitterCount * 3 + 16)));
+            int prewarmedStorage = 0;
+            long prewarmedBytes = 0L;
+            for (var entry : bucketSizes.entrySet()) {
+                long bytes = entry.getKey();
+                int remainingSlots = maxParticlePrewarmSlots - prewarmedStorage;
+                if (remainingSlots <= 0) break;
+                int maxByBytes = (int) Math.min(remainingSlots, (maxParticlePrewarmBytes - prewarmedBytes) / bytes);
+                int target = Math.min(entry.getValue(), maxByBytes);
+                if (target > 0) {
+                    pool.prewarmParticleData(bytes, target);
+                    prewarmedStorage += target;
+                    prewarmedBytes += bytes * target;
+                }
+            }
+        }
+        if (gpuEmitterCount > 0 || totalEmitterCount > 0 || hasSprite || hasMesh || hasRibbon) {
+            pool.prewarmCounts(Math.min(64, Math.max(24, totalEmitterCount)));
+        }
+        if (hasSprite || hasMesh || hasRibbon) {
+            pool.prewarmParticleData(256L, 12);
+            pool.prewarmIndirectDraws(32);
+        }
+        if (hasSprite) {
+            if (gpuSpriteCollector == null) gpuSpriteCollector = new NiagaraGpuSpriteCollector(programs);
+            if (cpuSpriteCompute == null) cpuSpriteCompute = new NiagaraCpuSpriteCompute(programs);
+            gpuSpriteCollector.prewarm(hasPostOpaque);
+            if (hasPostOpaque) {
+                if (postOpaqueSprites == null) postOpaqueSprites = new NiagaraGpuSpriteCollector(programs);
+                postOpaqueSprites.prewarm(true);
+            }
+        }
+        if (hasMesh) {
+            if (gpuMeshCollector == null) gpuMeshCollector = new NiagaraGpuMeshCollector(programs);
+            if (cpuMeshCollector == null) cpuMeshCollector = new com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneCollector(programs);
+            gpuMeshCollector.prewarm(hasPostOpaque);
+            if (hasPostOpaque) {
+                if (postOpaqueMeshes == null) postOpaqueMeshes = new NiagaraGpuMeshCollector(programs);
+                postOpaqueMeshes.prewarm(true);
+            }
+        }
+        if (hasRibbon && programs.supportsRibbonGeneration()) {
+            if (cpuRibbonCompute == null) cpuRibbonCompute = new NiagaraCpuRibbonCompute(programs, false);
+            com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonDraw.prewarm(programs);
+        }
+        if (hasSplat && snapshot.gaussianSplatShaders() != null) {
+            if (cpuSplatCollector == null) cpuSplatCollector = new NiagaraCpuSplatCollector(programs);
+            if (gaussianSplatRenderer == null) gaussianSplatRenderer = new NiagaraGaussianSplatRenderer(programs);
+        }
+        if (gpuEmitterCount > 0 || hasSprite || hasMesh || hasRibbon || hasSplat) {
+            programs.prewarmDefaults(LumenGpu.getDevice().createCommandEncoder());
+            int sortCompiled = programs.prewarmSortAndIdStages();
+            if (sortCompiled > 0) {
+                LOGGER.info("LumenFX pipeline prewarm [niagara_compute]: precompiled {} sort/id/ribbon/splat compute kernels (skeletal={})",
+                        sortCompiled, hasSkeletalMesh);
+            }
+        }
+    }
+
+    private record WarmupBatchKey(int kindOrdinal, Identifier shader, MaterialDefinition.Blend blend,
+                                  boolean sceneColor, boolean flagA, boolean flagB) { }
+
+    private record WarmupFormatMaterialKey(int kindOrdinal, int formatFlags, MaterialDefinition material) { }
+
+    /**
+     * Executes isolated, silent offscreen 1x1 dry-run waves over loaded Niagara and JSON/ribbon
+     * definitions so per-emitter allocation histories, GPU compute dispatches, ribbon trail caches,
+     * indirect draws, VAO/sampler bindings, and JIT hot paths are warmed ahead of gameplay.
+     */
+    private void prewarmNiagaraExecution(Resources snapshot, @Nullable NiagaraGpuPrograms programs) {
+        final int WAVE_SIZE = 16;
+        final int WARMUP_TICKS = 10;
+        final float WARMUP_DT = 0.08f;
+        final long WALL_CLOCK_BUDGET_NS = 6_000_000_000L;
+
+        var level = Minecraft.getInstance().level;
+        var device = LumenGpu.tryGetDevice();
+        if (level == null || device == null || !LumenGpu.isOnRenderThread()) return;
+        var allDefinitions = snapshot.definitions().values();
+        var selected = selectWarmupDefinitions(allDefinitions);
+        if (selected.isEmpty()) return;
+        niagaraExecutionPrewarmed = true;
+        long startNs = System.nanoTime();
+        boolean hadCameraShakes = com.kltyton.lumenfx.api.client.VfxCameraShakes.activeCount() > 0;
+        boolean hadPostProcesses = com.kltyton.lumenfx.api.client.VfxPostProcesses.activeCount() > 0;
+        boolean useJsonGpu = jsonGpuEngine.isAvailable() && !jsonGpuEngine.hasLiveEmitters();
+        var offscreenFormat = WorldHdrCapture.INSTANCE.externalSceneOwner()
+                ? com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.RGBA8_UNORM
+                : com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.RGBA16_FLOAT;
+        var offscreen = new com.kltyton.lumenfx.gpu.texture.LumenTextureTarget(
+                "LumenFX.NiagaraExecutionPrewarm", 1, 1, true, offscreenFormat);
+        var warmupWorldSim = new NiagaraWorldSystemSimulation();
+        var warmupJsonSubmissions = new JsonGpuSimulationEngine.SubmissionList();
+        var seenBatches = new HashSet<WarmupBatchKey>();
+        var seenFormatMaterials = new HashSet<WarmupFormatMaterialKey>();
+        int warmedDefinitions = 0;
+        int totalGpuSprites = 0;
+        int totalGpuMeshes = 0;
+        int totalCpuMeshes = 0;
+        int totalGpuRibbons = 0;
+        int totalCpuRibbons = 0;
+        try {
+            if (offscreen.getColorTexture() != null && offscreen.getDepthTexture() != null) {
+                device.createCommandEncoder().clearColorAndDepthTextures(
+                        offscreen.getColorTexture(), new org.joml.Vector4f(0, 0, 0, 0),
+                        offscreen.getDepthTexture(), 1.0);
+            }
+            var cameraPos = new Vec3(0.0, 0.0, 2.0);
+            var orientation = new Quaternionf();
+            var modelView = new Matrix4f();
+            var projection = new Matrix4f().perspective((float) Math.toRadians(60.0), 1.0f, 0.05f, 64.0f,
+                    device.getDeviceInfo().isZZeroToOne());
+            var viewProj = new Matrix4f(projection).mul(modelView);
+            var cameraFrame = NiagaraCameraFrame.capture(cameraPos, orientation, 60.0f, 1, 1, 5.0f);
+            float lodDistance = com.kltyton.lumenfx.client.render.scene.view.SourceViewLod.factor(projection);
+            var meshView = new com.kltyton.lumenfx.client.render.mesh.MeshView(
+                    projection, modelView, device.getDeviceInfo().isZZeroToOne(), lodDistance, meshPlatform());
+            boolean computeSorting = programs != null && ComputeRuntime.supportsStorageBufferKernels(device);
+            boolean computeRibbons = programs != null && programs.supportsRibbonGeneration();
+            var plan = new NiagaraTickClock.Plan(1, WARMUP_DT, WARMUP_DT, false);
+
+            for (int waveStart = 0; waveStart < selected.size(); waveStart += WAVE_SIZE) {
+                if (waveStart > 0 && (System.nanoTime() - startNs) >= WALL_CLOCK_BUDGET_NS) break;
+                int waveEnd = Math.min(selected.size(), waveStart + WAVE_SIZE);
+                var waveHandles = new ArrayList<EffectHandle>(waveEnd - waveStart);
+                var waveInstances = new ArrayList<EffectInstance>(waveEnd - waveStart);
+                try {
+                    for (int i = waveStart; i < waveEnd; i++) {
+                        var handle = new EffectHandle(Vec3.ZERO);
+                        handle.setNiagaraAudioBackend(playback -> null);
+                        waveHandles.add(handle);
+                        waveInstances.add(new EffectInstance(selected.get(i), handle, 1L + i, level));
+                    }
+
+                    // Ten 80ms dry-run ticks (800ms simulated time) with moving handles so delayed bursts,
+                    // ribbon trails, allocation histories, and HotSpot C2 JIT hot paths warm before gameplay.
+                    for (int tick = 0; tick < WARMUP_TICKS; tick++) {
+                        boolean collectAndDraw = tick == 1 || tick == 4 || tick == WARMUP_TICKS - 1;
+                        double simTime = (tick + 1) * (double) WARMUP_DT;
+                        var tickPos = new Vec3(tick * 0.25, 0.0, 0.0);
+                        for (int i = 0; i < waveHandles.size(); i++) {
+                            waveHandles.get(i).moveTo(tickPos);
+                        }
+                        for (var builder : builders) {
+                            builder.begin(cameraPos, orientation, meshView, lodDistance, modelView, WARMUP_DT, Vec3.ZERO);
+                            builder.computeRibbonsAvailable(computeRibbons);
+                            builder.computeSortingAvailable(computeSorting);
+                            builder.particleMotionActive(false);
+                        }
+                        frameEmitters.clear();
+                        warmupJsonSubmissions.clear();
+                        warmupWorldSim.beginTick(NiagaraWorldSystemSimulation.Phase.Render, WARMUP_DT);
+                        for (var instance : waveInstances) {
+                            instance.tickPlan(plan);
+                            instance.beginSimulationFrame(simTime);
+                            if (!instance.isNiagara() && useJsonGpu && instance.collectJsonGpuSubmissions(warmupJsonSubmissions)) {
+                                continue;
+                            }
+                            instance.trackWorldSimulation(warmupWorldSim, NiagaraWorldSystemSimulation.Phase.Render, false);
+                            frameEmitters.addAll(instance.prepareSimulationStep(
+                                    simTime, simTime, simTime, cameraPos, cameraFrame, 0, warmupWorldSim, false));
+                        }
+                        for (var step : warmupWorldSim.stagePendingSystemSteps()) {
+                            step.execute();
+                            step.finish();
+                        }
+                        int partitions = frameEmitters.isEmpty() ? 0 : executeEmitters(true);
+                        for (var instance : waveInstances) {
+                            instance.finishFrameSimulationStep(level, programs, 0);
+                        }
+                        frameEmitters.clear();
+
+                        var localMeshes = new ArrayList<EffectMesh>();
+                        var localCpuMeshSources = new ArrayList<com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneInput>();
+                        var localCpuSpriteSources = new ArrayList<NiagaraCpuSpriteCompute.Source>();
+                        var localCpuRibbonSources = new ArrayList<NiagaraCpuRibbonCompute.Source>();
+                        for (int i = 0; i < partitions; i++) {
+                            localMeshes.addAll(builders[i].finish());
+                            localCpuMeshSources.addAll(builders[i].sceneMeshes());
+                            localCpuSpriteSources.addAll(builders[i].computeSprites());
+                            localCpuRibbonSources.addAll(builders[i].computeRibbons());
+                        }
+                        for (var builder : builders) builder.clear();
+
+                        var encoder = device.createCommandEncoder();
+                        List<JsonGpuDrawBatch> localJsonGpuBatches = List.of();
+                        if (!warmupJsonSubmissions.isEmpty()) {
+                            localJsonGpuBatches = jsonGpuEngine.stepAndEmit(encoder, warmupJsonSubmissions,
+                                    simTime, WARMUP_DT, false, cameraPos, viewProj);
+                            warmupJsonSubmissions.clear();
+                        }
+
+                        var localGpuRibbons = new ArrayList<NiagaraGpuRibbonFrame>();
+                        List<NiagaraGpuSpriteFrame> localGpuSprites = List.of();
+                        List<com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame> localGpuMeshes = List.of();
+                        if (programs != null) {
+                            var viewFrame = new NiagaraGpuView.Frame(
+                                    cameraFrame, modelView, projection, projection, projection,
+                                    1, 1, simTime, simTime, WARMUP_DT, WARMUP_DT, 1.0f);
+                            var gpuView = new NiagaraGpuView(viewFrame, null, device.getDeviceInfo().isZZeroToOne(), NiagaraSceneInputs.EMPTY);
+                            for (var instance : waveInstances) {
+                                if (instance.hasGpuEmitters()) instance.prepareAnalyticRenderers(encoder, programs);
+                            }
+                            EffectInstance.dispatchPreparedGpu(waveInstances, encoder, programs, this::niagaraShaders,
+                                    gpuView, offscreen.getDepthTextureView());
+
+                            var localGpuTasks = new ArrayList<NiagaraGpuSpriteCollector.Task>();
+                            var localGpuMeshTasks = new ArrayList<com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCollector.Task>();
+                            var localLights = new ArrayList<com.kltyton.lumenfx.effect.render.light.ParticleLight>();
+                            var localDecals = new ArrayList<com.kltyton.lumenfx.effect.render.decal.ParticleDecal>();
+                            var localVolumes = new ArrayList<com.kltyton.lumenfx.client.render.volume.NiagaraVolumeInstance>();
+                            for (var instance : waveInstances) {
+                                if (!instance.hasGpuEmitters()) continue;
+                                if (collectAndDraw) {
+                                    instance.appendGpuRenderers(encoder, programs, this::niagaraShaders, cameraPos, orientation,
+                                            instance.gpuSortDepth(cameraPos, meshView), false, false, false, lodDistance, gpuView, offscreen,
+                                            localGpuTasks, localGpuRibbons, meshView, localGpuMeshTasks, localLights, localDecals, localVolumes,
+                                            null, EffectInstance.GpuRenderPhase.ALL, true, null);
+                                }
+                                instance.finishGpuFrame(encoder);
+                            }
+                            if (collectAndDraw) {
+                                if (!localCpuMeshSources.isEmpty()) {
+                                    if (cpuMeshCollector == null) cpuMeshCollector = new com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneCollector(programs);
+                                    cpuMeshCollector.append(encoder, localCpuMeshSources, cameraPos, orientation, meshView, localGpuMeshTasks);
+                                }
+                                if (!localCpuSpriteSources.isEmpty()) {
+                                    if (cpuSpriteCompute == null) cpuSpriteCompute = new NiagaraCpuSpriteCompute(programs);
+                                    cpuSpriteCompute.append(encoder, localCpuSpriteSources, cameraPos, orientation, meshView, localGpuTasks, null);
+                                }
+                                if (!localCpuRibbonSources.isEmpty() && computeRibbons) {
+                                    if (cpuRibbonCompute == null) cpuRibbonCompute = new NiagaraCpuRibbonCompute(programs, false);
+                                    cpuRibbonCompute.append(encoder, localCpuRibbonSources, cameraPos, meshView, lodDistance, localGpuRibbons, null);
+                                }
+                                if (!localGpuTasks.isEmpty()) {
+                                    if (gpuSpriteCollector == null) gpuSpriteCollector = new NiagaraGpuSpriteCollector(programs);
+                                    localGpuSprites = gpuSpriteCollector.prepare(encoder, localGpuTasks);
+                                }
+                                if (!localGpuMeshTasks.isEmpty()) {
+                                    if (gpuMeshCollector == null) gpuMeshCollector = new NiagaraGpuMeshCollector(programs);
+                                    localGpuMeshes = gpuMeshCollector.prepare(encoder, localGpuMeshTasks, meshScenePrograms,
+                                            new com.kltyton.lumenfx.client.render.mesh.scene.MeshSceneView(orientation, cameraPos, null, WARMUP_DT),
+                                            gpuView);
+                                }
+                            }
+                        }
+                        for (var instance : waveInstances) instance.finishPreparedFrame();
+
+                        if (collectAndDraw && (!localMeshes.isEmpty() || !localGpuSprites.isEmpty()
+                                || !localGpuMeshes.isEmpty() || !localGpuRibbons.isEmpty()
+                                || !localJsonGpuBatches.isEmpty())) {
+                            // Deduplicate across the full prewarm by pipeline signature AND distinct (vertex format, material)
+                            // so every shader, VAO, texture, and sampler binding path executes at least once before gameplay.
+                            var sampleMeshes = new ArrayList<EffectMesh>(localMeshes.size());
+                            for (var mesh : localMeshes) {
+                                var mat = mesh.key().material();
+                                int kindOrd = mesh.key().kind().ordinal();
+                                boolean isCutout = mesh.key().cutout() != null;
+                                boolean hasVertMat = mat.vertexMaterial() != null;
+                                int fmtFlags = (mesh.key().widthSegments() << 4)
+                                        | (isCutout ? 1 : 0) | (hasVertMat ? 2 : 0) | (mesh.key().disableCull() ? 4 : 0);
+                                boolean novel = seenBatches.add(new WarmupBatchKey(kindOrd, mat.fragmentShader(),
+                                        mat.blend(), mat.sceneColor(), isCutout, hasVertMat))
+                                        | seenFormatMaterials.add(new WarmupFormatMaterialKey(kindOrd, fmtFlags, mat));
+                                if (novel) {
+                                    sampleMeshes.add(mesh);
+                                    if (mesh.key().kind() == EffectMesh.Kind.RIBBON) totalCpuRibbons++;
+                                    else totalCpuMeshes++;
+                                }
+                            }
+                            var sampleSprites = new ArrayList<NiagaraGpuSpriteFrame>(localGpuSprites.size());
+                            for (var sprite : localGpuSprites) {
+                                var mat = sprite.material();
+                                boolean isCutout = sprite.cutout() != null;
+                                boolean hasVertMat = mat.vertexMaterial() != null;
+                                int fmtFlags = (isCutout ? 1 : 0) | (hasVertMat ? 2 : 0);
+                                boolean novel = seenBatches.add(new WarmupBatchKey(10, mat.fragmentShader(),
+                                        mat.blend(), mat.sceneColor(), isCutout, hasVertMat))
+                                        | seenFormatMaterials.add(new WarmupFormatMaterialKey(10, fmtFlags, mat));
+                                if (novel) {
+                                    sampleSprites.add(sprite);
+                                    totalGpuSprites++;
+                                }
+                            }
+                            var sampleGpuMeshes = new ArrayList<com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame>(localGpuMeshes.size());
+                            for (var gpuMesh : localGpuMeshes) {
+                                var mat = gpuMesh.material();
+                                boolean hasScene = gpuMesh.preparedScene() != null;
+                                boolean hasVertMat = mat.vertexMaterial() != null;
+                                int fmtFlags = (hasScene ? 1 : 0) | (hasVertMat ? 2 : 0);
+                                boolean novel = seenBatches.add(new WarmupBatchKey(11, mat.fragmentShader(),
+                                        mat.blend(), mat.sceneColor(), hasScene, hasVertMat))
+                                        | seenFormatMaterials.add(new WarmupFormatMaterialKey(11, fmtFlags, mat));
+                                if (novel) {
+                                    sampleGpuMeshes.add(gpuMesh);
+                                    totalGpuMeshes++;
+                                }
+                            }
+                            var sampleRibbons = new ArrayList<NiagaraGpuRibbonFrame>(localGpuRibbons.size());
+                            for (var ribbon : localGpuRibbons) {
+                                var mat = ribbon.material();
+                                boolean disableCull = ribbon.disableCull();
+                                boolean hasVertMat = mat.vertexMaterial() != null;
+                                int fmtFlags = (disableCull ? 1 : 0) | (hasVertMat ? 2 : 0);
+                                boolean novel = seenBatches.add(new WarmupBatchKey(12, mat.fragmentShader(),
+                                        mat.blend(), mat.sceneColor(), disableCull, hasVertMat))
+                                        | seenFormatMaterials.add(new WarmupFormatMaterialKey(12, fmtFlags, mat));
+                                if (novel) {
+                                    sampleRibbons.add(ribbon);
+                                    totalGpuRibbons++;
+                                }
+                            }
+                            var sampleJsonGpuBatches = new ArrayList<JsonGpuDrawBatch>(localJsonGpuBatches.size());
+                            for (var batch : localJsonGpuBatches) {
+                                var mat = batch.material();
+                                int kindOrd = 13 + batch.kind().ordinal();
+                                boolean isRibbon = batch.kind() == EffectMesh.Kind.RIBBON;
+                                boolean hasVertMat = mat.vertexMaterial() != null;
+                                int fmtFlags = (batch.widthSegments() << 2) | (hasVertMat ? 1 : 0);
+                                boolean novel = seenBatches.add(new WarmupBatchKey(kindOrd, mat.fragmentShader(),
+                                        mat.blend(), mat.sceneColor(), isRibbon, hasVertMat))
+                                        | seenFormatMaterials.add(new WarmupFormatMaterialKey(kindOrd, fmtFlags, mat));
+                                if (novel) {
+                                    sampleJsonGpuBatches.add(batch);
+                                    if (isRibbon) totalGpuRibbons++;
+                                    else totalGpuSprites++;
+                                }
+                            }
+                            if (!sampleMeshes.isEmpty() || !sampleSprites.isEmpty() || !sampleGpuMeshes.isEmpty()
+                                    || !sampleRibbons.isEmpty() || !sampleJsonGpuBatches.isEmpty()) {
+                                var warmupFrame = new EffectFrame(snapshot.generation(), simTime, simTime, simTime,
+                                        sampleMeshes, sampleSprites, sampleRibbons, WARMUP_DT, sampleGpuMeshes,
+                                        null, List.of(), List.of(), List.of(), List.of(), List.of(), sampleJsonGpuBatches);
+                                renderer.runDuringPrewarm(() ->
+                                        renderIsolatedPreviewFrame(warmupFrame, modelView, projection, orientation, cameraPos, offscreen));
+                            }
+                        }
+                    }
+                    warmedDefinitions += waveInstances.size();
+                } catch (RuntimeException ex) {
+                    LOGGER.warn("LumenFX pipeline prewarm [niagara_exec]: skipped wave {}-{} due to {}",
+                            waveStart, waveEnd, ex.getMessage());
+                } finally {
+                    frameEmitters.clear();
+                    warmupJsonSubmissions.clear();
+                    for (var builder : builders) builder.clear();
+                    warmupWorldSim.discardPending();
+                    for (var instance : waveInstances) {
+                        instance.close();
+                    }
+                    if (useJsonGpu && jsonGpuEngine.hasLiveEmitters()) {
+                        jsonGpuEngine.stepAndEmit(device.createCommandEncoder(), warmupJsonSubmissions,
+                                0.0, 0.0f, false, cameraPos, null);
+                    }
+                    if (!hadCameraShakes) com.kltyton.lumenfx.api.client.VfxCameraShakes.clearAll();
+                    if (!hadPostProcesses) com.kltyton.lumenfx.api.client.VfxPostProcesses.clearAll();
+                }
+            }
+            LOGGER.info("LumenFX pipeline prewarm [niagara_exec]: warmed {}/{} definition(s) (gpuSprites={}, gpuMeshes={}, cpuMeshes={}, gpuRibbons={}, cpuRibbons={}) in {} ms",
+                    warmedDefinitions, allDefinitions.size(), totalGpuSprites, totalGpuMeshes, totalCpuMeshes, totalGpuRibbons, totalCpuRibbons,
+                    String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - startNs) / 1_000_000.0));
+        } finally {
+            frameEmitters.clear();
+            warmupJsonSubmissions.clear();
+            for (var builder : builders) builder.clear();
+            warmupWorldSim.discardPending();
+            if (!hadCameraShakes) com.kltyton.lumenfx.api.client.VfxCameraShakes.clearAll();
+            if (!hadPostProcesses) com.kltyton.lumenfx.api.client.VfxPostProcesses.clearAll();
+            offscreen.destroyBuffers();
+        }
+    }
+
+    /**
+     * Orders loaded definitions for bounded execution prewarm (up to 96 definitions): greedy feature-covering
+     * Niagara definitions first, followed by remaining Niagara definitions ranked by complexity (heaviest
+     * multi-emitter definitions in the first wave), then non-Niagara JSON/ribbon definitions.
+     */
+    private static List<EffectDefinition> selectWarmupDefinitions(java.util.Collection<EffectDefinition> definitions) {
+        final int MAX_WARMUP_DEFINITIONS = 96;
+        final int BIT_GPU_SPRITE = 1 << 0;
+        final int BIT_GPU_MESH = 1 << 1;
+        final int BIT_CPU_SPRITE = 1 << 2;
+        final int BIT_CPU_MESH = 1 << 3;
+        final int BIT_GPU_RIBBON = 1 << 4;
+        final int BIT_CPU_RIBBON = 1 << 5;
+        final int BIT_SPLAT = 1 << 6;
+        final int BIT_LIGHT = 1 << 7;
+        final int BIT_DECAL = 1 << 8;
+        final int BIT_COMPONENT = 1 << 9;
+        final int BIT_SKELETAL_MESH = 1 << 10;
+        final int BIT_STATELESS_GPU = 1 << 11;
+        final int BIT_SCENE_COLOR = 1 << 12;
+        final int BIT_POST_PROCESS = 1 << 13;
+        final int BIT_MATERIAL_SLOT_PARAMS = 1 << 14;
+        final int GPU_BITS = BIT_GPU_SPRITE | BIT_GPU_MESH | BIT_GPU_RIBBON | BIT_STATELESS_GPU;
+
+        var masks = new java.util.LinkedHashMap<EffectDefinition, Integer>();
+        var scores = new IdentityHashMap<EffectDefinition, Integer>();
+        var niagaraCandidates = new ArrayList<EffectDefinition>();
+        var jsonCandidates = new ArrayList<EffectDefinition>();
+        int allBits = 0;
+        for (var effect : definitions) {
+            if (effect == null) continue;
+            var niagara = effect.niagara();
+            if (niagara != null) {
+                if (niagara.emitters().isEmpty()) continue;
+                int mask = 0;
+                if (!niagara.skeletalMeshInputs().isEmpty()) mask |= BIT_SKELETAL_MESH;
+                if (!niagara.gaussianSplatInputs().isEmpty()) mask |= BIT_SPLAT;
+                for (var mat : effect.materials().values()) {
+                    if (mat.sceneColor()) {
+                        mask |= BIT_SCENE_COLOR;
+                        break;
+                    }
+                }
+                var gpuEmitterNames = new HashSet<String>();
+                for (var emitter : niagara.emitters()) {
+                    var sim = emitter.simulation();
+                    if (sim instanceof NiagaraDefinition.GpuSimulation gpu) {
+                        gpuEmitterNames.add(emitter.name());
+                        var meta = gpu.metadataView();
+                        if ((mask & BIT_SKELETAL_MESH) == 0 && meta.has("interfaces") && meta.get("interfaces").isJsonArray()) {
+                            for (var iface : meta.getAsJsonArray("interfaces")) {
+                                if (iface.isJsonObject() && iface.getAsJsonObject().has("class")
+                                        && "NiagaraDataInterfaceSkeletalMesh".equals(iface.getAsJsonObject().get("class").getAsString())) {
+                                    mask |= BIT_SKELETAL_MESH;
+                                    break;
+                                }
+                            }
+                        }
+                    } else if (sim instanceof NiagaraDefinition.StatelessSimulation stateless
+                            && stateless.target().equals("GPUComputeSim")) {
+                        gpuEmitterNames.add(emitter.name());
+                        mask |= BIT_STATELESS_GPU;
+                    }
+                    for (var nr : emitter.renderers()) {
+                        var component = nr.component();
+                        if (component == null) continue;
+                        mask |= BIT_COMPONENT;
+                        String lowerClass = component.sourceClass().toLowerCase(java.util.Locale.ROOT);
+                        if (lowerClass.contains("postprocesscomponent")) mask |= BIT_POST_PROCESS;
+                        int outputs = com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(component.sourceClass());
+                        if ((outputs & 1) != 0) mask |= BIT_LIGHT;
+                        if ((outputs & 2) != 0) mask |= BIT_DECAL;
+                        if ((mask & BIT_MATERIAL_SLOT_PARAMS) == 0 && hasMaterialSlotParameterComponent(component)) {
+                            mask |= BIT_MATERIAL_SLOT_PARAMS;
+                        }
+                    }
+                }
+                int ribbonOrMeshCount = 0;
+                for (var emitterDef : effect.emitters()) {
+                    boolean isGpu = gpuEmitterNames.contains(emitterDef.name());
+                    switch (emitterDef.renderer()) {
+                        case SPRITE -> mask |= isGpu ? BIT_GPU_SPRITE : BIT_CPU_SPRITE;
+                        case MESH -> { mask |= isGpu ? BIT_GPU_MESH : BIT_CPU_MESH; ribbonOrMeshCount++; }
+                        case RIBBON, BEAM -> { mask |= isGpu ? BIT_GPU_RIBBON : BIT_CPU_RIBBON; ribbonOrMeshCount++; }
+                        case SPLAT -> mask |= BIT_SPLAT;
+                        case LIGHT -> mask |= BIT_LIGHT;
+                        case DECAL -> mask |= BIT_DECAL;
+                        default -> { }
+                    }
+                }
+                int complexity = gpuEmitterNames.size() * 4 + niagara.emitters().size() * 2
+                        + ribbonOrMeshCount * 2 + Integer.bitCount(mask);
+                scores.put(effect, complexity);
+                niagaraCandidates.add(effect);
+                if (mask != 0) {
+                    masks.put(effect, mask);
+                    allBits |= mask;
+                }
+            } else if (!effect.emitters().isEmpty()) {
+                int ribbonCount = 0;
+                for (var emitterDef : effect.emitters()) {
+                    if (emitterDef.renderer() == EmitterDefinition.Renderer.RIBBON
+                            || emitterDef.renderer() == EmitterDefinition.Renderer.BEAM) {
+                        ribbonCount++;
+                    }
+                }
+                scores.put(effect, effect.emitters().size() * 2 + ribbonCount * 3);
+                jsonCandidates.add(effect);
+            }
+        }
+        if (niagaraCandidates.isEmpty() && jsonCandidates.isEmpty()) return List.of();
+        var selected = new ArrayList<EffectDefinition>(Math.min(MAX_WARMUP_DEFINITIONS,
+                niagaraCandidates.size() + jsonCandidates.size()));
+        var chosen = Collections.newSetFromMap(new IdentityHashMap<EffectDefinition, Boolean>());
+        int uncovered = allBits;
+        while (uncovered != 0 && selected.size() < MAX_WARMUP_DEFINITIONS) {
+            EffectDefinition best = null;
+            int bestGain = 0;
+            int bestScore = -1;
+            for (var entry : masks.entrySet()) {
+                var candidate = entry.getKey();
+                if (chosen.contains(candidate)) continue;
+                int mask = entry.getValue();
+                int gain = Integer.bitCount(mask & uncovered);
+                if (gain == 0) continue;
+                int score = gain * 8 + scores.getOrDefault(candidate, 0) + ((mask & GPU_BITS) != 0 ? 1 : 0);
+                if (gain > bestGain || (gain == bestGain && score > bestScore)) {
+                    bestGain = gain;
+                    bestScore = score;
+                    best = candidate;
+                }
+            }
+            if (best == null) break;
+            selected.add(best);
+            chosen.add(best);
+            uncovered &= ~masks.get(best);
+        }
+        Comparator<EffectDefinition> byComplexityDesc = (a, b) ->
+                Integer.compare(scores.getOrDefault(b, 0), scores.getOrDefault(a, 0));
+        niagaraCandidates.sort(byComplexityDesc);
+        for (var candidate : niagaraCandidates) {
+            if (selected.size() >= MAX_WARMUP_DEFINITIONS) break;
+            if (chosen.add(candidate)) selected.add(candidate);
+        }
+        jsonCandidates.sort(byComplexityDesc);
+        for (var candidate : jsonCandidates) {
+            if (selected.size() >= MAX_WARMUP_DEFINITIONS) break;
+            if (chosen.add(candidate)) selected.add(candidate);
+        }
+        return selected;
+    }
+
+    private static boolean hasMaterialSlotParameterComponent(
+            com.kltyton.lumenfx.effect.render.component.ComponentRendererSettings component) {
+        String lowerClass = component.sourceClass().toLowerCase(java.util.Locale.ROOT);
+        if (lowerClass.contains("material")) return true;
+        for (var binding : component.bindings()) {
+            String prop = binding.property().toLowerCase(java.util.Locale.ROOT);
+            if (prop.contains("paramval") || prop.contains("slotindex") || prop.contains("parametername")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean resourcesNeedGlobalDistanceField() {
+        Resources snapshot = resources;
+        var platform = NiagaraPlatforms.snapshot();
+        if (distanceFieldNeedGeneration == snapshot.generation() && distanceFieldNeedPlatform == platform) {
+            return resourcesNeedGlobalDistanceField;
+        }
+        boolean needed = false;
+        if (platform.distanceFieldClipmapCount() > 0 && platform.globalDistanceFieldTraceSupported()) {
+            outer:
+            for (var effect : snapshot.definitions().values()) {
+                var niagara = effect.niagara();
+                if (niagara == null) continue;
+                for (var emitter : niagara.emitters()) {
+                    if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
+                        var shaders = snapshot.niagaraShaders().get(NiagaraGpuBatchDispatcher.shaderId(gpu));
+                        if (shaders != null && (NiagaraGpuBatchDispatcher.opaqueInputs(shaders, gpu.metadataView(), platform)
+                                & NiagaraGpuBatchDispatcher.READ_GLOBAL_DISTANCE_FIELD) != 0) {
+                            needed = true;
+                            break outer;
+                        }
+                    }
+                }
+            }
+        }
+        distanceFieldNeedGeneration = snapshot.generation();
+        distanceFieldNeedPlatform = platform;
+        resourcesNeedGlobalDistanceField = needed;
+        return needed;
+    }
+
     /** Advances the global FX budget and idle GPU pool reclamation once per render frame across all backends. */
     public void beginRenderBudgetFrame(long frameSequence) {
         if (lastBudgetFrameSequence == frameSequence) return;
@@ -999,6 +1885,21 @@ public final class VfxEngine {
         if (jsonGpuPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
             prewarmGpuEngine();
         }
+        if (renderPipelinesPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
+            prewarmRenderPipelines();
+        }
+        if (niagaraPrograms != null && resourcesNeedGlobalDistanceField()
+                && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
+            var level = Minecraft.getInstance().level;
+            if (level != null) {
+                var cameraFrame = captureBeforeCamera(com.kltyton.lumenfx.host.LumenMcCompat.mainCamera());
+                if (cameraFrame != null) {
+                    worldDistanceField.prepare(level, cameraFrame, NiagaraPlatforms.snapshot(),
+                            Minecraft.getInstance().options.getEffectiveRenderDistance(),
+                            WorldHdrCapture.INSTANCE.cameraCutVersion(), frameSequence);
+                }
+            }
+        }
     }
 
     public void releaseRenderResources() {
@@ -1009,11 +1910,13 @@ public final class VfxEngine {
     }
 
     private void releaseRenderResources(EffectTeardown teardown) {
+        com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.dumpSummary("releaseRenderResources");
         clearHostSimulationFrame();
         teardown.run(componentPool::clear);
         NiagaraGpuParticleExportReadbacks.clear();
         NiagaraGpuCacheReadbacks.clear(null);
         volumeRenderer.close();
+        WorldSurfaceOverlayRuntime.closeAndClear();
         debugLineRenderer.clear();
         if (gaussianSplatRenderer != null) {
             gaussianSplatRenderer.close();
@@ -1044,6 +1947,7 @@ public final class VfxEngine {
         teardown.run(playback::discardFrameEffects);
         meshStreaming.clearResidency();
         skeletalMeshStreaming.clearResidency();
+        com.kltyton.lumenfx.client.render.niagara.gpu.mesh.NiagaraGpuSkeletalMeshBindings.clearPrewarmedPool();
         resources.virtualTextures().clearResidency();
         NiagaraManagedSceneCaptures.INSTANCE.close();
         if (gpuSpriteCollector != null) { gpuSpriteCollector.close(); gpuSpriteCollector = null; }
@@ -1061,6 +1965,8 @@ public final class VfxEngine {
         jsonGpuEngine.close();
         frameJsonGpuSubmissions.clear();
         jsonGpuPrewarmPending = true;
+        renderPipelinesPrewarmPending = true;
+        niagaraExecutionPrewarmed = false;
         com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.INSTANCE.close();
         renderer.releaseBuffers();
         particleShadows.close();
@@ -1098,11 +2004,11 @@ public final class VfxEngine {
     private boolean hasActiveSceneRenderers(int mask) {
         var level = Minecraft.getInstance().level;
         long generation = resources.generation();
-        int particleGeneration = VanillaParticleHost.INSTANCE.generation();
+        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
         if (playback.hasFrameEffects() && activeScope != null && activeScope.current(level, generation, particleGeneration)) {
             for (var value : playback.activeEffects()) {
                 if (value instanceof FrameEffect effect && effect.handle().isAlive()
-                        && (hasSceneRenderers(effect.instance().definition(), effect.handle(), mask)
+                        && (hasActiveInstanceSceneRenderers(effect.instance(), effect.handle(), mask)
                             || (mask & NiagaraGpuBatchDispatcher.POST_OPAQUE_SCENE) != 0
                                 && effect.instance().requiresCurrentGpuDataChannel())) return true;
             }
@@ -1143,7 +2049,8 @@ public final class VfxEngine {
             }
         }
         for (var material : definition.materials().values()) {
-            if (material.sceneColor() || material.customSceneTextures() != 0
+            if (material.sceneColor()) caps |= CAP_SCENE_COLOR;
+            if (material.customSceneTextures() != 0
                     || (material.deferredSceneTextures() & MaterialDefinition.RAW_SCENE_COLOR) != 0
                     || material.blend() == MaterialDefinition.Blend.OPAQUE) caps |= 4;
             if ((material.deferredSceneTextures() & MaterialDefinition.GBUFFER_SCENE_TEXTURES) != 0)
@@ -1181,7 +2088,7 @@ public final class VfxEngine {
                 for (var renderer : emitter.renderers()) {
                     var component = renderer.component();
                     if (component != null) {
-                        int outputs = com.kltyton.lumenfx.api.client.VfxComponents.factory(component.sourceClass()).sceneOutputs();
+                        int outputs = com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(component.sourceClass());
                         caps |= outputs & 7;
                         if ((outputs & com.kltyton.lumenfx.api.client.component.ComponentFactory.GEOMETRY) != 0)
                             caps |= CAP_NEEDS_MESH_VIEW;
@@ -1190,7 +2097,7 @@ public final class VfxEngine {
                 if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
                     var shaders = resources.niagaraShaders().get(NiagaraGpuBatchDispatcher.shaderId(gpu));
                     if (shaders != null) {
-                        int inputs = NiagaraGpuBatchDispatcher.opaqueInputs(shaders, gpu.metadata(), platform);
+                        int inputs = NiagaraGpuBatchDispatcher.opaqueInputs(shaders, gpu.metadataView(), platform);
                         caps |= inputs & (NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER
                                 | NiagaraGpuBatchDispatcher.READ_PARTIAL_DEPTH | NiagaraGpuBatchDispatcher.READ_CUSTOM_DEPTH
                                 | NiagaraGpuBatchDispatcher.READ_SCENE_DEPTH | NiagaraGpuBatchDispatcher.READ_SCREEN_SPACE_AO
@@ -1201,6 +2108,16 @@ public final class VfxEngine {
             }
         }
         return caps;
+    }
+
+    private boolean hasActiveInstanceSceneRenderers(EffectInstance instance, EffectHandle handle, int mask) {
+        var definition = instance.definition();
+        if (instance.hasActiveSceneRenderers(mask, definitionCapabilities(definition))) return true;
+        if ((mask & 4) != 0) {
+            var override = handle.customDepthStencilOverride();
+            return (override == null ? definition.customDepthStencil() : override).enabled();
+        }
+        return false;
     }
 
     private boolean hasSceneRenderers(EffectDefinition definition, EffectHandle handle, int mask) {
@@ -1263,6 +2180,66 @@ public final class VfxEngine {
         }
         renderer.draw(frame, modelView, cameraOrientation, target, cameraPosition);
     }
+
+    /**
+     * Uploads and prepares isolated CPU Niagara mesh scene inputs into {@link NiagaraGpuMeshFrame}s
+     * without mutating world render queues.
+     */
+    public List<com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame> prepareIsolatedCpuMeshes(
+            List<com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneInput> sources,
+            Vec3 cameraPosition,
+            Quaternionf cameraOrientation,
+            Matrix4fc modelView,
+            Matrix4fc projection,
+            int width,
+            int height,
+            double time,
+            float deltaTime
+    ) {
+        requireClientThread();
+        if (sources == null || sources.isEmpty()) return List.of();
+        ensureRenderResources();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return List.of();
+        var programs = niagaraPrograms;
+        if (programs == null) {
+            Resources snapshot = resources;
+            if (snapshot.niagaraDrawShaders() == null) return List.of();
+            programs = new NiagaraGpuPrograms(snapshot.niagaraShaders(), snapshot.niagaraDrawShaders(),
+                    snapshot.niagaraSortShaders(), snapshot.niagaraIdShaders(),
+                    snapshot.statelessShaders(), snapshot.gaussianSplatShaders());
+            niagaraPrograms = programs;
+        }
+        if (meshScenePrograms == null && resources.meshSceneShaders() != null) {
+            meshScenePrograms = new com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms(resources.meshSceneShaders());
+        }
+        int viewWidth = Math.max(1, width);
+        int viewHeight = Math.max(1, height);
+        boolean zZeroToOne = device.getDeviceInfo().isZZeroToOne();
+        float fov = projection.m00() != 0.0f ? horizontalFov(projection.m00()) : 60.0f;
+        float lodDistance = SourceViewLod.factor(projection);
+        var cameraFrame = NiagaraCameraFrame.capture(cameraPosition, cameraOrientation, fov, viewWidth, viewHeight, 5.0f);
+        var meshView = new com.kltyton.lumenfx.client.render.mesh.MeshView(
+                projection, modelView, zZeroToOne, lodDistance, meshPlatform());
+        var viewFrame = new NiagaraGpuView.Frame(
+                cameraFrame, modelView, projection, projection, projection,
+                viewWidth, viewHeight, time, time, deltaTime, deltaTime, 1.0f);
+        var gpuView = new NiagaraGpuView(viewFrame, null, zZeroToOne, NiagaraSceneInputs.EMPTY);
+        var encoder = device.createCommandEncoder();
+        var tasks = new ArrayList<com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCollector.Task>();
+        if (cpuMeshCollector == null) {
+            cpuMeshCollector = new com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneCollector(programs);
+        }
+        cpuMeshCollector.append(encoder, sources, cameraPosition, cameraOrientation, meshView, tasks);
+        if (tasks.isEmpty()) return List.of();
+        if (gpuMeshCollector == null) {
+            gpuMeshCollector = new NiagaraGpuMeshCollector(programs);
+        }
+        return gpuMeshCollector.prepare(encoder, tasks, meshScenePrograms,
+                new com.kltyton.lumenfx.client.render.mesh.scene.MeshSceneView(cameraOrientation, cameraPosition, null, deltaTime),
+                gpuView);
+    }
+
     public EffectTexture texture(Identifier id) { return resources.textures().get(id); }
     public RenderTargetTexture textureTarget(Identifier id) { return resources.textureTargets().get(id); }
     public @Nullable TextureMipPrograms textureMipPrograms() { return resources.textureMipPrograms(); }
@@ -1313,7 +2290,7 @@ public final class VfxEngine {
         var views = snapshot.particleViews();
         if (!views.isEmpty()) {
             long generation = snapshot.generation();
-            int particleGeneration = VanillaParticleHost.INSTANCE.generation();
+            int particleGeneration = ParticleWorldClock.INSTANCE.generation();
             if (activeScope != null && activeScope.current(level, generation, particleGeneration)) {
                 for (var active : playback.activeEffects()) {
                     if (active instanceof FrameEffect effect && effect.handle().isAlive()) {
@@ -1329,7 +2306,7 @@ public final class VfxEngine {
             }
             if (settings.hdr()) return settings;
         }
-        return hasActiveSceneRenderers(NATIVE_OPAQUE_SCENE | CAP_GAMMA_BLENDING) ? RenderSettings.STANDARD : null;
+        return hasActiveSceneRenderers(LINEAR_SCENE_CAPABILITIES) ? RenderSettings.STANDARD : null;
     }
 
     public boolean hasActiveDeferredSkyLighting() {
@@ -1347,7 +2324,7 @@ public final class VfxEngine {
         var level = Minecraft.getInstance().level;
         if (level == null || snapshot.particleViews().isEmpty()) return false;
         long generation = snapshot.generation();
-        int particleGeneration = VanillaParticleHost.INSTANCE.generation();
+        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
         if (activeScope != null && activeScope.current(level, generation, particleGeneration)) {
             for (var active : playback.activeEffects()) {
                 if (active instanceof FrameEffect effect && effect.handle().isAlive()
@@ -1506,7 +2483,7 @@ public final class VfxEngine {
                 Set<EffectInstance> simulated = host == null ? Set.of() : host.simulated();
                 Supplier<@Nullable NiagaraCameraFrame> snapshot = () -> captureInterfaceCamera(input, cameraProjection);
                 NiagaraDataChannelWorlds.flush(level);
-                if (activeScope != null && activeScope.current(level, clock.generation(), VanillaParticleHost.INSTANCE.generation())) {
+                if (activeScope != null && activeScope.current(level, clock.generation(), ParticleWorldClock.INSTANCE.generation())) {
                     niagaraScalability.view(scalabilityView);
                     simulated = simulateHostInstances(input, NiagaraWorldSystemSimulation.Phase.AfterCamera, simulated,
                             snapshot, boundary, false, null);
@@ -1844,8 +2821,6 @@ public final class VfxEngine {
     }
 
     public void draw(FrameInput view, Matrix4fc modelView, LumenRenderTarget target) {
-        long startNanos = System.nanoTime();
-        com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.beginFrame();
         try (var prepared = prepareFrame(view, modelView, target)) {
             if (prepared != null) {
                 var projection = new Matrix4f();
@@ -1853,15 +2828,13 @@ public final class VfxEngine {
                 var extracted = extractFrame(prepared, modelView, projection,
                         com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.oitExecutedThisFrame(),
                         WorldHdrCapture.INSTANCE.externalSceneOwner());
-                drawExtracted(extracted, prepared, target, null);
-                prepared.finish();
+                try {
+                    drawExtracted(extracted, prepared, target, null);
+                    prepared.finish();
+                } finally {
+                    extracted.release();
+                }
             }
-        } finally {
-            long elapsed = System.nanoTime() - startNanos;
-            var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
-            budget.recordRenderNanos(elapsed);
-            com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.INSTANCE.reclaimIdle(
-                    budget.frameIndex(), com.kltyton.lumenfx.gpu.memory.LumenGpuResourcePool.DEFAULT_MAX_IDLE_FRAMES);
         }
     }
 
@@ -2340,6 +3313,9 @@ public final class VfxEngine {
         try (var timing = niagaraFxBudget.render()) {
             if (jsonGpuPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
                 prewarmGpuEngine();
+            }
+            if (renderPipelinesPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
+                prewarmRenderPipelines();
             }
             return prepareRenderFrame(view, modelView, target, sceneInputs);
         } finally {
@@ -2867,7 +3843,8 @@ public final class VfxEngine {
         }
         if ((reads & NiagaraGpuBatchDispatcher.READ_GLOBAL_DISTANCE_FIELD) != 0 && inputs.globalDistanceField() == null)
             inputs = inputs.withGlobalDistanceField(worldDistanceField.prepare(level, frame.camera(),
-                    NiagaraPlatforms.snapshot(), Minecraft.getInstance().options.getEffectiveRenderDistance(), hdr.cameraCutVersion()));
+                    NiagaraPlatforms.snapshot(), Minecraft.getInstance().options.getEffectiveRenderDistance(),
+                    hdr.cameraCutVersion(), lastBudgetFrameSequence));
         if ((reads & NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER) != 0) {
             inputs = resolveSceneGBuffer(encoder, frame.modelView(), frame.projection(), target, inputs);
         }
@@ -3007,7 +3984,7 @@ public final class VfxEngine {
 
     private void prepareInstances(ClientLevel level) {
         long currentGeneration = resources.generation();
-        int particleGeneration = VanillaParticleHost.INSTANCE.generation();
+        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
         double worldTime = clockLevel == level ? simulationTime - gameClockStart : 0;
         boolean prime = componentPool.update(NiagaraPlatforms.snapshot());
         if (activeScope == null || !activeScope.current(level, currentGeneration, particleGeneration)) {
@@ -3050,6 +4027,9 @@ public final class VfxEngine {
                 cpuSpriteCompute = null;
                 frameCpuSpriteSources.clear();
             }
+            if (previousLevel != null && previousLevel != level) {
+                renderPipelinesPrewarmPending = true;
+            }
             NiagaraManagedSceneCaptures.INSTANCE.close();
             for (var builder : builders) builder.clear();
             activeScope = new Scope(level, currentGeneration, particleGeneration);
@@ -3063,7 +4043,7 @@ public final class VfxEngine {
                     item.handle().invalidate(); continue;
                 }
                 if (item.sequence() > sceneRegistrationBoundary && (resources.particleViews().containsKey(item.definition())
-                        || hasSceneRenderers(item.definition(), item.handle(), NATIVE_OPAQUE_SCENE | CAP_GAMMA_BLENDING))) {
+                        || hasSceneRenderers(item.definition(), item.handle(), LINEAR_SCENE_CAPABILITIES))) {
                     if (deferred == null) deferred = new ArrayList<>();
                     deferred.add(item); continue;
                 }
@@ -3122,6 +4102,7 @@ public final class VfxEngine {
     }
 
     private void disconnectWorld() {
+        WorldSurfaceOverlayRuntime.closeAndClear();
         NiagaraPhysicsFieldWorlds.clear();
         NiagaraWaterWorlds.clear();
         NiagaraChaosWorlds.clear();

@@ -351,7 +351,7 @@ class UnifiedDirectGlEngineTest {
     }
 
     @Test
-    void allFifteenOfficialShowcasePackEffectsAndLegacyPhotonNbtParseOnDirectGl() throws IOException {
+    void allFifteenOfficialShowcasePackEffectsAndFxArchiveNbtCompileOnDirectGl() throws IOException {
         Path showcaseRoot = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
         if (!Files.isDirectory(showcaseRoot)) {
             showcaseRoot = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
@@ -385,26 +385,39 @@ class UnifiedDirectGlEngineTest {
         }
         assertEquals(6, meshCache.size());
 
-        // Verify Photon instance layout vertex format semantics (stepRate, offsets, vertexSize)
-        var particleFmt = com.lowdragmc.photon.client.render.PhotonPipelines.PARTICLE_FORMAT;
+        // Verify instanced vertex format semantics (stepRate, offsets, vertexSize)
+        var particleFmt = com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat.builder()
+                .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
+                .addAttribute("Color", LumenGpuFormat.RGBA8_UNORM)
+                .addAttribute("UV0", LumenGpuFormat.RG32_FLOAT)
+                .addAttribute("UV2", LumenGpuFormat.RG16_SINT)
+                .addAttribute("Normal", LumenGpuFormat.RGBA8_SNORM)
+                .build();
         assertEquals(5, particleFmt.getElements().size());
         assertEquals(32, particleFmt.getVertexSize());
-        var modelInst = com.lowdragmc.photon.client.render.PhotonInstanceLayouts.MODEL.instanceFormat(java.util.Map.of());
+        var modelInst = com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat.builder(1)
+                .addAttribute("InstanceTransform", LumenGpuFormat.RGBA32_FLOAT, 4)
+                .addAttribute("InstanceColor", LumenGpuFormat.RGBA32_FLOAT)
+                .build();
         assertEquals(1, modelInst.getStepRate());
         assertEquals(0, modelInst.getElements().get(0).offset());
         assertTrue(modelInst.getVertexSize() >= 48);
 
-        // Verify legacy Photon .fx NBT constant & rising curve decoding
-        com.lowdragmc.photon.integration.PhotonLDLibPlugin.ensureLoaded();
+        // Verify clean-room .fx NBT archive compilation into native LumenFX EffectDefinition
         net.minecraft.nbt.CompoundTag legacy = new net.minecraft.nbt.CompoundTag();
         legacy.putString("type", "particle");
-        legacy.putString("name", "legacy_directgl_test");
+        legacy.putString("name", "fx_directgl_test");
         legacy.putFloat("duration", 40f);
         legacy.putBoolean("looping", true);
         legacy.putFloat("emissionRate", 2.5f);
-        var decoded = com.lowdragmc.photon.client.gameobject.IFXObject.deserializeWrapper(legacy);
-        assertInstanceOf(com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter.class, decoded);
-        assertEquals("legacy_directgl_test", decoded.getName());
+        var mapped = com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper.mapCompound(legacy, "fx_directgl_test");
+        assertEquals(1, mapped.mappedEmitterCount());
+        var compiled = com.kltyton.lumenfx.client.resource.EffectJson.read(
+                mapped.effectJson(), id -> null, id -> null, id -> null, id -> null, id -> null,
+                id -> null, id -> null, id -> null, id -> null);
+        assertEquals("fx_directgl_test", compiled.emitters().get(0).name());
+        assertEquals(2.0, compiled.emitters().get(0).duration(), 1e-6);
+        assertTrue(compiled.emitters().get(0).looping());
     }
 
     @Test
@@ -593,7 +606,7 @@ class UnifiedDirectGlEngineTest {
 
                 try (var pass = encoder.createRenderPass(() -> "deferred_binding_pass", colorView,
                         Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
-                    // Bind uniforms BEFORE setPipeline (Blaze3D/EffectGpuRenderer/PhotonWorldRenderState order)
+                    // Bind uniforms BEFORE setPipeline (Blaze3D/EffectGpuRenderer order)
                     pass.setUniform("Projection", projSlice);
                     pass.setUniform("DynamicTransforms", dynSlice);
                     pass.setPipeline(pMagenta);
@@ -764,7 +777,7 @@ class UnifiedDirectGlEngineTest {
                     org.lwjgl.opengl.GL11C.glDeleteTextures(extTexId);
                 }
 
-                // --- 5. Photon default billboard orientation (MC 1.20.1 +Z Camera.rotation() normalization) under cull=true ---
+                // --- 5. Default billboard orientation (MC 1.20.1 +Z Camera.rotation() normalization) under cull=true ---
                 net.minecraft.client.Camera testCamera = new net.minecraft.client.Camera() {
                     { setRotation(0.0f, 0.0f); }
                 };
@@ -790,7 +803,7 @@ class UnifiedDirectGlEngineTest {
                     bbBuf.putFloat(tileQuad[idx].x).putFloat(tileQuad[idx].y).putFloat(tileQuad[idx].z);
                 }
                 bbBuf.flip();
-                var bbVb = device.createBuffer(() -> "photon_billboard_vb",
+                var bbVb = device.createBuffer(() -> "billboard_vb",
                         com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, bbBuf);
                 Matrix4f perspMat = new Matrix4f().perspective((float) Math.toRadians(70.0), 1.0f, 0.05f, 100.0f);
                 Matrix4f lookSouthMat = new Matrix4f().lookAt(0f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f);
@@ -801,7 +814,7 @@ class UnifiedDirectGlEngineTest {
                 var bbProjSlice = device.transientMemory().uploadGpu(bbProj, align, com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
                 var bbDynSlice = device.transientMemory().uploadGpu(bbDyn, align, com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
                 LumenRenderPipeline culledBillboardPipe = pMagenta.toBuilder()
-                        .withLocation(LumenFx.id("test/culled_photon_billboard"))
+                        .withLocation(LumenFx.id("test/culled_billboard"))
                         .withCull(true)
                         .build();
                 try (var pass = encoder.createRenderPass(() -> "culled_billboard_pass", colorView,
@@ -814,7 +827,7 @@ class UnifiedDirectGlEngineTest {
                 }
                 int[] bbCenterPx = readRgbaPixel(colorTex.glHandle(), 16, 16);
                 assertArrayEquals(new int[]{255, 0, 255, 255}, bbCenterPx,
-                        "Default-cull Photon billboard must NOT be back-face culled under normalized cameraRotation");
+                        "Default-cull billboard must NOT be back-face culled under normalized cameraRotation");
                 bbVb.close();
                 assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
 

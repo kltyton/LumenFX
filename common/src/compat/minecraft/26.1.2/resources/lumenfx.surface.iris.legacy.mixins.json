@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kltyton.lumenfx.client.compat.iris.mixin",
+  "plugin": "com.kltyton.lumenfx.client.compat.iris.IrisSurface2612MixinConfigPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "IrisWorldOverlayCompositeMixin",
+    "IrisSurfaceShaderCreatorMixin",
+    "IrisGlProgramDeletionMixin",
+    "IrisRenderSystemSurfaceGlStateMixin",
+    "IrisSurfaceRenderPassAccessor",
+    "IrisSurfaceTextureViewAndSamplerAccessor",
+    "IrisSurfaceRenderPassMixin"
+  ],
+  "injectors": {"defaultRequire": 1}
+}

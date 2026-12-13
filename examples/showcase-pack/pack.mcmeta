@@ -1,10 +1,12 @@
 {
   "pack": {
     "pack_format": 34,
+    "min_format": 15,
+    "max_format": 200,
     "supported_formats": {
       "min_inclusive": 15,
       "max_inclusive": 200
     },
-    "description": "LumenFX Official Showcase Resource Pack (Photon-Parity + Next-Gen Bonus Effects)"
+    "description": "LumenFX · 27 particle effects, including Aether and Cinema"
   }
 }

@@ -4,8 +4,8 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance.Snapshot;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard.Alignment;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting.Mode;
-import com.lowdragmc.photon.client.gameobject.particle.renderer.StretchedBillboardBasis;
+import com.kltyton.lumenfx.client.render.geometry.BillboardBasis;
+import com.kltyton.lumenfx.effect.render.BillboardMode;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -39,14 +39,14 @@ public final class UnityBillboardInstances {
     public void pack(UnityBillboard billboard, Snapshot snapshot, int row, float[] data, int offset) {
         facing.set(data[offset], data[offset + 1], data[offset + 2]).negate();
         up.set(viewUp);
-        if (billboard.mode() == Mode.StretchedBillboard) {
+        if (billboard.mode() == BillboardMode.StretchedBillboard) {
             stretch(billboard, snapshot, row, data, offset);
             return;
         }
-        if (billboard.mode() == Mode.Horizontal) {
+        if (billboard.mode() == BillboardMode.Horizontal) {
             facing.set(0, 1, 0);
             up.set(0, 0, -1);
-        } else if (billboard.mode() == Mode.VerticalBillboard) {
+        } else if (billboard.mode() == BillboardMode.VerticalBillboard) {
             facing.y = 0;
             up.set(0, 1, 0);
         } else {
@@ -81,7 +81,7 @@ public final class UnityBillboardInstances {
     }
 
     private void applyBillboardScale(UnityBillboard billboard, Snapshot snapshot, float[] data, int offset) {
-        if (billboard.mode() != Mode.Billboard || billboard.alignment() != Alignment.VIEW) return;
+        if (billboard.mode() != BillboardMode.Billboard || billboard.alignment() != Alignment.VIEW) return;
         var definition = snapshot.simulationDefinition();
         if (!definition.localSpace() && !definition.scaleSizeWithOwner()) return;
         var pose = snapshot.input().pose();
@@ -142,7 +142,7 @@ public final class UnityBillboardInstances {
             stretchView.normalize();
             stretchVelocity.fma(-stretchVelocity.dot(stretchView), stretchView);
         }
-        StretchedBillboardBasis.compute(stretchVelocity, stretchView, stretchRight, stretchUp, stretchNormal);
+        BillboardBasis.computeStretched(stretchVelocity, stretchView, stretchRight, stretchUp, stretchNormal);
         float width = data[offset + 3];
         float stretch = billboard.lengthScale() == 0 ? 0
                 : width * (billboard.lengthScale() + speedScale * stretchVelocity.length());

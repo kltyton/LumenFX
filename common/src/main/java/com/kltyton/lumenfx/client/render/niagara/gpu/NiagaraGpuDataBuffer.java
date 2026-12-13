@@ -13,18 +13,25 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraGpuDataBuffer implements AutoCloseable {
     private static final int THREADGROUP_ALIGNMENT = 64;
     private final int stride;
+    private final @Nullable NiagaraGpuBufferPool pool;
     private final @Nullable LumenGpuBuffer floats;
     private final @Nullable LumenGpuBuffer integers;
     private final @Nullable LumenGpuBuffer halves;
+    private final long floatBytes;
+    private final long integerBytes;
+    private final long halfBytes;
     private boolean closed;
 
     public NiagaraGpuDataBuffer(String name, int maximumParticles, List<NiagaraDefinition.Attribute> attributes) {
+        this(name, maximumParticles, attributes, null);
+    }
+
+    public NiagaraGpuDataBuffer(String name, int maximumParticles, List<NiagaraDefinition.Attribute> attributes,
+                                @Nullable NiagaraGpuBufferPool pool) {
         LumenGpu.assertOnRenderThread();
+        this.pool = pool;
         if (maximumParticles < 0) throw new IllegalArgumentException("Negative Niagara GPU particle capacity");
-        long withScratch = Math.addExact((long) maximumParticles, 1L);
-        long padded = Math.multiplyExact((withScratch + THREADGROUP_ALIGNMENT - 1) / THREADGROUP_ALIGNMENT,
-                THREADGROUP_ALIGNMENT);
-        stride = Math.toIntExact(padded);
+        stride = bucketStride(maximumParticles);
         int floatComponents = 0, integerComponents = 0, halfComponents = 0;
         for (var attribute : attributes) {
             int end = Math.addExact(attribute.component(), attribute.count());
@@ -35,28 +42,82 @@ public final class NiagaraGpuDataBuffer implements AutoCloseable {
                 default -> throw new IllegalArgumentException("Unknown Niagara GPU component type " + attribute.type());
             }
         }
+        long fBytes = floatComponents == 0 ? 0L : Math.multiplyExact(Math.multiplyExact((long) stride, floatComponents), 4L);
+        long iBytes = integerComponents == 0 ? 0L : Math.multiplyExact(Math.multiplyExact((long) stride, integerComponents), 4L);
+        long hBytes = halfComponents == 0 ? 0L : Math.multiplyExact(Math.multiplyExact((long) stride, halfComponents), 2L);
         LumenGpuBuffer floatBuffer = null, intBuffer = null, halfBuffer = null;
         try {
-            floatBuffer = allocate(name + ".Float", floatComponents, 4);
-            intBuffer = allocate(name + ".Int", integerComponents, 4);
-            halfBuffer = allocate(name + ".Half", halfComponents, 2);
+            floatBuffer = allocate(name + ".Float", name, fBytes, pool);
+            intBuffer = allocate(name + ".Int", name, iBytes, pool);
+            halfBuffer = allocate(name + ".Half", name, hBytes, pool);
             floats = floatBuffer;
             integers = intBuffer;
             halves = halfBuffer;
+            floatBytes = fBytes;
+            integerBytes = iBytes;
+            halfBytes = hBytes;
         } catch (RuntimeException | Error error) {
-            if (halfBuffer != null) halfBuffer.close();
-            if (intBuffer != null) intBuffer.close();
-            if (floatBuffer != null) floatBuffer.close();
+            release(halfBuffer, hBytes, pool);
+            release(intBuffer, iBytes, pool);
+            release(floatBuffer, fBytes, pool);
             throw error;
         }
     }
 
-    private @Nullable LumenGpuBuffer allocate(String name, int components, int bytesPerComponent) {
-        if (components == 0) return null;
-        long bytes = Math.multiplyExact(Math.multiplyExact((long) stride, components), bytesPerComponent);
-        return LumenGpu.getDevice().createBuffer(() -> name,
-                ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_SRC | LumenGpuBuffer.USAGE_COPY_DST
-                        | LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER), bytes);
+    private static @Nullable LumenGpuBuffer allocate(String label, String emitter, long bytes,
+                                                     @Nullable NiagaraGpuBufferPool pool) {
+        if (bytes == 0L) return null;
+        if (pool != null) return pool.acquireParticleData(label, bytes, emitter);
+        return LumenGpu.getDevice().createBuffer(() -> label, NiagaraGpuBufferPool.PARTICLE_DATA_USAGE, bytes);
+    }
+
+    private static void release(@Nullable LumenGpuBuffer buffer, long bytes, @Nullable NiagaraGpuBufferPool pool) {
+        if (buffer == null) return;
+        if (pool != null) pool.releaseParticleData(buffer, bytes);
+        else buffer.close();
+    }
+
+    /**
+     * Rounds particle capacity (including the 1-instance compaction scratch slot) up to a coarse
+     * 64-aligned power-of-two bucket ({@code 64, 128, 256, 512, 1024, ...}) so buffer pool keys
+     * stay compact and prewarmed slots match runtime growth without repeated synchronous reallocations.
+     */
+    public static int bucketStride(int maximumParticles) {
+        if (maximumParticles < 0) throw new IllegalArgumentException("Negative Niagara GPU particle capacity");
+        long withScratch = Math.addExact((long) maximumParticles, 1L);
+        long aligned = Math.multiplyExact((withScratch + THREADGROUP_ALIGNMENT - 1) / THREADGROUP_ALIGNMENT,
+                THREADGROUP_ALIGNMENT);
+        if (aligned <= THREADGROUP_ALIGNMENT) return THREADGROUP_ALIGNMENT;
+        if (aligned <= 1L << 24) {
+            long pow2 = Long.highestOneBit(aligned - 1L) << 1;
+            if (pow2 > 0L) aligned = pow2;
+        }
+        return Math.toIntExact(aligned);
+    }
+
+    /** Returns the initial {@code maximumParticles = 0} byte sizes (float, int, half; 0 if absent). */
+    public static long[] initialBufferSizes(List<NiagaraDefinition.Attribute> attributes) {
+        return bufferSizesForCapacity(attributes, 0);
+    }
+
+    /** Returns the bucketed byte sizes (float, int, half; 0 if absent) for a target particle capacity. */
+    public static long[] bufferSizesForCapacity(List<NiagaraDefinition.Attribute> attributes, int maximumParticles) {
+        int floatComponents = 0, integerComponents = 0, halfComponents = 0;
+        for (var attribute : attributes) {
+            int end = Math.addExact(attribute.component(), attribute.count());
+            switch (attribute.type()) {
+                case 0 -> floatComponents = Math.max(floatComponents, end);
+                case 1 -> integerComponents = Math.max(integerComponents, end);
+                case 2 -> halfComponents = Math.max(halfComponents, end);
+                default -> throw new IllegalArgumentException("Unknown Niagara GPU component type " + attribute.type());
+            }
+        }
+        long stride = bucketStride(maximumParticles);
+        return new long[] {
+                floatComponents == 0 ? 0L : stride * floatComponents * 4L,
+                integerComponents == 0 ? 0L : stride * integerComponents * 4L,
+                halfComponents == 0 ? 0L : stride * halfComponents * 2L
+        };
     }
 
     public static int maximumParticleCapacity(ComputeRuntime runtime, List<NiagaraDefinition.Attribute> attributes) {
@@ -98,8 +159,8 @@ public final class NiagaraGpuDataBuffer implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (closed) return;
         closed = true;
-        if (halves != null) halves.close();
-        if (integers != null) integers.close();
-        if (floats != null) floats.close();
+        release(halves, halfBytes, pool);
+        release(integers, integerBytes, pool);
+        release(floats, floatBytes, pool);
     }
 }

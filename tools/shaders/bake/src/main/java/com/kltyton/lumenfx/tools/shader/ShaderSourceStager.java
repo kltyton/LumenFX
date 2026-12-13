@@ -40,6 +40,7 @@ final class ShaderSourceStager {
     private boolean niagaraEmitter;
     private final boolean niagaraAsyncTrace;
     private final boolean lowerAsyncTraceCounts;
+    private final boolean cookedStandaloneHlsl;
     private boolean flattenedNiagaraView;
     private boolean flattenedNiagaraSceneTextures;
     private boolean flattenedNiagaraSubstrate;
@@ -96,6 +97,8 @@ final class ShaderSourceStager {
         this.ueRoot = ueRoot.toAbsolutePath().normalize();
         this.niagaraAsyncTrace = pass != null && pass.raw().has("niagara_async_trace_source")
                 && pass.raw().get("niagara_async_trace_source").getAsBoolean();
+        this.cookedStandaloneHlsl = pass != null && pass.raw().has("cooked_standalone_hlsl")
+                && pass.raw().get("cooked_standalone_hlsl").getAsBoolean();
         this.lowerAsyncTraceCounts = pass != null && ShaderManifest.resources(pass).stream()
                 .anyMatch(resource -> "niagara_async_trace_counts".equals(resource.kind()));
         this.niagaraMeshScene = pass != null && pass.raw().has("niagara_mesh_scene_source")
@@ -274,7 +277,10 @@ final class ShaderSourceStager {
             }
             if (!niagaraSharedMeshFields.isEmpty() || !niagaraRigidMeshFields.isEmpty())
                 NiagaraSharedMeshDistanceSource.lower(this.stageRoot, niagaraSharedMeshFields, niagaraRigidMeshFields);
-            if (niagaraPackedHalf) NiagaraHalfBufferLowering.apply(this.stageRoot);
+            if (niagaraPackedHalf) {
+                if (this.cookedStandaloneHlsl) NiagaraHalfBufferLowering.applyCookedStandalone(this.stageRoot);
+                else NiagaraHalfBufferLowering.apply(this.stageRoot);
+            }
             if (niagaraSortPackedHalf) NiagaraSortHalfBufferLowering.apply(this.stageRoot);
             if (niagaraRibbonPackedHalf) NiagaraRibbonHalfBufferLowering.apply(this.stageRoot);
             if (this.niagaraMeshScene)

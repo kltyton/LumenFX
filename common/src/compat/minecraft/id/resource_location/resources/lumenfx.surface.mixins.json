@@ -1,0 +1,31 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kltyton.lumenfx.client.surface.adapter.mixin",
+  "refmap": "lumenfx.refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "EntityDispatcherSurfaceContextMixin",
+    "LivingEntityRendererSurfaceMixin",
+    "LegacyBufferSourceSurfaceMixin",
+    "DeferredShaderTextureMixin",
+    "LegacyItemSpriteQuadMixin",
+    "LegacyModelBlockSpriteQuadMixin",
+    "LegacyBufferSourceDrawMixin",
+    "RenderTypeSurfaceMixin",
+    "ModelRenderTypeSurfaceMixin",
+    "LivingEntityModelDrawCaptureMixin",
+    "ModelPartSurfaceCaptureMixin",
+    "ModelPartSurfaceAccess",
+    "LegacyRenderTypeAccess",
+    "LegacyRenderTypePropertiesAccess",
+    "LegacyVertexMultiConsumerDoubleAccess",
+    "LegacyVertexMultiConsumerMultipleAccess"
+  ],
+  "mixinextras": {
+    "minVersion": "0.5.4"
+  },
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

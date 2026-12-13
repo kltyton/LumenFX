@@ -361,20 +361,23 @@ public final class MotionHistory {
 
     public void attachModelSubmit(
             Object submit, @Nullable RenderType renderType, @Nullable String textureKey, String modelClass) {
-        if (renderType != null) {
-            this.attach(submit, SubmitKind.MODEL, this.renderSignature(renderType, textureKey) + '|' + modelClass);
+        OwnerKey owner = this.submitOwner(submit);
+        if (owner != null && renderType != null) {
+            this.attach(owner, submit, SubmitKind.MODEL, this.renderSignature(renderType, textureKey) + '|' + modelClass);
         }
     }
 
     public void attachCustomSubmit(Object submit, @Nullable RenderType renderType) {
-        if (renderType != null) {
-            this.attach(submit, SubmitKind.CUSTOM, this.renderSignature(renderType, null));
+        OwnerKey owner = this.submitOwner(submit);
+        if (owner != null && renderType != null) {
+            this.attach(owner, submit, SubmitKind.CUSTOM, this.renderSignature(renderType, null));
         }
     }
 
     public void attachBlockModelSubmit(Object submit, @Nullable RenderType renderType, int partCount) {
-        if (renderType != null) {
-            this.attach(submit, SubmitKind.BLOCK_MODEL, this.renderSignature(renderType, null) + "|" + partCount);
+        OwnerKey owner = this.submitOwner(submit);
+        if (owner != null && renderType != null) {
+            this.attach(owner, submit, SubmitKind.BLOCK_MODEL, this.renderSignature(renderType, null) + "|" + partCount);
         }
     }
 
@@ -384,6 +387,8 @@ public final class MotionHistory {
             List<BakedQuad> quads,
             ItemStackRenderState.FoilType foil,
             int outlineColor) {
+        OwnerKey owner = this.submitOwner(submit);
+        if (owner == null) return;
         StringBuilder signature = new StringBuilder("item|")
                 .append(context.name())
                 .append('|')
@@ -392,19 +397,34 @@ public final class MotionHistory {
                 .append(foil.name())
                 .append('|')
                 .append(outlineColor);
+        String previous = null;
+        int runLength = 0;
         for (BakedQuad quad : quads) {
             RenderType type = quad.materialInfo().itemRenderType();
-            signature.append('|').append(type == null ? "null" : this.renderSignature(type, null));
+            String current = type == null ? "null" : this.renderSignature(type, null);
+            if (!current.equals(previous)) {
+                if (previous != null) appendTypeRun(signature, previous, runLength);
+                previous = current;
+                runLength = 0;
+            }
+            runLength++;
         }
-        this.attach(submit, SubmitKind.ITEM, signature.toString());
+        if (previous != null) appendTypeRun(signature, previous, runLength);
+        this.attach(owner, submit, SubmitKind.ITEM, signature.toString());
+    }
+
+    // Quad order and count are part of motion history identity, including repeated render types.
+    private static void appendTypeRun(StringBuilder signature, String type, int count) {
+        signature.append('|').append(count).append(':').append(type.length()).append(':').append(type);
     }
 
     public void attachMovingBlockSubmit(Object submit, @Nullable MovingBlockRenderState state, int outlineColor) {
-        if (state == null || state.blockState == null) {
+        OwnerKey owner = this.submitOwner(submit);
+        if (owner == null || state == null || state.blockState == null) {
             return;
         }
         this.attach(
-                submit,
+                owner, submit,
                 SubmitKind.MOVING_BLOCK,
                 "moving_block|" + state.blockState.getBlock().getDescriptionId() + '|' + outlineColor);
     }
@@ -672,14 +692,12 @@ public final class MotionHistory {
         return List.copyOf(frozen);
     }
 
-    private void attach(Object submit, SubmitKind kind, String renderSignature) {
-        if (!this.enabled || !this.frameOpen || !this.levelSubmissionScope || submit == null) {
-            return;
-        }
-        OwnerKey owner = this.currentOwner();
-        if (owner == null) {
-            return;
-        }
+    private @Nullable OwnerKey submitOwner(Object submit) {
+        return this.enabled && this.frameOpen && this.levelSubmissionScope && submit != null
+                ? this.currentOwner() : null;
+    }
+
+    private void attach(OwnerKey owner, Object submit, SubmitKind kind, String renderSignature) {
         String bucket = kind.name() + '|' + renderSignature;
         Map<String, Integer> counts = this.occurrences.computeIfAbsent(owner, key -> new HashMap<>());
         int occurrence = counts.getOrDefault(bucket, 0);

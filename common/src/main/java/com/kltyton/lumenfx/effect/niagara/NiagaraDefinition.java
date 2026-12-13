@@ -266,6 +266,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
             data = data.deepCopy();
         }
         @Override public JsonObject data() { return data.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public JsonObject dataView() { return data; }
     }
     public NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemUpdate,
                              List<Variable> systemLayout, List<Variable> spawnInputLayout,
@@ -337,6 +339,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
             data = data.deepCopy();
         }
         @Override public JsonObject data() { return data.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public JsonObject dataView() { return data; }
     }
     public NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemUpdate,
                              List<Variable> systemLayout, List<Variable> spawnInputLayout,
@@ -444,6 +448,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
             if (!hostContexts.isEmpty()) metadata.remove("host_contexts");
         }
         @Override public JsonObject metadata() { return metadata.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public JsonObject metadataView() { return metadata; }
     }
     public record StatelessSimulation(String target, JsonObject metadata) implements Simulation {
         public StatelessSimulation {
@@ -452,6 +458,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
             metadata = metadata.deepCopy();
         }
         @Override public JsonObject metadata() { return metadata.deepCopy(); }
+        /** Internal read-only view for runtime consumers that do not mutate the returned JSON tree. */
+        public JsonObject metadataView() { return metadata; }
     }
     public record SurfaceMaterialBinding(String parameter, String variant) { }
 
@@ -667,7 +675,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
             if (simulation instanceof CpuSimulation cpu) {
                 if (cpu.requiresPersistentIds()) return true;
             } else if (simulation instanceof GpuSimulation gpu) {
-                JsonObject settings = gpu.metadata().getAsJsonObject("emitter_settings");
+                JsonObject settings = gpu.metadataView().getAsJsonObject("emitter_settings");
                 if (settings != null && settings.has("bRequiresPersistentIDs")
                         && settings.get("bRequiresPersistentIDs").getAsBoolean()) return true;
             } else return false;

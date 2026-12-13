@@ -13,7 +13,8 @@ internal static class PlatformSetCatalogCompiler
             AddInterface(asset, reference);
         foreach (JObject handle in (system.Properties["EmitterHandles"] as JArray ?? new()).OfType<JObject>()) {
             if (!EmitterHandleSource.IsStandard(handle)) continue;
-            int reference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+            JToken? emitterToken = handle["VersionedInstance"]?["Emitter"];
+            int reference = emitterToken is { Type: JTokenType.Integer } ? emitterToken.Value<int>() : 0;
             if (reference == 0) continue;
             var emitter = Resolve(asset, reference);
             JObject? version = EmitterVersionSource.Find(emitter.Object, handle["VersionedInstance"]?.Value<string>("Version"));

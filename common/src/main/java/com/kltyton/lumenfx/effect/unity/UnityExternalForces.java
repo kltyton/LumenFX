@@ -2,7 +2,7 @@ package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ScalarFunction;
 import com.kltyton.lumenfx.effect.noise.VectorFieldVolume;
-import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldConfig.Shape;
+import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -70,12 +70,12 @@ public record UnityExternalForces(ScalarFunction multiplier, List<Field> fields,
         public static FieldState dynamic(WindZone windZone, @Nullable Basis basis) { return new FieldState(true, basis, null, windZone); }
     }
 
-    public record Field(Shape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
+    public record Field(ForceFieldShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
                         float length, List<ScalarFunction> direction, ScalarFunction gravity, float gravityFocus,
                         ScalarFunction rotationSpeed, ScalarFunction rotationAttraction, float randomX, float randomZ,
                         ScalarFunction drag, boolean dragBySize, boolean dragBySpeed, @Nullable VectorFieldVolume volume,
                         ScalarFunction vectorSpeed, ScalarFunction vectorAttraction, @Nullable String sourceId, boolean enabled) {
-        public Field(Shape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
+        public Field(ForceFieldShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
                      float length, List<ScalarFunction> direction, ScalarFunction gravity, float gravityFocus,
                      ScalarFunction rotationSpeed, ScalarFunction rotationAttraction, float randomX, float randomZ,
                      ScalarFunction drag, boolean dragBySize, boolean dragBySpeed, @Nullable VectorFieldVolume volume,

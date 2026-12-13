@@ -1,4 +1,8 @@
 {
+  "pack.lumenfx.vanilla_block_surfaces": "LumenFX · 原版方块基础 PBR",
+  "pack.lumenfx.vanilla_block_surfaces.description": "为原版方块补充基础法线和反射。需支持 LabPBR 的光影，推荐优先使用专门制作的 PBR 材质包。",
+  "pack.lumenfx.vanilla_entity_surfaces": "LumenFX · 原版实体材质",
+  "pack.lumenfx.vanilla_entity_surfaces.description": "原版实体的材质示例，支持资源包已有的 LabPBR 贴图与动态浸湿。",
   "lumenfx.toast.effect_load_failed.title": "LumenFX 特效加载失败",
   "lumenfx.toast.effect_load_failed.single": "已拒绝加载 %s：%s",
   "lumenfx.toast.effect_load_failed.multiple": "已拒绝加载 %s 个无效特效（如 %s），详情见日志"

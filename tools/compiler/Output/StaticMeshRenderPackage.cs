@@ -189,13 +189,16 @@ internal static partial class StaticMeshRenderPackage
                 0, (float)renderBounds.Radius, previousScreenSize, 0);
             previousScreenSize = screenSize is JObject platform ? (float)SourceAsset.Number(platform["default"], 1)
                 : (float)SourceAsset.Number(screenSize, 1);
-            lods.Add(new JObject {
+            JObject definitionLod = new() {
                 ["geometry"] = parts[0] + ":" + path,
                 ["settings"] = lod.Settings.DeepClone(),
                 ["bounds"] = MeshRenderMetadata.Bounds(bounds),
                 ["screen_size"] = screenSize,
                 ["sections"] = new JArray(geometry.Sections.Select((section, index) => sectionInfo.Get(lod.Index, index).ToJson()))
-            });
+            };
+            if (lod.Settings["CookedNumColorVertices"]?.Value<int>() is int colorCount)
+                definitionLod["has_vertex_colors"] = colorCount > 0;
+            lods.Add(definitionLod);
         }
         JObject definition = new() {
             ["format_version"] = 1,

@@ -17,33 +17,33 @@ public final class Blaze3dTransientMemory implements LumenTransientMemory {
     }
 
     @Override
-    public ByteBuffer allocateCpu(long size, long alignment, long unusedA, long unusedB) {
-        return delegate.allocateCpu(size, alignment, unusedA, unusedB);
+    public ByteBuffer allocateCpu(long size, long alignment, long minSize, long sizeGranularity) {
+        return delegate.allocateCpu(size, alignment, minSize, sizeGranularity);
     }
 
     @Override
-    public LumenGpuBufferSlice.MappedView allocateStaging(long size, long alignment, int usage, long unusedA, long unusedB) {
-        return Blaze3dConversions.fromNative(delegate.allocateStaging(size, alignment, usage, unusedA, unusedB));
+    public LumenGpuBufferSlice.MappedView allocateStaging(long size, long alignment, int usage, long minSize, long sizeGranularity) {
+        return Blaze3dConversions.fromNative(delegate.allocateStaging(size, alignment, usage, minSize, sizeGranularity));
     }
 
     @Override
-    public LumenGpuBufferSlice allocateGpu(long size, long alignment, int usage, long unusedA, long unusedB) {
-        return Blaze3dConversions.fromNative(delegate.allocateGpu(size, alignment, usage, unusedA, unusedB));
+    public LumenGpuBufferSlice allocateGpu(long size, long alignment, int usage, long minSize, long sizeGranularity) {
+        return Blaze3dConversions.fromNative(delegate.allocateGpu(size, alignment, usage, minSize, sizeGranularity));
     }
 
     @Override
-    public LumenGpuBufferSlice.MappedView allocateGpuMapped(long size, long alignment, int usage, long unusedA, long unusedB) {
-        return Blaze3dConversions.fromNative(delegate.allocateGpuMapped(size, alignment, usage, unusedA, unusedB));
+    public LumenGpuBufferSlice.MappedView allocateGpuMapped(long size, long alignment, int usage, long minSize, long sizeGranularity) {
+        return Blaze3dConversions.fromNative(delegate.allocateGpuMapped(size, alignment, usage, minSize, sizeGranularity));
     }
 
     @Override
-    public LumenGpuBufferSlice uploadStaging(List<ByteBuffer> buffers, long alignment, int usage, long unusedA, long unusedB) {
-        return Blaze3dConversions.fromNative(delegate.uploadStaging(buffers, alignment, usage, unusedA, unusedB));
+    public LumenGpuBufferSlice uploadStaging(List<ByteBuffer> buffers, long alignment, int usage, long minSize, long sizeGranularity) {
+        return Blaze3dConversions.fromNative(delegate.uploadStaging(buffers, alignment, usage, minSize, sizeGranularity));
     }
 
     @Override
-    public LumenGpuBufferSlice uploadGpu(List<ByteBuffer> buffers, long alignment, int usage, long unusedA, long unusedB) {
-        return Blaze3dConversions.fromNative(delegate.uploadGpu(buffers, alignment, usage, unusedA, unusedB));
+    public LumenGpuBufferSlice uploadGpu(List<ByteBuffer> buffers, long alignment, int usage, long minSize, long sizeGranularity) {
+        return Blaze3dConversions.fromNative(delegate.uploadGpu(buffers, alignment, usage, minSize, sizeGranularity));
     }
 
     @Override

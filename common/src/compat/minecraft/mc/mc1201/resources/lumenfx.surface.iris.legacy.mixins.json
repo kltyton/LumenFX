@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kltyton.lumenfx.client.compat.iris.mixin",
+  "plugin": "com.kltyton.lumenfx.client.compat.iris.IrisLegacyMixinConfigPlugin",
+  "refmap": "lumenfx.refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "IrisWorldOverlayCompositeMixin",
+    "IrisSurfaceShaderCreatorMixin",
+    "IrisSurfaceProgramDeletionMixin",
+    "IrisSurfaceGlStateMixin",
+    "IrisRenderSystemSurfaceGlStateMixin",
+    "IrisBatchedModelMaterialMixin",
+    "IrisExtendedShaderSurfaceDrawMixin",
+    "IrisBufferUploaderSurfaceDrawMixin"
+  ],
+  "injectors": {"defaultRequire": 1}
+}

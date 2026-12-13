@@ -33,6 +33,14 @@ public final class MaterialTextureBindings {
         SHARED_SAMPLERS.clear();
     }
 
+    /** Pre-creates shared sampler states for a material's texture bindings ahead of first draw. */
+    public static void prewarmSamplers(MaterialDefinition material) {
+        LumenGpu.assertOnRenderThread();
+        for (String name : material.textures().keySet()) {
+            sharedSampler(material, name, 0f);
+        }
+    }
+
     private static void prepareRasterViews(MaterialDefinition material) {
         LumenGpu.assertOnRenderThread();
         for (var binding : material.textures().entrySet()) {

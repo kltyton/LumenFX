@@ -10,12 +10,28 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.GlRenderPipeline;
+import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import org.joml.Vector4fc;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL41C;
 import org.jspecify.annotations.Nullable;
 
 /** MC 26.3 RenderPearl version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
     private Blaze3dPipelineCacheOps() { }
+
+    static void realizeCompiledOpenGlProgram(
+            RenderPearlCompat.CompiledResult compiled) {
+        if (compiled == null || !(compiled.pipeline() instanceof FrontendRenderPipeline frontend)
+                || !(frontend.backendRenderPipeline() instanceof GlRenderPipeline gl) || gl.isClosed()) return;
+        int programId = gl.program().getProgramId();
+        if (programId > 0 && GL.getCapabilities().OpenGL41) {
+            // Force OpenGL drivers to finish backend shader compilation during prewarm instead of first draw.
+            GL20C.glGetProgrami(programId, GL41C.GL_PROGRAM_BINARY_LENGTH);
+        }
+    }
 
     static void release(GpuDevice device, RenderPipeline nativePipeline) {
         RenderPearlCompat.releasePipeline(nativePipeline);

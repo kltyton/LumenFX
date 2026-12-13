@@ -1,0 +1,25 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:chest_minecart",
+      "minecraft:command_block_minecart",
+      "minecraft:furnace_minecart",
+      "minecraft:hopper_minecart",
+      "minecraft:minecart",
+      "minecraft:spawner_minecart",
+      "minecraft:tnt_minecart"
+    ]
+  },
+  "material": {
+    "preset": "forged_metal",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.12,
+    "wet_smoothness_target": 0.82,
+    "droplet_strength": 0.74,
+    "stain_contrast": 0.2
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "priority": -80,
+  "targets": {
+    "entities": [
+      "minecraft:sheep"
+    ],
+    "textures": [
+      "minecraft:textures/entity/sheep/sheep.png",
+      "minecraft:textures/entity/sheep/sheep_baby.png"
+    ]
+  },
+  "material": {
+    "preset": "skin",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.19,
+    "wet_smoothness_target": 0.7,
+    "droplet_strength": 0.55,
+    "stain_contrast": 0.42
+  }
+}

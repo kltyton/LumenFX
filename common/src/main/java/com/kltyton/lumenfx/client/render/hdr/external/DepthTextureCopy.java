@@ -2,7 +2,7 @@ package com.kltyton.lumenfx.client.render.hdr.external;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
-import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
+import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
@@ -126,13 +126,20 @@ public final class DepthTextureCopy implements AutoCloseable {
             glTransfer.transferDepth(shaderDepthSlot, destWidth, destHeight, destination, destWidth, destHeight);
         } finally {
             if (previous != null) {
-                PhotonWorldRenderState.closeAtFrameEnd(previous);
+                FrameResourceReleaser.closeAtFrameEnd(previous);
             }
         }
     }
 
-    private void copyWithShader(LumenCommandEncoder encoder, LumenGpuTexture source, int sourceWidth, int sourceHeight,
-                                LumenGpuTexture destination, int destWidth, int destHeight) {
+    public int prewarm() {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        device.precompilePipeline(ensureShaderPipeline());
+        return 1;
+    }
+
+    private LumenRenderPipeline ensureShaderPipeline() {
         if (shaderPipeline == null) {
             shaderPipeline = LumenRenderPipeline.builder()
                     .withLocation(LumenFx.id("pipeline/depth/copy"))
@@ -148,9 +155,15 @@ public final class DepthTextureCopy implements AutoCloseable {
                             .build())
                     .build();
         }
+        return shaderPipeline;
+    }
+
+    private void copyWithShader(LumenCommandEncoder encoder, LumenGpuTexture source, int sourceWidth, int sourceHeight,
+                                LumenGpuTexture destination, int destWidth, int destHeight) {
+        LumenRenderPipeline pipeline = ensureShaderPipeline();
         if (shaderColorSlot == null || shaderColorSlot.width != destWidth || shaderColorSlot.height != destHeight) {
             if (shaderColorSlot != null) {
-                PhotonWorldRenderState.closeAtFrameEnd(shaderColorSlot);
+                FrameResourceReleaser.closeAtFrameEnd(shaderColorSlot);
             }
             shaderColorSlot = new OwnedColorTarget("LumenFX depth copy raster slot", destWidth, destHeight, LumenGpuFormat.R8_UNORM);
         }
@@ -181,7 +194,7 @@ public final class DepthTextureCopy implements AutoCloseable {
             return cachedSourceView;
         }
         if (cachedSourceView != null && !cachedSourceView.isClosed()) {
-            PhotonWorldRenderState.closeAtFrameEnd(cachedSourceView);
+            FrameResourceReleaser.closeAtFrameEnd(cachedSourceView);
         }
         cachedSourceTexture = source;
         cachedSourceView = LumenGpu.getDevice().createTextureView(source);
@@ -193,7 +206,7 @@ public final class DepthTextureCopy implements AutoCloseable {
             return cachedDestView;
         }
         if (cachedDestView != null && !cachedDestView.isClosed()) {
-            PhotonWorldRenderState.closeAtFrameEnd(cachedDestView);
+            FrameResourceReleaser.closeAtFrameEnd(cachedDestView);
         }
         cachedDestTexture = destination;
         cachedDestView = LumenGpu.getDevice().createTextureView(destination);
@@ -202,10 +215,10 @@ public final class DepthTextureCopy implements AutoCloseable {
 
     public void endFrame() {
         if (cachedSourceView != null && !cachedSourceView.isClosed()) {
-            PhotonWorldRenderState.closeAtFrameEnd(cachedSourceView);
+            FrameResourceReleaser.closeAtFrameEnd(cachedSourceView);
         }
         if (cachedDestView != null && !cachedDestView.isClosed()) {
-            PhotonWorldRenderState.closeAtFrameEnd(cachedDestView);
+            FrameResourceReleaser.closeAtFrameEnd(cachedDestView);
         }
         cachedSourceTexture = null;
         cachedSourceView = null;

@@ -1,5 +1,9 @@
 package com.kltyton.lumenfx.loader.fabric;
 
+import com.kltyton.lumenfx.loader.fabric.command.SurfaceClientCommands;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.DirectGlHostRuntime;
 import java.util.concurrent.CompletableFuture;
@@ -26,9 +30,10 @@ public final class LumenFxFabric1211ClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        SurfaceClientCommands.register();
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> EntitySurfaceCoordinator.shutdown());
         DirectGlHostRuntime.ensureInitialized();
         PreparableReloadListener effectReload = DirectGlHostRuntime.createEffectReloadListener();
-        PreparableReloadListener photonAssetReload = DirectGlHostRuntime.createPhotonAssetReloadListener();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new IdentifiableResourceReloadListener() {
                     @Override public ResourceLocation getFabricId() { return LumenFx.id("effects"); }
@@ -40,20 +45,10 @@ public final class LumenFxFabric1211ClientMod implements ClientModInitializer {
                     }
                 });
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
-                new IdentifiableResourceReloadListener() {
-                    @Override public ResourceLocation getFabricId() { return LumenFx.id("photon_asset_library"); }
-                    @Override
-                    public CompletableFuture<Void> reload(PreparationBarrier barrier, ResourceManager manager,
-                                                          ProfilerFiller prepareProfiler, ProfilerFiller applyProfiler,
-                                                          Executor bgExecutor, Executor gameExecutor) {
-                        return photonAssetReload.reload(barrier, manager, prepareProfiler, applyProfiler, bgExecutor, gameExecutor);
-                    }
-                });
-        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
-                    @Override public ResourceLocation getFabricId() { return LumenFx.id("photon_resources"); }
+                    @Override public ResourceLocation getFabricId() { return LumenFx.id("client_resources"); }
                     @Override public void onResourceManagerReload(ResourceManager manager) {
-                        DirectGlHostRuntime.onPhotonResourcesReloaded(manager);
+                        DirectGlHostRuntime.onClientResourcesReloaded(manager);
                     }
                 });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {

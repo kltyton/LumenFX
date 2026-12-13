@@ -49,6 +49,26 @@ public final class HierarchicalSceneDepth implements AutoCloseable {
     private HierarchicalSceneDepth(boolean fullPrecision) { this.fullPrecision = fullPrecision; }
     public static HierarchicalSceneDepth fullPrecision() { return new HierarchicalSceneDepth(true); }
 
+    public int prewarm(int viewportWidth, int viewportHeight) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        device.precompilePipeline(fullPrecision ? REDUCE_FULL : REDUCE);
+        if (viewportWidth > 0 && viewportHeight > 0) {
+            int baseWidth = Integer.highestOneBit(Math.max(1, viewportWidth - 1));
+            int baseHeight = Integer.highestOneBit(Math.max(1, viewportHeight - 1));
+            int levels = Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(baseWidth, baseHeight));
+            var allocated = storage(baseWidth, baseHeight, levels);
+            if (device.isOpenGl()) {
+                var encoder = device.createCommandEncoder();
+                for (var mip : allocated.mips()) {
+                    try (var pass = encoder.createRenderPass(() -> "LumenFX.Prewarm.HzbMip", mip, Optional.empty())) { }
+                }
+            }
+        }
+        return 1;
+    }
+
     public View buildFurthest(LumenCommandEncoder encoder, LumenGpuTextureView source) {
         LumenGpu.assertOnRenderThread();
         int width = source.getWidth(0), height = source.getHeight(0);

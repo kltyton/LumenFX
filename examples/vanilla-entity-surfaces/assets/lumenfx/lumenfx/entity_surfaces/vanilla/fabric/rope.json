@@ -1,0 +1,19 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:leash_knot"
+    ]
+  },
+  "material": {
+    "preset": "cloth",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.33,
+    "wet_smoothness_target": 0.48,
+    "droplet_strength": 0.32,
+    "stain_contrast": 0.66
+  }
+}

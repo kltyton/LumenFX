@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.common.collision.mixin;
 
-import com.lowdragmc.photon.client.collision.CollisionWorld;
+import com.kltyton.lumenfx.common.collision.VoxelWorldIndex;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -15,11 +15,11 @@ abstract class ParticleCollisionChunkStateMixin {
     @Inject(method = "setBlockState", at = @At("RETURN"))
     private void lumenfx$invalidateServerParticleCollision(BlockPos position, BlockState state, int flags,
                                                           CallbackInfoReturnable<BlockState> callback) {
-        var chunk = (LevelChunk)(Object)this;
+        var chunk = (LevelChunk) (Object) this;
         var level = chunk.getLevel();
         var oldState = callback.getReturnValue();
         if (!level.isClientSide() && oldState != null && oldState != state) {
-            CollisionWorld.blockChanged(level, position.getX(), position.getY(), position.getZ());
+            VoxelWorldIndex.blockChanged(level, position.getX(), position.getY(), position.getZ());
         }
     }
 }

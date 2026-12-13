@@ -1,0 +1,92 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.util.zip.ZipFile
+
+// Bake against the game's own resolved SDK, including the split resources artifact on legacy Forge.
+def root = file('../..')
+def toolSources = new File(root, 'tools/textures/src/main/java/com/kltyton/lumenfx/tools/texture/block')
+def sdk = loader == 'fabric' ? configurations.compileClasspath.incoming.artifactView {
+    componentFilter { id -> id instanceof ModuleComponentIdentifier && id.group == 'net.minecraft' }
+}.files : files(tasks.named('createMinecraftArtifacts').map { it.outputs.files })
+def classes = layout.buildDirectory.dir('classes/lumenfx/block-materials')
+def compiled = tasks.register('compileBlockMaterialBaker', JavaCompile) {
+    source(fileTree(toolSources) { include '**/*.java' })
+    classpath = files()
+    options.encoding = 'UTF-8'
+    options.release.set(17)
+    destinationDirectory.set(classes)
+}
+def maps = layout.buildDirectory.file('intermediates/lumenfx/block-materials/maps.zip')
+def metadata = layout.buildDirectory.dir('generated/lumenfx/block-materials')
+def game = minecraft_version.toString()
+def descriptionText = "Basic vanilla block normals and reflections for Minecraft $game. Prefer a dedicated LabPBR pack."
+def generate = tasks.register('bakeVanillaBlockMaterials', JavaExec) {
+    group = 'build'
+    dependsOn compiled
+    def jdkVersion = java_version as int
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdkVersion) })
+    inputs.files(sdk).withPropertyName('minecraftSdk').withPathSensitivity(PathSensitivity.NAME_ONLY)
+    inputs.property('gameVersion', game)
+    outputs.file(maps)
+    outputs.dir(metadata)
+    classpath = files(classes)
+    mainClass = 'com.kltyton.lumenfx.tools.texture.block.BlockMaterialBaker'
+    jvmArgs '-Djava.awt.headless=true'
+    doFirst {
+        def artifacts = sdk.files.findAll { it.isFile() && it.name.endsWith('.jar') }.sort { it.name.length() }
+        def client = artifacts.find { jar ->
+            new ZipFile(jar).withCloseable { zip -> zip.getEntry('assets/minecraft/textures/block/stone.png') != null }
+        }
+        if (!client) throw new GradleException("No vanilla block textures in Minecraft $game SDK ($artifacts)")
+        def target = metadata.get().asFile
+        project.delete(target)
+        target.mkdirs()
+        def version = null
+        new ZipFile(client).withCloseable { zip ->
+            def entry = zip.getEntry('version.json')
+            if (entry) version = zip.getInputStream(entry).withCloseable { new JsonSlurper().parse(it, 'UTF-8') }
+            zip.entries().each { item ->
+                def path = item.name
+                if (!path.startsWith('assets/minecraft/textures/block/') || !path.endsWith('.png.mcmeta')) return
+                def data = zip.getInputStream(item).withCloseable { new JsonSlurper().parse(it, 'UTF-8') }
+                if (!data.containsKey('animation')) return
+                ['_s', '_n'].each { channel ->
+                    def file = new File(target, path.replace('.png.mcmeta', channel + '.png.mcmeta'))
+                    file.parentFile.mkdirs()
+                    file.setText(JsonOutput.toJson([animation: data.animation]), 'UTF-8')
+                }
+            }
+        }
+        def format = version?.pack_version
+        def pack = [description: [translate:'pack.lumenfx.vanilla_block_surfaces.description', fallback:descriptionText]]
+        if (format?.resource_major != null) {
+            pack.min_format = pack.max_format = [format.resource_major, format.resource_minor]
+        } else {
+            pack.pack_format = format?.resource ?: ['1.20.1':15, '1.21.1':34][game]
+            if (!pack.pack_format) throw new GradleException("No resource pack format for Minecraft $game")
+        }
+        new File(target,'pack.mcmeta').setText(JsonOutput.prettyPrint(JsonOutput.toJson([pack:pack])), 'UTF-8')
+        setArgs([client.absolutePath, maps.get().asFile.absolutePath])
+    }
+}
+def materials = copySpec {
+    from(metadata)
+    from({ zipTree(maps.get().asFile) })
+    from(new File(root, 'examples/vanilla-block-surfaces/README.md'))
+    includeEmptyDirs = false
+}
+tasks.register('packageVanillaBlockMaterials', Zip) {
+    group = 'distribution'
+    description = 'Build the standalone optional vanilla block LabPBR resource pack for this Minecraft version.'
+    dependsOn generate
+    archiveFileName.set("lumenfx-vanilla-block-surfaces-$game-${mod_version}.zip")
+    destinationDirectory.set(layout.buildDirectory.dir('distributions'))
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    with(materials)
+}
+tasks.named('processResources', ProcessResources) {
+    dependsOn generate
+    into('resourcepacks/vanilla_block_surfaces') { with(materials) }
+}

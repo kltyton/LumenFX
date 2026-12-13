@@ -112,17 +112,15 @@ public final class UAssetNiagaraMapper {
             emitterOrdinal++;
         }
 
-        // If the package contains a NiagaraSystem / NiagaraEmitter without explicit renderer exports, emit a fallback sprite emitter
+        // Keep the diagnostics, but never count synthetic sprites as imported renderers.
         if (emitters.isEmpty()) {
             boolean hasNiagara = decoded.stream().anyMatch(d ->
                     d.className().contains("Niagara") || d.entry().objectName().contains("Niagara"));
             if (!hasNiagara) {
                 warnings.add("No NiagaraSystem, NiagaraEmitter, or Niagara renderer exports found in package '" + pkg.summary().folderName() + "'");
             } else {
-                warnings.add("Niagara package has no decoded renderer properties; synthesized default sprite emitter");
+                warnings.add("Niagara package has no decoded renderer properties. Export the system in Unreal or use the offline compiler.");
             }
-            materials.add("ue_default", buildDefaultMaterial("additive"));
-            emitters.add(buildFallbackEmitter(effectName, "ue_default"));
         }
 
         if (!customDis.isEmpty()) {
@@ -245,29 +243,6 @@ public final class UAssetNiagaraMapper {
             em.add("color", white);
         }
 
-        return em;
-    }
-
-    private static JsonObject buildFallbackEmitter(String name, String materialKey) {
-        JsonObject em = new JsonObject();
-        em.addProperty("name", name);
-        em.addProperty("renderer", "sprite");
-        em.addProperty("material", materialKey);
-        em.addProperty("local_space", false);
-        em.addProperty("duration", 2.0);
-        em.addProperty("loop", true);
-        em.addProperty("max_particles", 1024);
-        em.addProperty("rate", 20.0);
-        em.addProperty("lifetime", 1.5);
-        em.addProperty("width", 0.35);
-        em.addProperty("height", 0.35);
-        em.addProperty("start_speed", 2.0);
-        JsonArray white = new JsonArray();
-        white.add(1.0);
-        white.add(1.0);
-        white.add(1.0);
-        white.add(1.0);
-        em.add("color", white);
         return em;
     }
 

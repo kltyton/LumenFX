@@ -13,6 +13,8 @@ import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
 import com.mojang.blaze3d.textures.GpuTexture;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import kroppeb.stareval.function.FunctionReturn;
 import kroppeb.stareval.function.Type;
@@ -35,16 +37,16 @@ public final class IrisCompat {
     private static final int MINIMUM_API_REVISION = 4;
     private static final Object PROFILE_LOCK = new Object();
     private static final FunctionReturn JITTER_VALUE = new FunctionReturn();
+    // The original and resolved composite attachments may have different formats in the same frame.
+    private static final Map<InternalTextureFormat, IrisShaderProfile> profilesByFormat = new HashMap<>();
+    private static ShaderPack cachedPack;
+    private static ProgramSet cachedPrograms;
 
     private static volatile FrameListener listener;
     private static volatile HostFrameContextProvider contextProvider;
     private static volatile Throwable lastFailure;
     private static volatile boolean active;
     private static volatile String inactiveReason = "Iris bridge not initialised";
-    private static volatile ShaderPack cachedPack;
-    private static volatile ProgramSet cachedPrograms;
-    private static volatile InternalTextureFormat cachedColorFormat;
-    private static volatile IrisShaderProfile cachedProfile;
 
     private IrisCompat() {
     }
@@ -137,9 +139,11 @@ public final class IrisCompat {
         inactiveReason = "Iris bridge shut down";
         listener = null;
         contextProvider = null;
-        cachedPack = null;
-        cachedPrograms = null;
-        cachedProfile = null;
+        synchronized (PROFILE_LOCK) {
+            cachedPack = null;
+            cachedPrograms = null;
+            profilesByFormat.clear();
+        }
     }
 
     public static FrameOwnership prepareFrameOwnership() {
@@ -162,21 +166,18 @@ public final class IrisCompat {
 
     private static IrisShaderProfile profile(final ShaderPack pack, final ProgramSet programs,
                                                final InternalTextureFormat colorFormat) {
-        if (pack == cachedPack && programs == cachedPrograms && colorFormat == cachedColorFormat) {
-            final IrisShaderProfile cached = cachedProfile;
-            if (cached != null) {
-                return cached;
-            }
-        }
         synchronized (PROFILE_LOCK) {
-            if (pack != cachedPack || programs != cachedPrograms || colorFormat != cachedColorFormat
-                    || cachedProfile == null) {
-                cachedProfile = IrisShaderProfile.of(pack, programs, colorFormat);
+            if (pack != cachedPack || programs != cachedPrograms) {
+                profilesByFormat.clear();
                 cachedPack = pack;
                 cachedPrograms = programs;
-                cachedColorFormat = colorFormat;
             }
-            return cachedProfile;
+            IrisShaderProfile profile = profilesByFormat.get(colorFormat);
+            if (profile == null) {
+                profile = IrisShaderProfile.of(pack, programs, colorFormat);
+                profilesByFormat.put(colorFormat, profile);
+            }
+            return profile;
         }
     }
 
@@ -260,7 +261,8 @@ public final class IrisCompat {
                     .getExplicitFlips("composite_pre").get(effectiveIndex));
             final boolean altSide = opaque
                     ? pipeline.getFlippedAfterPrepare().contains(effectiveIndex)
-                    : (pipeline.getFlippedAfterTranslucent().contains(effectiveIndex) ^ compositePreFlip);
+                : plan.sceneReadyPassIndex() > 0 ? plan.sceneReadyAltSide()
+                : (pipeline.getFlippedAfterTranslucent().contains(effectiveIndex) ^ compositePreFlip);
             final int colorTexture = altSide ? color.getAltTexture() : color.getMainTexture();
             final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth0 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture());
             final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth1 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents());
@@ -355,12 +357,14 @@ public final class IrisCompat {
                                         ? stageHolder.lumenfx$stagePlan(profile.colourEncoding(), finalFragmentSource)
                                         : IrisCompositeStagePlanner.StagePlan.fallbackImmediate(0, profile.colourEncoding()));
                 final boolean moreStagesFollow = effectivePlan.hasAnyDeferredStage();
-                if (moreStagesFollow) {
+                if (moreStagesFollow || effectivePlan.sceneReadyPassIndex() > 0) {
                     stageHolder.lumenfx$setActiveFrameContext(new CompositeFrameSession(
                             installed, snapshot, effectivePlan));
                 }
                 try {
-                    installed.onBeforeComposite(snapshot, effectivePlan.immediateStages(), moreStagesFollow);
+                    if (effectivePlan.sceneReadyPassIndex() == 0) {
+                        installed.onBeforeComposite(snapshot, effectivePlan.immediateStages(), moreStagesFollow);
+                    }
                 } catch (RuntimeException | LinkageError callbackError) {
                     if (stageHolder != null) {
                         stageHolder.lumenfx$setActiveFrameContext(null);
@@ -380,7 +384,8 @@ public final class IrisCompat {
             return false;
         }
         final IrisCompositeStagePlanner.StagePlan plan = session.plan();
-        return (plan.hasDeferredAfterDof() && plan.afterDofPassIndex() == passIndex)
+        return (plan.sceneReadyPassIndex() > 0 && plan.sceneReadyPassIndex() == passIndex)
+                || (plan.hasDeferredAfterDof() && plan.afterDofPassIndex() == passIndex)
                 || (plan.hasDeferredAfterMotionBlur() && plan.afterMotionBlurPassIndex() == passIndex);
     }
 
@@ -393,6 +398,9 @@ public final class IrisCompat {
             return;
         }
         final IrisCompositeStagePlanner.StagePlan plan = session.plan();
+        if (plan.sceneReadyPassIndex() > 0 && plan.sceneReadyPassIndex() == passIndex) {
+            session.listener().onBeforeComposite(session.baseSnapshot(), plan.immediateStages(), plan.hasAnyDeferredStage());
+        }
         if (plan.hasDeferredAfterDof() && plan.afterDofPassIndex() == passIndex) {
             final EnumSet<TranslucencyPass> stages = plan.afterDofStages();
             if (!stages.isEmpty()) {

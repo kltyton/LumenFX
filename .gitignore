@@ -36,7 +36,12 @@ tools/unreal/**/Binaries/
 /docs/runtime/
 /tools/imports/
 
+# Local entity-material showcase with separately sourced character assets
+/examples/entity-pbr-test-pixel-pack/
+
 # Logs & OS junk
+__pycache__/
+*.pyc
 *.log
 .DS_Store
 Thumbs.db

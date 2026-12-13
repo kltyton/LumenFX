@@ -80,6 +80,43 @@ internal static class ComponentRendererCompiler
             audio["component_concurrency_sources"] = new JArray(concurrency.Distinct(SourceNameOrder.Instance));
             serializedTemplate["audio_component"] = audio;
         }
+        if (sourceClass == "/Script/Engine.CameraShakeSourceComponent")
+        {
+            var shake = new JObject();
+            string shakeClass = ObjectPropertyReaderCompiler.ObjectPath(asset, properties["CameraShake"]);
+            if (shakeClass.Length != 0) shake["camera_shake_class"] = shakeClass;
+            if (properties["Attenuation"] is { } attenuation)
+                shake["attenuation"] = attenuation.Value<string>()?.Split("::").Last() ?? attenuation.ToString();
+            shake["inner_attenuation_radius"] = SourceAsset.Number(properties["InnerAttenuationRadius"], 100);
+            shake["outer_attenuation_radius"] = SourceAsset.Number(properties["OuterAttenuationRadius"], 1000);
+            shake["auto_start"] = properties.Value<bool?>("bAutoStart") ?? false;
+            shake["single_instance"] = properties.Value<bool?>("bSingleInstance") ?? false;
+            if (shakeClass.Length != 0)
+            {
+                try
+                {
+                    var shakeAsset = library.Load(shakeClass);
+                    var defaults = shakeAsset.Objects.FirstOrDefault(obj => obj.Name.StartsWith("Default__", StringComparison.OrdinalIgnoreCase));
+                    int patternRef = defaults?.Properties.Value<int?>("RootShakePattern") ?? 0;
+                    SourceObject? pattern = patternRef > 0
+                        ? shakeAsset.Object(patternRef)
+                        : shakeAsset.Objects.FirstOrDefault(obj =>
+                            (defaults is not null && obj.Outer == defaults.Index)
+                            || obj.ClassName.EndsWith("CameraShakePattern", StringComparison.OrdinalIgnoreCase));
+                    if (pattern is not null)
+                    {
+                        JObject patternProps = shakeAsset.NativeProperties(pattern, out _, pattern.Properties.Properties().Select(p => p.Name).ToArray());
+                        patternProps["pattern_class"] = shakeAsset.ObjectPath(pattern.Raw.Value<int>("ClassIndex"));
+                        shake["root_shake_pattern"] = patternProps;
+                    }
+                }
+                catch
+                {
+                    // Referenced Blueprint shake asset may not be present in standalone cooked dumps.
+                }
+            }
+            serializedTemplate["camera_shake_source"] = shake;
+        }
         int lightFunctionReference = properties.Value<int?>("LightFunctionMaterial") ?? 0;
         if (lightFunctionReference != 0)
             serializedTemplate["lumenfx_light_function"] = compileLightFunction(asset.ObjectPath(lightFunctionReference));
@@ -104,7 +141,7 @@ internal static class ComponentRendererCompiler
         {
             JObject attribute = binding["AttributeBinding"] as JObject
                 ?? throw new ConversionException("Component property binding has no attribute definition");
-            JObject? variableType = attribute["ParamMapVariable"]?["type"] as JObject;
+            JObject? variableType = (attribute["ParamMapVariable"] as JObject)?["type"] as JObject;
             string? sourceType = Type(asset, variableType, true);
             // Unreadable bindings still determine the first setter mapping for their property.
             if (sourceType is not ("float" or "int" or "bool" or "float2" or "float3" or "float4"

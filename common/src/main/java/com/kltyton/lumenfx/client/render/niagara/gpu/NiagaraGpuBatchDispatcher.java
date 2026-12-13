@@ -51,6 +51,68 @@ public final class NiagaraGpuBatchDispatcher {
         boolean needsOpaqueTextures() { return (textures & ~READ_ATMOSPHERE_TRANSMITTANCE) != 0; }
     }
 
+    private record StaticBinding(
+            boolean unsupportedViewlessSceneInput,
+            ViewRequirements viewRequirements,
+            int debugDrawOverride) { }
+
+    private static final java.util.concurrent.ConcurrentMap<PreparedNiagaraShaders, java.util.concurrent.ConcurrentMap<JsonObject, StaticBinding>> STATIC_BINDINGS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Pre-computes immutable shader/metadata binding requirements ahead of first GPU dispatch. */
+    public static boolean prewarmStaticBinding(PreparedNiagaraShaders shaders, JsonObject metadata) {
+        if (shaders == null || metadata == null) return false;
+        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new com.google.common.collect.MapMaker().weakKeys().makeMap());
+        if (perMeta.containsKey(metadata)) return false;
+        return perMeta.putIfAbsent(metadata, compileStaticBinding(shaders, metadata)) == null;
+    }
+
+    private static StaticBinding staticBinding(PreparedNiagaraShaders shaders, JsonObject metadata) {
+        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new com.google.common.collect.MapMaker().weakKeys().makeMap());
+        StaticBinding existing = perMeta.get(metadata);
+        if (existing != null) return existing;
+        StaticBinding created = compileStaticBinding(shaders, metadata);
+        StaticBinding raced = perMeta.putIfAbsent(metadata, created);
+        return raced != null ? raced : created;
+    }
+
+    private static StaticBinding compileStaticBinding(PreparedNiagaraShaders shaders, JsonObject metadata) {
+        boolean unsupportedViewless = false;
+        boolean hasDebugDrawArg = false;
+        for (var variants : shaders.stages().values()) {
+            for (var stage : variants.values()) {
+                for (var resource : stage.shader().bindings()) {
+                    String name = resource.name();
+                    if (!unsupportedViewless && name.startsWith("SceneTextures")
+                            && !(resource instanceof ShaderBinding.SampledTexture sampled
+                            && !sampled.array() && !sampled.volume() && !sampled.cube()
+                            && (NiagaraGpuInterfaces.sceneDepthBinding(sampled) && sampled.format().hasDepthAspect()
+                                || NiagaraSceneInputs.Texture.shaderTexture(name) != null))) {
+                        unsupportedViewless = true;
+                    }
+                    if (!hasDebugDrawArg && name.equals(NiagaraGpuDebugLines.ARGUMENTS)) {
+                        hasDebugDrawArg = true;
+                    }
+                }
+            }
+        }
+        int drawOverride = -1;
+        for (var element : metadata.getAsJsonArray("interfaces")) {
+            var binding = element.getAsJsonObject();
+            String type = binding.get("class").getAsString();
+            if (type.equals("NiagaraDataInterfaceDebugDraw")) {
+                var sourceProperties = binding.get("properties");
+                JsonObject properties = sourceProperties == null || !sourceProperties.isJsonObject()
+                        ? null : sourceProperties.getAsJsonObject();
+                long override = properties == null || !properties.has("OverrideMaxLineInstances") ? 0
+                        : properties.get("OverrideMaxLineInstances").getAsLong();
+                drawOverride = Math.max(drawOverride, (int) com.kltyton.lumenfx.compat.LumenMath.clamp(override, 0, Integer.MAX_VALUE));
+            }
+        }
+        return new StaticBinding(unsupportedViewless, viewRequirements(shaders, metadata),
+                hasDebugDrawArg ? Math.max(0, drawOverride) : -1);
+    }
+
     private static final class Binding {
         final NiagaraGpuPrograms programs;
         final PreparedNiagaraShaders shaders;
@@ -63,30 +125,10 @@ public final class NiagaraGpuBatchDispatcher {
         Binding(NiagaraGpuPrograms programs, PreparedNiagaraShaders shaders, JsonObject metadata) {
             this.programs = programs;
             this.shaders = shaders;
-            var descriptors = shaders.stages().values().stream().flatMap(variants -> variants.values().stream())
-                    .flatMap(stage -> stage.shader().bindings().stream()).toList();
-            int drawOverride = -1;
-            for (var element : metadata.getAsJsonArray("interfaces")) {
-                var binding = element.getAsJsonObject();
-                String type = binding.get("class").getAsString();
-                if (type.equals("NiagaraDataInterfaceDebugDraw")) {
-                    var sourceProperties = binding.get("properties");
-                    JsonObject properties = sourceProperties == null || !sourceProperties.isJsonObject()
-                            ? null : sourceProperties.getAsJsonObject();
-                    long override = properties == null || !properties.has("OverrideMaxLineInstances") ? 0
-                            : properties.get("OverrideMaxLineInstances").getAsLong();
-                    drawOverride = Math.max(drawOverride, (int)com.kltyton.lumenfx.compat.LumenMath.clamp(override, 0, Integer.MAX_VALUE));
-                }
-            }
-            unsupportedViewlessSceneInput = descriptors.stream()
-                    .anyMatch(resource -> resource.name().startsWith("SceneTextures")
-                            && !(resource instanceof ShaderBinding.SampledTexture sampled
-                            && !sampled.array() && !sampled.volume() && !sampled.cube()
-                            && (NiagaraGpuInterfaces.sceneDepthBinding(sampled) && sampled.format().hasDepthAspect()
-                                || NiagaraSceneInputs.Texture.shaderTexture(sampled.name()) != null)));
-            viewRequirements = viewRequirements(shaders, metadata);
-            debugDrawOverride = descriptors.stream().anyMatch(resource -> resource.name().equals(NiagaraGpuDebugLines.ARGUMENTS))
-                    ? Math.max(0, drawOverride) : -1;
+            StaticBinding resolved = staticBinding(shaders, metadata);
+            unsupportedViewlessSceneInput = resolved.unsupportedViewlessSceneInput();
+            viewRequirements = resolved.viewRequirements();
+            debugDrawOverride = resolved.debugDrawOverride();
         }
     }
 
@@ -391,7 +433,7 @@ public final class NiagaraGpuBatchDispatcher {
                 var binding = binding(index, programs, shaderLookup, gpu);
                 var interfaces = binding.interfaces;
                 if (interfaces == null) {
-                    interfaces = system.gpuInterfaces(shaderId(gpu), programs, binding.shaders, gpu.metadata(), emitter.sourceName());
+                    interfaces = system.gpuInterfaces(shaderId(gpu), programs, binding.shaders, gpu.metadataView(), emitter.sourceName());
                     binding.interfaces = interfaces;
                 }
                 interfaces.platformPublication(system.platformPublication());
@@ -497,7 +539,7 @@ public final class NiagaraGpuBatchDispatcher {
             Identifier id = shaderId(gpu);
             var shaders = shaderLookup.apply(id);
             if (shaders == null) throw new IllegalArgumentException("Missing Niagara GPU shader " + id);
-            current = new Binding(programs, shaders, gpu.metadata());
+            current = new Binding(programs, shaders, gpu.metadataView());
             bindings[index] = current;
         } else if (current.programs != programs) throw new IllegalStateException("Stale Niagara GPU emitter resources");
         return current;

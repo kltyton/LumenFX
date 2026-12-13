@@ -42,7 +42,5 @@ internal static class RendererInfoSources
     }
 
     internal static int CustomVersion(SourceAsset asset, string key) =>
-        (asset.Raw["CustomVersionContainer"] as JArray)?.OfType<JObject>()
-            .SingleOrDefault(value => string.Equals(value.Value<string>("Key"), key, StringComparison.OrdinalIgnoreCase))
-            ?.Value<int>("Version") ?? -1;
+        asset.CustomVersion(key);
 }

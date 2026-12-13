@@ -31,10 +31,10 @@ import com.kltyton.lumenfx.effect.unity.UnitySubEmitter;
 import com.kltyton.lumenfx.effect.unity.UnityTrailTexture;
 import com.kltyton.lumenfx.effect.unity.UnityTrigger;
 import com.kltyton.lumenfx.effect.unity.UnityVelocityLimit;
-import com.lowdragmc.photon.client.gameobject.emitter.data.InheritVelocitySetting.Mode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Mesh.Type;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeArcMode;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
+import com.kltyton.lumenfx.effect.render.BillboardMode;
+import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
+import com.kltyton.lumenfx.effect.simulation.shape.MeshEmissionDomain;
+import com.kltyton.lumenfx.effect.simulation.velocity.VelocityInheritanceMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -74,7 +74,7 @@ public final class UnityEmitterJson {
                         number(texture, "scale_u", 1), number(texture, "scale_v", 1),
                         number(texture, "offset_u", 0), number(texture, "offset_v", 0)),
                 velocity == null ? null : new UnityInheritVelocity(
-                        Mode.valueOf(string(velocity, "mode", "initial").toUpperCase(Locale.ROOT)),
+                        VelocityInheritanceMode.valueOf(string(velocity, "mode", "initial").toUpperCase(Locale.ROOT)),
                         UnityInheritVelocity.Source.valueOf(string(velocity, "source", "transform").toUpperCase(Locale.ROOT)),
                         scalar(velocity, "multiplier", 1)),
                 limit == null ? null : new UnityVelocityLimit(
@@ -92,7 +92,7 @@ public final class UnityEmitterJson {
                         unitySpaceTransform(jsonObject(motion, "force_space")),
                         bool(motion, "randomized_force", false)),
                 billboard == null ? null : new UnityBillboard(
-                        ParticleRendererSetting.Mode.valueOf(string(billboard, "mode", "Billboard")),
+                        BillboardMode.valueOf(string(billboard, "mode", "Billboard")),
                         UnityBillboard.Alignment.valueOf(string(billboard, "alignment", "view").toUpperCase(Locale.ROOT)),
                         UnityBillboard.Order.valueOf(string(billboard, "order", "none").toUpperCase(Locale.ROOT)),
                         (float) number(billboard, "pivot_x", 0), (float) number(billboard, "pivot_y", 0),
@@ -231,8 +231,8 @@ public final class UnityEmitterJson {
             if (rgba.size() != 4) throw new JsonParseException("Unity emission material tint requires RGBA");
             sectionTints.add(new Color(rgba.get(0).getAsFloat(), rgba.get(1).getAsFloat(), rgba.get(2).getAsFloat(), rgba.get(3).getAsFloat()));
         }
-        return new UnityMeshEmission(geometry, Type.valueOf(string(mesh, "placement", "Vertex")),
-                ShapeArcMode.valueOf(string(mesh, "vertex_mode", "Random")),
+        return new UnityMeshEmission(geometry, MeshEmissionDomain.valueOf(string(mesh, "placement", "Vertex")),
+                EmissionArcMode.valueOf(string(mesh, "vertex_mode", "Random")),
                 integer(mesh, "section", -1), number(mesh, "normal_offset", 0), bool(mesh, "use_vertex_color", false),
                 scale, texture == null ? null : unityShapeTexture(texture, shapeTextures),
                 edge == null ? null : unityShapeTraversal(edge), sectionTints,
@@ -248,7 +248,7 @@ public final class UnityEmitterJson {
     }
 
     private static UnityShapeSettings.Traversal unityShapeTraversal(JsonObject value) {
-        return new UnityShapeSettings.Traversal(ShapeArcMode.valueOf(string(value, "mode", "Random")),
+        return new UnityShapeSettings.Traversal(EmissionArcMode.valueOf(string(value, "mode", "Random")),
                 (float)number(value, "spread", 0), scalar(value, "speed", 1));
     }
 

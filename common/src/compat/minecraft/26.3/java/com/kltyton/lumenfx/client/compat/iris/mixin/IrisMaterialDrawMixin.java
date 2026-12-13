@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.compat.iris.mixin;
 
 import com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialCapture;
 import com.kltyton.lumenfx.client.compat.iris.particle.KbrIrisParticleCoverage;
+import com.kltyton.lumenfx.client.compat.iris.surface.IrisEntitySurfaceProgram;
 import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -32,6 +33,7 @@ abstract class IrisMaterialDrawMixin {
                 IrisMaterialCapture.beforeDraw(pipeline.program(), info);
                 KbrIrisParticleCoverage.beginDraw(pipeline.program().getProgramId(), info);
             }
+            IrisEntitySurfaceProgram.beginDraw(pass, pipeline.program());
         }
     }
 
@@ -64,6 +66,7 @@ abstract class IrisMaterialDrawMixin {
 
     @Unique
     private static void lumenfx$restoreDrawState() {
+        IrisEntitySurfaceProgram.endDraw();
         KbrIrisParticleCoverage.endDraw();
         IrisMaterialCapture.restoreDrawState();
     }

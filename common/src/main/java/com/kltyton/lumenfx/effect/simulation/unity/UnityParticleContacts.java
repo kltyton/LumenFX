@@ -6,16 +6,16 @@ import com.kltyton.lumenfx.api.client.UnityParticleCollisionEvent.Hit;
 import com.kltyton.lumenfx.api.client.UnityParticleCollisionEvent.Kind;
 import com.kltyton.lumenfx.api.client.parameter.UnityCollisionLayers;
 import com.kltyton.lumenfx.effect.unity.UnityCollision;
-import com.lowdragmc.photon.client.collision.BlockBoxSource;
-import com.lowdragmc.photon.client.collision.BlockFilter;
-import com.lowdragmc.photon.client.collision.BoxBuffer;
-import com.lowdragmc.photon.client.collision.ColliderTarget;
-import com.lowdragmc.photon.client.collision.CollisionQuery;
-import com.lowdragmc.photon.client.collision.CollisionScene;
-import com.lowdragmc.photon.client.collision.Contact;
-import com.lowdragmc.photon.client.collision.ContactSolver;
-import com.lowdragmc.photon.client.collision.CollisionWorld;
-import com.lowdragmc.photon.client.collision.EntityTarget;
+import com.kltyton.lumenfx.common.collision.AabbList;
+import com.kltyton.lumenfx.common.collision.BlockSelectorFilter;
+import com.kltyton.lumenfx.common.collision.CollisionContext;
+import com.kltyton.lumenfx.common.collision.CollisionHit;
+import com.kltyton.lumenfx.common.collision.CollisionRaycaster;
+import com.kltyton.lumenfx.common.collision.EntityCollider;
+import com.kltyton.lumenfx.common.collision.OrientedCollider;
+import com.kltyton.lumenfx.common.collision.ParticleContactIntegrator;
+import com.kltyton.lumenfx.common.collision.VoxelWorldIndex;
+import com.kltyton.lumenfx.common.collision.WorldBoxQuery;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -39,13 +39,13 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
-/** Supplies Shuriken collision geometry to Photon's contact solver. */
+/** Supplies Shuriken collision geometry to LumenFX's contact integrator. */
 public final class UnityParticleContacts {
     public record Impact(double time, Vec3 position, Vec3 velocity, double lifeLost,
                          @Nullable Collider collider, @Nullable Hit hit) { }
     @FunctionalInterface
     public interface EntityBoxSource {
-        EntityTarget[] collect(AABB bounds, int maximum, double now, double hostSecondsPerSimulationSecond);
+        EntityCollider[] collect(AABB bounds, int maximum, double now, double hostSecondsPerSimulationSecond);
     }
     private static final double TICKS_PER_SECOND = 20;
     private static final double MODE_2D_SLICE_HALF = 1e-4;
@@ -57,10 +57,10 @@ public final class UnityParticleContacts {
     }
     private final UnityCollision settings;
     private final boolean local;
-    private final ContactSolver.Body body = new ContactSolver.Body();
-    private final ContactSolver.Params response = new ContactSolver.Params();
-    private final CollisionScene.Stats stats = new CollisionScene.Stats();
-    private final Contact contact = new Contact();
+    private final ParticleContactIntegrator.Body body = new ParticleContactIntegrator.Body();
+    private final ParticleContactIntegrator.Params response = new ParticleContactIntegrator.Params();
+    private final CollisionContext.Stats stats = new CollisionContext.Stats();
+    private final CollisionHit contact = new CollisionHit();
     private final RandomSource responseRandom = RandomSource.create(0);
     private final double[] scratch = new double[3];
     private final Quaterniond rotation = new Quaterniond(), inverse = new Quaterniond();
@@ -68,8 +68,8 @@ public final class UnityParticleContacts {
     private final Vector3d startCenter = new Vector3d(), frameMotion = new Vector3d();
     private final Vector3d beforeScale = new Vector3d();
     private final HashMap<VoxelKey, CachedVoxel> voxelCache = new HashMap<>();
-    private final HashMap<Long, EntityTarget[]> entityCellCache = new HashMap<>();
-    private final BoxBuffer voxelProbe = new BoxBuffer();
+    private final HashMap<Long, EntityCollider[]> entityCellCache = new HashMap<>();
+    private final AabbList voxelProbe = new AabbList();
     private @Nullable Level voxelCacheLevel;
     private int voxelWorldVersion = Integer.MIN_VALUE;
     private int voxelQueriesRemaining;
@@ -85,22 +85,22 @@ public final class UnityParticleContacts {
     private boolean frozenWorld;
     private double currentParticleDiameter;
     private @Nullable EntityBoxSource entitySource;
-    private @Nullable CollisionScene scene;
+    private @Nullable CollisionContext scene;
     private @Nullable UnityCollisionLayers layerInputs;
     private int layerMask = -1;
     private int layerTagGeneration;
-    private @Nullable BlockFilter blockFilter;
+    private @Nullable BlockSelectorFilter blockFilter;
     private boolean blockLayersSelected;
     private Set<Identifier> entityTypes = Set.of();
     private List<TagKey<EntityType<?>>> entityTags = List.of();
     private @Nullable Consumer<Impact> impactListener;
     private double impactStepStart;
-    private final ContactSolver.Events impactEvents = new ContactSolver.Events() {
-        @Override public void impact(Contact value, double speed) { }
-        @Override public void killed(Contact value) { }
-        @Override public void triggerEnter(Contact value) { }
-        @Override public void impactAt(Contact value, double speed, double elapsed,
-                                       double x, double y, double z, ContactSolver.Body source,
+    private final ParticleContactIntegrator.Events impactEvents = new ParticleContactIntegrator.Events() {
+        @Override public void impact(CollisionHit value, double speed) { }
+        @Override public void killed(CollisionHit value) { }
+        @Override public void triggerEnter(CollisionHit value) { }
+        @Override public void impactAt(CollisionHit value, double speed, double elapsed,
+                                       double x, double y, double z, ParticleContactIntegrator.Body source,
                                        double vx, double vy, double vz) {
             var listener = impactListener;
             if (listener == null) return;
@@ -116,13 +116,13 @@ public final class UnityParticleContacts {
             Hit hit = null;
             var worldSettings = settings.world();
             boolean checkEntityForce = worldSettings != null && worldSettings.colliderForce() != 0.0
-                    && value.kind == Contact.ENTITY;
+                    && value.kind == CollisionHit.ENTITY;
             if (settings.sendCollisionMessages() || checkEntityForce
-                    || collectAllEntityContacts && value.kind == Contact.ENTITY) {
+                    || collectAllEntityContacts && value.kind == CollisionHit.ENTITY) {
                 Kind kind = switch (value.kind) {
-                    case Contact.BLOCK -> Kind.BLOCK;
-                    case Contact.ENTITY -> Kind.ENTITY;
-                    case Contact.COLLIDER -> Kind.PLANE;
+                    case CollisionHit.BLOCK -> Kind.BLOCK;
+                    case CollisionHit.ENTITY -> Kind.ENTITY;
+                    case CollisionHit.COLLIDER -> Kind.PLANE;
                     default -> throw new IllegalStateException("Unexpected Unity collision kind " + value.kind);
                 };
                 long key = value.key;
@@ -188,7 +188,7 @@ public final class UnityParticleContacts {
                 planePose = nextPlanePose;
             }
         } else if (level != null) {
-            if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, blocks -> BlockFilter.of(blocks, List.of()));
+            if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, blocks -> BlockSelectorFilter.of(blocks, List.of()));
             else if (layerMask != -1) resetLayerSelection();
             entityTime = worldTime;
             this.frozenWorld = frozenWorld || simulationSpeed == 0;
@@ -203,7 +203,7 @@ public final class UnityParticleContacts {
                     ? (bounds, maximum, t, scale) -> entityTargets(level, bounds, maximum, t, scale)
                     : null;
             if (!dynamicEnabled) entityCellCache.clear();
-            var blocks = allLayers || blockLayersSelected ? CollisionWorld.of(level) : null;
+            var blocks = allLayers || blockLayersSelected ? VoxelWorldIndex.of(level) : null;
             if (blocks != null) {
                 var a = previous.position();
                 var b = next.position();
@@ -217,10 +217,10 @@ public final class UnityParticleContacts {
                 voxelCacheLevel = level;
                 voxelWorldVersion = blocks != null ? blocks.version() : Integer.MIN_VALUE;
             }
-            BlockBoxSource blockSource = blocks == null ? null
+            WorldBoxQuery blockSource = blocks == null ? null
                     : quality == UnityCollision.Quality.HIGH ? blocks : approximateBlockSource(blocks, blocks, quality);
-            scene = new CollisionScene(blockSource, blockSource == null ? 0 : BlockBoxSource.BLOCKS, blockFilter,
-                    CollisionScene.NO_ENTITIES, CollisionScene.NO_COLLIDERS, stats, !world.mode2d());
+            scene = new CollisionContext(blockSource, blockSource == null ? 0 : WorldBoxQuery.BLOCKS, blockFilter,
+                    CollisionContext.NO_ENTITIES, CollisionContext.NO_COLLIDERS, stats, !world.mode2d());
         } else {
             entitySource = null;
             entityCellCache.clear();
@@ -234,22 +234,22 @@ public final class UnityParticleContacts {
     }
 
     /** Configures world block geometry directly for offline simulation / quality / 2D verification. */
-    public void prepareBlockSource(BlockBoxSource rawBlocks, int worldVersion, Pose currentPose,
+    public void prepareBlockSource(WorldBoxQuery rawBlocks, int worldVersion, Pose currentPose,
                                    double previousTime, double now) {
         prepareSources(rawBlocks, null, worldVersion, currentPose, previousTime, now, UnityCollisionLayers.EMPTY);
     }
 
     /** Configures offline block, entity, and layer inputs directly for simulation / quality / 2D verification. */
-    public void prepareSources(@Nullable BlockBoxSource rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
+    public void prepareSources(@Nullable WorldBoxQuery rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
                                Pose currentPose, double previousTime, double now, UnityCollisionLayers layers) {
         prepareSources(rawBlocks, rawEntities, worldVersion, currentPose, previousTime, now, layers,
-                blocks -> BlockFilter.of(blocks, List.of()));
+                blocks -> BlockSelectorFilter.of(blocks, List.of()));
     }
 
     /** Overload allowing offline tests without an FML registry environment to customize block filter construction. */
-    public void prepareSources(@Nullable BlockBoxSource rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
+    public void prepareSources(@Nullable WorldBoxQuery rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
                                Pose currentPose, double previousTime, double now, UnityCollisionLayers layers,
-                               java.util.function.Function<List<String>, @Nullable BlockFilter> filterResolver) {
+                               java.util.function.Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
         var world = Objects.requireNonNull(settings.world());
         worldSpaceContacts = true;
         if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, filterResolver);
@@ -270,10 +270,10 @@ public final class UnityParticleContacts {
             voxelWorldVersion = worldVersion;
         }
         boolean staticEnabled = rawBlocks != null && (allLayers || blockLayersSelected);
-        BlockBoxSource source = !staticEnabled ? null
+        WorldBoxQuery source = !staticEnabled ? null
                 : quality == UnityCollision.Quality.HIGH ? rawBlocks : approximateBlockSource(rawBlocks, null, quality);
-        scene = new CollisionScene(source, source == null ? 0 : BlockBoxSource.BLOCKS, blockFilter,
-                CollisionScene.NO_ENTITIES, CollisionScene.NO_COLLIDERS, stats, !world.mode2d());
+        scene = new CollisionContext(source, source == null ? 0 : WorldBoxQuery.BLOCKS, blockFilter,
+                CollisionContext.NO_ENTITIES, CollisionContext.NO_COLLIDERS, stats, !world.mode2d());
         pose = currentPose;
         before = currentPose;
         frameStart = previousTime;
@@ -310,8 +310,8 @@ public final class UnityParticleContacts {
         entityTags = List.of();
     }
 
-    private BlockBoxSource approximateBlockSource(BlockBoxSource raw, @Nullable CollisionWorld world,
-                                                  UnityCollision.Quality quality) {
+    private WorldBoxQuery approximateBlockSource(WorldBoxQuery raw, @Nullable VoxelWorldIndex world,
+                                                 UnityCollision.Quality quality) {
         final double vs = Objects.requireNonNull(settings.world()).voxelSize();
         return (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             long vx0 = (long) Math.floor(minX / vs);
@@ -423,8 +423,8 @@ public final class UnityParticleContacts {
     }
 
     private void prepareLayers(int mask, UnityCollisionLayers inputs,
-                               java.util.function.Function<List<String>, @Nullable BlockFilter> filterResolver) {
-        int generation = BlockFilter.tagGeneration();
+                               java.util.function.Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
+        int generation = BlockSelectorFilter.tagGeneration();
         if (inputs == layerInputs && generation == layerTagGeneration && mask == layerMask) return;
         voxelCache.clear();
         entityCellCache.clear();
@@ -456,9 +456,9 @@ public final class UnityParticleContacts {
         return false;
     }
 
-    private CollisionScene planeScene(@Nullable Pose transform) {
+    private CollisionContext planeScene(@Nullable Pose transform) {
         var planes = settings.planes();
-        var targets = new ColliderTarget[planes.size()];
+        var targets = new OrientedCollider[planes.size()];
         for (int index = 0; index < targets.length; index++) {
             var plane = planes.get(index);
             var point = plane.point();
@@ -467,9 +467,9 @@ public final class UnityParticleContacts {
                 point = transform.transformPosition(point);
                 normal = transformNormal(transform, normal);
             }
-            targets[index] = ColliderTarget.plane(index, null, false, point.x, point.y, point.z, normal.x, normal.y, normal.z);
+            targets[index] = OrientedCollider.plane(index, null, false, point.x, point.y, point.z, normal.x, normal.y, normal.z);
         }
-        return new CollisionScene(null, 0, null, CollisionScene.NO_ENTITIES, targets, stats);
+        return new CollisionContext(null, 0, null, CollisionContext.NO_ENTITIES, targets, stats);
     }
 
     private static Vec3 transformNormal(Pose pose, Vec3 normal) {
@@ -481,34 +481,34 @@ public final class UnityParticleContacts {
         return new Vec3(axis.x, axis.y, axis.z);
     }
 
-    private EntityTarget[] entityTargets(Level level, AABB bounds, int maximum, double now,
-                                         double hostSecondsPerSimulationSecond) {
-        var found = level.getEntities((Entity) null, bounds.inflate(CollisionScene.MAX_TARGET_MOTION), entity ->
+    private EntityCollider[] entityTargets(Level level, AABB bounds, int maximum, double now,
+                                           double hostSecondsPerSimulationSecond) {
+        var found = level.getEntities((Entity) null, bounds.inflate(CollisionContext.MAX_TARGET_MOTION), entity ->
                 entity.isAlive() && !entity.isSpectator() && (entity.isPickable() || com.kltyton.lumenfx.host.LumenMcCompat.canBeCollidedWith(entity))
                         && entityLayerSelected(entity));
-        if (found.isEmpty()) return CollisionScene.NO_ENTITIES;
+        if (found.isEmpty()) return CollisionContext.NO_ENTITIES;
         if (found.size() > maximum) {
             var center = bounds.getCenter();
             found.sort(Comparator.comparingDouble((Entity entity) -> entity.position().distanceToSqr(center))
                     .thenComparingInt(Entity::getId));
         }
-        var targets = new EntityTarget[Math.min(maximum, found.size())];
+        var targets = new EntityCollider[Math.min(maximum, found.size())];
         double partial = com.kltyton.lumenfx.compat.LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0, 1);
         double tickMotionScale = TICKS_PER_SECOND * hostSecondsPerSimulationSecond;
         for (int index = 0; index < targets.length; index++) {
             var entity = found.get(index);
             double x = entity.getX() - entity.xo, y = entity.getY() - entity.yo, z = entity.getZ() - entity.zo;
-            if (x * x + y * y + z * z > CollisionScene.MAX_TARGET_MOTION * CollisionScene.MAX_TARGET_MOTION) {
+            if (x * x + y * y + z * z > CollisionContext.MAX_TARGET_MOTION * CollisionContext.MAX_TARGET_MOTION) {
                 x = y = z = 0;
             }
             var box = entity.getBoundingBox().move(x * (partial - 1), y * (partial - 1), z * (partial - 1));
-            targets[index] = new EntityTarget(entity, entity.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
+            targets[index] = new EntityCollider(entity, entity.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
                     x * tickMotionScale, y * tickMotionScale, z * tickMotionScale, false);
         }
         return targets;
     }
 
-    private EntityTarget[] queryCachedEntities(EntityBoxSource source, AABB bounds, int shapeCap) {
+    private EntityCollider[] queryCachedEntities(EntityBoxSource source, AABB bounds, int shapeCap) {
         int cellSize = 1 << ENTITY_CELL_SHIFT;
         int cx0 = (int) Math.floor(bounds.minX) >> ENTITY_CELL_SHIFT;
         int cy0 = (int) Math.floor(bounds.minY) >> ENTITY_CELL_SHIFT;
@@ -516,21 +516,21 @@ public final class UnityParticleContacts {
         int cx1 = (int) Math.floor(bounds.maxX) >> ENTITY_CELL_SHIFT;
         int cy1 = (int) Math.floor(bounds.maxY) >> ENTITY_CELL_SHIFT;
         int cz1 = (int) Math.floor(bounds.maxZ) >> ENTITY_CELL_SHIFT;
-        HashMap<Integer, EntityTarget> dedup = null;
+        HashMap<Integer, EntityCollider> dedup = null;
         for (int cx = cx0; cx <= cx1; cx++) {
             for (int cy = cy0; cy <= cy1; cy++) {
                 for (int cz = cz0; cz <= cz1; cz++) {
                     long cellKey = BlockPos.asLong(cx, cy, cz);
-                    EntityTarget[] cellTargets = entityCellCache.get(cellKey);
+                    EntityCollider[] cellTargets = entityCellCache.get(cellKey);
                     if (cellTargets == null) {
                         double x0 = cx * (double) cellSize, y0 = cy * (double) cellSize, z0 = cz * (double) cellSize;
                         AABB cellBounds = new AABB(x0, y0, z0, x0 + cellSize, y0 + cellSize, z0 + cellSize)
-                                .inflate(CollisionScene.MAX_TARGET_MOTION);
+                                .inflate(CollisionContext.MAX_TARGET_MOTION);
                         cellTargets = source.collect(cellBounds, Integer.MAX_VALUE, entityTime, hostSecondsPerSimulationSecond);
                         entityCellCache.put(cellKey, cellTargets);
                     }
-                    for (EntityTarget t : cellTargets) {
-                        double em = CollisionScene.MAX_TARGET_MOTION;
+                    for (EntityCollider t : cellTargets) {
+                        double em = CollisionContext.MAX_TARGET_MOTION;
                         if (t.maxX() + em >= bounds.minX && t.minX() - em <= bounds.maxX
                                 && t.maxY() + em >= bounds.minY && t.minY() - em <= bounds.maxY
                                 && t.maxZ() + em >= bounds.minZ && t.minZ() - em <= bounds.maxZ) {
@@ -541,27 +541,27 @@ public final class UnityParticleContacts {
                 }
             }
         }
-        if (dedup == null || dedup.isEmpty()) return CollisionScene.NO_ENTITIES;
-        if (dedup.size() <= shapeCap) return dedup.values().toArray(EntityTarget[]::new);
+        if (dedup == null || dedup.isEmpty()) return CollisionContext.NO_ENTITIES;
+        if (dedup.size() <= shapeCap) return dedup.values().toArray(EntityCollider[]::new);
         Vec3 c = bounds.getCenter();
-        List<EntityTarget> sorted = new ArrayList<>(dedup.values());
-        sorted.sort(Comparator.comparingDouble((EntityTarget t) -> {
+        List<EntityCollider> sorted = new ArrayList<>(dedup.values());
+        sorted.sort(Comparator.comparingDouble((EntityCollider t) -> {
             double mx = (t.minX() + t.maxX()) * 0.5 - c.x;
             double my = (t.minY() + t.maxY()) * 0.5 - c.y;
             double mz = (t.minZ() + t.maxZ()) * 0.5 - c.z;
             return mx * mx + my * my + mz * mz;
-        }).thenComparingInt(EntityTarget::id));
-        return sorted.subList(0, shapeCap).toArray(EntityTarget[]::new);
+        }).thenComparingInt(EntityCollider::id));
+        return sorted.subList(0, shapeCap).toArray(EntityCollider[]::new);
     }
 
-    public ContactSolver.Body move(double x, double y, double z, double dx, double dy, double dz,
+    public ParticleContactIntegrator.Body move(double x, double y, double z, double dx, double dy, double dz,
                                   double speedX, double speedY, double speedZ, double time, double step, double radius, double age,
                                   double remainingLife, double startLifetime, double random, @Nullable Consumer<Impact> onImpact) {
         return move(x, y, z, dx, dy, dz, speedX, speedY, speedZ, time, step, radius, age,
                 remainingLife, startLifetime, random, false, onImpact);
     }
 
-    public ContactSolver.Body move(double x, double y, double z, double dx, double dy, double dz,
+    public ParticleContactIntegrator.Body move(double x, double y, double z, double dx, double dy, double dz,
                                   double speedX, double speedY, double speedZ, double time, double step, double radius, double age,
                                   double remainingLife, double startLifetime, double random, boolean holdAtLifetimeEnd,
                                   @Nullable Consumer<Impact> onImpact) {
@@ -635,22 +635,22 @@ public final class UnityParticleContacts {
             };
             double activeReach = activeTravel * Math.max(1, response.bounceRate) + planarRadius
                     + Math.abs(response.entityEndOffset) * hostSecondsPerSimulationSecond
-                            * TICKS_PER_SECOND * CollisionScene.MAX_TARGET_MOTION;
+                            * TICKS_PER_SECOND * CollisionContext.MAX_TARGET_MOTION;
             double reachX = freeAxis == 0 ? body.hx : activeReach;
             double reachY = freeAxis == 1 ? body.hy : activeReach;
             double reachZ = freeAxis == 2 ? body.hz : activeReach;
             var bounds = new AABB(center.x - reachX, center.y - reachY, center.z - reachZ,
                     center.x + reachX, center.y + reachY, center.z + reachZ);
-            EntityTarget[] entities = world.quality() == UnityCollision.Quality.MEDIUM
+            EntityCollider[] entities = world.quality() == UnityCollision.Quality.MEDIUM
                     ? queryCachedEntities(entitySource, bounds, shapeCap)
                     : entitySource.collect(bounds, shapeCap, entityTime, hostSecondsPerSimulationSecond);
-            if (entities.length > 0) stepScene = new CollisionScene(stepScene.blocks, stepScene.blockMask, blockFilter, entities,
-                    CollisionScene.NO_COLLIDERS, stats, !mode2d);
+            if (entities.length > 0) stepScene = new CollisionContext(stepScene.blocks, stepScene.blockMask, blockFilter, entities,
+                    CollisionContext.NO_COLLIDERS, stats, !mode2d);
         }
         impactListener = onImpact;
         impactStepStart = time;
         try {
-            ContactSolver.step(CollisionQuery.get(), stepScene, body, response, step, responseRandom,
+            ParticleContactIntegrator.step(CollisionRaycaster.get(), stepScene, body, response, step, responseRandom,
                     onImpact == null ? null : impactEvents, contact, scratch);
         } finally {
             impactListener = null;

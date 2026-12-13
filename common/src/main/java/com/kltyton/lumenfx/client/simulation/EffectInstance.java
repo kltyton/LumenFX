@@ -12,6 +12,7 @@ import com.kltyton.lumenfx.client.playback.AttachmentSamples;
 
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowGeometry;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowGeometry.GpuSource;
+import com.kltyton.lumenfx.api.client.water.NiagaraWaterScene;
 import com.kltyton.lumenfx.client.scene.physics.NiagaraPhysicsFieldWorlds;
 import com.kltyton.lumenfx.client.scene.water.NiagaraWaterWorlds;
 import com.kltyton.lumenfx.client.scene.physics.NiagaraChaosWorlds;
@@ -713,6 +714,16 @@ public final class EffectInstance implements AutoCloseable {
         }
         var requests = componentControl.takeRequests();
         if (handle.stopping()) {
+            boolean immediateDeactivate = false;
+            for (var request : requests) {
+                if (request == Action.DEACTIVATE_IMMEDIATE) {
+                    immediateDeactivate = true;
+                    break;
+                }
+            }
+            if (immediateDeactivate && componentState != State.INACTIVE) {
+                deactivateComponent(true);
+            }
             if (componentState == State.INACTIVE) {
                 if (componentControl.pooling() == Pooling.AutoRelease || manualReleasePending) returnComponentToPool();
                 else handle.invalidate();
@@ -1242,7 +1253,8 @@ public final class EffectInstance implements AutoCloseable {
         var chaosDemand = NiagaraChaosWorlds.demand(level);
         if (chaosDemand != null) niagara.requestChaosEvents(chaosDemand);
         niagara.chaosScene(NiagaraChaosWorlds.snapshot(level));
-        niagara.waterSources(NiagaraWaterWorlds.snapshot(level), handle.niagaraWaterSources());
+        niagara.waterSources(niagara.usesWaterScene() ? NiagaraWaterWorlds.snapshot(level) : NiagaraWaterScene.EMPTY,
+                handle.niagaraWaterSources());
         niagara.sceneCaptureInputs(handle.niagaraSceneCaptureInputs());
         niagara.landscapeInputs(handle.niagaraLandscapeInputs());
         niagara.virtualTextureInputs(handle.niagaraVirtualTextureInputs());
@@ -1600,6 +1612,18 @@ public final class EffectInstance implements AutoCloseable {
         if (niagara == null || niagara.completed() || componentState == State.INACTIVE) return false;
         for (int i = 0; i < gpuEmitters.length; i++) if (niagara.isGpuEmitter(i)) return true;
         return false;
+    }
+
+    /** Runtime-refined scene renderer check that skips finished Niagara light/decal emitters. */
+    public boolean hasActiveSceneRenderers(int mask, int staticCaps) {
+        if (componentState == State.INACTIVE) return false;
+        if (niagara == null) return (staticCaps & mask) != 0;
+        if (niagara.completed()) return false;
+        int nonLightDecal = mask & ~3;
+        if ((staticCaps & nonLightDecal) != 0) return true;
+        int lightDecal = staticCaps & mask & 3;
+        if (lightDecal == 0) return false;
+        return niagara.hasActiveLightOrDecalEmitters(definition, lightDecal);
     }
     public int sceneReads(NiagaraGpuPrograms programs, Function<Identifier, PreparedNiagaraShaders> shaderLookup) {
         return hasGpuEmitters() && !niagara.playingCache() ? niagara.gpuDispatcher().sceneReads(programs, shaderLookup) : 0;
@@ -2021,7 +2045,7 @@ public final class EffectInstance implements AutoCloseable {
                 : Identifier.fromNamespaceAndPath("lumenfx", "niagara_stateless");
         var shaders = gpu == null ? null : shaderLookup.apply(id);
         boolean partialDepth = gpu != null && shaders != null
-                && NiagaraGpuBatchDispatcher.readsPartialDepth(shaders, gpu.metadata());
+                && NiagaraGpuBatchDispatcher.readsPartialDepth(shaders, gpu.metadataView());
         runtime = new GpuEmitterRuntime(id, programs, emitter, cullProxy, partialDepth);
         renderers[index] = runtime;
         return runtime;

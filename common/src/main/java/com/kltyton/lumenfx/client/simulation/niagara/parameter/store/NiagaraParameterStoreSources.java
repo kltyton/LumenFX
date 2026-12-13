@@ -74,6 +74,7 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
     private final Map<String, SavedObject> savedObjects = new LinkedHashMap<>();
     private final Set<String> referencedObjects = new HashSet<>();
     private final Map<NiagaraParameterStore, List<CollectionObject>> collectionObjects = new IdentityHashMap<>();
+    private final Map<NiagaraDataInterfaceObject, ObjectValue> configuredInterfaceData = new IdentityHashMap<>();
     private NiagaraCollectionSnapshot collections = NiagaraCollectionSnapshot.EMPTY;
     private static final class CollectionObject {
         final Reference reference;
@@ -122,14 +123,19 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
 
     public void initializeInstance(NiagaraParameterStore destination, ScriptParameterStoreDefinition definition) {
         destination.copyValuesFrom(template(definition));
-        var objects = definition.references().stream()
-                .filter(reference -> reference.collection() != null && reference.key().storage() != Storage.NUMERIC)
-                .map(CollectionObject::new).toList();
-        if (objects.isEmpty()) collectionObjects.remove(destination);
+        List<CollectionObject> objects = null;
+        for (var reference : definition.references()) {
+            if (reference.collection() != null && reference.key().storage() != Storage.NUMERIC) {
+                if (objects == null) objects = new ArrayList<>();
+                objects.add(new CollectionObject(reference));
+            }
+        }
+        if (objects == null) collectionObjects.remove(destination);
         else {
-            collectionObjects.put(destination, objects);
+            var immutable = List.copyOf(objects);
+            collectionObjects.put(destination, immutable);
             var updates = new ArrayList<CollectionUpdate>();
-            prepareCollectionObjects(destination, objects, collections, updates);
+            prepareCollectionObjects(destination, immutable, collections, updates);
             applyCollectionUpdates(updates);
         }
     }
@@ -208,6 +214,7 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
     private NiagaraParameterStore template(ScriptParameterStoreDefinition definition) {
         var existing = templates.get(definition);
         if (existing != null) return existing;
+        long profStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
         var result = new NiagaraParameterStore(definition.layout());
         result.setNumericData(definition.data());
         for (int index = 0; index < definition.interfaceValues().size(); index++)
@@ -221,6 +228,8 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
         }
         templates.put(definition, result);
         bind(definition.initialSources(), result);
+        com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.record(
+                "NiagaraParameterStoreSources.template", "store", "template", profStart, false);
         return result;
     }
 
@@ -313,116 +322,119 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
             if (data.has("texture_cast") && !data.get("texture_cast").getAsBoolean()) return new NonTextureObject(definition);
             return definition;
         });
+        if (!(result instanceof NiagaraDataInterfaceObject object)) return result;
+        if (configuredInterfaceData.get(object) == definition) return result;
+        configuredInterfaceData.put(object, definition);
         var curves = definition.curves();
-        if (result instanceof NiagaraDataInterfaceObject object) object.sourceType(data);
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("mutable_data"))
+        object.sourceType(data);
+        if (data.has("mutable_data"))
             object.configureMutableDefaults(data.get("class").getAsString(), data.getAsJsonObject("mutable_data"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("texture_2d_defaults")) object.configureTexture(data.getAsJsonObject("texture_2d_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("texture_array_defaults"))
+        if (data.has("texture_2d_defaults")) object.configureTexture(data.getAsJsonObject("texture_2d_defaults"));
+        if (data.has("texture_array_defaults"))
             object.configureTexture(data.getAsJsonObject("texture_array_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("texture_cube_defaults"))
+        if (data.has("texture_cube_defaults"))
             object.configureTexture(data.getAsJsonObject("texture_cube_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("texture_volume_defaults"))
+        if (data.has("texture_volume_defaults"))
             object.configureTexture(data.getAsJsonObject("texture_volume_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("render_target_2d_defaults")) object.configureRenderTarget(data.getAsJsonObject("render_target_2d_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("render_target_array_defaults"))
+        if (data.has("render_target_2d_defaults")) object.configureRenderTarget(data.getAsJsonObject("render_target_2d_defaults"));
+        if (data.has("render_target_array_defaults"))
             object.configureDimensionalTarget(data.getAsJsonObject("render_target_array_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("render_target_volume_defaults"))
+        if (data.has("render_target_volume_defaults"))
             object.configureDimensionalTarget(data.getAsJsonObject("render_target_volume_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("render_target_cube_defaults"))
+        if (data.has("render_target_cube_defaults"))
             object.configureDimensionalTarget(data.getAsJsonObject("render_target_cube_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("platform_set")) object.configurePlatform(data.getAsJsonObject("platform_set"));
-        if (result instanceof NiagaraDataInterfaceObject object && curves != null)
+        if (data.has("platform_set")) object.configurePlatform(data.getAsJsonObject("platform_set"));
+        if (curves != null)
             object.configureCurves(data.get("class").getAsString(), curves);
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("gpu_curve_defaults"))
+        if (data.has("gpu_curve_defaults"))
             object.configureGpuCurve(data.get("class").getAsString(), data.getAsJsonObject("gpu_curve_defaults"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("curl")) object.configureCurl(data.getAsJsonObject("curl"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("camera")) object.configureCamera(data.getAsJsonObject("camera"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("object_property_reader"))
+        if (data.has("curl")) object.configureCurl(data.getAsJsonObject("curl"));
+        if (data.has("camera")) object.configureCamera(data.getAsJsonObject("camera"));
+        if (data.has("object_property_reader"))
             object.configurePropertyReader(data.getAsJsonObject("object_property_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("property_interface"))
+        if (data.has("property_interface"))
             object.configurePropertyInterface(data.getAsJsonObject("property_interface"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("actor_component"))
+        if (data.has("actor_component"))
             object.configureActorComponent(data.getAsJsonObject("actor_component"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("async_gpu_trace"))
+        if (data.has("async_gpu_trace"))
             object.configureAsyncGpuTrace(data.getAsJsonObject("async_gpu_trace"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("static_mesh_reader"))
+        if (data.has("static_mesh_reader"))
             object.configureStaticMeshReader(data.getAsJsonObject("static_mesh_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("skeletal_mesh_reader"))
+        if (data.has("skeletal_mesh_reader"))
             object.configureSkeletalMeshReader(data.getAsJsonObject("skeletal_mesh_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("particle_export"))
+        if (data.has("particle_export"))
             object.configureParticleExport(data.getAsJsonObject("particle_export"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("data_channel"))
+        if (data.has("data_channel"))
             object.configureDataChannel(data.getAsJsonObject("data_channel"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("audio_player"))
+        if (data.has("audio_player"))
             object.configureAudioPlayer(data.getAsJsonObject("audio_player"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("audio_analysis"))
+        if (data.has("audio_analysis"))
             object.configureAudioAnalysis(data.getAsJsonObject("audio_analysis"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("sim_cache_reader"))
+        if (data.has("sim_cache_reader"))
             object.configureSimCacheReader(data.getAsJsonObject("sim_cache_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("memory_buffer"))
+        if (data.has("memory_buffer"))
             object.configureMemoryBuffer(data.getAsJsonObject("memory_buffer"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("dynamic_mesh"))
+        if (data.has("dynamic_mesh"))
             object.configureDynamicMesh(data.getAsJsonObject("dynamic_mesh"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("neighbor_grid"))
+        if (data.has("neighbor_grid"))
             object.configureNeighborGrid(data.getAsJsonObject("neighbor_grid"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("rasterization_grid"))
+        if (data.has("rasterization_grid"))
             object.configureRasterizationGrid(data.getAsJsonObject("rasterization_grid"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("velocity_grid"))
+        if (data.has("velocity_grid"))
             object.configureVelocityGrid(data.getAsJsonObject("velocity_grid"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("grid3d_collection"))
+        if (data.has("grid3d_collection"))
             object.configureGrid3DCollection(data.getAsJsonObject("grid3d_collection"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("grid2d_collection"))
+        if (data.has("grid2d_collection"))
             object.configureGrid2DCollection(data.getAsJsonObject("grid2d_collection"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("data_table"))
+        if (data.has("data_table"))
             object.configureDataTable(data.getAsJsonObject("data_table"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("gaussian_splat_reader"))
+        if (data.has("gaussian_splat_reader"))
             object.configureGaussianSplatReader(data.getAsJsonObject("gaussian_splat_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("gaussian_splat_writer"))
+        if (data.has("gaussian_splat_writer"))
             object.configureGaussianSplatWriter(data.getAsJsonObject("gaussian_splat_writer"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("int_render_target_2d"))
+        if (data.has("int_render_target_2d"))
             object.configureIntRenderTarget2D(data.getAsJsonObject("int_render_target_2d"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("socket_reader"))
+        if (data.has("socket_reader"))
             object.configureSocketReader(data.getAsJsonObject("socket_reader"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("spline"))
+        if (data.has("spline"))
             object.configureSpline(data.getAsJsonObject("spline"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("int_distribution"))
+        if (data.has("int_distribution"))
             object.configureIntDistribution(data.getAsJsonObject("int_distribution"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("water"))
+        if (data.has("water"))
             object.configureWater(data.getAsJsonObject("water"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("neighbor_query"))
+        if (data.has("neighbor_query"))
             object.configureNeighborQuery(data.getAsJsonObject("neighbor_query"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("debug_draw"))
+        if (data.has("debug_draw"))
             object.configureDebugDraw(data.getAsJsonObject("debug_draw"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("material_instance_dynamic"))
+        if (data.has("material_instance_dynamic"))
             object.configureDynamicMaterial(data.getAsJsonObject("material_instance_dynamic"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("material_collection_writer"))
+        if (data.has("material_collection_writer"))
             object.configureMaterialCollectionWriter(data.getAsJsonObject("material_collection_writer"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("sparse_volume_texture"))
+        if (data.has("sparse_volume_texture"))
             object.configureSparseVolume(data.getAsJsonObject("sparse_volume_texture"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("volume_cache"))
+        if (data.has("volume_cache"))
             object.configureVolumeCache(data.getAsJsonObject("volume_cache"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("physics_asset"))
+        if (data.has("physics_asset"))
             object.configurePhysicsAsset(data.getAsJsonObject("physics_asset"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("rigid_mesh_collision"))
+        if (data.has("rigid_mesh_collision"))
             object.configureRigidMeshCollision(data.getAsJsonObject("rigid_mesh_collision"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("geometry_collection"))
+        if (data.has("geometry_collection"))
             object.configureGeometryCollection(data.getAsJsonObject("geometry_collection"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("chaos_destruction"))
+        if (data.has("chaos_destruction"))
             object.configureChaosDestruction(data.getAsJsonObject("chaos_destruction"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("hair_strands"))
+        if (data.has("hair_strands"))
             object.configureHairStrands(data.getAsJsonObject("hair_strands"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("scene_capture_2d"))
+        if (data.has("scene_capture_2d"))
             object.configureSceneCapture(data.getAsJsonObject("scene_capture_2d"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("landscape"))
+        if (data.has("landscape"))
             object.configureLandscape(data.getAsJsonObject("landscape"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("virtual_texture"))
+        if (data.has("virtual_texture"))
             object.configureVirtualTexture(data.getAsJsonObject("virtual_texture"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("sprite_info")) object.configureSprite(data.getAsJsonObject("sprite_info"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("mesh_info")) object.configureMesh(data.getAsJsonObject("mesh_info"));
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("emitter_binding_source"))
+        if (data.has("sprite_info")) object.configureSprite(data.getAsJsonObject("sprite_info"));
+        if (data.has("mesh_info")) object.configureMesh(data.getAsJsonObject("mesh_info"));
+        if (data.has("emitter_binding_source"))
             object.configureEmitter(data.get("class").getAsString(), data);
-        if (result instanceof NiagaraDataInterfaceObject object && data.has("vector_field_defaults")) {
+        if (data.has("vector_field_defaults")) {
             if (!SourceNames.equal(data.get("class").getAsString(), "NiagaraDataInterfaceVectorField"))
                 throw new IllegalArgumentException("Vector field defaults have a different source class: " + identity);
             object.configureVectorField(data.getAsJsonObject("vector_field_defaults"), definition.field());
@@ -634,6 +646,7 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
 
     @Override public void close() {
         savedObjects.clear();
+        configuredInterfaceData.clear();
         for (var store : templates.values()) store.close();
         templates.clear(); sources.clear();
         collectionObjects.clear();

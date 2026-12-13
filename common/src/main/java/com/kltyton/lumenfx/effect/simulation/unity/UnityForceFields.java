@@ -3,8 +3,8 @@ package com.kltyton.lumenfx.effect.simulation.unity;
 import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.unity.UnityExternalForces;
 import com.kltyton.lumenfx.effect.unity.UnityExternalForces.FieldState;
-import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldConfig.Shape;
-import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldResponse;
+import com.kltyton.lumenfx.effect.simulation.force.ForceFieldIntegrator;
+import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -203,7 +203,7 @@ public final class UnityForceFields {
         var source = field.source();
         float start = source.start(), end = source.end();
         if (end <= 0 || start > end) return -1f;
-        if (source.shape() == Shape.Hemisphere && local.y < 0 || source.shape() == Shape.Cylinder
+        if (source.shape() == ForceFieldShape.Hemisphere && local.y < 0 || source.shape() == ForceFieldShape.Cylinder
                 && Math.abs(local.y) > field.halfLength()) return -1f;
         float radius = switch (source.shape()) {
             case Sphere, Hemisphere -> local.length();
@@ -221,9 +221,9 @@ public final class UnityForceFields {
         scratch.set((float) axes.get(0).sample(normalizedDistance, random),
                 (float) axes.get(1).sample(normalizedDistance, random),
                 (float) axes.get(2).sample(normalizedDistance, random));
-        ForceFieldResponse.direction(basis, scratch, velocity, step);
-        Vector3f gravityOffset = source.shape() == Shape.Cylinder ? new Vector3f(local.x, 0f, local.z) : local;
-        ForceFieldResponse.gravity(basis, gravityOffset, velocity, scratch,
+        ForceFieldIntegrator.direction(basis, scratch, velocity, step);
+        Vector3f gravityOffset = source.shape() == ForceFieldShape.Cylinder ? new Vector3f(local.x, 0f, local.z) : local;
+        ForceFieldIntegrator.gravity(basis, gravityOffset, velocity, scratch,
                 (float)source.gravity().sample(normalizedDistance, random),
                 source.gravityFocus() * source.end(), 30f, 1, step);
         float rotation = (float)source.rotationSpeed().sample(normalizedDistance, random);
@@ -256,7 +256,7 @@ public final class UnityForceFields {
         float drag = (float)source.drag().sample(normalizedDistance, random);
         if (drag > 0) {
             float area = source.dragBySize() ? (float)(Math.PI * (size * 0.5f) * (size * 0.5f)) : 1f;
-            ForceFieldResponse.drag(velocity, size, drag, area, step, false, source.dragBySpeed());
+            ForceFieldIntegrator.drag(velocity, size, drag, area, step, false, source.dragBySpeed());
         }
     }
 

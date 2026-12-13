@@ -1,7 +1,10 @@
 using LumenFx.Compiler.Output;
 using LumenFx.Compiler.Unreal;
 using LumenFx.Compiler.Unreal.Execution;
+using LumenFx.Compiler.Unreal.Execution.Cooked;
 using LumenFx.Compiler.Unreal.Expressions;
+using LumenFx.Compiler.Unreal.Geometry.Cooked;
+using LumenFx.Compiler.Unreal.Materials.Cooked;
 using LumenFx.Compiler.Unreal.TextureEncoding;
 using LumenFx.Compiler.Unreal.TextureSource;
 using LumenFx.Compiler.Unreal.Geometry.MeshBuild;
@@ -38,6 +41,11 @@ try
     var physicsFieldComponents = new List<string>();
     string? niagaraComponentPath = null;
     string? niagaraGpuSource = null;
+    string? niagaraGpuCooked = null;
+    string? cookedMeshReport = null;
+    string? cookedMeshGlbRoot = null;
+    var cookedMaterialsDirs = new List<string>();
+    var cookedSkeletalLodGlbs = new List<string>();
     string? niagaraLifeCycleTrackPath = null;
     string? niagaraCacheTrackPath = null;
     string? shaderDirectoriesFile = null;
@@ -45,8 +53,12 @@ try
     string materialIniPlatform = "Windows";
     int triangleOrder = 1;
     Dictionary<string, string> meshContentRoots = new(StringComparer.Ordinal);
-    while (args.Length >= 3 && args[0] is "niagara" or "static-mesh-build" or "static-mesh-native") {
-        if (args[0] == "niagara" && args[^2] == "--oodle-data-library") {
+    while (args.Length >= 3 && args[0] is "niagara" or "static-mesh" or "static-mesh-build" or "static-mesh-native" or "compile-material" or "cooked-skeletal-mesh") {
+        if (args[0] == "cooked-skeletal-mesh" && args[^2] == "--lod-glb") {
+            cookedSkeletalLodGlbs.Insert(0, Path.GetFullPath(args[^1])); args = args[..^2];
+        } else if (args[0] == "cooked-skeletal-mesh" && args[^1] == "--lod-glb") {
+            throw new ArgumentException("Missing GLB path after --lod-glb");
+        } else if (args[0] == "niagara" && args[^2] == "--oodle-data-library") {
             oodleDataLibrary = args[^1]; args = args[..^2];
         } else if (args[0] == "niagara" && args[^2] == "--volume-cache-saved-directory") {
             volumeCacheSavedDirectory = Path.GetFullPath(args[^1]); args = args[..^2];
@@ -59,6 +71,17 @@ try
         } else if (args[0] == "niagara" && args[^2] == "--niagara-gpu-source") {
             if (niagaraGpuSource is not null) throw new ArgumentException("Select one matching Niagara editor export root");
             niagaraGpuSource = Path.GetFullPath(args[^1]); args = args[..^2];
+        } else if (args[0] == "niagara" && args[^2] == "--niagara-gpu-cooked") {
+            if (niagaraGpuCooked is not null) throw new ArgumentException("Select one cooked GPU named binding evidence JSON");
+            niagaraGpuCooked = Path.GetFullPath(args[^1]); args = args[..^2];
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--cooked-materials") {
+            cookedMaterialsDirs.Insert(0, Path.GetFullPath(args[^1])); args = args[..^2];
+        } else if (args[0] is "niagara" or "static-mesh" or "static-mesh-build" or "static-mesh-native"
+                && args.Length >= 4 && args[^3] == "--cooked-mesh-sources") {
+            if (cookedMeshReport is not null) throw new ArgumentException("Select one cooked static mesh report and GLB root");
+            cookedMeshReport = Path.GetFullPath(args[^2]);
+            cookedMeshGlbRoot = Path.GetFullPath(args[^1]);
+            args = args[..^3];
         } else if (args[0] == "niagara" && args[^2] == "--niagara-component") {
             if (niagaraComponentPath is not null) throw new ArgumentException("Select one root NiagaraComponent");
             niagaraComponentPath = args[^1]; args = args[..^2];
@@ -170,9 +193,33 @@ try
         ResourcePackage.WriteGaussianSplatLutTextures(args[1], args[2], args[3] == "-" ? null : args[3]);
         return 0;
     }
+    if (args.Length == 6 && args[0] == "cooked-skeletal-mesh")
+    {
+        var glbPaths = new List<string>(1 + cookedSkeletalLodGlbs.Count) { args[3] };
+        glbPaths.AddRange(cookedSkeletalLodGlbs);
+        var summary = CookedSkeletalMeshCompiler.CompileToResources(args[1], args[2], glbPaths, args[4], args[5]);
+        Console.WriteLine(
+            $"Compiled cooked skeletal mesh {args[4]} -> {summary.OutputPath} " +
+            $"({summary.ByteLength} bytes, lods={summary.LodCount}, bones={summary.BoneCount}, sockets={summary.SocketCount}, " +
+            $"verts={summary.VertexCount}, tris={summary.TriangleCount}, sections={summary.SectionCount}, " +
+            $"uvs={summary.UvChannelCount}, regions={summary.RegionCount}, area={summary.TotalSurfaceArea:F4}, " +
+            $"maxInvBindErr={summary.MaxInverseBindError:E2})");
+        Console.WriteLine(
+            $"  Bounds (asset):    origin=({summary.OriginX:F6}, {summary.OriginY:F6}, {summary.OriginZ:F6}) " +
+            $"extent=({summary.ExtentX:F6}, {summary.ExtentY:F6}, {summary.ExtentZ:F6}) radius={summary.SphereRadius:F6}");
+        Console.WriteLine(
+            $"  Bounds (computed): origin=({summary.ComputedOriginX:F6}, {summary.ComputedOriginY:F6}, {summary.ComputedOriginZ:F6}) " +
+            $"extent=({summary.ComputedExtentX:F6}, {summary.ComputedExtentY:F6}, {summary.ComputedExtentZ:F6}) radius={summary.ComputedSphereRadius:F6}");
+        foreach (string diagnostic in summary.Diagnostics)
+            Console.WriteLine($"  {diagnostic}");
+        return 0;
+    }
     if (args.Length == 6 && args[0] == "static-mesh")
     {
-        SourceAsset source = new AssetLibrary(Path.GetFullPath(args[1])).Load(args[2]);
+        var meshLibrary = new AssetLibrary(Path.GetFullPath(args[1])) {
+            CookedStaticMeshes = cookedMeshReport is null ? null : CookedStaticMeshSource.Load(cookedMeshReport, cookedMeshGlbRoot!)
+        };
+        SourceAsset source = meshLibrary.Load(args[2]);
         StaticMeshSourcePackage.Write(source, args[3], Path.GetFullPath(args[4]), args[5] == "-" ? null : args[5], args[2]);
         return 0;
     }
@@ -200,6 +247,56 @@ try
         Console.WriteLine($"Exported source graph: {args[2]}");
         return 0;
     }
+    if (args.Length >= 5 && args[0] == "compile-material")
+    {
+        var matDirs = new List<string> { Path.GetFullPath(args[1]) };
+        var matAliases = args.Length >= 6 && args[5] != "-" && File.Exists(args[5])
+            ? Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, string>>(File.ReadAllText(args[5]))
+            : null;
+        for (int extra = 6; extra < args.Length; extra++)
+            matDirs.Add(Path.GetFullPath(args[extra]));
+        var matLibrary = new AssetLibrary(matDirs.ToArray())
+        {
+            CookedMaterials = cookedMaterialsDirs.Count == 0 ? null : CookedMaterialCatalog.Load(cookedMaterialsDirs)
+        };
+        MaterialVertexFactory vf = args[3].ToLowerInvariant() switch
+        {
+            "sprite" => MaterialVertexFactory.Sprite,
+            "mesh" => MaterialVertexFactory.Mesh,
+            "ribbon" => MaterialVertexFactory.Ribbon,
+            "nanite" => MaterialVertexFactory.Nanite,
+            "decal" => MaterialVertexFactory.Decal,
+            "light_function" => MaterialVertexFactory.LightFunction,
+            "volume" => MaterialVertexFactory.Volume,
+            _ => throw new ArgumentException($"Unknown material vertex factory: {args[3]}")
+        };
+        CompiledMaterial compiled = new MaterialCompiler(matLibrary, matAliases, vf).Compile(args[2]);
+        string outPath = Path.GetFullPath(args[4]);
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+        var summary = new JObject
+        {
+            ["source_object"] = compiled.SourceObject,
+            ["vertex_factory"] = vf.ToString(),
+            ["blend"] = compiled.Blend,
+            ["cull"] = compiled.Cull,
+            ["depth_test"] = compiled.DepthTest,
+            ["scene_depth"] = compiled.SceneDepth,
+            ["scene_color"] = compiled.SceneColor,
+            ["translucency_pass"] = compiled.TranslucencyPass,
+            ["dynamic_slots"] = compiled.DynamicSlots,
+            ["textures"] = JObject.FromObject(compiled.Textures),
+            ["cooked_shader_owner"] = compiled.CookedShaderOwner,
+            ["cooked_vertex_factory"] = compiled.CookedVertexFactory,
+            ["cooked_shader_pass"] = compiled.CookedShaderPass,
+            ["cooked_shader_map_hash"] = compiled.CookedShaderMapHash,
+            ["cooked_dxil_ll"] = compiled.CookedDxilLlPath,
+            ["decal"] = compiled.Decal is null ? null : new JObject { ["outputs"] = compiled.Decal.Outputs, ["blend"] = compiled.Decal.Blend },
+            ["fragment"] = compiled.Fragment
+        };
+        File.WriteAllText(outPath, summary.ToString(Newtonsoft.Json.Formatting.Indented) + "\n");
+        Console.WriteLine($"Compiled material {compiled.SourceObject} -> {outPath}");
+        return 0;
+    }
     if (args.Length is not (10 or 11 or 12) || args[0] != "niagara")
     {
         Console.Error.WriteLine("Usage: LumenFx.Compiler niagara <uasset-json-directory> </Game/package.object> <namespace:effect> <original-png-directory> <resources-directory> <texture-aliases.json> <render-profile.json> <vector-field-json-directory> <unreal-source-directory> [engine-function-json-directory] [engine-texture-json-directory]");
@@ -209,6 +306,7 @@ try
         Console.Error.WriteLine("       LumenFx.Compiler shading-lookup-textures <engine-texture-json-directory> <resources-directory> <absolute-oodle-data-library-or-dash>");
         Console.Error.WriteLine("       LumenFx.Compiler blue-noise-textures <engine-texture-json-directory> <resources-directory> <absolute-oodle-data-library-or-dash>");
         Console.Error.WriteLine("       LumenFx.Compiler gaussian-splat-lut-textures <gaussian-splat-lut-json-directory> <resources-directory> <absolute-oodle-data-library-or-dash>");
+        Console.Error.WriteLine("       LumenFx.Compiler cooked-skeletal-mesh <skeletal-mesh.full.json> <skeleton.full.json> <mesh-lod0.glb> <namespace:mesh> <resources-directory> [--lod-glb <mesh-lod1.glb> ...]");
         Console.Error.WriteLine("       LumenFx.Compiler static-mesh <uasset-json-directory> <package.object> <namespace:mesh> <resources-directory> <absolute-oodle-data-library-or-dash>");
         Console.Error.WriteLine("       LumenFx.Compiler static-mesh-build <uasset-json-directory> <package.object> <namespace:mesh> <resources-directory> <oodle-library-or-dash> <mesh-source-library> <uv-layout-executable> <work-directory> <unreal-source-directory>");
         Console.Error.WriteLine("       LumenFx.Compiler static-mesh-native <uasset-json-directory> <package.object> <namespace:mesh> <resources-directory> <oodle-library-or-dash> <mesh-index-library-or-dash> <mesh-description-executable> <work-directory> <unreal-source-directory>");
@@ -228,7 +326,9 @@ try
         Console.Error.WriteLine("       Authored RVT placements accept repeated --rvt-volume <runtime-virtual-texture-component.object>.");
         Console.Error.WriteLine("       Authored RVT primitive settings accept repeated --rvt-primitive <primitive-component.object>.");
         Console.Error.WriteLine("       Saved Chaos graphs accept repeated --physics-field-component <field-system-component.object>.");
-        Console.Error.WriteLine("       Filtered GPU packages use --niagara-gpu-source <matching-editor-json-directory> for their original script translation.");
+        Console.Error.WriteLine("       Filtered GPU packages use --niagara-gpu-source <matching-editor-json-directory> or --niagara-gpu-cooked <gpu-named-binding-evidence.json>.");
+        Console.Error.WriteLine("       Cooked StaticMesh LOD0 geometry uses --cooked-mesh-sources <report.json> <glb-directory>.");
+        Console.Error.WriteLine("       Cooked compiled materials accept one or more --cooked-materials <dxil-report-directory> arguments.");
         Console.Error.WriteLine("       Use --niagara-component <component.object> to import a placed or templated component of the root system.");
         Console.Error.WriteLine("       Use --niagara-lifecycle-track <track.object> with --niagara-component to import its MovieScene life cycle section.");
         Console.Error.WriteLine("       Use --niagara-cache-track <track.object> with --niagara-component to import its MovieScene simulation cache sections.");
@@ -239,7 +339,10 @@ try
         return 2;
     }
     var library = new AssetLibrary(new[] { args[1] }.Concat(args.Skip(10)).Select(Path.GetFullPath).ToArray()) {
-        NiagaraGpuSource = niagaraGpuSource is null ? null : new AssetLibrary(niagaraGpuSource)
+        NiagaraGpuSource = niagaraGpuSource is null ? null : new AssetLibrary(niagaraGpuSource),
+        CookedStaticMeshes = cookedMeshReport is null ? null : CookedStaticMeshSource.Load(cookedMeshReport, cookedMeshGlbRoot!),
+        CookedMaterials = cookedMaterialsDirs.Count == 0 ? null : CookedMaterialCatalog.Load(cookedMaterialsDirs),
+        CookedGpuScripts = niagaraGpuCooked is null ? null : CookedGpuScriptCatalog.Load(niagaraGpuCooked)
     };
     library.MaterialPermutation = materialPermutation;
     if (textBuildPaths is not null)

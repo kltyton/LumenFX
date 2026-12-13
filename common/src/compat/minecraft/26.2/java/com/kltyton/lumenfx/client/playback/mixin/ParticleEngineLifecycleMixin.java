@@ -1,8 +1,6 @@
 package com.kltyton.lumenfx.client.playback.mixin;
 
-import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
-import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
-import com.lowdragmc.photon.client.fx.VanillaParticleHost;
+import com.kltyton.lumenfx.client.playback.ParticleWorldClock;
 import net.minecraft.client.particle.ParticleEngine;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,13 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ParticleEngineLifecycleMixin {
     @Inject(method = "tick", at = @At("HEAD"))
     private void lumenfx$beginParticleTick(CallbackInfo callback) {
-        VanillaParticleHost.onEngineTick();
+        ParticleWorldClock.INSTANCE.onEngineTick();
     }
 
     @Inject(method = "clearParticles", at = @At("RETURN"))
     private void lumenfx$particlesCleared(CallbackInfo callback) {
-        VanillaParticleHost.onWipe();
-        EntityEffectExecutor.CACHE.clear();
-        BlockEffectExecutor.CACHE.clear();
+        ParticleWorldClock.INSTANCE.onWipe();
     }
 }

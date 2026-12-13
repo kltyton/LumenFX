@@ -2,13 +2,16 @@ package com.kltyton.lumenfx.api.client;
 
 import com.kltyton.lumenfx.api.client.component.ComponentFactory;
 import com.kltyton.lumenfx.client.component.audio.AudioComponentFactory;
+import com.kltyton.lumenfx.client.component.camera.CameraShakeSourceComponentFactory;
 import com.kltyton.lumenfx.client.component.light.DirectionalLightComponentFactory;
 import com.kltyton.lumenfx.client.component.light.PointLightComponentFactory;
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentFactory;
+import com.kltyton.lumenfx.client.component.postprocess.PostProcessComponentFactory;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 
 /** Host scene-component implementations are registered by their source class path. */
 public final class VfxComponents {
@@ -20,7 +23,9 @@ public final class VfxComponents {
             "/script/engine.directionallightcomponent", new DirectionalLightComponentFactory(),
             "/script/engine.decalcomponent", new com.kltyton.lumenfx.client.component.decal.DecalComponentFactory(),
             "/script/engine.audiocomponent", new AudioComponentFactory(),
-            "/script/engine.staticmeshcomponent", new StaticMeshComponentFactory()));
+            "/script/engine.staticmeshcomponent", new StaticMeshComponentFactory(),
+            "/script/engine.camerashakesourcecomponent", new CameraShakeSourceComponentFactory(),
+            "/script/engine.postprocesscomponent", new PostProcessComponentFactory()));
     private VfxComponents() { }
 
     public static void register(String sourceClass, ComponentFactory factory) {
@@ -28,6 +33,16 @@ public final class VfxComponents {
         if (key.isBlank()) throw new IllegalArgumentException("Component source class is empty");
         if (FACTORIES.putIfAbsent(key, Objects.requireNonNull(factory, "Component factory")) != null)
             throw new IllegalStateException("Component factory is already registered: " + sourceClass);
+    }
+
+    public static @Nullable ComponentFactory findFactory(String sourceClass) {
+        if (sourceClass == null || sourceClass.isBlank()) return null;
+        return FACTORIES.get(sourceClass.toLowerCase(Locale.ROOT));
+    }
+
+    public static int sceneOutputs(String sourceClass) {
+        ComponentFactory factory = findFactory(sourceClass);
+        return factory == null ? 0 : factory.sceneOutputs();
     }
 
     public static ComponentFactory factory(String sourceClass) {

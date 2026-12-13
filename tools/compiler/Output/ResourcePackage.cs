@@ -488,8 +488,11 @@ public static partial class ResourcePackage
                 }
                 if (!material.TextureSettings.TryGetValue(source, out TextureSettings? settings))
                     throw new ConversionException($"Missing texture settings for {source}");
+                bool allowCookedMipDownscale = textureAssets?.CookedMaterials is not null
+                    || textureAssets?.CookedStaticMeshes is not null
+                    || textureAssets?.CookedGpuScripts is not null;
                 bindings[sampler] = settings.FontPage ? MaterialFontPage(source)
-                    : WriteOriginalTexture(source, settings, ns, name, textures, files);
+                    : WriteOriginalTexture(source, settings, ns, name, textures, files, allowCookedMipDownscale);
             }
             if (material.SubstratePunctualVolume)
                 bindings["LfxSlabPunctualVolume"] = "lumenfx:" + SubstrateVolumePunctual + ".lftex.json";

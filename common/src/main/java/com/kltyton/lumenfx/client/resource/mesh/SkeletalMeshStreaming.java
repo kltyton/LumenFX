@@ -10,9 +10,13 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.Collections;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -57,6 +61,7 @@ public final class SkeletalMeshStreaming {
         volatile ResidentLods resident;
         @Nullable MeshLodRead<Lod> pending;
         int failedFirst = NO_REQUEST;
+        int prewarmedFirst = NO_REQUEST;
 
         Asset(Identifier id, int lodCount, int firstInline, Map<Integer, Lod> inline, Map<Integer, Payload> source) {
             this.id = id;
@@ -128,7 +133,7 @@ public final class SkeletalMeshStreaming {
         int count = assets.size();
         for (int offset = 0; offset < count; offset++) {
             Asset asset = assets.get((nextAsset + offset) % count);
-            int wanted = Math.min(asset.firstInline, asset.demand.getAndSet(NO_REQUEST));
+            int wanted = Math.min(Math.min(asset.firstInline, asset.prewarmedFirst), asset.demand.getAndSet(NO_REQUEST));
             if (wanted != asset.failedFirst) asset.failedFirst = NO_REQUEST;
             asset.complete(wanted);
             int resident = asset.resident.firstLod();
@@ -151,6 +156,81 @@ public final class SkeletalMeshStreaming {
         if (count != 0) nextAsset = (nextAsset + 1) % count;
     }
 
+    /** Synchronously makes all streamed LODs resident for the referenced skeletal meshes during prewarm. */
+    public int prewarm(Collection<SkeletalMeshAsset> meshes) {
+        if (meshes == null || meshes.isEmpty() || assets.isEmpty()) return 0;
+        Set<Streaming> requested = Collections.newSetFromMap(new IdentityHashMap<>(meshes.size()));
+        for (var mesh : meshes) {
+            if (mesh != null && mesh.streaming() != null) {
+                requested.add(mesh.streaming());
+            }
+        }
+        if (requested.isEmpty()) return 0;
+        int loadedLods = 0;
+        for (Asset asset : assets) {
+            if (requested.contains(asset)) {
+                loadedLods += prewarmAsset(asset);
+            }
+        }
+        return loadedLods;
+    }
+
+    /** Synchronously makes all registered streamed skeletal mesh LODs resident. */
+    public int prewarmAll() {
+        int loadedLods = 0;
+        for (Asset asset : assets) {
+            loadedLods += prewarmAsset(asset);
+        }
+        return loadedLods;
+    }
+
+    private static int prewarmAsset(Asset asset) {
+        if (asset.firstInline <= 0) {
+            asset.prewarmedFirst = 0;
+            return 0;
+        }
+        var current = asset.resident;
+        if (current.firstLod() == 0) {
+            asset.prewarmedFirst = 0;
+            return 0;
+        }
+        var pending = asset.pending;
+        if (pending != null) {
+            pending.future.cancel(false);
+            asset.pending = null;
+        }
+        var loaded = new LinkedHashMap<Integer, Lod>();
+        int newlyLoaded = 0;
+        int firstResident = asset.firstInline;
+        for (int index = asset.firstInline - 1; index >= 0; index--) {
+            var existing = current.lods().get(index);
+            if (existing != null) {
+                loaded.put(index, existing);
+                firstResident = index;
+                continue;
+            }
+            var payload = asset.source.get(index);
+            if (payload == null) {
+                LOGGER.warn("Missing streamed skeletal LOD {} during prewarm for {}", index, asset.id);
+                break;
+            }
+            try {
+                loaded.put(index, payload.read(index));
+                newlyLoaded++;
+                firstResident = index;
+            } catch (RuntimeException failure) {
+                asset.failedFirst = index;
+                LOGGER.error("Cannot prewarm skeletal mesh {} LOD {}", asset.id, index, failure);
+                break;
+            }
+        }
+        asset.inline.forEach(loaded::putIfAbsent);
+        asset.resident = new ResidentLods(firstResident, loaded);
+        asset.prewarmedFirst = firstResident;
+        if (firstResident == 0) asset.failedFirst = NO_REQUEST;
+        return newlyLoaded;
+    }
+
     public void clearResidency() {
         for (Asset asset : assets) {
             var pending = asset.pending;
@@ -158,6 +238,7 @@ public final class SkeletalMeshStreaming {
             asset.pending = null;
             asset.demand.set(NO_REQUEST);
             asset.failedFirst = NO_REQUEST;
+            asset.prewarmedFirst = NO_REQUEST;
             asset.resident = new ResidentLods(asset.firstInline, asset.inline);
         }
         nextAsset = 0;

@@ -1,18 +1,16 @@
 package com.kltyton.lumenfx.client.event;
 
-import com.lowdragmc.photon.client.collision.BlockFilter;
-import com.lowdragmc.photon.client.collision.CollisionWorld;
-import com.lowdragmc.photon.client.fx.FXPreloader;
-import com.lowdragmc.photon.client.light.DynamicLightManager;
-import com.lowdragmc.photon.client.render.OpaqueDepthCapture;
-import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
+import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
+import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
+import com.kltyton.lumenfx.common.collision.BlockSelectorFilter;
+import com.kltyton.lumenfx.common.collision.VoxelWorldIndex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 
 public final class WorldFxClientEvents {
     static {
-        CollisionWorld.clientOwnerCheck(() -> Minecraft.getInstance().isSameThread());
+        VoxelWorldIndex.clientOwnerCheck(() -> Minecraft.getInstance().isSameThread());
         com.kltyton.lumenfx.client.keyframe.Blaze3dKeyframeAdapter.install();
     }
 
@@ -20,31 +18,33 @@ public final class WorldFxClientEvents {
     }
 
     public static void ensureInitialized() {
-        // Triggers static CollisionWorld.clientOwnerCheck and keyframe playback adapter registration.
         com.kltyton.lumenfx.client.keyframe.Blaze3dKeyframeAdapter.install();
     }
 
     public static void onFrameStart() {
-        FXPreloader.onFrameStart();
+        // Reserved for per-frame client VFX lifecycle hooks.
     }
 
     public static void onFrameEnd() {
-        PhotonWorldRenderState.endFrame();
+        SceneDepthSnapshot.endFrame();
+        FrameResourceReleaser.endFrame();
     }
 
     public static void onChunkChanged(ClientLevel level, ChunkPos position) {
-        CollisionWorld.chunkChanged(level, com.kltyton.lumenfx.host.LumenMcCompat.chunkX(position), com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(position));
-        DynamicLightManager.chunkChanged(level, com.kltyton.lumenfx.host.LumenMcCompat.chunkX(position), com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(position));
+        VoxelWorldIndex.chunkChanged(level,
+                com.kltyton.lumenfx.host.LumenMcCompat.chunkX(position),
+                com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(position));
     }
 
     public static void onClientTagsUpdated() {
-        BlockFilter.tagsChanged();
+        BlockSelectorFilter.tagsChanged();
     }
 
     public static void onLevelUnload(ClientLevel level) {
+        com.kltyton.lumenfx.client.component.camera.LumenCameraShakeManager.INSTANCE.clearAll();
+        com.kltyton.lumenfx.client.component.postprocess.LumenPostProcessManager.INSTANCE.clearAll();
         com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onLevelUnload();
-        CollisionWorld.levelUnloaded(level);
-        DynamicLightManager.release(level);
-        OpaqueDepthCapture.release();
+        VoxelWorldIndex.levelUnloaded(level);
+        SceneDepthSnapshot.release();
     }
 }

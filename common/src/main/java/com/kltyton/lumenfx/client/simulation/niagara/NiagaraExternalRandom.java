@@ -9,9 +9,13 @@ public final class NiagaraExternalRandom {
     private float x, y;
 
     void begin(int count) {
+        begin(count, NiagaraSeed.next());
+    }
+
+    void begin(int count, int streamSeed) {
         if (counters.length < count) counters = new int[count];
         else Arrays.fill(counters, 0, count, 0);
-        stream = NiagaraSeed.next();
+        stream = streamSeed;
     }
 
     void select(int row, int seed1, int seed2, int seed3) {

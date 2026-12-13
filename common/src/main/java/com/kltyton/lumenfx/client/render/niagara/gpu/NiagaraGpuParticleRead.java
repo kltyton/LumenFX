@@ -16,12 +16,16 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /** Source emitter buffers and reflected attribute offsets for one GPU particle reader. */
 public final class NiagaraGpuParticleRead {
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    private static final Set<String> REPORTED_MISSING_ATTRIBUTES = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REPORTED_INCOMPATIBLE_ATTRIBUTES = ConcurrentHashMap.newKeySet();
     public record Source(NiagaraDefinition.Emitter emitter, @Nullable NiagaraGpuParticleBuffers particles, boolean hasGpuContext) {
         public Source(NiagaraDefinition.Emitter emitter, @Nullable NiagaraGpuParticleBuffers particles) {
             this(emitter, particles, emitter.simulation() instanceof NiagaraDefinition.GpuSimulation);
@@ -130,8 +134,17 @@ public final class NiagaraGpuParticleRead {
         for (AttributeRequest request : requests) {
             var attribute = NiagaraParticleReadTypes.gpu(emitter.attributes(), request.name(), request.type());
             if (attribute == null) {
-                LOGGER.error("Niagara GPU particle reader cannot read attribute '{}' as '{}' from emitter '{}'",
-                        request.name(), request.type(), emitter.sourceName());
+                // UE5 ParticleRead leaves AttributeIndices[slot] = -1 so the HLSL graph sees bValid = false and runs its own fallback.
+                String key = owner + "->" + emitter.sourceName() + ":" + request.name() + ":" + request.type();
+                if (NiagaraParticleReadTypes.hasAttribute(emitter.attributes(), request.name())) {
+                    if (REPORTED_INCOMPATIBLE_ATTRIBUTES.add(key)) {
+                        LOGGER.warn("Niagara GPU particle reader '{}' cannot read attribute '{}' as incompatible type '{}' from emitter '{}' (binding as invalid/-1)",
+                                owner, request.name(), request.type(), emitter.sourceName());
+                    }
+                } else if (REPORTED_MISSING_ATTRIBUTES.add(key)) {
+                    LOGGER.debug("Niagara GPU particle reader '{}' optional attribute '{}' ({}) is absent on emitter '{}' (binding as invalid/-1 per UE5 bValid=false contract)",
+                            owner, request.name(), request.type(), emitter.sourceName());
+                }
                 continue;
             }
             offsets[request.slot()] = attribute.component();

@@ -8,7 +8,7 @@ namespace LumenFx.Compiler.Unreal;
 
 public sealed partial class MaterialCompiler
 {
-    private CompiledMaterial CompileDecalMaterial(SourceAsset asset, SourceObject material, string sourceObject, string? blendOverride)
+    private CompiledMaterial CompileDecalMaterial(SourceAsset asset, SourceObject material, IReadOnlyList<MaterialChainNode> cookedChain, string sourceObject, string? blendOverride)
     {
         string domain = (material.Properties.Value<string>("MaterialDomain") ?? "MD_Surface").Split("::").Last();
         if (domain != "MD_DeferredDecal")
@@ -20,6 +20,11 @@ public sealed partial class MaterialCompiler
                 .Compile(DecalRendererCompiler.DefaultMaterial);
         }
         SourceObject data = material.Properties["EditorOnlyData"] is { } editor ? asset.Object(editor.Value<int>()) : material;
+        if (IsCookedMaterialWithoutGraph(material, data)
+            && TryCompileCookedDecalMaterial(asset, material, cookedChain, sourceObject, blendOverride) is { } cookedDecal)
+        {
+            return cookedDecal;
+        }
         Context context = new(nextContext++, asset, new Dictionary<int, FunctionInputBinding>());
         rasterNormalSource = (context, data);
         string sourceBlend = (blendOverride ?? material.Properties.Value<string>("BlendMode") ?? "BLEND_Opaque").Split("::").Last();

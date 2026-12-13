@@ -80,10 +80,9 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs;
-import com.lowdragmc.photon.client.render.ParticleRasterPass;
-import com.lowdragmc.photon.client.render.PhotonRenderOutput;
-import com.lowdragmc.photon.client.render.PhotonUploads;
-import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
+import com.kltyton.lumenfx.client.render.pass.RasterPassOpener;
+import com.kltyton.lumenfx.client.render.pass.RenderViewportContext;
+import com.kltyton.lumenfx.client.render.pass.TransmissionBlendPlan;
 import com.kltyton.lumenfx.client.render.mesh.MeshRendererUniforms;
 import com.kltyton.lumenfx.client.render.mesh.MeshGeometryCache;
 import com.kltyton.lumenfx.client.render.mesh.MeshDrawChunk;
@@ -967,8 +966,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 && ParticleDualSourceBlend.supported(LumenGpu.getDevice());
         if (dualSource) return material.blendOp() == MaterialBlendOp.ADD;
         if (material.blend() == MaterialDefinition.Blend.COLORED_TRANSMITTANCE)
-            return PremultipliedBlendPlan.isLayerSafe(authoredBlend(MaterialDefinition.Blend.PREMULTIPLIED, material.blendOp()).orElse(null));
-        return PremultipliedBlendPlan.isLayerSafe(authoredBlend(material.blend(), material.blendOp()).orElse(null));
+            return TransmissionBlendPlan.isLayerSafe(authoredBlend(MaterialDefinition.Blend.PREMULTIPLIED, material.blendOp()).orElse(null));
+        return TransmissionBlendPlan.isLayerSafe(authoredBlend(material.blend(), material.blendOp()).orElse(null));
     }
 
     private static Optional<LumenBlendFunction> authoredBlend(MaterialDefinition.Blend mode, MaterialBlendOp op) {
@@ -1036,7 +1035,12 @@ public final class EffectGpuRenderer implements AutoCloseable {
             scratchMaterialProjection = new Matrix4f(), scratchDecalProjection = new Matrix4f(),
             scratchLightProjection = new Matrix4f();
     private final List<Batch> depthAwareGroup = new ArrayList<>();
+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
     private long generation = Long.MIN_VALUE;
+    private long prewarmedGeneration = Long.MIN_VALUE;
+    private @Nullable Object prewarmedDevice;
+    private static final Object PREWARM_FRAME_IDENTITY = new Object();
+    private boolean prewarming;
     private int nextPipeline;
     private final NiagaraMaterialExtras materialExtras = new NiagaraMaterialExtras();
     private final VertexStreamRing vertexStreamRing = new VertexStreamRing();
@@ -1352,10 +1356,9 @@ public final class EffectGpuRenderer implements AutoCloseable {
         for (var sprite : frame.gpuSprites()) {
             var key = new EffectMesh.Key(sprite.material(), EffectMesh.Kind.SPRITE, 1, sprite.sortOrder(), 0, sprite.coverage(), false,
                     sprite.cutout(), null, false, true, sprite.receivesDecals());
-            var batch = new Batch(key);
+            var batch = acquirePooledBatch(key);
             batch.gpuSprite = sprite;
             batch.setSortOrder(sprite.depth(), sprite.materialPrimitive());
-            boolean opaque = sprite.material().blend() == MaterialDefinition.Blend.OPAQUE;
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(sprite.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(sprite.material(), sceneTarget), hasForwardAtmosphere);
@@ -1368,10 +1371,9 @@ public final class EffectGpuRenderer implements AutoCloseable {
         for (var ribbon : frame.gpuRibbons()) {
             var key = new EffectMesh.Key(ribbon.material(), EffectMesh.Kind.RIBBON, 1, ribbon.sortOrder(), 0, ribbon.coverage(),
                     false, null, null, false, true, ribbon.receivesDecals());
-            var batch = new Batch(key);
+            var batch = acquirePooledBatch(key);
             batch.gpuRibbon = ribbon;
             batch.setSortOrder(ribbon.depth(), ribbon.materialPrimitive());
-            boolean opaque = ribbon.material().blend() == MaterialDefinition.Blend.OPAQUE;
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(ribbon.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(ribbon.material(), sceneTarget), hasForwardAtmosphere);
@@ -1384,10 +1386,9 @@ public final class EffectGpuRenderer implements AutoCloseable {
         for (var mesh : frame.gpuMeshes()) {
             var key = new EffectMesh.Key(mesh.material(), EffectMesh.Kind.MESH, 1, mesh.sortOrder(), 0,
                     com.kltyton.lumenfx.effect.render.SpriteCoverage.DISABLED, false, null, mesh.geometry(), false, true, mesh.receivesDecals());
-            var batch = new Batch(key);
+            var batch = acquirePooledBatch(key);
             batch.gpuMesh = mesh;
             batch.setSortOrder(mesh.depth(), mesh.materialPrimitive());
-            boolean opaque = mesh.material().blend() == MaterialDefinition.Blend.OPAQUE;
             opaqueDepthChanged |= EffectFrame.writesOpaqueDepth(mesh.material());
             var batchForwardFeatures = depthOnly ? Features.NONE
                     : ForwardTranslucentLights.features(platform, materialIndirectLighting(mesh.material(), sceneTarget), hasForwardAtmosphere);
@@ -1400,15 +1401,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         }
         for (var jb : frame.jsonGpuBatches()) {
             var key = jb.meshKey();
-            Batch batch;
-            if (uniqueBatchPoolUsed < uniqueBatchPool.size()) {
-                batch = uniqueBatchPool.get(uniqueBatchPoolUsed++);
-                batch.reuse(key);
-            } else {
-                batch = new Batch(key);
-                uniqueBatchPool.add(batch);
-                uniqueBatchPoolUsed++;
-            }
+            var batch = acquirePooledBatch(key);
             batch.jsonGpu = jb;
             batch.materialParameters = jb.materialParameters();
             batch.setSortOrder(jb.sortDistance(), null);
@@ -1591,7 +1584,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 ? com.kltyton.lumenfx.client.VfxEngine.INSTANCE.meshScenePrograms() : null;
         if (meshScenePrograms != null) meshScenePrograms.beginDraw();
         if (bytes > 0) {
-            vertexStreamRing.beginDraw(frame, encoder);
+            vertexStreamRing.beginDraw(prewarming ? PREWARM_FRAME_IDENTITY : frame, encoder);
             vertices = vertexStreamRing.upload(encoder, bytes, meshScenePrograms != null, drawing);
         }
         if (hasExtraCpuData) {
@@ -1996,7 +1989,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
             if (stageBatches.isEmpty() && modulationBatches.isEmpty()) continue;
             for (int i = 0, n = stageBatches.size(); i < n; i++) prepareVolumeFog(capture, stageBatches.get(i).key.material());
             for (int i = 0, n = modulationBatches.size(); i < n; i++) prepareVolumeFog(capture, modulationBatches.get(i).key.material());
-            boolean needsOwnedDepth = stageWritesAnyDepth || stageReadsSceneDepth
+            boolean needsOwnedDepth = stageWritesAnyDepth
                     || !modulationBatches.isEmpty() || motionCaptureActive;
             var passTarget = capture.beginTranslucencyTarget(sceneDepthChanged, stageDepthChanged || modulationDepthChanged,
                     needsOwnedDepth, stage);
@@ -2204,6 +2197,12 @@ public final class EffectGpuRenderer implements AutoCloseable {
         var localLights = sceneTarget ? capture.translucencyLocalLights() : new LocalLights(frame.pointLights(), Map.of(), null, Map.of());
         var directionalLights = sceneTarget ? capture.translucencyDirectionalLights()
                 : new DirectionalLights(frame.directionalLights(), Map.of(), light -> null);
+        if (sceneLights.isEmpty() && localLights.lights().isEmpty() && directionalLights.lights().isEmpty()) {
+            var mc = Minecraft.getInstance();
+            if (mc != null && mc.level != null) {
+                directionalLights = TranslucencyLightingVolume.hostWorldFallbackLights(mc.level);
+            }
+        }
         var history = sceneTarget ? capture.translucencyViewHistory(Minecraft.getInstance().isPaused()) : null;
         translucencyLightingSample = translucencyLighting.prepare(encoder, view, projection, materialProjection, camera,
                 java.util.Objects.requireNonNull(settings), sceneLights, localLights, directionalLights, defaultMaterialSceneTexture(true),
@@ -2390,7 +2389,508 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 && WorldHdrCapture.INSTANCE.sceneDecals() != null;
     }
 
-    private DrawState createState(Key key) { return new DrawState(key, nextPipeline++, vertexMaterials, pointShadow, customDepth, false); }
+    /**
+     * Pre-allocates viewport-sized auxiliary render targets (gamma blend, decal depth, opaque particle surfaces)
+     * during engine prewarm so first active combat frames do not stall on texture/FBO creation.
+     */
+    public void prewarmRenderTargets(int width, int height,
+                                     boolean needsGammaBlend,
+                                     boolean needsDecalDepth,
+                                     boolean needsOpaqueSurfaces,
+                                     boolean needsStandaloneOpaque,
+                                     boolean needsMaterialLighting,
+                                     boolean needsSubsurface) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        if (width <= 0 || height <= 0 || LumenGpu.tryGetDevice() == null) return;
+        if (needsGammaBlend) {
+            gammaBlendTargets.prewarm(width, height);
+        }
+        if (needsDecalDepth) {
+            particleDecalDepth.prewarm(width, height);
+        }
+        if (needsOpaqueSurfaces) {
+            opaqueParticleSurfaces.prewarm(width, height, needsStandaloneOpaque, needsMaterialLighting, needsSubsurface);
+        }
+    }
+
+    /** Runs a prewarm-only dry-run block without emitting runtime lazy-state compilation warnings. */
+    public void runDuringPrewarm(Runnable action) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        boolean previous = prewarming;
+        prewarming = true;
+        try {
+            action.run();
+        } finally {
+            prewarming = previous;
+        }
+    }
+
+    private Batch acquirePooledBatch(EffectMesh.Key key) {
+        if (uniqueBatchPoolUsed < uniqueBatchPool.size()) {
+            Batch batch = uniqueBatchPool.get(uniqueBatchPoolUsed++);
+            batch.reuse(key);
+            return batch;
+        }
+        Batch batch = new Batch(key);
+        uniqueBatchPool.add(batch);
+        uniqueBatchPoolUsed++;
+        return batch;
+    }
+
+    private DrawState createState(Key key) {
+        long startNs = prewarming ? 0L : System.nanoTime();
+        var state = new DrawState(key, nextPipeline++, vertexMaterials, pointShadow, customDepth, false);
+        if (!prewarming) {
+            double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
+            LOGGER.info("LumenFX pipeline bind [particle]: lazy state {} (shader={}, kind={}, format={}, transmission={}, gpuSprite={}, gpuRibbon={}) in {} ms",
+                    state.pipeline.getLocation(), key.material().fragmentShader(), key.kind(), key.format(),
+                    key.storesTransmission(), key.gpuSprite(), key.gpuRibbon(),
+                    String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+        }
+        return state;
+    }
+
+    private record PrewarmNiagaraBinding(com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter,
+                                         com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Renderer renderer,
+                                         boolean gpuSimulated) { }
+
+    /**
+     * Precompiles graphics pipelines for all loaded effect emitter materials on the render thread
+     * per device and resource generation, reusing the exact runtime dispatch predicates and
+     * {@link Key}/{@link DrawState} cache consumed by {@link #drawBatches} and {@link ParticleLightRenderer}.
+     */
+    public int prewarmEffects(long resourceGeneration,
+                              java.util.Collection<com.kltyton.lumenfx.effect.EffectDefinition> definitions) {
+        return prewarmEffects(resourceGeneration, definitions, false, false, null);
+    }
+
+    public int prewarmEffects(long resourceGeneration,
+                              java.util.Collection<com.kltyton.lumenfx.effect.EffectDefinition> definitions,
+                              boolean computeSortingAvailable, boolean computeRibbonsAvailable,
+                              java.util.function.@Nullable Predicate<com.kltyton.lumenfx.effect.EffectDefinition> requiresLinearTarget) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        Object deviceId = device.nativeHandle();
+        if (prewarmedGeneration == resourceGeneration && prewarmedDevice == deviceId) return 0;
+        selectGeneration(resourceGeneration);
+        if (definitions.isEmpty()) {
+            prewarmedGeneration = resourceGeneration;
+            prewarmedDevice = deviceId;
+            return 0;
+        }
+        var mainTarget = LumenGpu.mainRenderTarget();
+        LumenGpuFormat mainFormat = mainTarget != null && mainTarget.getColorTexture() != null
+                ? mainTarget.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
+        LumenGpuFormat hdrFormat = LumenGpuFormat.RGBA16_FLOAT;
+        boolean externalSceneOwner = WorldHdrCapture.INSTANCE.externalSceneOwner();
+        var platform = NiagaraPlatforms.snapshot();
+        long startNs = System.nanoTime();
+        int compiled = 0;
+        int failed = 0;
+        boolean hasParticleLights = false;
+        boolean hasComponentLights = false;
+        boolean hasDecals = false;
+        boolean hasTranslucencyVolume = false;
+        for (var effect : definitions) {
+            for (var emitter : effect.emitters()) {
+                if (emitter.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.DECAL) {
+                    hasDecals = true;
+                    break;
+                }
+            }
+            if (!hasDecals && effect.niagara() != null) {
+                for (var ne : effect.niagara().emitters()) {
+                    for (var nr : ne.renderers()) {
+                        var component = nr.component();
+                        if (component != null
+                                && (com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(component.sourceClass()) & 2) != 0) {
+                            hasDecals = true;
+                            break;
+                        }
+                    }
+                    if (hasDecals) break;
+                }
+            }
+            if (hasDecals) break;
+        }
+        var prewarmStaticMeshes = new java.util.LinkedHashSet<StaticMeshGeometry>();
+        var prewarmCutouts = new java.util.LinkedHashSet<com.kltyton.lumenfx.effect.render.SpriteCutout>();
+        var prewarmMaterials = new java.util.LinkedHashSet<MaterialDefinition>();
+        int prewarmedMeshes = 0;
+        var compiledPipelines = new java.util.HashSet<LumenRenderPipeline>();
+        prewarming = true;
+        try {
+            for (var effect : definitions) {
+                var niagara = effect.niagara();
+                java.util.Map<String, PrewarmNiagaraBinding> niagaraByRenderer = java.util.Map.of();
+                if (niagara != null && !niagara.emitters().isEmpty()) {
+                    niagaraByRenderer = new HashMap<>(niagara.emitters().size() * 2);
+                    for (var ne : niagara.emitters()) {
+                        var sim = ne.simulation();
+                        boolean gpuSim = sim instanceof com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.GpuSimulation
+                                || sim instanceof com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.StatelessSimulation stateless
+                                        && stateless.target().equals("GPUComputeSim");
+                        for (var nr : ne.renderers()) {
+                            niagaraByRenderer.put(nr.name(), new PrewarmNiagaraBinding(ne, nr, gpuSim));
+                            var component = nr.component();
+                            if (component != null) {
+                                int outputs = com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(component.sourceClass());
+                                if ((outputs & 1) != 0) hasComponentLights = true;
+                                if ((outputs & 2) != 0) hasDecals = true;
+                            }
+                        }
+                    }
+                }
+                for (var unityBinding : effect.unityRenderers().values()) {
+                    if (unityBinding.lights() != null) hasParticleLights = true;
+                }
+                for (var param : effect.rendererObjects().values()) {
+                    if (param instanceof com.kltyton.lumenfx.api.client.parameter.RendererParameter.Mesh meshParam
+                            && meshParam.value() != null) {
+                        for (var lod : meshParam.value().lods()) {
+                            var geom = lod.geometry();
+                            if (geom != null) prewarmStaticMeshes.add(geom);
+                        }
+                    } else if (param instanceof com.kltyton.lumenfx.api.client.parameter.RendererParameter.Meshes meshesParam) {
+                        for (var entry : meshesParam.values()) {
+                            var asset = entry.asset();
+                            if (asset == null) continue;
+                            for (var lod : asset.lods()) {
+                                var geom = lod.geometry();
+                                if (geom != null) prewarmStaticMeshes.add(geom);
+                            }
+                        }
+                    }
+                }
+                if (niagara != null) {
+                    for (var asset : niagara.staticMeshInputs().values()) {
+                        if (asset == null) continue;
+                        for (var lod : asset.lods()) {
+                            var geom = lod.geometry();
+                            if (geom != null) prewarmStaticMeshes.add(geom);
+                        }
+                    }
+                    for (var asset : niagara.skeletalMeshInputs().values()) {
+                        if (asset == null) continue;
+                        var resident = asset.resident();
+                        for (int lodIndex = 0; lodIndex < asset.lods().size(); lodIndex++) {
+                            var lod = resident.get(asset, lodIndex);
+                            var geom = lod != null ? lod.geometry() : null;
+                            if (geom != null) prewarmStaticMeshes.add(geom);
+                        }
+                    }
+                }
+                boolean receivesDecals = effect.receivesDecals();
+                boolean effectAlwaysLinear = !externalSceneOwner
+                        && requiresLinearTarget != null && requiresLinearTarget.test(effect);
+                boolean effectHasGammaBeforeDof = false;
+                for (var mat : effect.materials().values()) {
+                    if (gammaBatch(mat)) {
+                        effectHasGammaBeforeDof = true;
+                        break;
+                    }
+                }
+                for (var emitter : effect.emitters()) {
+                    if (emitter.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.LIGHT) {
+                        hasParticleLights = true;
+                        continue;
+                    }
+                    if (emitter.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.DECAL) {
+                        hasDecals = true;
+                        continue;
+                    }
+                    EffectMesh.Kind kind = switch (emitter.renderer()) {
+                        case SPRITE -> EffectMesh.Kind.SPRITE;
+                        case MESH -> EffectMesh.Kind.MESH;
+                        case RIBBON, BEAM -> EffectMesh.Kind.RIBBON;
+                        default -> null;
+                    };
+                    if (kind == null) continue;
+                    var material = effect.materials().get(emitter.material());
+                    if (material == null) continue;
+                    prewarmMaterials.add(material);
+                    if (material.translucencyVolume().usesVolume()) hasTranslucencyVolume = true;
+                    var binding = niagaraByRenderer.get(emitter.name());
+                    boolean gpuSimulated = binding != null && binding.gpuSimulated();
+                    boolean cutout = kind == EffectMesh.Kind.SPRITE && emitter.spriteCutout() != null;
+                    if (cutout) prewarmCutouts.add(emitter.spriteCutout());
+                    boolean meshScene = kind == EffectMesh.Kind.MESH && emitter.meshSettings() != null
+                            && emitter.meshSettings().sceneTransforms()
+                                    != com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings.SceneTransforms.LEGACY;
+                    boolean gpuRibbon = false;
+                    boolean disableCull = false;
+                    boolean prewarmCpuSprite = false;
+                    boolean prewarmGpuSprite = false;
+                    boolean prewarmMeshSceneCulling = false;
+                    if (kind == EffectMesh.Kind.SPRITE) {
+                        if (gpuSimulated) {
+                            prewarmGpuSprite = true;
+                        } else if (binding != null && computeSortingAvailable) {
+                            var mode = com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting.cpuDispatchMode(
+                                    binding.emitter(), binding.renderer(), emitter, material, platform);
+                            prewarmCpuSprite = mode != com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+                            prewarmGpuSprite = mode != com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+                        } else {
+                            prewarmCpuSprite = true;
+                        }
+                    } else if (kind == EffectMesh.Kind.MESH) {
+                        var meshSettings = emitter.meshSettings();
+                        if (meshSettings != null) {
+                            for (var entry : meshSettings.entries()) {
+                                var asset = entry.asset();
+                                if (asset == null) continue;
+                                for (var lod : asset.lods()) {
+                                    var geom = lod.geometry();
+                                    if (geom != null) {
+                                        prewarmStaticMeshes.add(geom);
+                                    }
+                                }
+                            }
+                            if (meshSettings.meshArray() != null) {
+                                for (var list : meshSettings.meshArray().values().values()) {
+                                    for (var entry : list) {
+                                        var asset = entry.asset();
+                                        if (asset == null) continue;
+                                        for (var lod : asset.lods()) {
+                                            var geom = lod.geometry();
+                                            if (geom != null) {
+                                                prewarmStaticMeshes.add(geom);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (gpuSimulated) {
+                            prewarmGpuSprite = true;
+                            prewarmMeshSceneCulling = meshScene;
+                        } else if (binding != null && (meshScene || computeSortingAvailable)) {
+                            var mode = com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshSorting.cpuDispatchMode(
+                                    binding.emitter(), binding.renderer(), emitter, material, platform);
+                            prewarmCpuSprite = mode != com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+                            prewarmGpuSprite = mode != com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+                            prewarmMeshSceneCulling = prewarmGpuSprite && meshScene;
+                        } else if (meshScene) {
+                            prewarmGpuSprite = true;
+                            prewarmMeshSceneCulling = true;
+                        } else {
+                            prewarmCpuSprite = true;
+                        }
+                    } else {
+                        var ribbonSettings = emitter.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.RIBBON
+                                ? emitter.ribbonSettings() : null;
+                        boolean computeRibbon = binding != null && !gpuSimulated && computeRibbonsAvailable
+                                && ribbonSettings != null
+                                && com.kltyton.lumenfx.effect.niagara.scalability.NiagaraRibbonScalability.useGpuForCpuRibbon(
+                                        ribbonSettings, platform);
+                        gpuRibbon = gpuSimulated || computeRibbon;
+                        disableCull = !gpuRibbon && ribbonSettings != null
+                                && com.kltyton.lumenfx.effect.render.RibbonShapeGeometry.from(
+                                        ribbonSettings.shape()).disableBackfaceCulling();
+                        prewarmCpuSprite = true;
+                    }
+                    boolean storesTransmission = isSeparateLayerSafe(material);
+                    var forwardFeatures = ForwardTranslucentLights.features(platform,
+                            materialIndirectLighting(material, true), false);
+                    boolean prewarmSdr = !material.renderSettings().hdr() && mainFormat != hdrFormat && !effectAlwaysLinear;
+                    boolean prewarmDBuffer = hasDecals && receivesDecals && material.receivesDecals()
+                            && material.dbufferTextures() != 0;
+                    boolean prewarmOrderedBeforeDof = effectHasGammaBeforeDof && material.blend().translucent()
+                            && material.translucencyPass() == TranslucencyPass.BEFORE_DOF;
+                    boolean orderedGamma = prewarmOrderedBeforeDof && gammaBatch(material);
+                    LumenGpuFormat orderedFormat = orderedGamma
+                            ? (material.renderSettings().hdr() ? LumenGpuFormat.RGBA16_FLOAT : LumenGpuFormat.RGBA8_UNORM)
+                            : hdrFormat;
+                    try {
+                        if (prewarmCpuSprite) {
+                            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                                    storesTransmission, false, gpuRibbon, disableCull, cutout, prewarmDBuffer, receivesDecals,
+                                    meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+                            if (gpuRibbon) {
+                                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                                        storesTransmission, false, false, disableCull, cutout, prewarmDBuffer, receivesDecals,
+                                        meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+                            }
+                            if (prewarmSdr) {
+                                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                                        false, false, gpuRibbon, disableCull, cutout, false, receivesDecals,
+                                        meshScene, false, false, Features.NONE, false);
+                                if (gpuRibbon) {
+                                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                                            false, false, false, disableCull, cutout, false, receivesDecals,
+                                            meshScene, false, false, Features.NONE, false);
+                                }
+                            }
+                        }
+                        if (prewarmGpuSprite) {
+                            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                                    storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
+                                    meshScene, prewarmMeshSceneCulling, false, forwardFeatures, false,
+                                    prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+                            if (prewarmMeshSceneCulling) {
+                                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                                        storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
+                                        meshScene, false, false, forwardFeatures, false,
+                                        prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+                            }
+                            if (prewarmSdr) {
+                                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                                        false, true, false, false, cutout, false, receivesDecals,
+                                        meshScene, prewarmMeshSceneCulling, false, Features.NONE, false);
+                                if (prewarmMeshSceneCulling) {
+                                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                                            false, true, false, false, cutout, false, receivesDecals,
+                                            meshScene, false, false, Features.NONE, false);
+                                }
+                            }
+                        }
+                    } catch (RuntimeException ex) {
+                        failed++;
+                        LOGGER.debug("Skipped particle pipeline prewarm for {} ({}): {}",
+                                material.fragmentShader(), kind, ex.getMessage());
+                    }
+                }
+            }
+            if (!externalSceneOwner && (hasParticleLights || hasComponentLights)) {
+                compiled += lights.prewarm(resourceGeneration, hdrFormat, 1,
+                        hasParticleLights, hasComponentLights, hasDecals);
+            }
+            if (hasTranslucencyVolume || hasParticleLights || hasComponentLights) {
+                compiled += translucencyLighting.prewarm(hasParticleLights, hasComponentLights, hasTranslucencyVolume);
+            }
+            compiled += isolatedSceneColor.prewarm();
+            if (!definitions.isEmpty()) {
+                vertexStreamRing.prewarm();
+                materialExtras.prewarm();
+            }
+            for (var mat : prewarmMaterials) {
+                com.kltyton.lumenfx.client.render.texture.MaterialTextureBindings.prewarmSamplers(mat);
+            }
+            if (!prewarmCutouts.isEmpty()) {
+                var cutoutEncoder = device.createCommandEncoder();
+                for (var cutoutDef : prewarmCutouts) {
+                    cutouts.computeIfAbsent(cutoutDef,
+                            value -> new com.kltyton.lumenfx.client.render.niagara.SpriteCutoutBuffers(cutoutEncoder, value));
+                }
+            }
+            if (!prewarmStaticMeshes.isEmpty()) {
+                var meshEncoder = device.createCommandEncoder();
+                long texelLimit = meshTexelLimit();
+                for (var geom : prewarmStaticMeshes) {
+                    try {
+                        prewarmedMeshes += staticMeshes.prepare(meshEncoder, java.util.List.of(geom), texelLimit);
+                    } catch (RuntimeException ex) {
+                        LOGGER.debug("Skipped static mesh buffer prewarm (sections={}, texels={}): {}",
+                                geom.sections().size(), geom.vertexTexels(), ex.getMessage());
+                    }
+                }
+            }
+        } finally {
+            prewarming = false;
+        }
+        prewarmedGeneration = resourceGeneration;
+        prewarmedDevice = deviceId;
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
+        LOGGER.info("LumenFX pipeline prewarm [particle]: precompiled {} pipelines (states={}, failed={}, meshes={}/{}, effects={}, computeSort={}, computeRibbon={}, lights={}/{}, generation={}, backend={}) in {} ms",
+                compiled, states.size(), failed, prewarmedMeshes, prewarmStaticMeshes.size(), definitions.size(), computeSortingAvailable, computeRibbonsAvailable,
+                hasParticleLights, hasComponentLights, resourceGeneration,
+                device.getDeviceInfo().backendName(), String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+        return compiled;
+    }
+
+    private int precompileDrawStateWithVariants(com.kltyton.lumenfx.gpu.LumenGpuDevice device,
+                                                java.util.Set<LumenRenderPipeline> compiledPipelines,
+                                                MaterialDefinition material, EffectMesh.Kind kind, LumenGpuFormat format,
+                                                boolean linearTarget, boolean storesTransmission, boolean gpuSprite, boolean gpuRibbon,
+                                                boolean disableCull, boolean cutout, boolean prewarmDBuffer, boolean receivesDecals,
+                                                boolean meshScene, boolean meshSceneCulling, boolean dynamicMesh,
+                                                Features forwardFeatures, boolean hasAerialPerspective,
+                                                boolean prewarmOrderedBeforeDof, LumenGpuFormat orderedFormat, boolean orderedGamma) {
+        var state = resolveDrawState(material, kind, format, linearTarget, storesTransmission, gpuSprite, gpuRibbon,
+                disableCull, cutout, false, receivesDecals, meshScene, meshSceneCulling, dynamicMesh,
+                forwardFeatures, hasAerialPerspective);
+        int count = precompileResolvedState(device, compiledPipelines, material, state);
+        if (storesTransmission && material.translucencyPass() != TranslucencyPass.AFTER_MOTION_BLUR && state.dualSource) {
+            var modState = states.computeIfAbsent(state.key.modulation(), this::createState);
+            count += precompileResolvedState(device, compiledPipelines, material, modState);
+        }
+        if (prewarmDBuffer) {
+            var dbState = states.computeIfAbsent(state.key.withDBuffer(), this::createState);
+            count += precompileResolvedState(device, compiledPipelines, material, dbState);
+        }
+        if (prewarmOrderedBeforeDof) {
+            var orderedState = states.computeIfAbsent(state.key.directlyTo(orderedFormat, orderedGamma), this::createState);
+            count += precompileResolvedState(device, compiledPipelines, material, orderedState);
+        }
+        return count;
+    }
+
+    private int precompileResolvedState(com.kltyton.lumenfx.gpu.LumenGpuDevice device,
+                                        java.util.Set<LumenRenderPipeline> compiledPipelines,
+                                        MaterialDefinition material, DrawState state) {
+        if (!compiledPipelines.add(state.pipeline)) return 0;
+        if (material.vertexMaterial() == null) {
+            device.precompilePipeline(state.pipeline);
+        }
+        int count = 1;
+        if (!depthOnly && !state.key.modulationOnly()
+                && com.kltyton.lumenfx.client.render.motion.MotionHistory.INSTANCE.isEnabled()) {
+            count += prewarmStateMotionPipelines(device, material, state);
+        }
+        return count;
+    }
+
+    private int prewarmStateMotionPipelines(com.kltyton.lumenfx.gpu.LumenGpuDevice device,
+                                            MaterialDefinition material, DrawState state) {
+        if (motionShaders == null) motionShaders = new MotionShaderAdapter(vertexMaterials);
+        int compiled = 0;
+        boolean opaque = material.blend() == MaterialDefinition.Blend.OPAQUE;
+        boolean hardwareLog = TranslucentMotionReplayLog.supportsHardwareLog(device);
+        try {
+            if (opaque) {
+                if (!EffectFrame.writesOpaqueDepth(material)) return 0;
+                if (material.writesVelocity()) {
+                    state.motion(motionShaders, material, false, false, nextPipeline++);
+                    compiled++;
+                }
+                state.motionZeroOpaque(motionShaders, material, false, nextPipeline++);
+                compiled++;
+            } else if (material.writesVelocity()) {
+                boolean needsColorGuard = ParticleMotionPassPlan.colorDepthCompareCode(material.depth().compare())
+                        != MotionShaderAdapter.COLOR_DEPTH_COMPARE_NONE;
+                state.motion(motionShaders, material, false, needsColorGuard, nextPipeline++);
+                compiled++;
+                if (hardwareLog) {
+                    state.motionTranslucentLog(motionShaders, true, nextPipeline++);
+                    compiled++;
+                }
+            } else if (hardwareLog && ParticleMotionPassPlan.writesTranslucentColorDepth(material)) {
+                state.motionTranslucentLog(motionShaders, false, nextPipeline++);
+                compiled++;
+            }
+        } catch (RuntimeException ex) {
+            LOGGER.debug("Skipped motion pipeline prewarm for {} ({}): {}",
+                    material.fragmentShader(), state.key.kind(), ex.getMessage());
+        }
+        return compiled;
+    }
+
+    private int precompileDrawState(com.kltyton.lumenfx.gpu.LumenGpuDevice device,
+                                    java.util.Set<LumenRenderPipeline> compiledPipelines,
+                                    MaterialDefinition material, EffectMesh.Kind kind, LumenGpuFormat format,
+                                    boolean linearTarget, boolean storesTransmission, boolean gpuSprite, boolean gpuRibbon,
+                                    boolean disableCull, boolean cutout, boolean dbufferLookup, boolean receivesDecals,
+                                    boolean meshScene, boolean meshSceneCulling, boolean dynamicMesh,
+                                    Features forwardFeatures, boolean hasAerialPerspective) {
+        var state = resolveDrawState(material, kind, format, linearTarget, storesTransmission, gpuSprite, gpuRibbon,
+                disableCull, cutout, dbufferLookup, receivesDecals, meshScene, meshSceneCulling, dynamicMesh,
+                forwardFeatures, hasAerialPerspective);
+        return precompileResolvedState(device, compiledPipelines, material, state);
+    }
 
     private DrawState naniteState(MaterialDefinition material, LumenGpuFormat format, boolean linearTarget,
                                   boolean dbufferLookup, boolean receivesDecals) {
@@ -2907,7 +3407,11 @@ public final class EffectGpuRenderer implements AutoCloseable {
                         groupHasTranslucentVel = false;
                         groupHasTranslucentDepthSync = false;
                     }
-                    sceneDepth.capture(encoder, target);
+                    if (readOnlyDepth != null) {
+                        sceneDepth.captureReadOnly(encoder, readOnlyDepth, WorldHdrCapture.INSTANCE.renderFrameSequence());
+                    } else {
+                        sceneDepth.capture(encoder, target);
+                    }
                     depthDirty = false;
                 }
                 if (group.isEmpty()) groupWritesSurface = batchWritesSurface;
@@ -2941,8 +3445,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
                            LumenGpuSampler legacySampler, Minecraft minecraft, LumenGpuBuffer gpuIndices, LumenIndexType gpuIndexType,
                            boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
                            @Nullable LumenGpuTextureView readOnlyDepth) {
-        var scissor = PhotonRenderOutput.scissor(target.width, target.height);
-        if (PhotonRenderOutput.isEmpty(scissor)) return;
+        var scissor = RenderViewportContext.scissor(target.width, target.height);
+        if (RenderViewportContext.isEmpty(scissor)) return;
         var capture = WorldHdrCapture.INSTANCE;
         var motionTargets = capture.particleMotionTargets();
         boolean motionActive = motionUniforms != null && motionTargets != null;
@@ -2973,7 +3477,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     if (particleSurfaces != null && particleSurfaces.adaptive() != null) {
                         for (var replay : particleSurfaces.adaptive().replays()) {
                             AdaptiveParticleBuffer.copyDepth(encoder, target, replay);
-                            try (var pass = ParticleRasterPass.open(encoder, replay.descriptor(), scissor)) {
+                            try (var pass = RasterPassOpener.open(encoder, replay.descriptor(), scissor)) {
                                 drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft,
                                         gpuIndices, gpuIndexType, false, modulation, particleSurfaces, null, false, null, replay);
                             }
@@ -2982,13 +3486,13 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     var gammaCoverage = gammaBlendTargets.coverage(target);
                     LumenGpuTextureView depthView = readOnlyDepth != null ? readOnlyDepth : target.getDepthTextureView();
                     try (LumenRenderPass pass = gammaCoverage != null
-                            ? ParticleRasterPass.open(encoder, LumenRenderPassDescriptor.create(() -> label)
+                            ? RasterPassOpener.open(encoder, LumenRenderPassDescriptor.create(() -> label)
                                     .withColorAttachment(target.getColorTextureView()).withColorAttachment(gammaCoverage)
                                     .withDepthAttachment(depthView)
                                     .withRenderArea(new LumenRenderPass.RenderArea(0, 0, target.width, target.height)), scissor)
                             : particleSurfaces == null
-                                ? ParticleRasterPass.open(encoder, label, target.getColorTextureView(), depthView, scissor)
-                                : ParticleRasterPass.open(encoder, particleSurfaces.pass(target, label), scissor)) {
+                                ? RasterPassOpener.open(encoder, label, target.getColorTextureView(), depthView, scissor)
+                                : RasterPassOpener.open(encoder, particleSurfaces.pass(target, label), scissor)) {
                         drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType,
                                 false, modulation, particleSurfaces);
                     }
@@ -3134,7 +3638,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     descriptor.withColorAttachment(Objects.requireNonNull(targets.motionOffset()));
                 }
                 try (var pass = scissor != null
-                        ? ParticleRasterPass.open(encoder, descriptor, scissor)
+                        ? RasterPassOpener.open(encoder, descriptor, scissor)
                         : encoder.createRenderPass(descriptor)) {
                     drawBatches(pass, group, vertices, uniforms, block, transform, sampler, minecraft, gpuIndices, gpuIndexType, true, false, null);
                 }
@@ -3964,7 +4468,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     && material.blend() != MaterialDefinition.Blend.HOLDOUT && !dualSource) {
                 var authored = blend.orElseThrow(() -> new IllegalArgumentException(
                         "Opaque material cannot be submitted as separate translucency"));
-                blend = Optional.of(PremultipliedBlendPlan.transmission(authored));
+                blend = Optional.of(TransmissionBlendPlan.transmission(authored));
             }
             if (dualSource) blend = Optional.of(key.storesTransmission() ? ParticleDualSourceBlend.SEPARATE : ParticleDualSourceBlend.SCENE);
             if (key.modulationOnly()) blend = Optional.of(new LumenBlendFunction(LumenBlendFactor.DST_COLOR, LumenBlendFactor.ZERO));
@@ -4164,6 +4668,11 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private static void requireClientThread() {
         if (!Minecraft.getInstance().isSameThread()) throw new IllegalStateException("VFX uploads require the client thread");
     }
+    /** Package-private sibling classes on the cold Niagara/material draw path. */
+    public static java.util.List<Class<?>> packagePrewarmClasses() {
+        return java.util.List.of(NiagaraMaterialExtras.class, VertexStreamRing.class);
+    }
+
     @Override public void close() { releaseBuffers(); }
     public void expirePointShadows(double time) { requireClientThread(); pointFunctions.expireShadows(time); }
     public Map<ScenePointLight, VolumeShadow> volumeShadows() { return pointFunctions.volumeShadows(); }
@@ -4182,7 +4691,18 @@ public final class EffectGpuRenderer implements AutoCloseable {
         var stateKey = new Key(material, kind, format, linearTarget, storesTransmission, gpuSprite, gpuRibbon,
                 disableCull, cutout, dbufferLookup, receivesDecals, meshScene, meshSceneCulling, dynamicMesh,
                 forwardFeatures, hasAerialPerspective);
+        boolean missed = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.ENABLED
+                && !prewarming && !states.containsKey(stateKey);
+        long missStart = missed ? System.nanoTime() : 0L;
         DrawState resolved = states.computeIfAbsent(stateKey, this::createState);
+        if (missed) {
+            com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.recordEvent(
+                    "EffectGpuRenderer.pipelineMiss", material.sourceObject(),
+                    "kind=" + kind + ",fmt=" + format + ",lin=" + linearTarget + ",trans=" + storesTransmission
+                            + ",gpuS=" + gpuSprite + ",gpuR=" + gpuRibbon + ",cull=" + disableCull
+                            + ",cut=" + cutout + ",ms=" + meshScene + ",msc=" + meshSceneCulling,
+                    System.nanoTime() - missStart, false);
+        }
         fastStates.put(probe.copy(), resolved);
         return resolved;
     }
@@ -4434,5 +4954,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         materialViewUniforms = null;
         materialExtras.close();
         vertexStreamRing.close();
+        prewarmedGeneration = Long.MIN_VALUE;
+        prewarmedDevice = null;
     }
 }

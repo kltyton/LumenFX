@@ -48,9 +48,18 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleReadSource {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int DEFAULT_SOURCE_CPU_LIMIT = 1_000_000;
-    // Each parsed Spawn program owns its byte arrays, so distinct resource generations have distinct keys.
-    private static final Map<NiagaraDefinition.Emitter, NiagaraAllocationHistory> ALLOCATION_HISTORIES =
-            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    // Identity-keyed weak map: each parsed Emitter record instance belongs to one resource generation,
+    // avoiding deep structural record/JsonObject hashCode() traversals on every spawn.
+    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Emitter, NiagaraAllocationHistory> ALLOCATION_HISTORIES =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Pre-seeds the per-emitter allocation history entry ahead of first spawn. */
+    public static boolean prewarmAllocationHistory(NiagaraDefinition.Emitter source) {
+        if (source == null || !(source.simulation() instanceof NiagaraDefinition.CpuSimulation sim) || !sim.automaticAllocation()) {
+            return false;
+        }
+        return ALLOCATION_HISTORIES.putIfAbsent(source, new NiagaraAllocationHistory()) == null;
+    }
     private record Invocation(int count, float start, float interval, int group) { }
 
     private final NiagaraDefinition.Emitter source;
@@ -90,6 +99,8 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
     private @Nullable NiagaraParameterStore overrideParameters;
     private int instanceSeed;
     private int sourceSeedOffset;
+    private boolean deterministicRandom;
+    private int randomSeq;
     private Map<String, EffectHandle.ParameterValue> parameterValues = Map.of();
     private NiagaraCollectionSnapshot collectionValues = NiagaraCollectionSnapshot.EMPTY;
     private float age;
@@ -427,8 +438,8 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
             parameters(source.update(), updateConstants, updateWords, system, variables,
                     new Invocation(current.count(), 0, 0, 0));
             if (updateEvents.isEmpty())
-                update.execute(current.count(), new VectorDataSet[] {current}, new VectorDataSet[] {destination}, 0, updateConstants, null, persistentIds);
-            else executeWithEvents(update, current.count(), new VectorDataSet[] {current}, destination, 0, updateEvents, updateConstants);
+                update.execute(current.count(), new VectorDataSet[] {current}, new VectorDataSet[] {destination}, 0, updateConstants, nextBatchRandom(2), persistentIds);
+            else executeWithEvents(update, current.count(), new VectorDataSet[] {current}, destination, 0, updateEvents, updateConstants, 2);
         }
         VectorDataSet swap = current; current = destination; destination = swap;
     }
@@ -476,13 +487,13 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
         totalSpawned += count;
         int before = current.count();
         if (spawnEvents.isEmpty())
-            spawn.execute(count, new VectorDataSet[0], new VectorDataSet[] {current}, current.count(), spawnConstants, null, persistentIds);
-        else executeWithEvents(spawn, count, new VectorDataSet[0], current, current.count(), spawnEvents, spawnConstants);
+            spawn.execute(count, new VectorDataSet[0], new VectorDataSet[] {current}, current.count(), spawnConstants, nextBatchRandom(1), persistentIds);
+        else executeWithEvents(spawn, count, new VectorDataSet[0], current, current.count(), spawnEvents, spawnConstants, 1);
         frameSpawned += current.count() - before;
     }
 
     private void executeWithEvents(VectorMachine machine, int count, VectorDataSet[] inputs, VectorDataSet primary,
-                                   int primaryOffset, List<NiagaraEventData.Stream> events, byte[] constants) {
+                                   int primaryOffset, List<NiagaraEventData.Stream> events, byte[] constants, int stageTag) {
         VectorDataSet[] outputs = new VectorDataSet[events.size() + 1];
         int[] outputOffsets = new int[outputs.length];
         outputs[0] = primary;
@@ -491,7 +502,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
             outputs[i + 1] = events.get(i).destination();
             outputOffsets[i + 1] = outputs[i + 1].count();
         }
-        machine.execute(count, inputs, new int[inputs.length], outputs, outputOffsets, constants, null, persistentIds);
+        machine.execute(count, inputs, new int[inputs.length], outputs, outputOffsets, constants, nextBatchRandom(stageTag), persistentIds);
     }
 
     private List<PendingEvent> collectEvents(int state) {
@@ -537,7 +548,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
                 parameters(context.program, context.constants, context.words, system, variables,
                         new Invocation(count, 0, 0, 0), context.defaults, context.parameters, context);
                 context.machine.execute(count, new VectorDataSet[] {current, event.data()}, new int[] {eventStart, i},
-                        new VectorDataSet[] {destination}, new int[] {eventStart}, context.constants, null, persistentIds);
+                        new VectorDataSet[] {destination}, new int[] {eventStart}, context.constants, nextBatchRandom(3), persistentIds);
                 eventStart = destination.count();
             }
         }
@@ -558,7 +569,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
                 prepareEventParticleRead();
                 if (persistentIds != null) persistentIds[0].resetIdTable();
                 context.machine.execute(count, new VectorDataSet[] {current, event.data()}, new int[] {0, row},
-                        new VectorDataSet[] {destination}, new int[] {0}, context.constants, null, persistentIds);
+                        new VectorDataSet[] {destination}, new int[] {0}, context.constants, nextBatchRandom(4), persistentIds);
                 VectorDataSet swap = current; current = destination; destination = swap;
             }
         }
@@ -934,6 +945,20 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
         resetSimulation(true);
     }
 
+    void configureDeterministicSeed(int seed, boolean deterministic) {
+        this.instanceSeed = seed;
+        this.deterministicRandom = deterministic;
+        this.randomSeq = 0;
+    }
+
+    private @Nullable BatchRandom nextBatchRandom(int stageTag) {
+        if (!deterministicRandom) return null;
+        int sourceSeed = NiagaraSeed.offset(source.randomSeed(), sourceSeedOffset);
+        long mixed = NiagaraSeed.mix64((((long) sourceSeed) << 32) ^ (((long) instanceSeed) << 16)
+                ^ (((long) stageTag) << 12) ^ (randomSeq++));
+        return BatchRandom.fromSeed(mixed);
+    }
+
     void resetSimulation(boolean killExisting) {
         if (!platformAllowed || !killExisting && disabled()) return;
         renderState.reset();
@@ -953,6 +978,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
         frameSpawned = previousFrameSpawned = 0;
         for (EventContext context : eventContexts) context.reset();
         instanceSeed = NiagaraSeed.next();
+        randomSeq = 0;
         System.arraycopy(source.spawn().constantData(), 0, spawnConstants, 0, spawnConstants.length);
         System.arraycopy(source.update().constantData(), 0, updateConstants, 0, updateConstants.length);
         spawnParameters.reset(); updateParameters.reset();

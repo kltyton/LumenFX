@@ -2,20 +2,22 @@ package com.kltyton.lumenfx.loader.forge;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.DirectGlHostRuntime;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+import com.kltyton.lumenfx.client.surface.command.EntitySurfaceDebugCommand;
+import com.kltyton.lumenfx.loader.forge.resource.VanillaSurfacePack;
+import net.minecraftforge.event.GameShuttingDownEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import com.kltyton.lumenfx.common.collision.ServerCollisionWorldEvents;
 import com.kltyton.lumenfx.common.force.ServerColliderForceAuthority;
 import com.kltyton.lumenfx.common.force.ServerColliderForceSpecs;
-import com.lowdragmc.photon.client.resource.PhotonPackSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.AddPackFindersEvent;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.event.TickEvent;
@@ -62,16 +64,17 @@ public final class LumenFxForge1201Mod {
 
     private static final class ClientInit {
         static void register(IEventBus modBus) {
-            DirectGlHostRuntime.ensureInitialized();
-            modBus.addListener((AddPackFindersEvent event) -> {
-                if (event.getPackType() == PackType.CLIENT_RESOURCES) {
-                    event.addRepositorySource(PhotonPackSource.installedPacks());
-                }
+            modBus.addListener(VanillaSurfacePack::register);
+            MinecraftForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> EntitySurfaceCoordinator.shutdown());
+            MinecraftForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
+                    EntitySurfaceDebugCommand.register(event.getDispatcher()));
+            MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent event) -> {
+                if (event.phase == TickEvent.Phase.START) EntitySurfaceCoordinator.onFrameStart();
             });
+            DirectGlHostRuntime.ensureInitialized();
             modBus.addListener((RegisterClientReloadListenersEvent event) -> {
                 event.registerReloadListener(DirectGlHostRuntime.createEffectReloadListener());
-                event.registerReloadListener(DirectGlHostRuntime.createPhotonAssetReloadListener());
-                event.registerReloadListener((ResourceManagerReloadListener) DirectGlHostRuntime::onPhotonResourcesReloaded);
+                event.registerReloadListener((ResourceManagerReloadListener) DirectGlHostRuntime::onClientResourcesReloaded);
             });
             MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
                 if (event.phase == TickEvent.Phase.END) {

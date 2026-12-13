@@ -35,14 +35,14 @@ public record PreparedNiagaraSortShaders(String engineHead,
 
     public static boolean hasRibbonPipelineMetadata(ResourceManager resources) {
         return RIBBON_PIPELINES.stream().map(NiagaraUtilityShaderResources::indexPath)
-                .anyMatch(id -> resources.getResource(id).isPresent());
+                .anyMatch(id -> ShaderResourceFiles.exists(resources, id));
     }
 
     public static boolean hasSortPipelines(ResourceManager resources) {
         return List.of("niagara_sort_key", "niagara_bitonic_sort", "niagara_radix_sort",
                         "niagara_draw_indirect", "niagara_persistent_ids").stream()
                 .map(NiagaraUtilityShaderResources::indexPath)
-                .allMatch(id -> resources.getResource(id).isPresent());
+                .allMatch(id -> ShaderResourceFiles.exists(resources, id));
     }
 
     public static PreparedNiagaraSortShaders prepare(ResourceManager resources, boolean needsRibbon, boolean needsNeighborQuery) {

@@ -1,0 +1,20 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:armor_stand",
+      "minecraft:creaking"
+    ]
+  },
+  "material": {
+    "preset": "wood",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.28,
+    "wet_smoothness_target": 0.66,
+    "droplet_strength": 0.6,
+    "stain_contrast": 0.64
+  }
+}

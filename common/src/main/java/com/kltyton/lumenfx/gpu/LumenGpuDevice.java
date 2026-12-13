@@ -83,6 +83,11 @@ public interface LumenGpuDevice extends AutoCloseable {
     void releasePipeline(LumenRenderPipeline pipeline);
     void clearPipelineCache();
 
+    /** Host world-rendering pipelines eligible for surface-capture variant prewarming on this backend. */
+    default java.util.List<LumenRenderPipeline> standardWorldPipelines() {
+        return java.util.List.of();
+    }
+
     /** Underlying native device (e.g., Blaze3D/RenderPearl GpuDevice). */
     default Object nativeHandle() { return this; }
 

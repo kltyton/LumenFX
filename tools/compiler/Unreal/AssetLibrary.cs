@@ -1,6 +1,10 @@
+using LumenFx.Compiler.Unreal.Cooked;
+using LumenFx.Compiler.Unreal.Execution.Cooked;
+using LumenFx.Compiler.Unreal.Geometry.Cooked;
 using LumenFx.Compiler.Unreal.Geometry.GeometryCollection;
 using LumenFx.Compiler.Unreal.Geometry.GaussianSplat;
 using LumenFx.Compiler.Unreal.Localization;
+using LumenFx.Compiler.Unreal.Materials.Cooked;
 using LumenFx.Compiler.Unreal.Parameters;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -10,7 +14,8 @@ namespace LumenFx.Compiler.Unreal;
 public sealed class AssetLibrary
 {
     private sealed record CatalogEntry(string Package, string File);
-    private sealed record Root(string Directory, IReadOnlyDictionary<string, CatalogEntry> Index);
+    private sealed record Root(string Directory, IReadOnlyDictionary<string, CatalogEntry> Index,
+        IReadOnlyDictionary<string, CatalogEntry> NormalizedIndex);
     private readonly Root[] roots;
     private readonly Dictionary<string, SourceAsset> cache = new(SourceNameOrder.Instance);
     internal GeometryCollectionAssetSource? GeometryCollections { get; set; }
@@ -18,6 +23,9 @@ public sealed class AssetLibrary
     internal Func<string, JObject>? NativeDataTable { get; set; }
     internal NativeLocalization? Localization { get; set; }
     internal AssetLibrary? NiagaraGpuSource { get; init; }
+    internal CookedStaticMeshSource? CookedStaticMeshes { get; set; }
+    internal CookedMaterialCatalog? CookedMaterials { get; set; }
+    internal CookedGpuScriptCatalog? CookedGpuScripts { get; set; }
     internal MaterialGraphPermutation MaterialPermutation { get; set; } = new();
 
     public AssetLibrary(params string[] directories)
@@ -27,14 +35,18 @@ public sealed class AssetLibrary
             string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
             string index = Path.Combine(path, "asset-index.json");
             var entries = new Dictionary<string, CatalogEntry>(SourceNameOrder.Instance);
+            var normalizedEntries = new Dictionary<string, CatalogEntry>(StringComparer.OrdinalIgnoreCase);
             if (File.Exists(index)) {
                 foreach (var entry in JObject.Parse(File.ReadAllText(index)).Properties()) {
                     if (entry.Value.Type != JTokenType.String ||
                         !entries.TryAdd(entry.Name, new CatalogEntry(entry.Name, entry.Value.Value<string>()!)))
                         throw new ConversionException($"Invalid or duplicate source package {entry.Name} in {index}");
+                    string norm = UnrealMountPath.ToMountPackagePath(entry.Name);
+                    if (!string.IsNullOrEmpty(norm))
+                        normalizedEntries.TryAdd(norm, entries[entry.Name]);
                 }
             }
-            return new Root(path, entries);
+            return new Root(path, entries, normalizedEntries);
         }).ToArray();
     }
 
@@ -54,9 +66,11 @@ public sealed class AssetLibrary
         if (cache.TryGetValue(package, out var existing)) return existing;
         string? path = null;
         string resolvedPackage = package;
+        string normalizedPackage = UnrealMountPath.ToMountPackagePath(package);
         foreach (Root root in roots)
         {
-            root.Index.TryGetValue(package, out CatalogEntry? entry);
+            if (!root.Index.TryGetValue(package, out CatalogEntry? entry) && !string.IsNullOrEmpty(normalizedPackage))
+                root.NormalizedIndex.TryGetValue(normalizedPackage, out entry);
             string relative = entry?.File
                 ?? package.TrimStart('/').Replace('/', Path.DirectorySeparatorChar) + ".json";
             string candidate = Path.GetFullPath(Path.Combine(root.Directory, relative));

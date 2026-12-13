@@ -304,7 +304,7 @@ public final class LumenMcCompat {
     public static float cameraYRot(net.minecraft.client.Camera c) { return c.getYRot(); }
     public static org.joml.Quaternionf cameraRotation(net.minecraft.client.Camera c) {
         // MC 1.20.1 Camera.rotation() uses +Z forward (rotationYXZ(-yRot, +xRot, 0)), which flips
-        // Photon billboard quads 180 deg around Y so default back-face culling culls them.
+        // billboard quads 180 deg around Y so default back-face culling culls them.
         // Normalize to MC 1.21.1+ / 26.x -Z forward convention so local +Z faces the viewer.
         return new org.joml.Quaternionf().rotationYXZ(
                 (float) Math.PI - c.getYRot() * ((float) Math.PI / 180.0F),

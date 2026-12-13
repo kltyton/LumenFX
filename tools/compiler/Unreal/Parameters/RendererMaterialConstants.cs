@@ -16,6 +16,10 @@ public sealed class RendererMaterialConstants
     internal JToken? Scalar(string name) => scalars.GetValueOrDefault(name);
     internal JToken? Vector(string name) => vectors.GetValueOrDefault(name);
     internal JToken? Texture(string name) => textures.GetValueOrDefault(name);
+    internal IReadOnlyDictionary<string, JToken> Scalars => scalars;
+    internal IReadOnlyDictionary<string, JToken> Vectors => vectors;
+    internal IReadOnlyDictionary<string, JToken> Textures => textures;
+    internal IReadOnlyDictionary<string, List<bool>> StaticSwitches => switches;
     internal bool StaticSwitch(string name, bool defaultValue, out bool value)
     {
         value = defaultValue;

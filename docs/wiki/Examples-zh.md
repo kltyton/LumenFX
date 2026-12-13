@@ -19,17 +19,45 @@ examples/showcase-pack/
 └── assets/lumenfx_showcase/
     ├── lumenfx/
     │   ├── effects/
+    │   │   ├── aether/           # 8 组 Aether 原创宣传片演出特效（含配套自定义 GLSL）
+    │   │   ├── cinema/           # 4 组 Cinema 电影级场景特效（日蚀/极光/雷暴之门/星盘）
     │   │   ├── classic/          # 5 组单特性入门模板特效（结构精简，便于直接复制改写）
-    │   │   ├── photon/           # 5 组 Photon 对标实机场景（动态光源/体积雾/材质/碰撞/3D全息）
+    │   │   ├── photon/           # 5 组核心渲染能力展示场景（动态光源/体积雾/材质/碰撞/3D全息）
     │   │   └── bonus/            # 5 组高阶多层复合特效（黑洞/奥术丝带/轨道炮/冰霜新星/樱花圣域）
     │   └── meshes/               # 6 组自定义 3D .lfmesh 模型（地阵面片、倾斜圆盘、光柱、光扇、狐狸、冰晶）
-    ├── shaders/vfx/              # 16 组 GLSL 330 Core 自定义片元着色器（.fsh）
+    ├── shaders/vfx/              # 28 组 GLSL 330 Core 自定义片元着色器（.fsh）
     └── textures/vfx/             # 6 组程序化 PNG 贴图（柔光、星芒、五芒星阵、冰霜阵、焦痕、樱瓣）
 ```
 
+> 仓库另在 **[`examples/riverlight-pack/`](https://github.com/kltyton/LumenFX/tree/main/examples/riverlight-pack)** 提供独立的 MIT 特效包 **「江上星河 · Riverlight」**（`riverlight:celestial_tide` 与 `riverlight:ink_moon`），示范如何将 UE5 Niagara 离屏 64 帧序列与 LumenFX 实时 GLSL 着色器合成呈现。
+
 ---
 
-## 完整示例清单（共 15 组）
+## 完整示例清单（共 27 组）
+
+### 0A. Aether 原创演出特效（`lumenfx_showcase:aether/*` · 8 组）
+采用原生粒子配置与 GLSL 材质制作，覆盖宣传演示中的高辨识度光影与星穹构图：
+
+| 特效 ID | 画面表现 | 源文件 |
+| :--- | :--- | :--- |
+| `lumenfx_showcase:aether/ember_wings` | 炽焰光羽成对展开与收拢，环绕明亮核心跃动（余烬之翼） | [`ember_wings.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/ember_wings.json) |
+| `lumenfx_showcase:aether/binary_horizon` | 冷暖双色吸积盘绕深邃黑核弯曲旋转（双星视界） | [`binary_horizon.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/binary_horizon.json) |
+| `lumenfx_showcase:aether/frozen_heart` | 多面体寒晶在荡漾冰蓝光晕中缓缓自转（凝霜之心） | [`frozen_heart.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/frozen_heart.json) |
+| `lumenfx_showcase:aether/crystal_lotus` | 多层半透粉晶花瓣绕金蕊层叠绽放（琉璃花开） | [`crystal_lotus.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/crystal_lotus.json) |
+| `lumenfx_showcase:aether/celestial_engine` | 三道不同倾角的彩色星轨交错运转（天穹星仪） | [`celestial_engine.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/celestial_engine.json) |
+| `lumenfx_showcase:aether/woven_light` | 虹彩光丝以行波形态相互穿织流转（流光织影） | [`woven_light.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/woven_light.json) |
+| `lumenfx_showcase:aether/tidal_column` | 旋转蔚蓝光柱自上而下与地面扩散光环交汇（沧澜光柱） | [`tidal_column.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/tidal_column.json) |
+| `lumenfx_showcase:aether/sky_festival` | 红、绿、金三色扇形烟火花簇错落划破夜空（夜空焰火） | [`sky_festival.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/sky_festival.json) |
+
+### 0B. Cinema 电影级场景特效（`lumenfx_showcase:cinema/*` · 4 组）
+建议在距镜头 8–10 格、上方留出至少 5 格净空处播放：
+
+| 特效 ID | 画面表现 | 源文件 |
+| :--- | :--- | :--- |
+| `lumenfx_showcase:cinema/solar_eclipse` | 暗日核心边缘翻涌湍流等离子体与上升星火（日蚀） | [`solar_eclipse.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/solar_eclipse.json) |
+| `lumenfx_showcase:cinema/polar_veil` | 三层独立流动的极光帷幕、垂直光丝与飘浮微芒（极光） | [`polar_veil.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/polar_veil.json) |
+| `lumenfx_showcase:cinema/tempest_gate` | 双股跃动电弧被涟漪状电离光环环绕（雷暴之门） | [`tempest_gate.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/tempest_gate.json) |
+| `lumenfx_showcase:cinema/sidereal_clock` | 五重旋转椭圆星轨、沿轨流星与刻度星盘（星盘时钟） | [`sidereal_clock.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/sidereal_clock.json) |
 
 ### 1. 单特性入门模板（`lumenfx_showcase:classic/*`）
 每个文件仅聚焦 1–2 个核心特性，结构短小清晰，适合模组作者直接拷贝到自己的项目中改造：
@@ -97,6 +125,6 @@ if (VfxEffects.hasEffect(effectId)) {
 ### 3. 编写高质量 LumenFX 特效的实用建议
 
 - **静态常驻元素（法阵、核心球、光柱）：** 务必使用单次爆发（`"rate": 0.0` + `"bursts": [{"time": 0.0, "min": 1, "max": 1, "cycles": 1}]` + `"max_particles": 1`），不要用持续发射率堆叠，否则叠加混合会导致过曝发白。
-- **生命周期颜色渐变：** 使用显式 `stops` 结构：`{"stops": [{"time": 0.0, "color": [r, g, b, a]}, ...]}`，避免在四元数组内混写标量与曲线对象。
-- **HDR 与泛光控制：** 叠加层建议从 `"emissive_scale": 1.1`–`1.25`、`"bloom_intensity": 0.35`–`0.55` 起调；需要清晰轮廓的实体核心（如黑洞视界、卡通火焰、半透明冰晶）使用 `"blend": "alpha"`。
-- **自定义 GLSL 片元着色器：** 将 `.fsh` 放入 `assets/<namespace>/shaders/vfx/<name>.fsh`，材质中填写 `"fragment_shader": "<namespace>:vfx/<name>"`；LumenFX 会自动绑定 `vUv`、`vColor`、`uTime` 与 `Sampler0`。
+- **生命周期颜色渐变（跨全版本严格兼容）：** 始终使用四通道 `[R, G, B, A]` 数组，每个通道可独立填写常数、`{min, max}` 或 `{keys: [{"time": 0.0, "value": ...}, ...]}`（请勿写成 `{"stops": [...]}`，以免在 `26.2 / 26.3` 严格解析器中报错；详见 [[AI Agent Skill\|AI-Agent-Skill-zh]] 与校验脚本）。
+- **HDR 与泛光控制：** 面向 `26.2 / 26.3` 启用 `"render": { "hdr": true }`，叠加层可辅以适度的 `emissive_scale` / `bloom_intensity`；需要清晰轮廓的实体核心（如黑洞视界、卡通火焰、半透明冰晶）使用 `"blend": "alpha"`。
+- **自定义 GLSL 片元着色器：** 将完整 `#version 330` `.fsh` 放入 `assets/<namespace>/shaders/vfx/<name>.fsh`，使用标准 `effectUV`、`effectColor`、`effectParticle`、`EffectFrame` 与 `Sampler0` 契约，即可同时兼容 `26.2 / 26.3` 与 `1.20.1–26.1.2`。

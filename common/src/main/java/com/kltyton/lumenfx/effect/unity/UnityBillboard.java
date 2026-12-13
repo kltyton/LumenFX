@@ -1,13 +1,13 @@
 package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ScalarFunction;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting.Mode;
+import com.kltyton.lumenfx.effect.render.BillboardMode;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** Authored facing and particle draw order for a Shuriken billboard renderer. */
-public record UnityBillboard(Mode mode, Alignment alignment, Order order, float pivotX, float pivotY,
+public record UnityBillboard(BillboardMode mode, Alignment alignment, Order order, float pivotX, float pivotY,
                              float lengthScale, float velocityScale, boolean freeformStretching, boolean rotateWithStretch,
                              double flipX, double flipY, float cameraVelocityScale,
                              List<ScalarFunction> startRotation, List<ScalarFunction> angularVelocity, boolean allowRoll,
@@ -28,7 +28,7 @@ public record UnityBillboard(Mode mode, Alignment alignment, Order order, float 
         }
     }
 
-    public UnityBillboard(Mode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
+    public UnityBillboard(BillboardMode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
                           float velocityScale, boolean freeformStretching, boolean rotateWithStretch,
                           double flipX, double flipY, float cameraVelocityScale,
                           List<ScalarFunction> startRotation, List<ScalarFunction> angularVelocity) {
@@ -36,13 +36,13 @@ public record UnityBillboard(Mode mode, Alignment alignment, Order order, float 
                 flipX, flipY, cameraVelocityScale, startRotation, angularVelocity, true, null);
     }
 
-    public UnityBillboard(Mode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
+    public UnityBillboard(BillboardMode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
                           float velocityScale, boolean freeformStretching, boolean rotateWithStretch) {
         this(mode, alignment, order, pivotX, pivotY, lengthScale, velocityScale, freeformStretching, rotateWithStretch,
                 0, 0, 0, List.of(), List.of());
     }
 
-    public UnityBillboard(Mode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
+    public UnityBillboard(BillboardMode mode, Alignment alignment, Order order, float pivotX, float pivotY, float lengthScale,
                           float velocityScale, boolean freeformStretching, boolean rotateWithStretch,
                           double flipX, double flipY, float cameraVelocityScale) {
         this(mode, alignment, order, pivotX, pivotY, lengthScale, velocityScale, freeformStretching, rotateWithStretch,
@@ -55,7 +55,7 @@ public record UnityBillboard(Mode mode, Alignment alignment, Order order, float 
         if (!startRotation.isEmpty() && startRotation.size() != 2
                 || !angularVelocity.isEmpty() && angularVelocity.size() != 2)
             throw new IllegalArgumentException("Expected two X/Y rotation curves for Unity billboard");
-        if (mode != Mode.Billboard && mode != Mode.Horizontal && mode != Mode.VerticalBillboard && mode != Mode.StretchedBillboard)
+        if (mode != BillboardMode.Billboard && mode != BillboardMode.Horizontal && mode != BillboardMode.VerticalBillboard && mode != BillboardMode.StretchedBillboard)
             throw new IllegalArgumentException("Invalid Unity billboard mode");
         Objects.requireNonNull(alignment);
         Objects.requireNonNull(order);
@@ -68,6 +68,6 @@ public record UnityBillboard(Mode mode, Alignment alignment, Order order, float 
     }
 
     public boolean usesCameraVelocity() {
-        return mode == Mode.StretchedBillboard && cameraVelocityScale != 0;
+        return mode == BillboardMode.StretchedBillboard && cameraVelocityScale != 0;
     }
 }

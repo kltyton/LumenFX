@@ -20,7 +20,6 @@ import com.kltyton.lumenfx.effect.unity.UnityExternalForces.FieldState;
 import com.kltyton.lumenfx.effect.unity.UnityParticleTrail;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding;
 import com.kltyton.lumenfx.effect.unity.UnityTrigger;
-import com.lowdragmc.photon.client.gameobject.emitter.data.InheritVelocitySetting.Mode;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;

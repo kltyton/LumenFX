@@ -59,6 +59,17 @@ class UAssetNiagaraPipelineTest {
     }
 
     @Test
+    void rendererlessAssetDoesNotReplaceAnExistingEffect(@TempDir Path dir) throws IOException {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraDataInterfaceVectorCurve");
+        Path input = Files.write(dir.resolve("Curve.uasset"), split.uasset());
+        Files.write(dir.resolve("Curve.uexp"), split.uexp());
+        Path output = Files.writeString(dir.resolve("effect.json"), "existing");
+        IOException failure = assertThrows(IOException.class, () -> UAssetConverterCli.convertFile(input, output));
+        assertTrue(failure.getMessage().contains("no decoded renderer"));
+        assertEquals("existing", Files.readString(output));
+    }
+
+    @Test
     void rejectsInvalidMagicAndTruncatedHeader() {
         assertThrows(IllegalArgumentException.class, () -> UAssetPackage.parse(new byte[16]));
         byte[] badMagic = new byte[64];
@@ -94,6 +105,10 @@ class UAssetNiagaraPipelineTest {
      * Export 4: NiagaraDataInterfaceCurve (outer=1, Curve.Keys=[t=0->v=0.5, t=1->v=1.5])
      */
     static SplitPackage buildSyntheticNiagaraPackage() {
+        return buildSyntheticNiagaraPackage("NiagaraSpriteRendererProperties");
+    }
+
+    private static SplitPackage buildSyntheticNiagaraPackage(String rendererClass) {
         List<String> names = new ArrayList<>();
         // Register all FNames used across imports, exports, and tagged properties
         int nNone = addName(names, "None");
@@ -102,7 +117,7 @@ class UAssetNiagaraPipelineTest {
         int nEngine = addName(names, "/Script/Engine");
         int nClass = addName(names, "Class");
         int nNiagaraEmitter = addName(names, "NiagaraEmitter");
-        int nSpriteRenderer = addName(names, "NiagaraSpriteRendererProperties");
+        int nSpriteRenderer = addName(names, rendererClass);
         int nMatInst = addName(names, "MaterialInstanceConstant");
         int nCurveDi = addName(names, "NiagaraDataInterfaceCurve");
         int nSparksEmitter = addName(names, "SparksEmitter");

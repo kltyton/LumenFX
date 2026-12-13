@@ -148,6 +148,7 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
             java.util.Objects.requireNonNull(dynamicMeshes);
         }
     }
+    private final NiagaraGpuPrograms programs;
     private final NiagaraGpuSortCollector sorting;
     private record SortSource(NiagaraGpuMeshDraw draw, NiagaraGpuParticleView particles, int mesh, int lod,
                               MeshView view, boolean postOpaque) { }
@@ -156,7 +157,10 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
     private record DynamicDraw(NiagaraDynamicMeshRenderSource source, Map<Integer, MaterialDefinition> materials) { }
     private boolean closed;
 
-    public NiagaraGpuMeshCollector(NiagaraGpuPrograms programs) { sorting = new NiagaraGpuSortCollector("Niagara.MeshSort", programs); }
+    public NiagaraGpuMeshCollector(NiagaraGpuPrograms programs) {
+        this.programs = programs;
+        sorting = new NiagaraGpuSortCollector("Niagara.MeshSort", programs);
+    }
 
     /** A renderer has one particle-data selection even when its material slots span multiple LODs. */
     public static boolean usesOnlyMaterials(RendererTask source, Predicate<MaterialDefinition> condition) {
@@ -359,6 +363,17 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
 
     private static SortSource sortSource(Task task) {
         return new SortSource(task.draw(), task.particles(), task.meshIndex(), task.lod(), task.view(), task.postOpaque());
+    }
+
+    public void prewarm() {
+        prewarm(false);
+    }
+
+    public void prewarm(boolean includePostOpaque) {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        sorting.prewarm(includePostOpaque);
+        NiagaraGpuIndirectDraw.prewarm(programs, includePostOpaque);
     }
 
     @Override public void close() {

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,17 +65,29 @@ final class NiagaraShaderStages {
             int index = source.get("stage_index").getAsInt();
             if (index < 0 || index >= stageMetadata.size() || !indices.add(index))
                 throw new BakeException("Invalid Niagara stage index " + index);
+            boolean cookedStandalone = program.has("cooked_standalone_hlsl")
+                    && program.get("cooked_standalone_hlsl").getAsBoolean();
+            List<String> cookedHalfResources = cookedStandalone ? packedHalfResources(generatedSource) : List.of();
             JsonObject stage = template.deepCopy();
             stage.addProperty("name", "stage_" + index);
             stage.addProperty("order", index);
             stage.addProperty("entrypoint", program.get("entry_point").getAsString());
+            if (cookedStandalone) {
+                stage.addProperty("source", "Engine/Shaders/Generated/NiagaraEmitterInstance.ush");
+                stage.addProperty("cooked_standalone_hlsl", true);
+            }
             JsonObject defines = stage.has("defines") ? stage.getAsJsonObject("defines") : new JsonObject();
             source.getAsJsonObject("defines").entrySet().forEach(e -> defines.add(e.getKey(), e.getValue().deepCopy()));
             stage.add("defines", defines);
             stage.add("niagara_stage", source.deepCopy());
             stage.add("niagara_stage_metadata", stageMetadata.get(index).deepCopy());
             stage.addProperty("niagara_source_sha256", sourceHash);
-            addParticleBuffers(stage);
+            addParticleBuffers(stage, !cookedStandalone || !cookedHalfResources.isEmpty());
+            if (cookedStandalone) {
+                JsonArray halfResources = new JsonArray();
+                cookedHalfResources.forEach(halfResources::add);
+                stage.add("niagara_packed_half_resources", halfResources);
+            }
             addCurveBuffers(stage, program);
             addMeshRendererInformation(stage, program);
             addObjectPropertyReaders(stage, program);
@@ -120,12 +133,27 @@ final class NiagaraShaderStages {
             addOcclusionScene(stage, program);
             addGBufferScene(stage, program);
             addGlobalDistanceField(stage, program);
+            if (cookedStandalone && stage.has("resources")) {
+                String hlslText;
+                try {
+                    hlslText = Files.readString(shaderSource, StandardCharsets.UTF_8);
+                } catch (IOException ioe) {
+                    throw new BakeException("Failed to read cooked Niagara HLSL " + shaderSource, ioe);
+                }
+                JsonArray filtered = new JsonArray();
+                for (JsonElement resItem : stage.getAsJsonArray("resources")) {
+                    JsonObject res = resItem.getAsJsonObject();
+                    String resName = res.get("name").getAsString();
+                    if (hlslText.contains(" " + resName + ";")) filtered.add(res);
+                }
+                stage.add("resources", filtered);
+            }
             expanded.add(stage);
         }
         manifest.add("passes", expanded);
     }
 
-    private static void addParticleBuffers(JsonObject stage) {
+    private static void addParticleBuffers(JsonObject stage, boolean packedHalf) {
         JsonArray resources = stage.has("resources") ? stage.getAsJsonArray("resources") : new JsonArray();
         addBuffer(resources, "InputFloat", "float", false, 4);
         addBuffer(resources, "InputInt", "int", false, 4);
@@ -137,7 +165,22 @@ final class NiagaraShaderStages {
         addBuffer(resources, "RWInstanceCounts", "uint", true, 4);
         addBuffer(resources, "RWIDToIndexTable", "int", true, 4);
         stage.add("resources", resources);
-        stage.addProperty("niagara_packed_half", true);
+        stage.addProperty("niagara_packed_half", packedHalf);
+    }
+
+    private static List<String> packedHalfResources(String source) {
+        List<String> resources = new ArrayList<>(2);
+        if (declaresHalfBuffer(source, "Buffer", "InputHalf")) resources.add("InputHalf");
+        if (declaresHalfBuffer(source, "RWBuffer", "RWOutputHalf")) resources.add("RWOutputHalf");
+        return List.copyOf(resources);
+    }
+
+    private static boolean declaresHalfBuffer(String source, String bufferType, String name) {
+        var declaration = java.util.regex.Pattern.compile("\\b" + bufferType + "\\s*<\\s*half\\s*>\\s+"
+                + java.util.regex.Pattern.quote(name) + "\\s*;").matcher(source);
+        if (!declaration.find()) return false;
+        if (declaration.find()) throw new BakeException("Ambiguous Niagara half buffer declaration: " + name);
+        return true;
     }
 
     private static void addBuffer(JsonArray resources, String name, String type, boolean writable, int stride) {

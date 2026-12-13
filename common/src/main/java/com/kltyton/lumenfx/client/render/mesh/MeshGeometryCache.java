@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.render.mesh;
 
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
@@ -28,8 +29,16 @@ public final class MeshGeometryCache implements AutoCloseable {
         reap();
         Entry entry = entries.get(geometry);
         if (entry == null) {
+            long profStart = NiagaraRuntimeProfiler.begin();
             entry = new Entry(geometry, new StaticMeshBuffers(encoder, geometry, maximumTexels), released);
             entries.put(geometry, entry); retained.add(entry);
+            if (NiagaraRuntimeProfiler.ENABLED) {
+                NiagaraRuntimeProfiler.recordEvent("StaticMeshBuffers.<init>", "mesh",
+                        "sections=" + geometry.sections().size() + ",texels=" + geometry.vertexTexels(),
+                        System.nanoTime() - profStart, false);
+            }
+        } else if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.record("MeshGeometryCache.get", "mesh", "hit", System.nanoTime(), true);
         }
         return entry.buffers;
     }
@@ -40,9 +49,10 @@ public final class MeshGeometryCache implements AutoCloseable {
             if (retained.remove(entry)) entry.buffers.close();
     }
 
-    public void prepare(LumenCommandEncoder encoder, Collection<StaticMeshGeometry> lods, long maximumTexels) {
+    public int prepare(LumenCommandEncoder encoder, Collection<StaticMeshGeometry> lods, long maximumTexels) {
         LumenGpu.assertOnRenderThread();
         reap();
+        long profStart = NiagaraRuntimeProfiler.begin();
         var created = new ArrayList<StaticMeshGeometry>();
         try {
             for (var geometry : lods) {
@@ -58,6 +68,12 @@ public final class MeshGeometryCache implements AutoCloseable {
             }
             throw failure;
         }
+        if (NiagaraRuntimeProfiler.ENABLED && !created.isEmpty()) {
+            NiagaraRuntimeProfiler.recordEvent("MeshGeometryCache.prepare", "mesh",
+                    "created=" + created.size() + "/" + lods.size(),
+                    System.nanoTime() - profStart, false);
+        }
+        return created.size();
     }
 
     @Override public void close() {

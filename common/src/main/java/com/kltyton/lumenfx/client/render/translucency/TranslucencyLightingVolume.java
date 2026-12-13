@@ -86,6 +86,39 @@ public final class TranslucencyLightingVolume implements AutoCloseable {
         }
     }
 
+    private static final Vec3 HOST_SUN_DIRECTION = new Vec3(0.32, 0.24, 0.916).normalize();
+    private static final Vec3 HOST_BOUNCE_DIRECTION = HOST_SUN_DIRECTION.scale(-1.0);
+
+    /**
+     * Synthesizes a fallback host-world sun + hemisphere sky-bounce pair for scenes that use volumetric
+     * translucent lighting without authored Unreal directional/point/particle light components.
+     */
+    public static DirectionalLights hostWorldFallbackLights(net.minecraft.world.level.@Nullable Level level) {
+        if (level == null) return DirectionalLights.EMPTY;
+        var dim = level.dimensionType();
+        return buildHostWorldFallbackLights(dim.hasSkyLight(), level.getSkyDarken(), level.getRainLevel(1.0f), dim.ambientLight());
+    }
+
+    public static DirectionalLights buildHostWorldFallbackLights(boolean hasSkyLight, int skyDarken, float rainLevel, float ambientLight) {
+        double clampedRain = Math.max(0.0, Math.min(1.0, rainLevel));
+        double skyFactor;
+        if (hasSkyLight) {
+            double day = Math.max(0.15, Math.min(1.0, (15.0 - skyDarken) / 15.0));
+            skyFactor = day * (1.0 - 0.35 * clampedRain);
+        } else {
+            skyFactor = Math.max(0.25, Math.min(1.0, 0.25 + ambientLight * 0.75));
+        }
+        double sunScale = 1.40 * Math.PI * skyFactor;
+        double bounceScale = 0.64 * Math.PI * skyFactor;
+        Vec3 sunColor = new Vec3(1.00 * sunScale, 0.98 * sunScale, 0.94 * sunScale);
+        Vec3 bounceColor = new Vec3(0.90 * bounceScale, 0.95 * bounceScale, 1.00 * bounceScale);
+        var sun = new SceneDirectionalLight(HOST_SUN_DIRECTION, sunColor, 0, 1, true, 0f, 0f, 1f, 1f,
+                null, null, 0f, false, sunScale, null, 0L);
+        var bounce = new SceneDirectionalLight(HOST_BOUNCE_DIRECTION, bounceColor, 0, 1, true, 0f, 0f, 1f, 1f,
+                null, null, 0f, false, bounceScale, null, 0L);
+        return new DirectionalLights(List.of(sun, bounce), Map.of(), light -> null);
+    }
+
     public record ViewHistory(Object world, Object cameraOwner, long cameraCut, long frame, boolean readOnly) { }
     private record History(ViewHistory view, Vec3 camera, TranslucencyVolumeGrid grid, int buffer) { }
     private enum LocalFunction { NONE, ATLAS, MATERIAL }
@@ -142,6 +175,35 @@ public final class TranslucencyLightingVolume implements AutoCloseable {
         for (String name : AMBIENT) bindings.withSampler(name);
         for (String name : DIRECTION) bindings.withSampler(name);
         if (perPixel) bindings.withSampler("TlvBlueNoiseScalar").withSampler("TlvBlueNoiseVector");
+    }
+
+    /** Precompiles translucency lighting volume injection and filtering pipelines before first combat playback. */
+    public int prewarm(boolean hasParticleLights, boolean hasComponentLights, boolean hasDirectionalLights) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        int compiled = 0;
+        if (hasParticleLights || hasDirectionalLights || hasComponentLights) {
+            if (injectPipeline == null) injectPipeline = pipeline(Stage.INJECT);
+            device.precompilePipeline(injectPipeline);
+            compiled++;
+            if (filterPipeline == null) filterPipeline = pipeline(Stage.SPATIAL);
+            device.precompilePipeline(filterPipeline);
+            compiled++;
+            if (temporalPipeline == null) temporalPipeline = pipeline(Stage.TEMPORAL);
+            device.precompilePipeline(temporalPipeline);
+            compiled++;
+        }
+        if (hasComponentLights) {
+            var key = new LocalPipeline(Kind.NONE, LocalFunction.NONE);
+            device.precompilePipeline(localPipelines.computeIfAbsent(key, TranslucencyLightingVolume::localPipeline));
+            compiled++;
+        }
+        if (hasDirectionalLights) {
+            device.precompilePipeline(directionalPipelines.computeIfAbsent(false, TranslucencyLightingVolume::directionalPipeline));
+            compiled++;
+        }
+        return compiled;
     }
 
     public Sample prepare(LumenCommandEncoder encoder, Matrix4fc view, Matrix4fc projection, Matrix4fc materialProjection, Vec3 camera,

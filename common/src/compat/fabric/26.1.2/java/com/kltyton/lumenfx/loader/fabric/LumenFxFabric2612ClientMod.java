@@ -1,5 +1,9 @@
 package com.kltyton.lumenfx.loader.fabric;
 
+import com.kltyton.lumenfx.loader.fabric.command.SurfaceClientCommands;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.DirectGlHostRuntime;
 import net.fabricmc.api.ClientModInitializer;
@@ -20,16 +24,15 @@ public final class LumenFxFabric2612ClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        SurfaceClientCommands.register();
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> EntitySurfaceCoordinator.shutdown());
         DirectGlHostRuntime.ensureInitialized();
         var loader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
         var effects = LumenFx.id("effects");
-        var assets = LumenFx.id("photon_asset_library");
-        var photon = LumenFx.id("photon_resources");
+        var clientResources = LumenFx.id("client_resources");
         loader.registerReloadListener(effects, DirectGlHostRuntime.createEffectReloadListener());
-        loader.registerReloadListener(assets, DirectGlHostRuntime.createPhotonAssetReloadListener());
-        loader.registerReloadListener(photon, (ResourceManagerReloadListener) DirectGlHostRuntime::onPhotonResourcesReloaded);
-        loader.addListenerOrdering(effects, photon);
-        loader.addListenerOrdering(assets, photon);
+        loader.registerReloadListener(clientResources, (ResourceManagerReloadListener) DirectGlHostRuntime::onClientResourcesReloaded);
+        loader.addListenerOrdering(effects, clientResources);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DirectGlHostRuntime.onClientTickPost();

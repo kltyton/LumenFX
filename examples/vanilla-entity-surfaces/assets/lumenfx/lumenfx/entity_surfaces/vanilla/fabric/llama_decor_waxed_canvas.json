@@ -1,0 +1,26 @@
+{
+  "priority": -90,
+  "targets": {
+    "entities": [
+      "minecraft:llama",
+      "minecraft:trader_llama"
+    ],
+    "texture_prefixes": [
+      "minecraft:textures/entity/llama/decor/",
+      "minecraft:textures/entity/equipment/llama_body/"
+    ]
+  },
+  "material": {
+    "preset": "waxed_canvas",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.25,
+    "saturation_boost": 0.08,
+    "wet_smoothness_target": 0.76,
+    "wet_f0": 0.045,
+    "droplet_strength": 0.56,
+    "stain_contrast": 0.42
+  }
+}

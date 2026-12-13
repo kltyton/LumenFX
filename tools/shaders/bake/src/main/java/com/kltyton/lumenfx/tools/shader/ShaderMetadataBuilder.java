@@ -225,7 +225,16 @@ final class ShaderMetadataBuilder {
             }
         }
         if (pass.raw().has("niagara_packed_half") && pass.raw().get("niagara_packed_half").getAsBoolean()) {
-            for (String name : List.of("InputHalf", "RWOutputHalf")) {
+            JsonArray packedHalfResources = pass.raw().has("niagara_packed_half_resources")
+                    ? pass.raw().getAsJsonArray("niagara_packed_half_resources") : null;
+            List<String> names;
+            if (packedHalfResources == null) names = List.of("InputHalf", "RWOutputHalf");
+            else {
+                List<String> declaredResources = new ArrayList<>(packedHalfResources.size());
+                for (var element : packedHalfResources) declaredResources.add(element.getAsString());
+                names = List.copyOf(declaredResources);
+            }
+            for (String name : names) {
                 final JsonObject lowering = new JsonObject();
                 lowering.addProperty("resource", name);
                 lowering.addProperty("from", name.equals("InputHalf") ? "Buffer<half>" : "RWBuffer<half>");

@@ -1,0 +1,26 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:evoker",
+      "minecraft:illusioner",
+      "minecraft:pillager",
+      "minecraft:villager",
+      "minecraft:vindicator",
+      "minecraft:wandering_trader",
+      "minecraft:witch",
+      "minecraft:zombie_villager"
+    ]
+  },
+  "material": {
+    "preset": "cloth",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.36,
+    "wet_smoothness_target": 0.55,
+    "droplet_strength": 0.38,
+    "stain_contrast": 0.8
+  }
+}

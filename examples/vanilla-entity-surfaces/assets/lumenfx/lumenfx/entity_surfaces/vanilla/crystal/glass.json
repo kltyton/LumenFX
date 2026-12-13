@@ -1,0 +1,23 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:end_crystal",
+      "minecraft:experience_bottle",
+      "minecraft:lingering_potion",
+      "minecraft:potion",
+      "minecraft:splash_potion"
+    ]
+  },
+  "material": {
+    "preset": "glass",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.04,
+    "wet_smoothness_target": 0.94,
+    "droplet_strength": 0.67,
+    "stain_contrast": 0.08
+  }
+}

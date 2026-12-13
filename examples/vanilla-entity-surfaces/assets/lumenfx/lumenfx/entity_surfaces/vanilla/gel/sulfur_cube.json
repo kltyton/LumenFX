@@ -1,0 +1,23 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:sulfur_cube"
+    ]
+  },
+  "material": {
+    "preset": "slime",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.045,
+    "wet_smoothness_target": 0.9,
+    "droplet_strength": 0.49,
+    "stain_contrast": 0.12
+  },
+  "textures": {
+    "normal": "lumenfx:textures/entity_surfaces/gel/sulfur_cube_n.png",
+    "specular": "lumenfx:textures/entity_surfaces/gel/sulfur_cube_s.png"
+  }
+}

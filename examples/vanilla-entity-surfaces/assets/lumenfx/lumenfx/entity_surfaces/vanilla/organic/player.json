@@ -1,0 +1,20 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:mannequin",
+      "minecraft:player"
+    ]
+  },
+  "material": {
+    "preset": "skin",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.17,
+    "wet_smoothness_target": 0.76,
+    "droplet_strength": 0.63,
+    "stain_contrast": 0.32
+  }
+}

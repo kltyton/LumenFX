@@ -48,6 +48,49 @@ final class NiagaraGpuEmitterState {
     }
 
     private static final int DEFAULT_MAX_FRAME_SPAWNS = 2_000_000;
+    private record CompiledMetadata(
+            Map<String, String> textureInputs,
+            List<NiagaraDefinition.HostExecutionContext> hostDefinitions,
+            int maximumFrameSpawns) { }
+    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Emitter, CompiledMetadata> METADATA_CACHE =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    static boolean prewarmMetadata(NiagaraDefinition.Emitter source) {
+        if (source == null || !(source.simulation() instanceof NiagaraDefinition.GpuSimulation)) return false;
+        if (METADATA_CACHE.containsKey(source)) return false;
+        return METADATA_CACHE.putIfAbsent(source, compileMetadata(source)) == null;
+    }
+
+    private static CompiledMetadata compiledMetadata(NiagaraDefinition.Emitter source) {
+        CompiledMetadata existing = METADATA_CACHE.get(source);
+        if (existing != null) return existing;
+        CompiledMetadata created = compileMetadata(source);
+        CompiledMetadata raced = METADATA_CACHE.putIfAbsent(source, created);
+        return raced != null ? raced : created;
+    }
+
+    private static CompiledMetadata compileMetadata(NiagaraDefinition.Emitter source) {
+        var simulation = (NiagaraDefinition.GpuSimulation) source.simulation();
+        JsonObject program = simulation.metadataView();
+        var inputs = new LinkedHashMap<String, String>();
+        for (var element : program.getAsJsonArray("interfaces")) {
+            var binding = element.getAsJsonObject();
+            String type = binding.get("class").getAsString();
+            if ((type.equals("NiagaraDataInterfaceTexture") || type.equals("NiagaraDataInterface2DArrayTexture")
+                    || type.equals("NiagaraDataInterfaceCubeTexture") || type.equals("NiagaraDataInterfaceVolumeTexture"))
+                    && binding.has("shader_symbol"))
+                inputs.put(SourceNames.canonical(binding.get("compile_name").getAsString()), binding.get("interface_id").getAsString());
+        }
+        var hostDefs = simulation.hostContexts();
+        if (hostDefs.isEmpty() && program.has("host_contexts")) {
+            hostDefs = GpuHostContextJson.read(program.getAsJsonArray("host_contexts"));
+        }
+        JsonObject settings = program.getAsJsonObject("emitter_settings");
+        int configured = settings.has("MaxGPUParticlesSpawnPerFrame")
+                ? settings.get("MaxGPUParticlesSpawnPerFrame").getAsInt() : 0;
+        int maxSpawns = configured <= 0 ? DEFAULT_MAX_FRAME_SPAWNS : configured;
+        return new CompiledMetadata(Map.copyOf(inputs), List.copyOf(hostDefs), maxSpawns);
+    }
     private final long allocationId = NiagaraAllocationHistory.nextReporter();
     private final NiagaraDefinition.Emitter source;
     private final boolean platformAllowed;
@@ -84,6 +127,7 @@ final class NiagaraGpuEmitterState {
     NiagaraGpuEmitterState(NiagaraDefinition.Emitter source, Map<String, NiagaraDefinition.Variable> variables,
                            NiagaraEventData eventData, NiagaraPlatformEnvironment platform,
                            @Nullable List<NiagaraDefinition.Variable> systemLayout, @Nullable NiagaraParameterStoreSources sources) {
+        long profileStart = NiagaraRuntimeProfiler.begin();
         this.source = source;
         platformAllowed = source.scalability().platforms().active(platform);
         spawnCountScale = source.scalability().spawnScale(platform);
@@ -91,32 +135,23 @@ final class NiagaraGpuEmitterState {
         executionState = variables.get(source.sourceName() + ".ExecutionState");
         spawnBindings = source.spawnInfo().stream().map(variables::get).toList();
         var simulation = (NiagaraDefinition.GpuSimulation) source.simulation();
-        JsonObject program = simulation.metadata();
-        var inputs = new LinkedHashMap<String, String>();
-        for (var element : program.getAsJsonArray("interfaces")) {
-            var binding = element.getAsJsonObject();
-            String type = binding.get("class").getAsString();
-            if ((type.equals("NiagaraDataInterfaceTexture") || type.equals("NiagaraDataInterface2DArrayTexture")
-                    || type.equals("NiagaraDataInterfaceCubeTexture") || type.equals("NiagaraDataInterfaceVolumeTexture"))
-                    && binding.has("shader_symbol"))
-                inputs.put(SourceNames.canonical(binding.get("compile_name").getAsString()), binding.get("interface_id").getAsString());
-        }
-        textureInputs = Map.copyOf(inputs);
+        JsonObject program = simulation.metadataView();
+        CompiledMetadata compiled = compiledMetadata(source);
+        textureInputs = compiled.textureInputs();
         NiagaraParameterStoreSources parameterSources = sources == null ? new NiagaraParameterStoreSources(new LinkedHashMap<>()) : sources;
         ownedSources = sources == null ? parameterSources : null;
-        var hostDefinitions = simulation.hostContexts();
-        if (platformAllowed && hostDefinitions.isEmpty() && program.has("host_contexts"))
-            hostDefinitions = GpuHostContextJson.read(program.getAsJsonArray("host_contexts"));
+        var hostDefinitions = compiled.hostDefinitions();
         hostContexts = platformAllowed ? hostDefinitions.stream()
                 .map(context -> new NiagaraGpuHostExecutionContext(context, parameterSources, systemLayout)).toList() : List.of();
         parameters = new NiagaraGpuParameterValues(program, simulation.parameterStore(), systemLayout, parameterSources);
-        JsonObject settings = program.getAsJsonObject("emitter_settings");
-        int configured = settings.has("MaxGPUParticlesSpawnPerFrame")
-                ? settings.get("MaxGPUParticlesSpawnPerFrame").getAsInt() : 0;
-        maximumFrameSpawns = configured <= 0 ? DEFAULT_MAX_FRAME_SPAWNS : configured;
+        maximumFrameSpawns = compiled.maximumFrameSpawns();
         instanceSeed = NiagaraSeed.next();
         words.putFloat(616, 1f);
         if (!platformAllowed) complete(4);
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.recordEvent("NiagaraGpuEmitterState.<init>", source.sourceName(),
+                    "metadataView:" + simulation.shaderPipeline(), System.nanoTime() - profileStart, true);
+        }
     }
 
     @Nullable NiagaraParameterStore combinedParameters() { return platformAllowed ? parameters.store() : null; }
@@ -370,6 +405,10 @@ final class NiagaraGpuEmitterState {
     }
 
     void sourceSeedOffset(int offset) { sourceSeedOffset = offset; }
+
+    void instanceSeed(int seed) { instanceSeed = seed; }
+
+    int instanceSeed() { return instanceSeed; }
 
     void reset() {
         resetSimulation(true);

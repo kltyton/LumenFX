@@ -50,6 +50,31 @@ final class NiagaraMaterialExtras implements AutoCloseable {
         rings = List.copyOf(list);
     }
 
+    void prewarm() {
+        LumenGpu.assertOnRenderThread();
+        if (maximumBytes == 0) {
+            try (ComputeRuntime runtime = ComputeRuntime.create(LumenGpu.getDevice())) {
+                maximumBytes = Math.min(runtime.maxTexelBufferElements() * Float.BYTES,
+                        Math.min(runtime.maxStorageBufferBytes(), LumenGpu.getDevice().getDeviceInfo().limits().maxMemoryAllocationSize()));
+            }
+        }
+        ensureStaging(65536);
+        int firstRing = (ring + 1) % rings.size();
+        List<Slot> slots = rings.get(firstRing);
+        if (slots.isEmpty()) {
+            long targetCapacity = Math.min(maximumBytes, MIN_SLOT_BYTES);
+            if (targetCapacity > 0L) {
+                Slot prewarmed = new Slot();
+                prewarmed.buffer = LumenGpu.getDevice().createBuffer(() -> "Niagara dynamic material data",
+                        com.kltyton.lumenfx.client.render.compute.ComputeUsage.storageBuffer(
+                                LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | LumenGpuBuffer.USAGE_COPY_DST),
+                        targetCapacity);
+                prewarmed.capacity = targetCapacity;
+                slots.add(prewarmed);
+            }
+        }
+    }
+
     void beginFrame() {
         LumenGpu.assertOnRenderThread();
         ring = (ring + 1) % rings.size();

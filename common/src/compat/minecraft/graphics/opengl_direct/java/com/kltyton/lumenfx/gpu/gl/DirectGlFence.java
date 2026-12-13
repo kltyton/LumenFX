@@ -11,6 +11,13 @@ public final class DirectGlFence implements LumenGpuFence {
         this.sync = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     }
 
+    /** Non-blocking poll of fence completion without flushing or stalling the GL command stream. */
+    public boolean isSignaled() {
+        if (sync == 0L) return true;
+        int status = GL32C.glClientWaitSync(sync, 0, 0L);
+        return status == GL32C.GL_ALREADY_SIGNALED || status == GL32C.GL_CONDITION_SATISFIED;
+    }
+
     @Override
     public boolean awaitCompletion(long timeoutNanos) {
         if (sync == 0L) return true;

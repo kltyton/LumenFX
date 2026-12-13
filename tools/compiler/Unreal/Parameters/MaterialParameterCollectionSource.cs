@@ -38,6 +38,90 @@ internal static class MaterialParameterCollectionSource
     internal static Definition Read(SourceAsset owner, int reference, AssetLibrary? library)
         => Read(owner, reference, library, new HashSet<string>(SourceNameOrder.Instance));
 
+    internal static Definition? TryReadByPath(string path, AssetLibrary? library, params string[] siblingDirectories)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        SourceAsset? asset = library?.TryLoad(path);
+        if (asset is not null)
+        {
+            SourceObject? obj = asset.Objects.FirstOrDefault(o => o.ClassName == "MaterialParameterCollection");
+            if (obj is not null)
+                return Read(asset, obj.Index, library);
+        }
+
+        string pkgPart = path.Split('.')[0];
+        string mpcName = pkgPart.Split('/').Last();
+        if (string.IsNullOrWhiteSpace(mpcName))
+            mpcName = path.Split('.').Last().Split('/').Last();
+        foreach (string dir in siblingDirectories.Where(d => !string.IsNullOrWhiteSpace(d) && Directory.Exists(d)))
+        {
+            foreach (string candidate in new[]
+            {
+                Path.Combine(dir, mpcName + ".json"),
+                Path.Combine(dir, mpcName + ".mpc.json"),
+                Path.Combine(dir, mpcName + ".full.json"),
+                Path.Combine(dir, mpcName + ".uasset.full.json"),
+                Path.Combine(dir, $"{mpcName}.uasset.{mpcName}.json")
+            })
+            {
+                if (!File.Exists(candidate)) continue;
+                Definition? parsed = TryParseLightweightMpcFile(path, candidate);
+                if (parsed is not null) return parsed;
+            }
+        }
+        return null;
+    }
+
+    private static Definition? TryParseLightweightMpcFile(string canonicalPath, string filePath)
+    {
+        try
+        {
+            JToken root = JToken.Parse(File.ReadAllText(filePath));
+            JObject? props = root is JObject obj
+                ? (obj["props"] as JObject ?? obj["Properties"] as JObject)
+                : root is JArray arr
+                    ? arr.OfType<JObject>()
+                        .FirstOrDefault(e => string.Equals(e.Value<string>("Type"), "MaterialParameterCollection", StringComparison.OrdinalIgnoreCase))?["Properties"] as JObject
+                    : null;
+            if (props is null) return null;
+
+            string stateId = props["StateId"] is { Type: JTokenType.String } st && !string.IsNullOrWhiteSpace(st.Value<string>())
+                ? GuidText(st)
+                : NewGuid();
+            IReadOnlyList<Parameter> scalars = ParametersLenient(props["ScalarParameters"], false);
+            IReadOnlyList<Parameter> vectors = ParametersLenient(props["VectorParameters"], true);
+            return new Definition(
+                canonicalPath,
+                stateId,
+                null,
+                scalars,
+                vectors,
+                new Dictionary<string, float[]>(StringComparer.Ordinal),
+                new Dictionary<string, float[]>(StringComparer.Ordinal));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static IReadOnlyList<Parameter> ParametersLenient(JToken? source, bool vector)
+    {
+        List<Parameter> result = new();
+        foreach (JObject parameter in (source as JArray ?? new JArray()).OfType<JObject>())
+        {
+            JToken? idTok = parameter["Id"] ?? parameter["ID"];
+            string id = idTok is { Type: JTokenType.String } && !string.IsNullOrWhiteSpace(idTok.Value<string>())
+                ? GuidText(idTok)
+                : NewGuid();
+            result.Add(new(
+                parameter.Value<string>("ParameterName") ?? (vector ? "Vector" : "Scalar"),
+                id,
+                Value(parameter["DefaultValue"], vector)));
+        }
+        return result;
+    }
+
     private static Definition Read(SourceAsset owner, int reference, AssetLibrary? library, HashSet<string> active)
     {
         string path = owner.ObjectPath(reference);

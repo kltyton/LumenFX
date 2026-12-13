@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.render.compute;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
@@ -24,8 +25,98 @@ import org.lwjgl.opengl.GL43C;
  * truthful after the dispatch.</p>
  */
 public final class GlComputeState {
+    static final byte TARGET_2D = 1;
+    static final byte TARGET_2D_ARRAY = 2;
+    static final byte TARGET_3D = 4;
+    static final byte TARGET_CUBE = 8;
+    static final byte TARGET_CUBE_ARRAY = 16;
+    static final byte TARGET_BUFFER = 32;
+    static final byte TARGET_SAMPLER = 64;
+
+    /** Immutable per-kernel binding capture plan built once at kernel creation to avoid per-dispatch allocations and unused GL queries. */
+    static final class CapturePlan {
+        final int[] textureUnits;
+        final byte[] textureTargetMasks;
+        final int[] uniformBuffers;
+        final int[] storageBuffers;
+        final int[] images;
+        final boolean samplesCube;
+
+        private CapturePlan(
+                int[] textureUnits,
+                byte[] textureTargetMasks,
+                int[] uniformBuffers,
+                int[] storageBuffers,
+                int[] images,
+                boolean samplesCube
+        ) {
+            this.textureUnits = textureUnits;
+            this.textureTargetMasks = textureTargetMasks;
+            this.uniformBuffers = uniformBuffers;
+            this.storageBuffers = storageBuffers;
+            this.images = images;
+            this.samplesCube = samplesCube;
+        }
+
+        static CapturePlan of(final List<ShaderBinding> metadata) {
+            final TreeMap<Integer, Integer> textureMasks = new TreeMap<>();
+            final TreeSet<Integer> uniformBuffers = new TreeSet<>();
+            final TreeSet<Integer> storageBuffers = new TreeSet<>();
+            final TreeSet<Integer> images = new TreeSet<>();
+            boolean samplesCube = false;
+
+            for (ShaderBinding binding : metadata) {
+                if (binding instanceof ShaderBinding.SampledTexture texture) {
+                    int targetBit;
+                    if (texture.volume()) targetBit = TARGET_3D;
+                    else if (texture.cube() && texture.array()) targetBit = TARGET_CUBE_ARRAY;
+                    else if (texture.cube()) targetBit = TARGET_CUBE;
+                    else if (texture.array()) targetBit = TARGET_2D_ARRAY;
+                    else targetBit = TARGET_2D;
+                    textureMasks.merge(texture.glBinding(), targetBit | TARGET_SAMPLER, (a, b) -> a | b);
+                    samplesCube |= texture.cube();
+                } else if (binding instanceof ShaderBinding.UniformBuffer uniform) {
+                    uniformBuffers.add(uniform.glBinding());
+                } else if (binding instanceof ShaderBinding.StorageBuffer storage) {
+                    if (storage.openGlTexelView() == null) {
+                        storageBuffers.add(storage.glBinding());
+                    } else {
+                        textureMasks.merge(storage.openGlTexelView().unit(), (int) TARGET_BUFFER, (a, b) -> a | b);
+                    }
+                } else if (binding instanceof ShaderBinding.StorageImage image) {
+                    images.add(image.glBinding());
+                }
+            }
+
+            final int[] texUnits = new int[textureMasks.size()];
+            final byte[] texMasks = new byte[textureMasks.size()];
+            int ti = 0;
+            for (var entry : textureMasks.entrySet()) {
+                texUnits[ti] = entry.getKey();
+                texMasks[ti] = entry.getValue().byteValue();
+                ti++;
+            }
+            return new CapturePlan(
+                    texUnits,
+                    texMasks,
+                    toIntArray(uniformBuffers),
+                    toIntArray(storageBuffers),
+                    toIntArray(images),
+                    samplesCube
+            );
+        }
+
+        private static int[] toIntArray(TreeSet<Integer> set) {
+            int[] out = new int[set.size()];
+            int i = 0;
+            for (int v : set) out[i++] = v;
+            return out;
+        }
+    }
+
     private final int previousProgram;
     private final int previousActiveTexture;
+    private final boolean capturedIndirect;
     private final int previousDispatchIndirectBuffer;
     private final int previousUniformBuffer;
     private final int previousStorageBuffer;
@@ -40,6 +131,7 @@ public final class GlComputeState {
     private GlComputeState(
             final int previousProgram,
             final int previousActiveTexture,
+            final boolean capturedIndirect,
             final int previousDispatchIndirectBuffer,
             final int previousUniformBuffer,
             final int previousStorageBuffer,
@@ -51,6 +143,7 @@ public final class GlComputeState {
     ) {
         this.previousProgram = previousProgram;
         this.previousActiveTexture = previousActiveTexture;
+        this.capturedIndirect = capturedIndirect;
         this.previousDispatchIndirectBuffer = previousDispatchIndirectBuffer;
         this.previousUniformBuffer = previousUniformBuffer;
         this.previousStorageBuffer = previousStorageBuffer;
@@ -62,97 +155,84 @@ public final class GlComputeState {
     }
 
     public static GlComputeState capture(final List<ShaderBinding> metadata) {
-        final TreeSet<Integer> textureUnits = new TreeSet<>();
-        final TreeSet<Integer> texelBufferUnits = new TreeSet<>();
-        final TreeSet<Integer> uniformBuffers = new TreeSet<>();
-        final TreeSet<Integer> storageBuffers = new TreeSet<>();
-        final TreeSet<Integer> images = new TreeSet<>();
-        boolean samplesCube = false;
+        return capture(CapturePlan.of(metadata), true);
+    }
 
-        for (ShaderBinding binding : metadata) {
-            if (binding instanceof ShaderBinding.SampledTexture texture) {
-                textureUnits.add(texture.glBinding());
-                samplesCube |= texture.cube();
-            } else if (binding instanceof ShaderBinding.UniformBuffer uniform) {
-                uniformBuffers.add(uniform.glBinding());
-            } else if (binding instanceof ShaderBinding.StorageBuffer storage) {
-                if (storage.openGlTexelView() == null) {
-                    storageBuffers.add(storage.glBinding());
-                } else {
-                    int unit = storage.openGlTexelView().unit();
-                    textureUnits.add(unit);
-                    texelBufferUnits.add(unit);
-                }
-            } else if (binding instanceof ShaderBinding.StorageImage image) {
-                images.add(image.glBinding());
-            }
-        }
-
+    static GlComputeState capture(final CapturePlan plan, final boolean indirect) {
         final int previousProgram = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         final int previousActiveTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        final int previousDispatchIndirectBuffer = GL11C.glGetInteger(GL43C.GL_DISPATCH_INDIRECT_BUFFER_BINDING);
-        final int previousUniformBuffer = uniformBuffers.isEmpty() ? 0 : GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_BINDING);
-        final int previousStorageBuffer = storageBuffers.isEmpty() ? 0 : GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
-        final TextureUnitState[] textureStates = new TextureUnitState[textureUnits.size()];
-        try {
-            int i = 0;
-            for (int unit : textureUnits) {
-                GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-                textureStates[i++] = new TextureUnitState(
-                        unit,
-                        GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D),
-                        GL11C.glGetInteger(GL30C.GL_TEXTURE_BINDING_2D_ARRAY),
-                        GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D),
-                        GL11C.glGetInteger(GL13C.GL_TEXTURE_BINDING_CUBE_MAP),
-                        GL11C.glGetInteger(GL40C.GL_TEXTURE_BINDING_CUBE_MAP_ARRAY),
-                        texelBufferUnits.contains(unit) ? GL11C.glGetInteger(GL31C.GL_TEXTURE_BINDING_BUFFER) : -1,
-                        GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING)
+        final int previousDispatchIndirectBuffer = indirect ? GL11C.glGetInteger(GL43C.GL_DISPATCH_INDIRECT_BUFFER_BINDING) : 0;
+        final int previousUniformBuffer = plan.uniformBuffers.length == 0 ? 0 : GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_BINDING);
+        final int previousStorageBuffer = plan.storageBuffers.length == 0 ? 0 : GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
+
+        final int texCount = plan.textureUnits.length;
+        final TextureUnitState[] textureStates = new TextureUnitState[texCount];
+        if (texCount > 0) {
+            try {
+                for (int i = 0; i < texCount; i++) {
+                    int unit = plan.textureUnits[i];
+                    byte mask = plan.textureTargetMasks[i];
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+                    textureStates[i] = new TextureUnitState(
+                            unit,
+                            mask,
+                            (mask & TARGET_2D) != 0 ? GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D) : 0,
+                            (mask & TARGET_2D_ARRAY) != 0 ? GL11C.glGetInteger(GL30C.GL_TEXTURE_BINDING_2D_ARRAY) : 0,
+                            (mask & TARGET_3D) != 0 ? GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D) : 0,
+                            (mask & TARGET_CUBE) != 0 ? GL11C.glGetInteger(GL13C.GL_TEXTURE_BINDING_CUBE_MAP) : 0,
+                            (mask & TARGET_CUBE_ARRAY) != 0 ? GL11C.glGetInteger(GL40C.GL_TEXTURE_BINDING_CUBE_MAP_ARRAY) : 0,
+                            (mask & TARGET_BUFFER) != 0 ? GL11C.glGetInteger(GL31C.GL_TEXTURE_BINDING_BUFFER) : 0,
+                            (mask & TARGET_SAMPLER) != 0 ? GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING) : 0
+                    );
+                }
+            } finally {
+                GL13C.glActiveTexture(previousActiveTexture);
+            }
+        }
+
+        final long[] scratch64 = (plan.uniformBuffers.length > 0 || plan.storageBuffers.length > 0) ? new long[1] : null;
+        final BufferState[] uniformStates = new BufferState[plan.uniformBuffers.length];
+        for (int u = 0; u < plan.uniformBuffers.length; u++) {
+            int index = plan.uniformBuffers[u];
+            int buf = GL30C.glGetIntegeri(GL31C.GL_UNIFORM_BUFFER_BINDING, index);
+            long start = buf == 0 ? 0L : getInteger64i(GL31C.GL_UNIFORM_BUFFER_START, index, scratch64);
+            long size = buf == 0 ? 0L : getInteger64i(GL31C.GL_UNIFORM_BUFFER_SIZE, index, scratch64);
+            uniformStates[u] = new BufferState(index, buf, start, size);
+        }
+
+        final BufferState[] storageStates = new BufferState[plan.storageBuffers.length];
+        for (int s = 0; s < plan.storageBuffers.length; s++) {
+            int index = plan.storageBuffers[s];
+            int buf = GL30C.glGetIntegeri(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING, index);
+            long start = buf == 0 ? 0L : getInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_START, index, scratch64);
+            long size = buf == 0 ? 0L : getInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_SIZE, index, scratch64);
+            storageStates[s] = new BufferState(index, buf, start, size);
+        }
+
+        final ImageState[] imageStates = new ImageState[plan.images.length];
+        for (int m = 0; m < plan.images.length; m++) {
+            int index = plan.images[m];
+            int name = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, index);
+            if (name == 0) {
+                imageStates[m] = new ImageState(index, 0, 0, 0, 0, 0, 0);
+            } else {
+                imageStates[m] = new ImageState(
+                        index,
+                        name,
+                        GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, index),
+                        GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, index),
+                        GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, index),
+                        GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, index),
+                        GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, index)
                 );
             }
-        } finally {
-            GL13C.glActiveTexture(previousActiveTexture);
         }
 
-        final BufferState[] uniformStates = new BufferState[uniformBuffers.size()];
-        int u = 0;
-        for (int index : uniformBuffers) {
-            uniformStates[u++] = new BufferState(
-                    index,
-                    GL30C.glGetIntegeri(GL31C.GL_UNIFORM_BUFFER_BINDING, index),
-                    getInteger64i(GL31C.GL_UNIFORM_BUFFER_START, index),
-                    getInteger64i(GL31C.GL_UNIFORM_BUFFER_SIZE, index)
-            );
-        }
-
-        final BufferState[] storageStates = new BufferState[storageBuffers.size()];
-        int s = 0;
-        for (int index : storageBuffers) {
-            storageStates[s++] = new BufferState(
-                    index,
-                    GL30C.glGetIntegeri(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING, index),
-                    getInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_START, index),
-                    getInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_SIZE, index)
-            );
-        }
-
-        final ImageState[] imageStates = new ImageState[images.size()];
-        int m = 0;
-        for (int index : images) {
-            imageStates[m++] = new ImageState(
-                    index,
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, index),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, index),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, index),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, index),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, index),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, index)
-            );
-        }
-
-        boolean enableCubeSeamless = samplesCube && !GL11C.glIsEnabled(GL32C.GL_TEXTURE_CUBE_MAP_SEAMLESS);
+        boolean enableCubeSeamless = plan.samplesCube && !GL11C.glIsEnabled(GL32C.GL_TEXTURE_CUBE_MAP_SEAMLESS);
         var state = new GlComputeState(
                 previousProgram,
                 previousActiveTexture,
+                indirect,
                 previousDispatchIndirectBuffer,
                 previousUniformBuffer,
                 previousStorageBuffer,
@@ -193,14 +273,15 @@ public final class GlComputeState {
         }
         if (enabledCubeSeamless) GL11C.glDisable(GL32C.GL_TEXTURE_CUBE_MAP_SEAMLESS);
         for (TextureUnitState state : this.textureUnits) {
+            byte mask = state.mask;
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + state.unit);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, state.texture2d);
-            GL11C.glBindTexture(GL30C.GL_TEXTURE_2D_ARRAY, state.texture2dArray);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, state.texture3d);
-            GL11C.glBindTexture(GL13C.GL_TEXTURE_CUBE_MAP, state.textureCube);
-            GL11C.glBindTexture(GL40C.GL_TEXTURE_CUBE_MAP_ARRAY, state.textureCubeArray);
-            if (state.textureBuffer != -1) GL11C.glBindTexture(GL31C.GL_TEXTURE_BUFFER, state.textureBuffer);
-            GL33C.glBindSampler(state.unit, state.sampler);
+            if ((mask & TARGET_2D) != 0) GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, state.texture2d);
+            if ((mask & TARGET_2D_ARRAY) != 0) GL11C.glBindTexture(GL30C.GL_TEXTURE_2D_ARRAY, state.texture2dArray);
+            if ((mask & TARGET_3D) != 0) GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, state.texture3d);
+            if ((mask & TARGET_CUBE) != 0) GL11C.glBindTexture(GL13C.GL_TEXTURE_CUBE_MAP, state.textureCube);
+            if ((mask & TARGET_CUBE_ARRAY) != 0) GL11C.glBindTexture(GL40C.GL_TEXTURE_CUBE_MAP_ARRAY, state.textureCubeArray);
+            if ((mask & TARGET_BUFFER) != 0) GL11C.glBindTexture(GL31C.GL_TEXTURE_BUFFER, state.textureBuffer);
+            if ((mask & TARGET_SAMPLER) != 0) GL33C.glBindSampler(state.unit, state.sampler);
         }
         releaseTemporaryTextures();
 
@@ -236,7 +317,9 @@ public final class GlComputeState {
             }
         }
 
-        GL15C.glBindBuffer(GL43C.GL_DISPATCH_INDIRECT_BUFFER, this.previousDispatchIndirectBuffer);
+        if (this.capturedIndirect) {
+            GL15C.glBindBuffer(GL43C.GL_DISPATCH_INDIRECT_BUFFER, this.previousDispatchIndirectBuffer);
+        }
         GL20C.glUseProgram(this.previousProgram);
         GL13C.glActiveTexture(this.previousActiveTexture);
     }
@@ -251,14 +334,14 @@ public final class GlComputeState {
         }
     }
 
-    private static long getInteger64i(final int name, final int index) {
-        final long[] value = new long[1];
-        GL32C.glGetInteger64i_v(name, index, value);
-        return value[0];
+    private static long getInteger64i(final int name, final int index, final long[] scratch) {
+        GL32C.glGetInteger64i_v(name, index, scratch);
+        return scratch[0];
     }
 
     private record TextureUnitState(
             int unit,
+            byte mask,
             int texture2d,
             int texture2dArray,
             int texture3d,

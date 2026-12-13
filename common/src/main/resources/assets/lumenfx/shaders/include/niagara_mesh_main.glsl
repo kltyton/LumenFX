@@ -42,6 +42,8 @@ out vec4 effectMeshVelocity;
 out vec2 effectMeshSubUV0;
 out vec2 effectMeshSubUV1;
 out float effectSubImageLerp;
+out vec3 effectNormal;
+out vec4 effectTangent;
 #if !LFX_GPU_NIAGARA || LFX_EXTRA_MATERIAL || LFX_PARTICLE_MOTION
 #if !LFX_GPU_NIAGARA
 layout(std140) uniform NiagaraExtraInfo { ivec4 ExtraInfo; };
@@ -138,6 +140,9 @@ void main() {
     effectDynamicValid = ParticleData.w;
     effectVertexColor = vertex.color;
     effectUnmirrored = vertex.binormalSign * particle.determinantSign;
+    mat3 lfxMeshSmoothBasis = lfx_unity_mesh_tangent_basis(vertex, particle.linear, particle.rotation, particle.determinantSign);
+    effectNormal = lfxMeshSmoothBasis[2];
+    effectTangent = vec4(lfxMeshSmoothBasis[0], effectUnmirrored);
     float speed = length(Velocity.xyz);
     effectMeshVelocity = vec4(speed > 0.0 ? Velocity.xyz / speed : vec3(0.0), speed);
     effectUV = lfx_mesh_uv(gl_VertexID, 0u);

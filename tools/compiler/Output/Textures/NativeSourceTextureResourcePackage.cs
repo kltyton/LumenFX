@@ -9,7 +9,7 @@ namespace LumenFx.Compiler.Output;
 
 public static partial class ResourcePackage
 {
-    private enum NativeSourceTextureKind { LightProfile, CurveExposure, CurveAtlas, TextureArray, TextureCube, TextureCubeArray, TextureVolume, FontPage, EngineLookup }
+    private enum NativeSourceTextureKind { LightProfile, CurveExposure, CurveAtlas, TextureArray, TextureCube, TextureCubeArray, TextureVolume, FontPage, EngineLookup, HalfSurface }
     private static string WriteNativeSourceTexture(SourceAsset asset, SourceObject texture, string source, string ns, string effect,
         Dictionary<string, byte[]> files, string? oodleDataLibrary, NativeSourceTextureKind kind = NativeSourceTextureKind.LightProfile,
         string? location = null)
@@ -37,6 +37,30 @@ public static partial class ResourcePackage
             NativeSourceTextureKind.EngineLookup => throw new ArgumentException("An engine lookup requires its renderer resource path"),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         });
+        return WriteNativeImage(image, settings, root, ns, files, kind, texture, source);
+    }
+
+    // Cooked linear data maps (e.g. vertex animation). Never transform through an 8-bit PNG.
+    private static string WriteHalfSurface(string path, TextureSettings settings, string ns, string root,
+        Dictionary<string, byte[]> files)
+    {
+        if (settings.Srgb || settings.MipMode != TextureMipMode.NoMipmaps ||
+            settings.CookedFormat is not ("FloatRGBA" or "PF_FloatRGBA" or "RGBA16F") ||
+            settings.Width < 1 || settings.Height < 1)
+            throw new ConversionException($"Expected a single linear FloatRGBA level: {path}");
+        byte[] pixels = File.ReadAllBytes(path);
+        if (pixels.LongLength != checked((long)settings.Width * settings.Height * 8))
+            throw new ConversionException($"Invalid RGBA16F surface size: {path}");
+        var surface = new UnrealTextureDelta.Surface(0, settings.Width, settings.Height, 1, "TSF_RGBA16F");
+        var image = new TextureSourceReader.Image(pixels, [new TextureSourceReader.Level(0, 0, 0, surface)]);
+        return WriteNativeImage(image, settings with {
+            SourcePixelFormat = "TSF_RGBA16F", CookedPlatformMips = true, CookedFormat = "PF_FloatRGBA", SourceMips = 1
+        }, root, ns, files, NativeSourceTextureKind.HalfSurface, null, settings.AssetPath);
+    }
+
+    private static string WriteNativeImage(TextureSourceReader.Image image, TextureSettings settings, string root,
+        string ns, Dictionary<string, byte[]> files, NativeSourceTextureKind kind, SourceObject? texture, string source)
+    {
         string sourceLocation = root + ".lfts", metadataLocation = root + ".lftex.json";
         string sourceDigest = Convert.ToHexStringLower(SHA256.HashData(image.Pixels));
         JObject metadata = settings.ToJson(sourceDigest);
@@ -46,6 +70,8 @@ public static partial class ResourcePackage
         metadata["source_data"] = ns + ":" + sourceLocation;
         metadata["source_sha256"] = sourceDigest;
         metadata["mip_data"] = ns + ":" + root + ".lftx";
+        if (kind == NativeSourceTextureKind.HalfSurface)
+            metadata["build_backend"] = "cooked_passthrough";
         if (kind == NativeSourceTextureKind.TextureArray) {
             var level = image.Levels.Single(value => value.Block == 0 && value.Layer == 0 && value.Mip == 0);
             if (image.Levels.Any(value => value.Block != 0 || value.Surface.Slices != level.Surface.Slices))
@@ -64,14 +90,14 @@ public static partial class ResourcePackage
             if (slices < 1 || image.Levels.Any(level => level.Block != 0 || level.Layer != 0 || level.Surface.Slices != slices))
                 throw new ConversionException($"Cubemap array source slices differ between levels: {source}");
             // FTextureSource::IsLongLatCubemap uses the serialized flag or the native slice-count rule.
-            bool longLat = texture.Properties["Source"]?.Value<bool?>("bLongLatCubemap") == true || slices % 6 != 0;
+            bool longLat = texture!.Properties["Source"]?.Value<bool?>("bLongLatCubemap") == true || slices % 6 != 0;
             metadata["cube_array_layers"] = longLat ? slices : slices / 6;
             metadata["source"] = "unreal-texture-cube-array-source";
         }
         if (kind == NativeSourceTextureKind.TextureVolume) {
             metadata["source"] = "unreal-texture-volume-source";
             metadata["build_backend"] = "unreal_native";
-            metadata["address_z"] = Textures.VolumeAddress(texture, source).ToString().ToLowerInvariant();
+            metadata["address_z"] = Textures.VolumeAddress(texture!, source).ToString().ToLowerInvariant();
         }
         metadata["source_levels"] = new JArray(image.Levels.Select(level => new JObject {
             ["block"] = level.Block, ["layer"] = level.Layer, ["mip"] = level.Mip,

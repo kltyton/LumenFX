@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Generates a GPU ribbon from the current emitter data without reading particles back. */
 public final class NiagaraGpuRibbonDraw implements AutoCloseable {
+    private static final int DEFAULT_PREWARM_PARTICLES = 64;
     private final String name;
     private final NiagaraGpuPrograms programs;
     private final NiagaraGpuRibbonSort sort;
@@ -56,6 +57,37 @@ public final class NiagaraGpuRibbonDraw implements AutoCloseable {
         shadowIndices = new NiagaraGpuRibbonIndices(name + ".Shadow", programs);
         shape = NiagaraGpuRibbonShape.fromSettings(name, settings);
         shapeSettings = settings;
+    }
+
+    /** Pre-allocates the ribbon sort, aggregation, and index storage buffers ahead of the first draw. */
+    public void prewarm() {
+        prewarm(DEFAULT_PREWARM_PARTICLES);
+    }
+
+    /** Pre-allocates ribbon GPU working buffers for at least {@code particleCapacity} particles. */
+    public void prewarm(int particleCapacity) {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        int capacity = Math.max(2, particleCapacity);
+        sort.prewarm(capacity);
+        aggregation.prewarm(capacity);
+        NiagaraGpuRibbonIndices.Shape shapeInput = shape.indexShape(capacity, 1);
+        long indexCount = Math.max(6L, Math.multiplyExact((long) (capacity - 1),
+                Math.multiplyExact((long) shapeInput.trianglesPerSegment(), 3L)));
+        indices.prewarm(indexCount);
+    }
+
+    /** Warms ribbon scalability state and exercises ribbon buffer/shape creation paths during engine prewarm. */
+    public static void prewarm(NiagaraGpuPrograms programs) {
+        LumenGpu.assertOnRenderThread();
+        if (programs == null || !programs.supportsRibbonGeneration() || LumenGpu.tryGetDevice() == null) return;
+        NiagaraRibbonScalability.from(NiagaraPlatforms.snapshot());
+        var defaultShape = new RibbonSettings.Shape(
+                RibbonSettings.ShapeMode.PLANE, RibbonSettings.Facing.SCREEN,
+                1, 1, 3, false, false, java.util.List.of());
+        try (var transientDraw = new NiagaraGpuRibbonDraw("Niagara.Ribbon.Prewarm", programs, defaultShape)) {
+            transientDraw.prewarm(DEFAULT_PREWARM_PARTICLES);
+        }
     }
 
     public @Nullable NiagaraGpuRibbonFrame prepare(LumenCommandEncoder encoder, NiagaraGpuParticleView particles,

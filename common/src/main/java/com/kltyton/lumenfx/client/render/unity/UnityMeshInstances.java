@@ -4,7 +4,7 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance.Snapshot;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard.Alignment;
 import com.kltyton.lumenfx.effect.unity.UnityMeshMotion;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.FacingOrientationMath;
+import com.kltyton.lumenfx.client.render.geometry.OrientationAligner;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -55,7 +55,7 @@ public final class UnityMeshInstances {
             authoredUp.set(0, mesh.forwardToUp() ? 0 : 1, mesh.forwardToUp() ? -1 : 0);
             if (!local && mesh.alignment() == Alignment.LOCAL) owner.transform(authoredUp);
             else if (local && mesh.alignment() == Alignment.WORLD) inverseOwner.transform(authoredUp);
-            FacingOrientationMath.alignForward(forward.normalize(), authoredUp, facing);
+            OrientationAligner.alignForward(forward.normalize(), authoredUp, facing);
             rotation.premul(facing.mul(modelForward));
         } else switch (mesh.alignment()) {
             case LOCAL -> {
@@ -79,7 +79,7 @@ public final class UnityMeshInstances {
                     default -> throw new IllegalStateException("Invalid Unity mesh facing");
                 }
                 if (forward.lengthSquared() < 1e-8f) forward.set(viewForward);
-                FacingOrientationMath.alignForward(forward, up, facing);
+                OrientationAligner.alignForward(forward, up, facing);
                 facing.mul(mesh.alignment() == Alignment.VELOCITY ? modelForward : modelFront);
                 if (local) facing.premul(inverseOwner);
                 rotation.premul(facing);

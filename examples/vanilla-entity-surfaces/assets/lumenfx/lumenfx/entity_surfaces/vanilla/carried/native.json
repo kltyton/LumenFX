@@ -1,0 +1,31 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:block_display",
+      "minecraft:egg",
+      "minecraft:ender_pearl",
+      "minecraft:eye_of_ender",
+      "minecraft:falling_block",
+      "minecraft:firework_rocket",
+      "minecraft:fishing_bobber",
+      "minecraft:glow_item_frame",
+      "minecraft:item",
+      "minecraft:item_display",
+      "minecraft:item_frame",
+      "minecraft:snowball",
+      "minecraft:tnt"
+    ]
+  },
+  "material": {
+    "preset": "native_labpbr",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.2,
+    "wet_smoothness_target": 0.72,
+    "droplet_strength": 0.48,
+    "stain_contrast": 0.4
+  }
+}

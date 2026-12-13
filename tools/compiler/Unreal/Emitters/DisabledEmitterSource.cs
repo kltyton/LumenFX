@@ -8,11 +8,13 @@ internal static class DisabledEmitterSource
     internal static JObject Compile(SourceAsset asset, JObject handle)
     {
         bool stateless = !EmitterHandleSource.IsStandard(handle);
-        int reference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+        JToken? emitterToken = handle["VersionedInstance"]?["Emitter"];
+        int reference = emitterToken is { Type: JTokenType.Integer } ? emitterToken.Value<int>() : 0;
         SourceObject? emitter = reference == 0 ? null : asset.Object(reference);
         JObject? version = stateless || emitter is null ? null
             : EmitterVersionSource.Find(emitter, handle["VersionedInstance"]?.Value<string>("Version"));
-        int analytic = handle.Value<int?>("StatelessEmitter") ?? 0;
+        JToken? statelessToken = handle["StatelessEmitter"];
+        int analytic = statelessToken is { Type: JTokenType.Integer } ? statelessToken.Value<int>() : 0;
         string sourceName = emitter is not null ? emitter.Properties.Value<string>("UniqueEmitterName") ?? ""
             : analytic == 0 ? "" : asset.Object(analytic).Properties.Value<string>("UniqueEmitterName") ?? "";
         return new JObject {
