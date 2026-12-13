@@ -1,7 +1,9 @@
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.bundling.Jar
+import org.gradle.api.tasks.bundling.Zip
 
 apply from: new File(file('../..'), 'gradle/target-conventions/shader-pack.gradle')
+apply from: new File(file('../..'), 'gradle/target-conventions/vanilla-block-materials.gradle')
 
 def templeRoot = file('../..')
 def commonRoot = new File(templeRoot, 'common')
@@ -91,7 +93,7 @@ if (loader == 'neoforge') {
 }
 
 // Native Windows x64 JNI math & audio DLLs (bundled for all 10 unified-engine targets)
-def nativeOutDir = new File(commonRoot, 'build/generated/nativeResources')
+def nativeOutDir = layout.buildDirectory.dir('generated/nativeResources').get().asFile
 def nativeMathDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_math.dll')
 def nativeAudioDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_audio.dll')
 def packedShadersDir = layout.buildDirectory.dir('generated/packedShaders')
@@ -111,10 +113,12 @@ def nativeMath = tasks.register('compileNativeMath', Exec) {
     def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
     def buildScript = new File(templeRoot, 'tools/native/Build-NativeMath.ps1').absolutePath
     def nativeProject = new File(commonRoot, 'native/math/lumenfx_math.vcxproj').absolutePath
+    def intermediateDir = layout.buildDirectory.dir('native/math')
     doFirst {
         def jdk = launcher.get().metadata.installationPath.asFile
         commandLine 'H:/便携工具/开发工具/命令行/PowerShell/7/pwsh.exe', '-NoProfile', '-File',
-                buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject
+                buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject,
+                '-OutputDirectory', nativeMathDll.parent, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
     }
 }
 def nativeAudio = tasks.register('compileNativeAudio', Exec) {
@@ -124,11 +128,31 @@ def nativeAudio = tasks.register('compileNativeAudio', Exec) {
     def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
     def buildScript = new File(templeRoot, 'tools/native/Build-NativeMath.ps1').absolutePath
     def nativeProject = new File(commonRoot, 'native/audio/lumenfx_audio.vcxproj').absolutePath
+    def intermediateDir = layout.buildDirectory.dir('native/audio')
     doFirst {
         def jdk = launcher.get().metadata.installationPath.asFile
         commandLine 'H:/便携工具/开发工具/命令行/PowerShell/7/pwsh.exe', '-NoProfile', '-File',
-                buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject
+                buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject,
+                '-OutputDirectory', nativeAudioDll.parent, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
     }
+}
+
+def vanillaEntityMaterials = copySpec {
+    from(new File(templeRoot, 'examples/vanilla-entity-surfaces'))
+    include 'pack.mcmeta', 'README.md',
+            'assets/lumenfx/lumenfx/entity_surfaces/vanilla/**/*.json',
+            'assets/lumenfx/textures/entity_surfaces/**/*.png'
+    includeEmptyDirs = false
+}
+
+tasks.register('packageVanillaEntityMaterials', Zip) {
+    group = 'distribution'
+    description = 'Package the optional vanilla entity materials as a standalone resource pack.'
+    archiveFileName.set("lumenfx-vanilla-entity-surfaces-${mod_version}.zip")
+    destinationDirectory.set(layout.buildDirectory.dir('distributions'))
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    with(vanillaEntityMaterials)
 }
 
 // Mixin compatibility level & refmap filtering (unified engine resources on all 10 targets)
@@ -138,6 +162,9 @@ tasks.named('processResources', ProcessResources) {
         exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     }
     from(packedShadersDir)
+    into('resourcepacks/vanilla_entity_surfaces') {
+        with(vanillaEntityMaterials)
+    }
     from(new File(templeRoot, 'LICENSE')) {
         into 'META-INF/licenses/lumenfx'
     }
@@ -162,8 +189,9 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('jar', Jar) {
+    includeEmptyDirs = false
     if (loader == 'forge') {
-        manifest.attributes('MixinConfigs': 'lumenfx.keyframe.mixins.json')
+        manifest.attributes('MixinConfigs': 'lumenfx.keyframe.mixins.json,lumenfx.surface.mixins.json,lumenfx.surface.iris.legacy.mixins.json')
     }
     exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     exclude 'assets/lumenfx/shaders/compute/**'

@@ -1,0 +1,42 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:acacia_boat",
+      "minecraft:acacia_chest_boat",
+      "minecraft:bamboo_chest_raft",
+      "minecraft:bamboo_raft",
+      "minecraft:birch_boat",
+      "minecraft:birch_chest_boat",
+      "minecraft:boat",
+      "minecraft:cherry_boat",
+      "minecraft:cherry_chest_boat",
+      "minecraft:chest_boat",
+      "minecraft:dark_oak_boat",
+      "minecraft:dark_oak_chest_boat",
+      "minecraft:jungle_boat",
+      "minecraft:jungle_chest_boat",
+      "minecraft:mangrove_boat",
+      "minecraft:mangrove_chest_boat",
+      "minecraft:oak_boat",
+      "minecraft:oak_chest_boat",
+      "minecraft:pale_oak_boat",
+      "minecraft:pale_oak_chest_boat",
+      "minecraft:poplar_boat",
+      "minecraft:poplar_chest_boat",
+      "minecraft:spruce_boat",
+      "minecraft:spruce_chest_boat"
+    ]
+  },
+  "material": {
+    "preset": "wood",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.26,
+    "wet_smoothness_target": 0.71,
+    "droplet_strength": 0.59,
+    "stain_contrast": 0.6
+  }
+}

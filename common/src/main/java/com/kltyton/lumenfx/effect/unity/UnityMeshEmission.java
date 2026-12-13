@@ -2,9 +2,9 @@ package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ColorFunction.Color;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Mesh.Type;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeArcMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeDistribution;
+import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
+import com.kltyton.lumenfx.effect.simulation.shape.MeshEmissionDomain;
+import com.kltyton.lumenfx.effect.simulation.shape.ShapeSampling;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -22,8 +22,8 @@ public final class UnityMeshEmission {
     private record Primitive(int a, int b, int c, Vec3 fallbackNormal, @Nullable Color tint, double limit) { }
 
     private final StaticMeshGeometry geometry;
-    private final Type placement;
-    private final ShapeArcMode vertexMode;
+    private final MeshEmissionDomain placement;
+    private final EmissionArcMode vertexMode;
     private final int materialSection;
     private final double normalOffset;
     private final boolean useVertexColor;
@@ -35,24 +35,24 @@ public final class UnityMeshEmission {
     private final Vec3[] positions;
     private final List<Primitive> primitives;
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, Type placement, ShapeArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal) {
         this(geometry, placement, vertexMode, materialSection, normalOffset, useVertexColor, scale, texture, edgeTraversal, List.of());
     }
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, Type placement, ShapeArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal, List<Color> sectionTints) {
         this(geometry, placement, vertexMode, materialSection, normalOffset, useVertexColor, scale, texture,
                 edgeTraversal, sectionTints, null);
     }
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, Type placement, ShapeArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal, List<Color> sectionTints,
                              @Nullable Identifier sourceId) {
-        if (geometry == null || placement == null || vertexMode == null || vertexMode == ShapeArcMode.BurstSpread
+        if (geometry == null || placement == null || vertexMode == null || vertexMode == EmissionArcMode.BurstSpread
                 || materialSection < -1 || !Double.isFinite(normalOffset))
             throw new IllegalArgumentException("Invalid Unity mesh emission source");
         this.geometry = geometry;
@@ -65,7 +65,7 @@ public final class UnityMeshEmission {
         this.sectionTints = List.copyOf(sectionTints);
         this.scale = Objects.requireNonNull(scale);
         this.sourceId = sourceId;
-        if (edgeTraversal != null && (placement != Type.Edge || edgeTraversal.mode() == ShapeArcMode.BurstSpread))
+        if (edgeTraversal != null && (placement != MeshEmissionDomain.Edge || edgeTraversal.mode() == EmissionArcMode.BurstSpread))
             throw new IllegalArgumentException("Invalid Unity mesh edge traversal");
         this.edgeTraversal = edgeTraversal;
         if (texture != null && geometry.textureCoordinateCount() == 0)
@@ -104,7 +104,7 @@ public final class UnityMeshEmission {
             }
         }
         if (table.isEmpty()) throw new IllegalArgumentException("Unity mesh emission has no usable " + placement + " samples");
-        if (placement == Type.Vertex) table.sort(java.util.Comparator.comparingInt(Primitive::a));
+        if (placement == MeshEmissionDomain.Vertex) table.sort(java.util.Comparator.comparingInt(Primitive::a));
         primitives = List.copyOf(table);
     }
 
@@ -131,7 +131,7 @@ public final class UnityMeshEmission {
 
     private int select(double selection, int particleId) {
         int count = primitives.size();
-        if (placement == Type.Vertex) {
+        if (placement == MeshEmissionDomain.Vertex) {
             long ordinal = Integer.toUnsignedLong(particleId);
             return switch (vertexMode) {
                 case Loop -> (int)(ordinal % count);
@@ -159,14 +159,14 @@ public final class UnityMeshEmission {
         int index = select(selection, particleId);
         var selected = primitives.get(index);
         double wa = 1, wb = 0, wc = 0;
-        if (placement == Type.Edge) {
+        if (placement == MeshEmissionDomain.Edge) {
             if (edgeTraversal != null) {
                 double start = index == 0 ? 0 : primitives.get(index - 1).limit();
                 wb = com.kltyton.lumenfx.compat.LumenMath.clamp((selection * com.kltyton.lumenfx.compat.LumenCollections.last(primitives).limit() - start) / (selected.limit() - start), 0, 1);
             } else wb = random.nextDouble();
             wa -= wb;
-        } else if (placement == Type.Triangle) {
-            double edgeWeight = ShapeDistribution.triangleEdgeWeight(random.nextDouble());
+        } else if (placement == MeshEmissionDomain.Triangle) {
+            double edgeWeight = ShapeSampling.triangleEdgeWeight(random.nextDouble());
             wa = 1 - edgeWeight;
             wc = edgeWeight * random.nextDouble();
             wb = edgeWeight - wc;

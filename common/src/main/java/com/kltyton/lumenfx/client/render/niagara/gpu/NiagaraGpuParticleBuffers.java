@@ -1,11 +1,11 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
 
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
-import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
 import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
 import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
 import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuCountEstimate;
 import com.kltyton.lumenfx.client.simulation.niagara.VectorDataSet;
 import com.kltyton.lumenfx.client.render.niagara.gpu.cache.NiagaraGpuCacheReadbacks;
@@ -28,6 +28,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
     private enum Mode { FULL, PARTIAL, READ_ONLY }
     private final String name;
     private final List<NiagaraDefinition.Attribute> attributes;
+    private final @Nullable NiagaraGpuBufferPool bufferPool;
     private final NiagaraGpuDataBuffer[] data = new NiagaraGpuDataBuffer[DATA_BUFFERS];
     private final int[] countOffsets = new int[DATA_BUFFERS];
     private final @Nullable LumenGpuBuffer ownedCounts;
@@ -83,7 +84,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         int working = 1;
         var published = data[0];
         if (data[working].stride() != published.stride()) {
-            var replacement = new NiagaraGpuDataBuffer(name + "." + working, published.stride() - 1, attributes);
+            var replacement = new NiagaraGpuDataBuffer(name + "." + working, published.stride() - 1, attributes, bufferPool);
             data[working].close();
             data[working] = replacement;
         }
@@ -126,8 +127,10 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
                                       ComputeRuntime runtime, @Nullable NiagaraGpuPrograms programs, boolean requiresPersistentIds,
                                       @Nullable NiagaraGpuCountArena sharedCounts, int countBase, int readerSnapshotCountOffset) {
         LumenGpu.assertOnRenderThread();
+        long profStart = NiagaraRuntimeProfiler.begin();
         this.name = name;
         this.attributes = List.copyOf(attributes);
+        this.bufferPool = programs == null ? null : programs.bufferPool();
         this.countBase = countBase;
         this.readerSnapshotCountOffset = sharedCounts == null ? DATA_BUFFERS : readerSnapshotCountOffset;
         this.sharedCounts = sharedCounts;
@@ -136,16 +139,18 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         NiagaraGpuPersistentIds ids = null;
         try {
             for (int i = 0; i < DATA_BUFFERS; i++) {
-                data[i] = new NiagaraGpuDataBuffer(name + "." + i, 0, this.attributes);
+                data[i] = new NiagaraGpuDataBuffer(name + "." + i, 0, this.attributes, bufferPool);
                 countOffsets[i] = countBase + i;
             }
             if (sharedCounts == null) {
-                countBuffer = LumenGpu.getDevice().createBuffer(() -> name + ".Counts",
-                        ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST | LumenGpuBuffer.USAGE_COPY_SRC),
-                        (DATA_BUFFERS + 1L) * Integer.BYTES);
+                long countBytes = (DATA_BUFFERS + 1L) * Integer.BYTES;
+                countBuffer = bufferPool != null
+                        ? bufferPool.acquireCounts(name + ".Counts", countBytes)
+                        : LumenGpu.getDevice().createBuffer(() -> name + ".Counts",
+                                NiagaraGpuBufferPool.COUNTS_USAGE, countBytes);
                 runtime.clearBuffer(countBuffer.slice(), 0);
             }
-            feedback = new NiagaraGpuCountReadback(name);
+            feedback = new NiagaraGpuCountReadback(name, bufferPool);
             if (requiresPersistentIds) ids = new NiagaraGpuPersistentIds(name, java.util.Objects.requireNonNull(programs));
             ownedCounts = countBuffer;
             readback = feedback;
@@ -153,9 +158,16 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         } catch (RuntimeException | Error error) {
             if (ids != null) ids.close();
             if (feedback != null) feedback.close();
-            if (countBuffer != null) countBuffer.close();
+            if (countBuffer != null) {
+                if (bufferPool != null) bufferPool.releaseCounts(countBuffer);
+                else countBuffer.close();
+            }
             for (var buffer : data) if (buffer != null) buffer.close();
             throw error;
+        }
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.recordEvent("NiagaraGpuParticleBuffers.<init>", name,
+                    bufferPool != null ? "pooled:gen" : "direct", System.nanoTime() - profStart, bufferPool != null);
         }
     }
 
@@ -173,7 +185,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         destination = nextSimulation;
         if ((long) maximumOutputParticles + 1 > data[destination].stride()) {
             NiagaraGpuDataBuffer replacement = new NiagaraGpuDataBuffer(name + "." + destination,
-                    maximumOutputParticles, attributes);
+                    maximumOutputParticles, attributes, bufferPool);
             data[destination].close();
             data[destination] = replacement;
         }
@@ -308,7 +320,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         nextSimulation = 1;
         if (fullWrites == 1) {
             if (data[2].hasExpandedStorage()) {
-                NiagaraGpuDataBuffer empty = new NiagaraGpuDataBuffer(name + ".2", 0, attributes);
+                NiagaraGpuDataBuffer empty = new NiagaraGpuDataBuffer(name + ".2", 0, attributes, bufferPool);
                 data[2].close();
                 data[2] = empty;
             }
@@ -447,7 +459,10 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         closed = true;
         readback.close();
         if (persistentIds != null) persistentIds.close();
-        if (ownedCounts != null) ownedCounts.close();
+        if (ownedCounts != null) {
+            if (bufferPool != null) bufferPool.releaseCounts(ownedCounts);
+            else ownedCounts.close();
+        }
         for (var buffer : data) buffer.close();
     }
 }

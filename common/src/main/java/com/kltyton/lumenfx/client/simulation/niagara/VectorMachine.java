@@ -49,8 +49,11 @@ import com.kltyton.lumenfx.client.simulation.niagara.parameter.store.NiagaraPara
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** Executes saved optimized instructions in instruction-major, four-lane chunk order. */
@@ -71,6 +74,199 @@ public final class VectorMachine {
 
     private record NativeBlock(int startInstruction, int endInstruction, int[] bytecode, int instructionCount,
                                boolean usesRandom, int[] writtenOutputs) { }
+
+    /** Immutable per-VectorProgram instruction & native-block compilation plan shared across VectorMachine instances. */
+    private static final class CompiledProgramPlan {
+        final int registerCount;
+        final int[] constantSlots;
+        final int constantBytes;
+        final Instruction[] instructions;
+        final Opcode[] instructionOpcodes;
+        final int[] instructionInputCounts;
+        final int[] instructionDatasets;
+        final int[][] instructionRegisters;
+        final int tempCount;
+        final int inputCount;
+        final int outputCount;
+        final int inputBase;
+        final int outputBase;
+        final boolean randomInstructions;
+        final boolean needsExternalRandom;
+        final @Nullable NativeBlock[] nativeBlocks;
+        final boolean hasNativeBlocks;
+        final boolean[] inputUsedByNative;
+        final boolean[] outputUsedByNative;
+
+        CompiledProgramPlan(VectorProgram program) {
+            registerCount = program.registerCount();
+            constantSlots = program.constantSlots();
+            constantBytes = program.constantData().length;
+            needsExternalRandom = program.external().stream().anyMatch(binding ->
+                    (binding.interfaceType().equals("static_mesh") || binding.interfaceType().equals("skeletal_mesh"))
+                            && staticMeshRandom(binding.name())
+                            || binding.interfaceType().equals("data_channel") && channelSpawn(binding.name())
+                            || binding.interfaceType().equals("int_distribution") && binding.name().equals("GetRandomValue"));
+            var instructionList = program.instructions();
+            int instructionCount = instructionList.size();
+            instructions = instructionList.toArray(Instruction[]::new);
+            instructionOpcodes = new Opcode[instructionCount];
+            instructionInputCounts = new int[instructionCount];
+            instructionDatasets = new int[instructionCount];
+            instructionRegisters = new int[instructionCount][];
+            boolean hasRandom = false;
+            for (int i = 0; i < instructionCount; i++) {
+                Instruction ins = instructions[i];
+                Opcode op = ins.opcode();
+                instructionOpcodes[i] = op;
+                instructionInputCounts[i] = ins.inputCount();
+                instructionDatasets[i] = ins.dataset();
+                instructionRegisters[i] = ins.registers();
+                if (op == Opcode.RANDOM || op == Opcode.RANDOMI || op == Opcode.RANDOM_ADD || op == Opcode.RANDOM_2X) {
+                    hasRandom = true;
+                }
+            }
+            tempCount = program.temporaryRegisters();
+            inputCount = program.inputs().size();
+            outputCount = program.outputs().size();
+            inputBase = tempCount + constantSlots.length;
+            outputBase = inputBase + inputCount * 2;
+            randomInstructions = hasRandom;
+            inputUsedByNative = new boolean[inputCount];
+            outputUsedByNative = new boolean[outputCount];
+            nativeBlocks = new NativeBlock[instructionCount];
+            hasNativeBlocks = compileNativeBlocks();
+        }
+
+        private boolean compileNativeBlocks() {
+            boolean any = false;
+            int i = 0;
+            int registerLimit = registerCount;
+            while (i < instructions.length) {
+                int start = i;
+                boolean blockRandom = false;
+                int count = 0;
+                while (i < instructions.length) {
+                    Opcode op = instructionOpcodes[i];
+                    int nativeOp = NativeVectorMath.nativeOpcode(op);
+                    if (nativeOp < 0 || !registersValidForNative(op, instructionInputCounts[i], instructionRegisters[i], registerLimit)) {
+                        break;
+                    }
+                    if (op == Opcode.RANDOM || op == Opcode.RANDOMI || op == Opcode.RANDOM_ADD || op == Opcode.RANDOM_2X) {
+                        blockRandom = true;
+                    }
+                    count++;
+                    i++;
+                }
+                if (count > 0) {
+                    int[] bytecode = new int[count * NativeVectorMath.INSTR_WORDS];
+                    int[] writtenOutFlags = outputCount == 0 ? null : new int[outputCount];
+                    int writtenOutCount = 0;
+                    for (int k = 0; k < count; k++) {
+                        int idx = start + k;
+                        Opcode op = instructionOpcodes[idx];
+                        int n = instructionInputCounts[idx];
+                        int[] args = instructionRegisters[idx];
+                        int base = k * NativeVectorMath.INSTR_WORDS;
+                        bytecode[base] = NativeVectorMath.nativeOpcode(op);
+                        int dst0, dst1 = -1;
+                        int argCount = n;
+                        if (op == Opcode.SIN_COS) {
+                            dst0 = args[1];
+                            dst1 = args[2];
+                            argCount = 1;
+                        } else if (op == Opcode.MUL_2X || op == Opcode.B2I_2X || op == Opcode.RANDOM_2X) {
+                            dst0 = args[n];
+                            dst1 = args[n + 1];
+                        } else if (op == Opcode.EXEC_INDEX || op == Opcode.EXEC_INDEXF) {
+                            dst0 = args[args.length - 1];
+                            argCount = 0;
+                        } else if (op == Opcode.EXEC_INDEX_ADDI) {
+                            dst0 = args[args.length - 1];
+                            argCount = 1;
+                        } else {
+                            dst0 = args[n];
+                        }
+                        bytecode[base + 1] = dst0;
+                        bytecode[base + 2] = dst1;
+                        markRegisterUsed(dst0, true, writtenOutFlags);
+                        if (dst1 >= 0) markRegisterUsed(dst1, true, writtenOutFlags);
+                        for (int a = 0; a < 5; a++) {
+                            int reg = a < argCount ? args[a] : -1;
+                            bytecode[base + 3 + a] = reg;
+                            if (reg >= 0) markRegisterUsed(reg, false, writtenOutFlags);
+                        }
+                    }
+                    int[] writtenOutputs = new int[0];
+                    if (writtenOutFlags != null) {
+                        for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutCount++;
+                        if (writtenOutCount > 0) {
+                            writtenOutputs = new int[writtenOutCount];
+                            int p = 0;
+                            for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutputs[p++] = o;
+                        }
+                    }
+                    nativeBlocks[start] = new NativeBlock(start, start + count, bytecode, count, blockRandom, writtenOutputs);
+                    any = true;
+                } else {
+                    i++;
+                }
+            }
+            return any;
+        }
+
+        private void markRegisterUsed(int reg, boolean write, int @Nullable [] writtenOutFlags) {
+            if (reg >= inputBase && reg < outputBase) {
+                int idx = reg - inputBase;
+                if (idx >= inputCount) idx -= inputCount;
+                inputUsedByNative[idx] = true;
+            } else if (reg >= outputBase && reg < outputBase + outputCount) {
+                int outIdx = reg - outputBase;
+                outputUsedByNative[outIdx] = true;
+                if (write && writtenOutFlags != null) writtenOutFlags[outIdx] = 1;
+            }
+        }
+    }
+
+    // Identity-keyed weak ConcurrentMap: avoids structural VectorProgram/ScriptParameterStoreDefinition/JsonObject
+    // hashCode() traversals and synchronized contention while allowing GC across resource reloads.
+    private static final java.util.concurrent.ConcurrentMap<VectorProgram, CompiledProgramPlan> PROGRAM_PLANS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Precompiles and caches immutable native-block bytecode for {@code program} ahead of first spawn. */
+    public static boolean prewarm(VectorProgram program) {
+        if (program == null) return false;
+        if (PROGRAM_PLANS.containsKey(program)) return false;
+        long profStart = NiagaraRuntimeProfiler.begin();
+        var compiled = new CompiledProgramPlan(program);
+        boolean inserted = PROGRAM_PLANS.putIfAbsent(program, compiled) == null;
+        if (NiagaraRuntimeProfiler.ENABLED && inserted) {
+            NiagaraRuntimeProfiler.record("VectorMachine.compileNativeBlocks", "prewarm",
+                    "ins=" + compiled.instructions.length, profStart, false);
+        }
+        return inserted;
+    }
+
+    private static CompiledProgramPlan resolvePlan(VectorProgram program, @Nullable String emitterOwner) {
+        long profStart = NiagaraRuntimeProfiler.begin();
+        CompiledProgramPlan plan = PROGRAM_PLANS.get(program);
+        if (plan != null) {
+            if (NiagaraRuntimeProfiler.ENABLED) {
+                NiagaraRuntimeProfiler.record("VectorMachine.compileNativeBlocks",
+                        emitterOwner == null ? "system" : emitterOwner,
+                        "ins=" + plan.instructions.length, profStart, true);
+            }
+            return plan;
+        }
+        var compiled = new CompiledProgramPlan(program);
+        var existing = PROGRAM_PLANS.putIfAbsent(program, compiled);
+        plan = existing != null ? existing : compiled;
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.record("VectorMachine.compileNativeBlocks",
+                    emitterOwner == null ? "system" : emitterOwner,
+                    "ins=" + plan.instructions.length, profStart, false);
+        }
+        return plan;
+    }
 
     private final VectorProgram program;
     private final NiagaraInterfaces interfaces;
@@ -175,10 +371,12 @@ public final class VectorMachine {
     }
 
     VectorMachine(VectorProgram program, NiagaraInterfaces interfaces, String emitterOwner, boolean eventParticleRead) {
+        long profStart = NiagaraRuntimeProfiler.begin();
         this.program = program;
         this.interfaces = interfaces;
         this.emitterOwner = emitterOwner;
         this.eventParticleRead = eventParticleRead;
+        CompiledProgramPlan plan = resolvePlan(program, emitterOwner);
         curlNoise = new NiagaraCurlNoise[program.external().size()];
         meshInformation = new MeshRendererInformation[program.external().size()];
         spriteInformation = new SpriteRendererInformation[program.external().size()];
@@ -189,134 +387,43 @@ public final class VectorMachine {
         propertyInterfaceCalls = new PropertyInterfaceCall[program.external().size()];
         consoleRequests = new NiagaraConsoleVariable[program.external().size()];
         consoleBindings = new NiagaraConsoleVariable.Bound[program.external().size()];
-        externalRandom = program.external().stream().anyMatch(binding ->
-                (binding.interfaceType().equals("static_mesh") || binding.interfaceType().equals("skeletal_mesh"))
-                        && staticMeshRandom(binding.name())
-                        || binding.interfaceType().equals("data_channel") && channelSpawn(binding.name())
-                        || binding.interfaceType().equals("int_distribution") && binding.name().equals("GetRandomValue"))
-                ? new NiagaraExternalRandom() : null;
+        externalRandom = plan.needsExternalRandom ? new NiagaraExternalRandom() : null;
         externalBindings = program.external().toArray(VectorProgram.External[]::new);
         interfaceObjects = new NiagaraDataInterfaceObject[externalBindings.length];
         userPointers = new NiagaraDataInterfaceObject[program.userPointers().count()];
         for (int i = 0; i < externalBindings.length; i++) prepareExternal(i, externalBindings[i]);
-        registers = new Register[program.registerCount()];
-        constantSlots = program.constantSlots();
-        constantBytes = program.constantData().length;
-        var instructionList = program.instructions();
-        int instructionCount = instructionList.size();
-        instructions = instructionList.toArray(Instruction[]::new);
-        instructionOpcodes = new Opcode[instructionCount];
-        instructionInputCounts = new int[instructionCount];
-        instructionDatasets = new int[instructionCount];
-        instructionRegisters = new int[instructionCount][];
-        boolean hasRandom = false;
-        for (int i = 0; i < instructionCount; i++) {
-            Instruction ins = instructions[i];
-            Opcode op = ins.opcode();
-            instructionOpcodes[i] = op;
-            instructionInputCounts[i] = ins.inputCount();
-            instructionDatasets[i] = ins.dataset();
-            instructionRegisters[i] = ins.registers();
-            if (op == Opcode.RANDOM || op == Opcode.RANDOMI || op == Opcode.RANDOM_ADD || op == Opcode.RANDOM_2X) {
-                hasRandom = true;
-            }
-        }
+        registers = new Register[plan.registerCount];
+        constantSlots = plan.constantSlots;
+        constantBytes = plan.constantBytes;
+        instructions = plan.instructions;
+        instructionOpcodes = plan.instructionOpcodes;
+        instructionInputCounts = plan.instructionInputCounts;
+        instructionDatasets = plan.instructionDatasets;
+        instructionRegisters = plan.instructionRegisters;
         Arrays.setAll(registers, i -> new Register());
-        tempCount = program.temporaryRegisters();
-        inputCount = program.inputs().size();
-        outputCount = program.outputs().size();
-        inputBase = tempCount + constantSlots.length;
-        outputBase = inputBase + inputCount * 2;
+        tempCount = plan.tempCount;
+        inputCount = plan.inputCount;
+        outputCount = plan.outputCount;
+        inputBase = plan.inputBase;
+        outputBase = plan.outputBase;
         regOffsets = new int[registers.length];
         regStrides = new int[registers.length];
-        inputUsedByNative = new boolean[inputCount];
-        outputUsedByNative = new boolean[outputCount];
+        inputUsedByNative = plan.inputUsedByNative;
+        outputUsedByNative = plan.outputUsedByNative;
         temporary = new int[tempCount][];
         constant = new int[constantSlots.length][4];
         masks = new int[program.maxOutputDatasets()][];
         contiguousAlive = new boolean[masks.length];
         alive = new int[masks.length];
         totals = new int[masks.length];
-        randomInstructions = hasRandom;
-        nativeBlocks = new NativeBlock[instructionCount];
-        hasNativeBlocks = compileNativeBlocks();
-    }
-
-    private boolean compileNativeBlocks() {
-        boolean any = false;
-        int i = 0;
-        int registerLimit = registers.length;
-        while (i < instructions.length) {
-            int start = i;
-            boolean blockRandom = false;
-            int count = 0;
-            while (i < instructions.length) {
-                Opcode op = instructionOpcodes[i];
-                int nativeOp = NativeVectorMath.nativeOpcode(op);
-                if (nativeOp < 0 || !registersValidForNative(op, instructionInputCounts[i], instructionRegisters[i], registerLimit)) {
-                    break;
-                }
-                if (op == Opcode.RANDOM || op == Opcode.RANDOMI || op == Opcode.RANDOM_ADD || op == Opcode.RANDOM_2X) {
-                    blockRandom = true;
-                }
-                count++;
-                i++;
-            }
-            if (count > 0) {
-                int[] bytecode = new int[count * NativeVectorMath.INSTR_WORDS];
-                int[] writtenOutFlags = outputCount == 0 ? null : new int[outputCount];
-                int writtenOutCount = 0;
-                for (int k = 0; k < count; k++) {
-                    int idx = start + k;
-                    Opcode op = instructionOpcodes[idx];
-                    int n = instructionInputCounts[idx];
-                    int[] args = instructionRegisters[idx];
-                    int base = k * NativeVectorMath.INSTR_WORDS;
-                    bytecode[base] = NativeVectorMath.nativeOpcode(op);
-                    int dst0, dst1 = -1;
-                    int argCount = n;
-                    if (op == Opcode.SIN_COS) {
-                        dst0 = args[1];
-                        dst1 = args[2];
-                        argCount = 1;
-                    } else if (op == Opcode.MUL_2X || op == Opcode.B2I_2X || op == Opcode.RANDOM_2X) {
-                        dst0 = args[n];
-                        dst1 = args[n + 1];
-                    } else if (op == Opcode.EXEC_INDEX || op == Opcode.EXEC_INDEXF) {
-                        dst0 = args[args.length - 1];
-                        argCount = 0;
-                    } else if (op == Opcode.EXEC_INDEX_ADDI) {
-                        dst0 = args[args.length - 1];
-                        argCount = 1;
-                    } else {
-                        dst0 = args[n];
-                    }
-                    bytecode[base + 1] = dst0;
-                    bytecode[base + 2] = dst1;
-                    markRegisterUsed(dst0, true, writtenOutFlags);
-                    if (dst1 >= 0) markRegisterUsed(dst1, true, writtenOutFlags);
-                    for (int a = 0; a < 5; a++) {
-                        int reg = a < argCount ? args[a] : -1;
-                        bytecode[base + 3 + a] = reg;
-                        if (reg >= 0) markRegisterUsed(reg, false, writtenOutFlags);
-                    }
-                }
-                int[] writtenOutputs = new int[0];
-                if (writtenOutFlags != null) {
-                    for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutCount++;
-                    if (writtenOutCount > 0) {
-                        writtenOutputs = new int[writtenOutCount];
-                        int p = 0;
-                        for (int o = 0; o < outputCount; o++) if (writtenOutFlags[o] != 0) writtenOutputs[p++] = o;
-                    }
-                }
-                nativeBlocks[start] = new NativeBlock(start, start + count, bytecode, count, blockRandom, writtenOutputs);
-                any = true;
-            } else {
-                i++;
-            }
+        randomInstructions = plan.randomInstructions;
+        nativeBlocks = plan.nativeBlocks;
+        hasNativeBlocks = plan.hasNativeBlocks;
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.record("VectorMachine.<init>",
+                    emitterOwner == null ? "system" : emitterOwner,
+                    "ins=" + instructions.length, profStart, true);
         }
-        return any;
     }
 
     private static boolean registersValidForNative(Opcode op, int n, int[] args, int registerLimit) {
@@ -341,18 +448,6 @@ public final class VectorMachine {
 
     private static boolean validReg(int reg, int limit) {
         return reg >= 0 && reg < limit;
-    }
-
-    private void markRegisterUsed(int reg, boolean write, int @Nullable [] writtenOutFlags) {
-        if (reg >= inputBase && reg < outputBase) {
-            int idx = reg - inputBase;
-            if (idx >= inputCount) idx -= inputCount;
-            inputUsedByNative[idx] = true;
-        } else if (reg >= outputBase && reg < outputBase + outputCount) {
-            int outIdx = reg - outputBase;
-            outputUsedByNative[outIdx] = true;
-            if (write && writtenOutFlags != null) writtenOutFlags[outIdx] = 1;
-        }
     }
 
     /** Context Tick resolves the function table before ParameterStore.Tick consumes the DI dirty flag. */
@@ -415,26 +510,26 @@ public final class VectorMachine {
         spriteInformation[index] = null;
         richCurves[index] = null; platformSets[index] = null;
         propertyRequests[index] = external.interfaceType().equals("object_property_reader")
-                ? NiagaraObjectPropertyReader.Request.read(external.name(), Objects.requireNonNull(external.interfaceData())) : null;
+                ? NiagaraObjectPropertyReader.Request.read(external.name(), Objects.requireNonNull(external.interfaceDataView())) : null;
         propertyInterfaceCalls[index] = external.interfaceType().equals("property_interface")
                 ? new PropertyInterfaceCall(NiagaraPropertyInterface.Output.read(
-                        Objects.requireNonNull(external.interfaceData()).getAsJsonArray("outputs")), emitterOwner == null) : null;
+                        Objects.requireNonNull(external.interfaceDataView()).getAsJsonArray("outputs")), emitterOwner == null) : null;
         consoleRequests[index] = external.interfaceType().equals("console_variable")
-                ? NiagaraConsoleVariable.read(external.name(), Objects.requireNonNull(external.interfaceData())) : null;
+                ? NiagaraConsoleVariable.read(external.name(), Objects.requireNonNull(external.interfaceDataView())) : null;
         if (external.interfaceType().equals("curl_noise")) {
-            var data = external.interfaceData();
+            var data = external.interfaceDataView();
             if (data == null || !data.has("seed")) throw new IllegalArgumentException("Niagara curl noise has no seed");
             curlNoise[index] = new NiagaraCurlNoise(data.get(data.has("offset_seed") ? "offset_seed" : "seed").getAsInt());
         }
         if (external.interfaceType().equals("mesh_renderer_info"))
-            meshInformation[index] = MeshRendererInfoJson.read(Objects.requireNonNull(external.interfaceData(),
+            meshInformation[index] = MeshRendererInfoJson.read(Objects.requireNonNull(external.interfaceDataView(),
                     "Niagara mesh renderer information requires its serialized bounds"));
         if (external.interfaceType().equals("sprite_renderer_info"))
-            spriteInformation[index] = SpriteRendererInfoJson.read(Objects.requireNonNull(external.interfaceData(),
+            spriteInformation[index] = SpriteRendererInfoJson.read(Objects.requireNonNull(external.interfaceDataView(),
                     "Niagara sprite renderer information requires its source defaults"));
         if (external.interfaceType().equals("vector_field")) vectorFields[index] = new NiagaraVectorFieldData(external);
         if (external.interfaceType().equals("platform_set"))
-            platformSets[index] = NiagaraScalabilityJson.platform(Objects.requireNonNull(external.interfaceData(),
+            platformSets[index] = NiagaraScalabilityJson.platform(Objects.requireNonNull(external.interfaceDataView(),
                     "PlatformSet requires its source set").getAsJsonObject("platforms"));
         if (external.curves().stream().anyMatch(curve -> curve.lookup() == null)) {
             var samplers = new NativeCurveSampler[external.curves().size()];
@@ -469,8 +564,15 @@ public final class VectorMachine {
         execute(instances, inputs, inputOffsets, outputs, outputOffsets, constants, suppliedRandom, ids, null);
     }
 
+    boolean usesRandom() { return randomInstructions; }
+
     int[] executeSystemRows(VectorDataSet current, VectorDataSet parameters, VectorDataSet destination,
                             List<VectorMachine> owners, List<byte[]> constants) {
+        return executeSystemRows(current, parameters, destination, owners, constants, null);
+    }
+
+    int[] executeSystemRows(VectorDataSet current, VectorDataSet parameters, VectorDataSet destination,
+                            List<VectorMachine> owners, List<byte[]> constants, @Nullable BatchRandom suppliedRandom) {
         int count = owners.size();
         if (count == 0 || constants.size() != count) throw new IllegalArgumentException("Invalid Niagara system row batch");
         for (int row = 0; row < count; row++)
@@ -484,7 +586,7 @@ public final class VectorMachine {
         int[] outputRows = new int[count];
         Arrays.fill(outputRows, -1);
         execute(count, new VectorDataSet[]{current, parameters}, new int[2], new VectorDataSet[]{destination}, new int[1],
-                com.kltyton.lumenfx.compat.LumenCollections.first(constants), null, null, new SharedRows(owners, constants, outputRows));
+                com.kltyton.lumenfx.compat.LumenCollections.first(constants), suppliedRandom, null, new SharedRows(owners, constants, outputRows));
         return outputRows;
     }
 
@@ -522,7 +624,11 @@ public final class VectorMachine {
         VectorMachine owner = rows == null ? this : com.kltyton.lumenfx.compat.LumenCollections.first(rows.owners());
         var platform = owner.interfaces == null ? NiagaraPlatforms.snapshot() : owner.interfaces.platformEnvironment();
         int maxChunk = chunkCapacity(instances, platform.vectorVmPageBytes());
-        if (externalRandom != null) externalRandom.begin(rows == null ? Math.min(maxChunk, instances) : 1);
+        if (externalRandom != null) {
+            int externalCount = rows == null ? Math.min(maxChunk, instances) : 1;
+            if (suppliedRandom != null) externalRandom.begin(externalCount, suppliedRandom.stateWords()[0] & 0x7fff);
+            else externalRandom.begin(externalCount);
+        }
         if (useNative) NativeVectorMath.initialize();
         for (int start = 0; start < instances; start += maxChunk) {
             int count = Math.min(maxChunk, instances - start), padded = (count + 3) & ~3;
@@ -1010,7 +1116,7 @@ public final class VectorMachine {
         if (binding.interfaceType().equals("data_channel")) {
             if (interfaces == null) throw new IllegalStateException("Niagara data channel state is unavailable");
             var state = interfaces.dataChannel(binding.interfaceId());
-            var data = Objects.requireNonNull(binding.interfaceData());
+            var data = Objects.requireNonNull(binding.interfaceDataView());
             String variable = data.has("selected_name") ? SourceNames.canonical(data.get("selected_name").getAsString()) : "";
             String type = data.has("selected_type") ? SourceNames.canonical(data.get("selected_type").getAsString()) : "";
             var function = state.bind(NiagaraDataChannelDefinition.variables(data.getAsJsonArray("variables")), variable, type);
@@ -1105,7 +1211,7 @@ public final class VectorMachine {
         }
         if (binding.interfaceType().equals("debug_draw")) {
             if (interfaces == null) throw new IllegalStateException("Niagara Debug Draw is unavailable");
-            var data = Objects.requireNonNull(binding.interfaceData());
+            var data = Objects.requireNonNull(binding.interfaceDataView());
             // Persistent functions generate compiler tags. The system consumes them in the post-simulation callback.
             if (data.has("compiler_tag")) return;
             int limit = data.get("line_limit").getAsInt();
@@ -1116,7 +1222,7 @@ public final class VectorMachine {
         if (binding.interfaceType().equals("volume_cache")) {
             if (interfaces == null) throw new IllegalStateException("Niagara Volume Cache is unavailable");
             if (count == 0) return;
-            var data = Objects.requireNonNull(binding.interfaceData()).getAsJsonObject("volume_cache");
+            var data = Objects.requireNonNull(binding.interfaceDataView()).getAsJsonObject("volume_cache");
             var cache = interfaces.volumeCache(binding.interfaceId(), data);
             switch (binding.name()) {
                 case "SetFrame" -> {
@@ -1140,7 +1246,7 @@ public final class VectorMachine {
         }
         if (binding.interfaceType().equals("hair_strands")) {
             if (interfaces == null) throw new IllegalStateException("Niagara HairStrands is unavailable");
-            if (binding.interfaceData().get("native_writes").getAsBoolean()) {
+            if (binding.interfaceDataView().get("native_writes").getAsBoolean()) {
                 interfaces.hairStrands(binding.interfaceId()).execute(binding.name(), count,
                         (word, lane, value) -> writeExternalRaw(args, binding.inputs() + word, lane, value));
             }
@@ -1191,7 +1297,7 @@ public final class VectorMachine {
             if (interfaces == null) throw new IllegalStateException("Niagara material collection writer is unavailable");
             if (count == 0) return;
             var writer = interfaces.materialCollectionWriter(binding.interfaceId());
-            String parameter = Objects.requireNonNull(binding.interfaceData()).get("parameter").getAsString();
+            String parameter = Objects.requireNonNull(binding.interfaceDataView()).get("parameter").getAsString();
             int first = registers[args[0]].get(0);
             if (binding.name().equals("SetScalarParameter")) writer.setScalar(parameter, first);
             else writer.setVector(parameter, first, registers[args[1]].get(0), registers[args[2]].get(0), registers[args[3]].get(0));
@@ -1201,7 +1307,7 @@ public final class VectorMachine {
             if (interfaces == null) throw new IllegalStateException("Niagara dynamic material writer is unavailable");
             if (count == 0) return;
             var writer = interfaces.dynamicMaterialWriter(binding.interfaceId());
-            String parameter = Objects.requireNonNull(binding.interfaceData()).get("parameter").getAsString();
+            String parameter = Objects.requireNonNull(binding.interfaceDataView()).get("parameter").getAsString();
             int first = registers[args[0]].get(0);
             if (binding.name().equals("SetScalarParameter")) writer.setScalar(parameter, first);
             else writer.setVector(parameter, first, registers[args[1]].get(0), registers[args[2]].get(0), registers[args[3]].get(0));
@@ -1329,7 +1435,7 @@ public final class VectorMachine {
         }
         if (binding.interfaceType().equals("data_table")) {
             if (interfaces == null) throw new IllegalStateException("Niagara Data Table is unavailable");
-            var columns = Objects.requireNonNull(binding.interfaceData()).getAsJsonArray("columns");
+            var columns = Objects.requireNonNull(binding.interfaceDataView()).getAsJsonArray("columns");
             interfaces.dataTable(binding.interfaceId()).execute(NiagaraDataTable.Function.valueOf(binding.name()), count, columns,
                     lane -> registers[args[0]].get(lane),
                     (word, lane, value) -> writeExternalRaw(args, binding.inputs() + word, lane, value));
@@ -1352,7 +1458,7 @@ public final class VectorMachine {
         if (binding.interfaceType().equals("grid2d_collection")) {
             if (interfaces == null) throw new IllegalStateException("Niagara Grid2D Collection is unavailable");
             int inputs = binding.inputs();
-            var attribute = Objects.requireNonNull(binding.interfaceData());
+            var attribute = Objects.requireNonNull(binding.interfaceDataView());
             interfaces.grid2DCollection(binding.interfaceId()).execute(NiagaraGrid2DCollection.Function.valueOf(binding.name()), count,
                     interfaces.platformEnvironment(), attribute.has("attribute") ? attribute.get("attribute").getAsString() : "",
                     (word, lane) -> registers[args[word]].get(lane),
@@ -1362,7 +1468,7 @@ public final class VectorMachine {
         if (binding.interfaceType().equals("grid3d_collection")) {
             if (interfaces == null) throw new IllegalStateException("Niagara Grid3D Collection is unavailable");
             int inputs = binding.inputs();
-            var attribute = Objects.requireNonNull(binding.interfaceData());
+            var attribute = Objects.requireNonNull(binding.interfaceDataView());
             interfaces.grid3DCollection(binding.interfaceId()).execute(NiagaraGrid3DCollection.Function.valueOf(binding.name()), count,
                     interfaces.platformEnvironment(), attribute.has("attribute") ? attribute.get("attribute").getAsString() : "",
                     (word, lane) -> registers[args[word]].get(lane),
@@ -1395,7 +1501,7 @@ public final class VectorMachine {
         if (binding.interfaceType().equals("sim_cache_reader")) {
             if (interfaces == null) throw new IllegalStateException("Niagara SimCache Reader is unavailable");
             var source = interfaces.simCacheReader(binding.interfaceId());
-            var data = Objects.requireNonNull(binding.interfaceData());
+            var data = Objects.requireNonNull(binding.interfaceDataView());
             var call = source.bind(binding.name(), data.has("attribute") ? data.get("attribute").getAsString() : "");
             int[] input = new int[binding.inputs()], output = new int[binding.outputs()];
             for (int row = 0; row < count; row++) {
@@ -1659,7 +1765,7 @@ public final class VectorMachine {
     }
 
     private void emitterPropertiesExternal(VectorProgram.External binding, int[] args, int count) {
-        var data = binding.interfaceData();
+        var data = binding.interfaceDataView();
         if (data == null) throw new IllegalStateException("Niagara emitter properties binding is unavailable");
         var state = interfaces.emitterBounds(data.get("emitter").getAsString());
         var snapshot = state == null ? null : state.snapshot();
@@ -1744,7 +1850,7 @@ public final class VectorMachine {
 
     private void counterExternal(VectorProgram.External binding, int[] args, int count) {
         if (interfaces == null) throw new IllegalStateException("Niagara counter state is unavailable");
-        NiagaraInterfaces.CounterState counter = interfaces.counter(binding.interfaceId(), binding.interfaceData());
+        NiagaraInterfaces.CounterState counter = interfaces.counter(binding.interfaceId(), binding.interfaceDataView());
         String name = binding.name();
         if (name.equals("Get")) {
             int value = counter.get();
@@ -1789,7 +1895,7 @@ public final class VectorMachine {
     }
 
     private void particleReadExternal(VectorProgram.External binding, int[] args, int count) {
-        var details = binding.interfaceData();
+        var details = binding.interfaceDataView();
         if (interfaces == null || details == null)
             throw new IllegalStateException("Niagara particle reader state is unavailable");
         var gpuEmitter = interfaces.gpuParticleEmitter(details);

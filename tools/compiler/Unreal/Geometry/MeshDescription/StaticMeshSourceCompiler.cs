@@ -29,8 +29,13 @@ internal static class StaticMeshSourceCompiler
     private static StaticMeshSourceData Compile(SourceAsset asset, SourceObject mesh, string? oodleLibrary)
     {
         JObject properties = mesh.Properties;
-        JArray models = properties["SourceModels"] as JArray
-            ?? throw new ConversionException($"Static mesh has no source LOD models: {asset.Name}");
+        if (properties["SourceModels"] is not JArray models)
+        {
+            if (asset.Library?.CookedStaticMeshes is { } cooked
+                    && cooked.TryCompile(asset, mesh, out StaticMeshSourceData cookedData))
+                return cookedData;
+            throw new ConversionException($"Static mesh has no source LOD models: {asset.Name}");
+        }
         JArray slots = properties["StaticMaterials"] as JArray
             ?? throw new ConversionException($"Static mesh has no material slots: {asset.Name}");
         var materials = slots.Cast<JObject>().Select(slot => new StaticMeshMaterialSlot(

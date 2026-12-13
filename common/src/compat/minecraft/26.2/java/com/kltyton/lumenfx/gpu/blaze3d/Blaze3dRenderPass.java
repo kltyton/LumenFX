@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.gpu.blaze3d;
 
+import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenRenderPass;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
@@ -10,14 +11,25 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.mojang.blaze3d.systems.RenderPass;
 import java.nio.IntBuffer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 
 /** Thin wrapper delegating {@link LumenRenderPass} calls directly to MC 26.2/26.3 RenderPass. */
 public final class Blaze3dRenderPass implements LumenRenderPass {
     private final RenderPass delegate;
+    private final boolean vulkan;
 
     public Blaze3dRenderPass(RenderPass delegate) {
+        this(delegate, isVulkanActive());
+    }
+
+    public Blaze3dRenderPass(RenderPass delegate, boolean vulkan) {
         this.delegate = delegate;
+        this.vulkan = vulkan;
+    }
+
+    private static boolean isVulkanActive() {
+        return LumenGpu.isInstalled() && LumenGpu.getDevice().isVulkan();
     }
 
     @Override public void pushDebugGroup(Supplier<String> label) { delegate.pushDebugGroup(label); }
@@ -48,7 +60,22 @@ public final class Blaze3dRenderPass implements LumenRenderPass {
     @Override public void disableScissor() { delegate.disableScissor(); }
 
     @Override
-    public void setVertexBuffer(int slot, LumenGpuBufferSlice slice) {
+    public void setVertexBuffer(int slot, @Nullable LumenGpuBufferSlice slice) {
+        if (slice == null) {
+            if (slot < 0 || slot >= RenderPass.MAX_VERTEX_BUFFERS) {
+                throw new IllegalArgumentException("Vertex buffer slot is out of range: " + slot);
+            }
+            // OpenGL tracks bound slices in GlRenderPass.vertexBuffers[] and VertexArrayCache.Separate
+            // dereferences vertexBindings[slot].getVertexSize() for any non-null slice, so clearing the
+            // slot is required before vertexless GPU Sprite/Ribbon/Mesh pipelines.
+            // Vulkan does not track vertexBuffers[] in VulkanRenderPass; passing null emits
+            // vkCmdBindVertexBuffers(..., VK_NULL_HANDLE, 0), which violates
+            // VUID-vkCmdBindVertexBuffers-pBuffers-04001 when VK_EXT_robustness2::nullDescriptor is disabled.
+            if (!vulkan) {
+                delegate.setVertexBuffer(slot, null);
+            }
+            return;
+        }
         delegate.setVertexBuffer(slot, Blaze3dConversions.toNative(slice));
     }
 

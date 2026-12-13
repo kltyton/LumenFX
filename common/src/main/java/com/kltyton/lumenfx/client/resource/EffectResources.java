@@ -4,7 +4,7 @@ import com.kltyton.lumenfx.effect.asset.VectorFieldLoader;
 import com.kltyton.lumenfx.client.resource.niagara.splat.NiagaraGaussianSplatLoader;
 import com.kltyton.lumenfx.effect.niagara.interfaces.splat.NiagaraGaussianSplatAsset;
 
-import com.lowdragmc.photon.client.fx.FXHelper;
+import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
 
 import com.kltyton.lumenfx.client.resource.niagara.cache.NiagaraSimCacheLoader;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
@@ -114,8 +114,10 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
     private static final FileToIdConverter LUMEN_EFK_FILES = new FileToIdConverter("lumenfx/effects", ".efk");
     private static final FileToIdConverter AAA_EFKEFC_FILES = new FileToIdConverter("effeks", ".efkefc");
     private static final FileToIdConverter AAA_EFK_FILES = new FileToIdConverter("effeks", ".efk");
+    private static final FileToIdConverter FX_ARCHIVE_FILES = new FileToIdConverter("fx", ".fx");
+    private static final FileToIdConverter LUMEN_FX_ARCHIVE_FILES = new FileToIdConverter("lumenfx/effects", ".fx");
 
-    private enum EffectSourceKind { JSON, UNREAL_UASSET, EFFEKSEER }
+    private enum EffectSourceKind { JSON, UNREAL_UASSET, EFFEKSEER, FX_ARCHIVE }
 
     private record EffectEntry(Identifier file, Identifier effectId, Resource resource, EffectSourceKind kind) { }
 
@@ -131,7 +133,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonString(parent, key);
     }
 
-    protected record Prepared(Map<Identifier, EffectDefinition> definitions, Map<Identifier, Resource> photonEffects,
+    protected record Prepared(Map<Identifier, EffectDefinition> definitions,
                             Map<Identifier, PreparedTexture> textures, Map<Identifier, ShadingEnergyTable> shadingEnergy,
                             PreparedFogIntegration fogIntegration,
                             Map<Identifier, PreparedNiagaraShaders> niagaraShaders, PreparedNiagaraDrawShaders niagaraDrawShaders,
@@ -199,6 +201,14 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 }
             }
         }
+        for (FileToIdConverter fxConverter : List.of(LUMEN_FX_ARCHIVE_FILES, FX_ARCHIVE_FILES)) {
+            for (var entry : fxConverter.listMatchingResources(resources).entrySet()) {
+                Identifier effectId = fxConverter.fileToId(entry.getKey());
+                if (seenEffectIds.add(effectId)) {
+                    effectEntries.add(new EffectEntry(entry.getKey(), effectId, entry.getValue(), EffectSourceKind.FX_ARCHIVE));
+                }
+            }
+        }
         EffekseerResourceResolver effekseerResolver = null;
         for (EffectEntry entry : effectEntries) {
             Identifier file = entry.file();
@@ -243,6 +253,15 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         LOGGER.warn("LumenFX Effekseer mapping notice for {} ({}): {}", effect, file, warning);
                     }
                     meshes.putAll(mapped.inlineMeshes());
+                    json = mapped.effectJson();
+                } else if (entry.kind() == EffectSourceKind.FX_ARCHIVE) {
+                    FxEffectMapper.MappedEffect mapped;
+                    try (var in = entry.resource().open()) {
+                        mapped = FxEffectMapper.mapStream(in, effect.getPath());
+                    }
+                    for (String warning : mapped.warnings()) {
+                        LOGGER.warn("LumenFX .fx archive mapping notice for {} ({}): {}", effect, file, warning);
+                    }
                     json = mapped.effectJson();
                 } else {
                     try (var reader = entry.resource().openAsReader()) {
@@ -453,7 +472,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     if (simulation instanceof NiagaraDefinition.StatelessSimulation stateless && stateless.target().equals("GPUComputeSim")) {
                         gpu = true;
                         effectGpuStateless = true;
-                        effectStateless |= (stateless.metadata().get("allowed_features").getAsInt() & 1) != 0;
+                        effectStateless |= (stateless.metadataView().get("allowed_features").getAsInt() & 1) != 0;
                     }
                     for (var renderer : emitter.renderers()) {
                         if (!definition.emitters().stream().anyMatch(value -> value.name().equals(renderer.name())
@@ -462,12 +481,13 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         else if (!(simulation instanceof NiagaraDefinition.DisabledSimulation)) effectCpuRibbon = true;
                     }
                     if (simulation instanceof NiagaraDefinition.GpuSimulation scripted) {
-                        for (var item : scripted.metadata().getAsJsonArray("interfaces"))
+                        var scriptedMeta = scripted.metadataView();
+                        for (var item : scriptedMeta.getAsJsonArray("interfaces"))
                             if (item.getAsJsonObject().has("neighbor_query")) effectNeighborQuery = true;
                         Identifier key = Identifier.fromNamespaceAndPath(scripted.hlslSource().getNamespace(), scripted.shaderPipeline());
                         if (!niagaraShaders.containsKey(key) && !effectNiagaraShaders.containsKey(key)) {
                             effectNiagaraShaders.put(key, NiagaraShaderResources.prepare(resources, key.getNamespace(), key.getPath(),
-                                    scripted.metadata(), emitter.attributes(),
+                                    scriptedMeta, emitter.attributes(),
                                     field -> fields.computeIfAbsent(field, value -> VectorFieldLoader.load(resources, value))));
                         }
                     }
@@ -501,14 +521,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 && (NiagaraGpuSpriteSorting.hasCpuSpriteWork(result.values()) || NiagaraGpuMeshSorting.hasCpuMeshWork(result.values()));
         boolean needsGpuUtilities = !niagaraShaders.isEmpty() || needsMeshScene || needsGpuStateless
                 || needsNanite || needsSplat || loadGpuRibbons || loadCpuSort;
-        Map<Identifier, Resource> photonIndex;
-        try {
-            photonIndex = FXHelper.index(resources);
-        } catch (RuntimeException error) {
-            LOGGER.error("Failed to index Photon .fx effects; continuing with empty Photon index", error);
-            photonIndex = Map.of();
-        }
-        return new Prepared(Map.copyOf(result), photonIndex, Map.copyOf(textures), Map.copyOf(shadingEnergy),
+        return new Prepared(Map.copyOf(result), Map.copyOf(textures), Map.copyOf(shadingEnergy),
                 needsVolume ? PreparedFogIntegration.prepare(resources) : null, Map.copyOf(niagaraShaders),
                 needsGpuUtilities ? PreparedNiagaraDrawShaders.prepare(resources) : null,
                 needsGpuUtilities ? PreparedNiagaraSortShaders.prepare(resources, loadGpuRibbons, needsNeighborQuery) : null,
@@ -601,19 +614,27 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
             for (var entry : prepared.textureTargets().entrySet())
                 targets.put(entry.getKey(), new RenderTargetTexture(entry.getKey(), entry.getValue(), mipPrograms));
             // Assets without a sidecar keep the vanilla TextureManager path.
+            var textureManager = Minecraft.getInstance().getTextureManager();
             prepared.definitions().values().stream()
                 .flatMap(effect -> effect.materials().values().stream())
                 .flatMap(material -> material.textures().values().stream()).distinct()
                 .filter(texture -> !prepared.textures().containsKey(texture) && !prepared.textureTargets().containsKey(texture)
                         && !prepared.arrayTargets().containsKey(texture) && !prepared.cubeTargets().containsKey(texture)
                         && !prepared.volumeTargets().containsKey(texture))
-                    .forEach(texture -> Minecraft.getInstance().getTextureManager().getTexture(texture));
+                    .forEach(textureManager::getTexture);
+            // Warm default MaterialSlotOverlay fallback textures during resource reload to prevent cold first-draw uploads.
+            for (Identifier overlayDefault : List.of(
+                    com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile.DEFAULT_FLAT_NORMAL_MAP,
+                    com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile.DEFAULT_WHITE_TEXTURE)) {
+                if (resources.getResource(overlayDefault).isPresent()) {
+                    textureManager.getTexture(overlayDefault);
+                }
+            }
             var previous = VfxEngine.INSTANCE.commitReload(candidate, uploaded, targets, mipPrograms,
                     prepared.volumeMaterials(), prepared.virtualTextures(), prepared.shadingEnergyShaders(),
                     prepared.subsurfaceProfiles(), prepared.specularProfiles(), prepared.toonProfiles(), prepared.meshStreaming(), prepared.skeletalMeshStreaming());
             published = true;
             VfxEngine.INSTANCE.recordRejectedEffects(prepared.failures());
-            FXHelper.publishIndex(prepared.photonEffects());
             EffectTextures.releaseReplaced(previous);
             EffectLoadFailureNotifier.notifyFailures(prepared.failures());
         } finally {

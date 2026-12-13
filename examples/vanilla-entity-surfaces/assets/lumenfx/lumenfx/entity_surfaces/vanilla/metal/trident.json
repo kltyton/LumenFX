@@ -1,0 +1,19 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:trident"
+    ]
+  },
+  "material": {
+    "preset": "forged_metal",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.1,
+    "wet_smoothness_target": 0.86,
+    "droplet_strength": 0.78,
+    "stain_contrast": 0.17
+  }
+}

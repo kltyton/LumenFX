@@ -123,6 +123,12 @@ public final class NiagaraGpuRibbonAggregation implements AutoCloseable {
         else stage.dispatch(encoder, bindings, values, threads, 1, 1);
     }
 
+    public void prewarm(int initialCapacity) {
+        LumenGpu.assertOnRenderThread();
+        if (closed || initialCapacity <= capacity) return;
+        ensureCapacity(initialCapacity);
+    }
+
     private void ensureCapacity(int required) {
         if (required <= capacity) return;
         long max = Math.min(programs.runtime().maxStorageBufferBytes(), programs.runtime().maxTexelBufferElements() * Integer.BYTES);

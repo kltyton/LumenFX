@@ -6,11 +6,10 @@ import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Material sections partitioned only at the device's actual texel-buffer limit. */
 public final class StaticMeshBuffers implements AutoCloseable {
@@ -68,9 +67,14 @@ public final class StaticMeshBuffers implements AutoCloseable {
         if (maximumVertices < 3) throw new IllegalArgumentException("Device cannot hold one static mesh triangle");
         List<Chunk> uploaded = new ArrayList<>();
         try {
+            var remap = new Int2IntOpenHashMap();
+            remap.defaultReturnValue(-1);
+            var vertices = new IntArrayList();
+            var indices = new IntArrayList();
             for (StaticMeshGeometry.Section section : geometry.sections()) {
-                Map<Integer, Integer> remap = new HashMap<>();
-                List<Integer> vertices = new ArrayList<>(), indices = new ArrayList<>();
+                remap.clear();
+                vertices.clear();
+                indices.clear();
                 int end = Math.addExact(section.firstIndex(), section.indexCount());
                 int firstSourceIndex = section.firstIndex();
                 for (int triangle = section.firstIndex(); triangle < end; triangle += 3) {
@@ -89,8 +93,8 @@ public final class StaticMeshBuffers implements AutoCloseable {
                     }
                     for (int corner = 0; corner < 3; corner++) {
                         int vertex = geometry.index(triangle + corner);
-                        Integer mapped = remap.get(vertex);
-                        if (mapped == null) {
+                        int mapped = remap.get(vertex);
+                        if (mapped < 0) {
                             mapped = vertices.size();
                             remap.put(vertex, mapped);
                             vertices.add(vertex);
@@ -108,7 +112,7 @@ public final class StaticMeshBuffers implements AutoCloseable {
     }
 
     private static Chunk upload(LumenCommandEncoder encoder, StaticMeshGeometry geometry, StaticMeshGeometry.Section section,
-                                int firstSourceIndex, List<Integer> sourceVertices, List<Integer> sourceIndices) {
+                                int firstSourceIndex, IntArrayList sourceVertices, IntArrayList sourceIndices) {
         LumenGpuBuffer vertices = null, indices = null, info = null;
         try {
             long vertexBytes = Math.multiplyExact(Math.multiplyExact((long)sourceVertices.size(), geometry.vertexTexels()), 16);
@@ -117,12 +121,11 @@ public final class StaticMeshBuffers implements AutoCloseable {
             LumenGpuBufferSlice vertexUpload;
             try (var memory = encoder.transientMemory().allocateGpuMapped(vertexBytes, 4, LumenGpuBuffer.USAGE_COPY_SRC)) {
                 var data = memory.data().order(ByteOrder.nativeOrder());
-                for (int vertex : sourceVertices) geometry.writeVertex(data, vertex);
+                for (int i = 0, n = sourceVertices.size(); i < n; i++) geometry.writeVertex(data, sourceVertices.getInt(i));
                 vertexUpload = memory.slice();
             }
             encoder.copyToBuffer(vertexUpload, vertices.slice());
-            int[] remapped = sourceIndices.stream().mapToInt(Integer::intValue).toArray();
-            indices = uploadIndices(encoder, remapped, false);
+            indices = uploadIndices(encoder, sourceIndices.toIntArray(), false);
             info = LumenGpu.getDevice().createBuffer(() -> "Niagara static mesh layout",
                     LumenGpuBuffer.USAGE_UNIFORM | LumenGpuBuffer.USAGE_COPY_DST, 16);
             LumenGpuBufferSlice infoUpload;

@@ -8,29 +8,33 @@
 
 1. 下载与你当前 Minecraft 版本及模组加载器（NeoForge、Fabric 或 Forge）对应的单一统一 LumenFX JAR 文件。
 2. 将 JAR 文件放入 `.minecraft/mods` 目录。
-3. 使用 Fabric 时，安装与 Minecraft 版本匹配的 Fabric API。1.20.1、1.21.1、26.1.2、26.2 和 26.3 的最低 Fabric API 版本依次为 `0.92.11`、`0.116.15`、`0.155.3`、`0.161.0` 和 `0.164.0`。
-4. 启动游戏。LDLib2、KilaGraph、Iris、Sodium、GeckoLib 和 KBR 均为可选。
+3. 使用 Fabric 时，安装与 Minecraft 版本匹配的 Fabric API。`1.20.1`、`1.21.1`、`26.1.2`、`26.2` 与 `26.3` 的最低 Fabric API 版本依次为 `0.92.11`、`0.116.15`、`0.155.3`、`0.161.0` 与 `0.164.0`。
+4. 启动游戏。Iris / Oculus、Sodium、GeckoLib、KBR、PAL 与合拍（AnimCue）均为可选软兼容模组。
+
+如需体验 `0.4.7` 的**实体动态 PBR 与表面水效能力**：
+- **实体材质**：安装 **Iris（Forge `1.20.1` 使用 Oculus）** 与支持实体材质的兼容光影（如 iterationRP、Photon、Complementary Reimagined、BSL），在资源包菜单按需启用内置的 **「LumenFX · 原版实体材质」** 或独立 **「原版方块基础材质」**。通用湿态默认关闭，可在 `config/lumenfx/entity-surfaces.json` 中调整并按 `F3+T` 热重载。
+- **客户端表面扩展接口**：LumenFX 只提供底层渲染管线，不内置天气或玩法；外部模组可通过 `EntitySurfaceOverlays.registerStateProvider(...)` 与 `WorldSurfaceOverlay` 注入实体动态状态或在 `LumenGpu` 上绘制世界覆盖层。详见 [实体动态 PBR 指南](Entity-Dynamic-PBR-Surface-zh.md)。
 
 > 在 **Minecraft 26.2 与 26.3** 上，没有“Vulkan 版”与“OpenGL 版”之分。单一统一 JAR 会在环境支持时自动使用 Vulkan，在需要时自动回退至 OpenGL。
 
 ---
 
-## 支持目标与 Maven 坐标
+## 支持目标与 Maven 坐标（`0.4.7` 全目标同步）
 
-所有官方发行包均托管于 **Sighs Maven**（`https://maven.sighs.cc/repository/maven-public/`），Group ID 为 `com.kltyton.lumenfx`。
+全部 10 个目标均使用 Maven 组 `com.kltyton.lumenfx`，可通过 [Sighs Maven](https://maven.sighs.cc/repository/maven-public/) 查询各构件已发布的版本。
 
 | Minecraft 版本 | 加载器 | Artifact ID | 版本 | Java 版本 | 图形后端策略 |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.1` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
-| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.1` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
-| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.1` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
-| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.1` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
-| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.1` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
-| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.1` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
-| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.1` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
-| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.1` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
-| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.1` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
-| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.1` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.7` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.7` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.7` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.7` | Java 25 | 动态 Vulkan 优先（Renderpearl + OIT）/ OpenGL 自动回退 |
+| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.7` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.7` | Java 25 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.7` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.7` | Java 21 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.7` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
+| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.7` | Java 17 | 统一 `LumenGpu` DirectGL（原生 OpenGL） |
 
 ---
 
@@ -47,9 +51,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.1'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.7'
     // 可选：通过 jarJar 将 LumenFX 内嵌进你的模组
-    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.1,)')
+    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.2:[0.4.7,)')
 }
 ```
 
@@ -64,7 +68,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.1'
+    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.2:0.4.7'
 }
 ```
 
@@ -72,7 +76,7 @@ dependencies {
 
 ## Java 客户端 API 快速上手
 
-所有受支持的特效格式（LumenFX JSON、Effekseer `.efkefc` / `.efk`、Unity 导出资源、UE Niagara 编译资源与 `.uasset` 以及 Photon `.fx`）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。面向需要动态输入或触发器的 Effekseer 特效，也可使用 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects`（`spawn`、`setDynamicInput`、`sendTrigger`）。
+所有受支持的特效格式（LumenFX JSON、Effekseer `.efkefc` / `.efk`、Unity 导出资源、UE Niagara 编译资源与 `.uasset` 以及净室 `.fx` 资产）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。面向需要动态输入或触发器的 Effekseer 特效，可使用 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects`（`spawn`、`setDynamicInput`、`sendTrigger`）；实体动态 PBR 策略与法线烘焙接口位于 `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`，镜头震动与模型材质槽位覆写接口分别位于 `VfxCameraShakes` 与 `MaterialSlotOverlays`。
 
 ### 生成特效实例
 

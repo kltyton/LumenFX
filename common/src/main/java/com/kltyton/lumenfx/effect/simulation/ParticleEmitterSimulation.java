@@ -40,10 +40,9 @@ import com.kltyton.lumenfx.effect.unity.UnityShapeSettings;
 import com.kltyton.lumenfx.effect.unity.UnitySubEmitter.Event;
 import com.kltyton.lumenfx.effect.unity.UnitySubEmitter;
 import com.kltyton.lumenfx.effect.unity.UnityTrigger;
-import com.lowdragmc.photon.client.gameobject.emitter.data.ContinuousEmission;
-import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionBurstTiming;
-import com.lowdragmc.photon.client.gameobject.emitter.data.InheritVelocitySetting.Mode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeDistribution;
+import com.kltyton.lumenfx.effect.simulation.emission.EmissionClock;
+import com.kltyton.lumenfx.effect.simulation.shape.ShapeSampling;
+import com.kltyton.lumenfx.effect.simulation.velocity.VelocityInheritanceMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -100,7 +99,7 @@ public class ParticleEmitterSimulation {
     private final @Nullable Quaterniond unityEmissionRotation;
     private final @Nullable Vec3 unityBirthPositionScale;
     private final @Nullable SplittableRandom unityShapeRandom;
-    private final ContinuousEmission emission;
+    private final EmissionClock emission;
     private final boolean unityMixedEmission;
     private final int instanceSeed;
     protected final @Nullable UnityTrailHistory trail;
@@ -240,7 +239,7 @@ public class ParticleEmitterSimulation {
                 new SplittableRandom(seed ^ 0xaf7dfa127b35e185L).nextDouble());
         var externalForces = binding == null || binding.externalForces() == null ? null
                 : new UnityForceFields(binding.externalForces(), definition.localSpace());
-        motion = new MotionProfile(definition, inheritVelocity != null && inheritVelocity.mode() == Mode.CURRENT
+        motion = new MotionProfile(definition, inheritVelocity != null && inheritVelocity.mode() == VelocityInheritanceMode.CURRENT
                 ? inheritVelocity.multiplier() : null, binding == null ? null : binding.velocityLimit(),
                 binding == null ? null : binding.spaceMotion(), binding == null ? null : binding.collision(),
                 binding == null ? List.of() : binding.sizeOverLifetimeAxes(), binding == null ? null : binding.speedModules(),
@@ -254,7 +253,7 @@ public class ParticleEmitterSimulation {
         double constantRate = definition.rate().timeInvariant() ? definition.rate().sample(0, emitterRandom) : Double.NaN;
         unityMixedEmission = binding != null && constantRate != 0.0
                 && (definition.distanceSpacing() > 0 || definition.rateOverDistance() != null);
-        emission = new ContinuousEmission(definition.duration(), loops(),
+        emission = new EmissionClock(definition.duration(), loops(),
                 (from, to) -> definition.rate().integral(from, to, emitterRandom), constantRate,
                 unityMixedEmission);
     }
@@ -808,10 +807,10 @@ public class ParticleEmitterSimulation {
             double start = cycle * definition.duration() + burst.time();
             long repeats = burst.cycles() == 0 ? Long.MAX_VALUE : burst.cycles();
             long firstRepeat = !emittedInitial && start == 0 ? 0
-                    : EmissionBurstTiming.firstRepeat(start, burst.interval(), repeats, before, false);
+                    : EmissionClock.firstBurstRepeat(start, burst.interval(), repeats, before, false);
             double cycleEnd = (cycle + 1) * definition.duration();
             for (long repeat = firstRepeat; repeat < repeats; repeat++) {
-                double time = EmissionBurstTiming.time(start, burst.interval(), repeat);
+                double time = EmissionClock.burstTime(start, burst.interval(), repeat);
                 if (time > elapsed || burst.cycles() == 0 && time >= cycleEnd) break;
                 if (time <= before && (emittedInitial || time != 0)) continue;
                 if (burst.probability() < 1 && random.nextDouble() >= burst.probability()) continue;
@@ -925,7 +924,7 @@ public class ParticleEmitterSimulation {
             var shapeRandom = unityShapeRandom;
             if (shape.randomPosition() != 0) {
                 var jitter = Objects.requireNonNull(shapeRandom);
-                double radius = shape.randomPosition() * ShapeDistribution.shellRadius(0, 1, jitter.nextDouble());
+                double radius = shape.randomPosition() * ShapeSampling.shellRadius(0, 1, jitter.nextDouble());
                 position = position.add(randomUnit(jitter).scale(radius));
             }
             if (shape.randomDirection() != 0)
@@ -961,7 +960,7 @@ public class ParticleEmitterSimulation {
         double sizeRandom = random.nextDouble();
         if (birthRandom != null) sizeRandom = birthRandom.size();
         double particleRandom = random.nextDouble();
-        if (inheritVelocity != null && inheritVelocity.mode() == Mode.INITIAL)
+        if (inheritVelocity != null && inheritVelocity.mode() == VelocityInheritanceMode.INITIAL)
             velocity = velocity.add(motion.emitterVelocity.scale(inheritVelocity.multiplier().sample(0, particleRandom)));
         var sampling = definition.randomization();
         double r = particleRandom, g = particleRandom, b = particleRandom, a = particleRandom;
@@ -1359,7 +1358,7 @@ public class ParticleEmitterSimulation {
         var unity = shape.unity();
         double angle = azimuthFraction * (2 * Math.PI);
         double inner = unity == null ? 0 : 1 - unity.radiusThickness();
-        double radius = shape.surface() ? 1 : ShapeDistribution.annulusRadius(inner, 1, random.nextDouble());
+        double radius = shape.surface() ? 1 : ShapeSampling.annulusRadius(inner, 1, random.nextDouble());
         return switch (shape.type()) {
             case POINT -> Vec3.ZERO;
             case BOX, BOX_EDGE -> {
@@ -1380,7 +1379,7 @@ public class ParticleEmitterSimulation {
                         else z = unityBoxPerimeter(shape.size().z, thickness.z, 1);
                     }
                 } else if (shape.type() == EmitterDefinition.ShapeType.BOX_EDGE) {
-                    int axis = ShapeDistribution.boxEdgeAxis(shape.size().x, shape.size().y, shape.size().z, random.nextDouble());
+                    int axis = ShapeSampling.boxEdgeAxis(shape.size().x, shape.size().y, shape.size().z, random.nextDouble());
                     if (axis != 0) x = boxPerimeter(shape.size().x, 0);
                     if (axis != 1) y = boxPerimeter(shape.size().y, 0);
                     if (axis != 2) z = boxPerimeter(shape.size().z, 0);
@@ -1396,7 +1395,7 @@ public class ParticleEmitterSimulation {
             case SPHERE, HEMISPHERE -> {
                 double y = between(shape.type() == EmitterDefinition.ShapeType.HEMISPHERE ? 0 : -1, 1);
                 double circle = Math.sqrt(1 - y * y);
-                double r = shape.surface() ? 1 : ShapeDistribution.shellRadius(inner, 1, random.nextDouble());
+                double r = shape.surface() ? 1 : ShapeSampling.shellRadius(inner, 1, random.nextDouble());
                 yield new Vec3(circle * Math.cos(angle) * shape.size().x, y * shape.size().y, circle * Math.sin(angle) * shape.size().z).scale(r);
             }
             case EDGE -> new Vec3((2 * azimuthFraction - 1) * shape.size().x, 0, 0);
@@ -1416,8 +1415,8 @@ public class ParticleEmitterSimulation {
                 double fraction = random.nextDouble(), y;
                 if (slope == 0) y = fraction * shape.size().y;
                 else {
-                    double r = shape.surface() ? ShapeDistribution.annulusRadius(bottom, top, fraction)
-                            : ShapeDistribution.shellRadius(bottom, top, fraction);
+                    double r = shape.surface() ? ShapeSampling.annulusRadius(bottom, top, fraction)
+                            : ShapeSampling.shellRadius(bottom, top, fraction);
                     y = (r - bottom) / slope;
                 }
                 double r = radius * (bottom + y * slope);

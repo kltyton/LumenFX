@@ -44,7 +44,7 @@ final class NiagaraCacheAttributeSelection {
             var compiled = emitter.rendererBindings().compiledLayout();
             if (compiled != null)
                 for (var variable : compiled.variables()) rendering.add(SourceNames.canonical(variable.key().name()));
-            if (emitter.simulation() instanceof GpuSimulation gpu && HairStrandsDefinition.gpuUsesHairStrands(gpu.metadata())) {
+            if (emitter.simulation() instanceof GpuSimulation gpu && HairStrandsDefinition.gpuUsesHairStrands(gpu.metadataView())) {
                 bound.add(root + "particles.nodeposition");
                 bound.add(root + "particles.restposition");
             }

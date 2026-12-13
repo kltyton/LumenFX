@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 /** Packs the opaque material outputs captured by the host draw for legacy Niagara GBuffer shaders. */
 public final class NiagaraSceneGBuffer implements AutoCloseable {
     private static final LumenColorTargetState COLOR = new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL);
-    private static final LumenColorTargetState FLOAT = new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA32_FLOAT, LumenColorTargetState.WRITE_ALL);
+    private static final LumenColorTargetState FLOAT = new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL);
     private record Variant(boolean particles, boolean packedTangent, boolean precise, boolean staticLighting) { }
     private record ShaderpackVariant(int colourEncoding, int specularEncoding, boolean particles, boolean photonMask,
                                      boolean packedTangent, boolean precise, boolean staticLighting) { }
@@ -112,6 +112,30 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
     private final DecalReceiverView normals = new DecalReceiverView();
     private @Nullable Targets targets;
     private @Nullable OwnedColorTarget tangentTarget;
+
+    public int prewarm(int width, int height) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        if (width > 0 && height > 0) {
+            var existing = targets;
+            if (existing == null || existing.a().width != width || existing.a().height != height) {
+                targets(width, height, existing != null && existing.precise());
+            }
+        }
+        boolean staticLighting = NiagaraPlatforms.snapshot().staticLightingAllowed();
+        int compiled = 0;
+        for (var variant : new Variant[]{
+                new Variant(false, false, false, staticLighting),
+                new Variant(true, false, false, staticLighting),
+                new Variant(true, false, true, staticLighting)
+        }) {
+            boolean existed = pipelines.containsKey(variant);
+            device.precompilePipeline(pipelines.computeIfAbsent(variant, NiagaraSceneGBuffer::pipeline));
+            if (!existed) compiled++;
+        }
+        return compiled;
+    }
 
     public NiagaraSceneInputs resolve(LumenCommandEncoder encoder, Surfaces surfaces, Matrix4fc modelView, NiagaraSceneInputs scene) {
         return resolve(encoder, surfaces, modelView, scene, null);

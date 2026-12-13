@@ -441,4 +441,9 @@ public final class NiagaraSkeletalMeshReader {
     }
     private static int bits(double value) { return Float.floatToRawIntBits((float)value); }
     private static boolean valid(int index, int count) { return index >= 0 && index < count; }
+
+    /** Package-private sibling classes on the cold skeletal mesh sampling path. */
+    public static java.util.List<Class<?>> packagePrewarmClasses() {
+        return java.util.List.of(NiagaraSkeletalMeshSampling.class, NiagaraSkeletalMeshSource.class);
+    }
 }

@@ -1,0 +1,23 @@
+{
+  "targets": {
+    "textures": ["example:textures/entity/courier/bag.png"]
+  },
+  "material": {
+    "preset": "waxed_canvas",
+    "normal_filter": "linear"
+  },
+  "unreal_material": {
+    "roughness": 0.65,
+    "clear_coat": 0.28,
+    "clear_coat_roughness": 0.34
+  },
+  "wetness": {
+    "body_projected_water": false,
+    "combined_parallax_height": false,
+    "max_darkening": 0.12,
+    "wet_smoothness_target": 0.72,
+    "runoff_outlets": [
+      {"x": 0.46, "y": 0.38, "z": -0.33, "socket": "bag_bottom"}
+    ]
+  }
+}

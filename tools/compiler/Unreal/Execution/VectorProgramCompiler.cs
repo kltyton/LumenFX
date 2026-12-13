@@ -119,8 +119,8 @@ public sealed class VectorProgramCompiler
             compiledEmitter["event_handlers"] = handlers;
             compiledEmitter["emitter_dependencies"] = emitterDependencies;
             compiledEmitter["renderer_bindings"] = RendererParameterStoreSource.Compile(asset, system, version, sourceName, handle.Value<string>("Id"));
+            WriteParticleAllocation(compiledEmitter, version, gpu);
             if (!gpu) {
-                WriteCpuParticleAllocation(compiledEmitter, version);
                 compiledEmitter["requires_persistent_ids"] = version.Value<bool>("bRequiresPersistentIDs");
             }
             if (gpu)
@@ -191,7 +191,7 @@ public sealed class VectorProgramCompiler
 
     internal static JToken Bounds(JToken? source)
     {
-        if (source?.Type == JTokenType.Null) source = null;
+        if (source?.Type == JTokenType.Null || (source is JObject box && box.Count == 0)) source = null;
         if (source is not null && source["IsValid"] is JToken valid
             && (valid.Type == JTokenType.Boolean ? !valid.Value<bool>() : valid.Value<int>() == 0))
             return JValue.CreateNull();
@@ -254,19 +254,28 @@ public sealed class VectorProgramCompiler
         // UNiagaraSystem::Serialize clears this flag on assets predating InitialOwnerVelocityFromActor.
         NiagaraImporter.NiagaraVersion(asset) >= 82 && (properties.Value<bool?>("bInitialOwnerVelocityFromActor") ?? true);
 
-    private static void WriteCpuParticleAllocation(JObject output, JObject properties)
+    private static void WriteParticleAllocation(JObject output, JObject properties, bool gpu)
     {
         string mode = EmitterHandleSource.AllocationMode(properties);
         int count = Math.Max(0, properties.Value<int?>("PreAllocationCount") ?? 0);
+        int maxSpawnPerFrame = Math.Max(0, properties.Value<int?>("MaxGPUParticlesSpawnPerFrame") ?? 0);
         switch (mode)
         {
-            case "AutomaticEstimate": break;
-            case "ManualEstimate": output["particle_allocation_estimate"] = count; break;
+            case "AutomaticEstimate":
+                output["allocation_mode"] = "automatic_estimate";
+                break;
+            case "ManualEstimate":
+                output["allocation_mode"] = "manual_estimate";
+                output["particle_allocation_estimate"] = count;
+                break;
             case "FixedCount":
+                output["allocation_mode"] = "fixed_count";
                 output["fixed_particle_count"] = count;
                 output["particle_allocation_estimate"] = count;
                 break;
         }
+        if (gpu && maxSpawnPerFrame > 0)
+            output["max_spawn_per_frame"] = maxSpawnPerFrame;
     }
 
     private static JArray Resolved(JArray bindings, string emitter, SourceObject script)

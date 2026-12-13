@@ -89,6 +89,7 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     private final Map<String, Stage> targetMipStages = new LinkedHashMap<>();
     private com.kltyton.lumenfx.gpu.texture.LumenGpuSampler targetPointSampler, targetLinearSampler;
     private final Map<Identifier, NiagaraAllocationHistory> allocationEstimates = new LinkedHashMap<>();
+    private final NiagaraGpuBufferPool bufferPool;
     private boolean closed;
 
     public NiagaraGpuPrograms(Map<Identifier, PreparedNiagaraShaders> prepared, PreparedNiagaraDrawShaders drawShaders,
@@ -118,8 +119,15 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         Map<VectorFieldVolume, ComputeVolume> uploadedVolumes = new IdentityHashMap<>();
         List<ComputeKernel> created = new ArrayList<>();
         LumenGpuBuffer dummyBuffer = null;
+        NiagaraGpuBufferPool createdPool = null;
         try {
             grid = new NiagaraGpuDispatchGrid(runtime);
+            createdPool = new NiagaraGpuBufferPool();
+            if (!prepared.isEmpty()) {
+                createdPool.prewarmReadbacks(12);
+                createdPool.prewarmParticleData(256L, 1);
+            }
+            bufferPool = createdPool;
             dummyBuffer = LumenGpu.getDevice().createBuffer(() -> "Niagara.EmptyParticleData",
                     ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST | LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER), Integer.BYTES);
             runtime.clearBuffer(dummyBuffer.slice(), 0);
@@ -224,6 +232,7 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
             curveResources.values().forEach(NiagaraGpuCurves::close);
             meshInfoResources.values().forEach(NiagaraGpuMeshInfo::close);
             uploadedVolumes.values().forEach(ComputeVolume::close);
+            if (createdPool != null) createdPool.close();
             if (dummyBuffer != null) dummyBuffer.close();
             runtime.close();
             throw error;
@@ -330,6 +339,60 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     public LumenGpuBuffer dummyBuffer() {
         if (closed) throw new IllegalStateException("Niagara GPU programs are closed");
         return dummy;
+    }
+
+    public NiagaraGpuBufferPool bufferPool() {
+        if (closed) throw new IllegalStateException("Niagara GPU programs are closed");
+        return bufferPool;
+    }
+
+    /**
+     * Eagerly creates shared 1x1 fallback textures and executes a zero-instance indirect-draw compute dispatch
+     * during prewarm so backend compute descriptors, transient slabs, and fallback images are warm before first use.
+     */
+    public void prewarmDefaults(LumenCommandEncoder encoder) {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        blackTexture();
+        whiteSceneTexture();
+        blackAlphaOneTexture();
+        graySceneTexture();
+        zeroStencilTexture();
+        blackArrayTexture();
+        blackCubeTexture();
+        blackVolumeTexture();
+        // Warm up backend texture-to-texture copy paths (e.g., Vulkan VkImageCopy) before the first active VFX frame.
+        encoder.copyTextureToTexture(blackTexture.texture(), blackAlphaOneTexture.texture(), 0, 0, 0, 0, 0, 1, 1);
+        encoder.clearColorTexture(blackAlphaOneTexture.texture(), new Vector4f(0, 0, 0, 1));
+        LumenGpuBuffer task = bufferPool.acquireIndirectTask("Niagara.Prewarm.DrawTask");
+        LumenGpuBuffer command = bufferPool.acquireIndirectCommand("Niagara.Prewarm.DrawCommand");
+        try {
+            com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice taskUpload;
+            try (var upload = encoder.transientMemory().allocateGpuMapped(
+                    NiagaraGpuBufferPool.INDIRECT_BUFFER_BYTES, Integer.BYTES, LumenGpuBuffer.USAGE_COPY_SRC)) {
+                upload.data().order(ByteOrder.nativeOrder()).putInt(0).putInt(0).putInt(6).putInt(0).putInt(0);
+                taskUpload = upload.slice();
+            }
+            encoder.copyToBuffer(taskUpload, task.slice());
+            var bindings = com.kltyton.lumenfx.client.render.compute.ComputeBindings.builder();
+            var stage = drawIndirect.dispatch();
+            for (var binding : stage.shader().bindings()) {
+                if (!(binding instanceof com.kltyton.lumenfx.client.render.compute.ShaderBinding.StorageBuffer storage)) continue;
+                var slice = switch (storage.name()) {
+                    case "TaskInfos" -> task.slice();
+                    case "CulledInstanceCounts", "RWInstanceCounts" -> dummy.slice();
+                    case "RWDrawIndirectArgs" -> command.slice();
+                    default -> throw new IllegalArgumentException("Unknown Niagara indirect draw buffer " + storage.name());
+                };
+                bindings.storage(storage.name(), slice, storage.access());
+            }
+            byte[] taskCount = ByteBuffer.allocate(4 * Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(0).putInt(1).putInt(0).putInt(1).array();
+            stage.dispatch(encoder, bindings, name -> name.equals("TaskCount") ? taskCount : null, 1, 1, 1);
+        } finally {
+            bufferPool.releaseIndirectCommand(command);
+            bufferPool.releaseIndirectTask(task);
+        }
     }
 
     public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView blackTexture() {
@@ -473,6 +536,90 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     public NiagaraGpuComputeStage persistentIds(String pass) {
         var variants = idShaders.stages().get(pass);
         return sortStage("ids/" + pass, variants == null ? null : variants.get("default"));
+    }
+
+    /**
+     * Precompiles all loaded GPU sort, persistent-ID, neighbor-query, ribbon, grid-collection,
+     * stateless, and Gaussian-splat compute kernels so first combat playback avoids pipeline stalls.
+     */
+    public int prewarmSortAndIdStages() {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return 0;
+        int compiled = 0;
+        int beforeSort = sortStages.size();
+        for (var entry : sortShaders.keyVariants().entrySet()) {
+            sortStage("key/" + entry.getKey(), entry.getValue());
+        }
+        for (var entry : sortShaders.bitonicStages().entrySet()) {
+            var stage = entry.getValue().get("default");
+            if (stage != null) sortStage("bitonic/" + entry.getKey(), stage);
+        }
+        for (var entry : sortShaders.radixStages().entrySet()) {
+            var stage = entry.getValue().get("default");
+            if (stage != null) sortStage("radix/" + entry.getKey(), stage);
+        }
+        for (var entry : sortShaders.neighborQueryStages().entrySet()) {
+            var stage = entry.getValue().get("default");
+            if (stage != null) sortStage("neighbor_query/" + entry.getKey(), stage);
+        }
+        if (supportsRibbonGeneration()) {
+            for (var entry : sortShaders.ribbonStages().entrySet()) {
+                for (var variant : entry.getValue().entrySet()) {
+                    if (variant.getValue() != null) {
+                        sortStage("ribbon/" + entry.getKey() + "/" + variant.getKey(), variant.getValue());
+                    }
+                }
+            }
+            for (var entry : sortShaders.ribbonAggregationStages().entrySet()) {
+                for (var variant : entry.getValue().entrySet()) {
+                    if (variant.getValue() != null) {
+                        sortStage("ribbon_aggregation/" + entry.getKey() + "/" + variant.getKey(), variant.getValue());
+                    }
+                }
+            }
+            for (var entry : sortShaders.ribbonIndexStages().entrySet()) {
+                for (var variant : entry.getValue().entrySet()) {
+                    if (variant.getValue() != null) {
+                        sortStage("ribbon_indices/" + entry.getKey() + "/" + variant.getKey(), variant.getValue());
+                    }
+                }
+            }
+        }
+        for (var entry : idShaders.stages().entrySet()) {
+            var stage = entry.getValue().get("default");
+            if (stage != null) sortStage("ids/" + entry.getKey(), stage);
+        }
+        compiled += sortStages.size() - beforeSort;
+        int beforeGrid = gridStages.size();
+        for (var entry : gridStageSources.entrySet()) {
+            gridStages.computeIfAbsent(entry.getKey(), ignored -> {
+                var source = entry.getValue();
+                var kernel = runtime.createKernel(source.shader());
+                try { return new Stage(kernel, new NiagaraGpuComputeStage(source, kernel)); }
+                catch (RuntimeException | Error failure) { kernel.close(); throw failure; }
+            });
+        }
+        compiled += gridStages.size() - beforeGrid;
+        if (gaussianSplatShaders != null) {
+            int beforeSplat = gaussianSplatStages.size();
+            for (var programEntry : gaussianSplatShaders.stages().entrySet()) {
+                for (var variantEntry : programEntry.getValue().entrySet()) {
+                    if (variantEntry.getValue() != null) {
+                        gaussianSplat(programEntry.getKey(), variantEntry.getKey());
+                    }
+                }
+            }
+            compiled += gaussianSplatStages.size() - beforeSplat;
+        }
+        if (statelessShaders != null) {
+            if (stateless == null) {
+                stateless();
+                compiled++;
+            }
+            statelessNoise();
+            statelessData();
+        }
+        return compiled;
     }
 
     /** Niagara's automatic allocation estimate is the upper median of recorded emitter high-water marks. */
@@ -683,6 +830,7 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         meshInformation.values().forEach(NiagaraGpuMeshInfo::close);
         volumes.values().forEach(ComputeVolume::close);
         volumes.clear();
+        bufferPool.close();
         dummy.close();
         if (blackTexture != null) { blackTexture.close(); blackTexture = null; }
         if (blackAlphaOneTexture != null) { blackAlphaOneTexture.close(); blackAlphaOneTexture = null; }

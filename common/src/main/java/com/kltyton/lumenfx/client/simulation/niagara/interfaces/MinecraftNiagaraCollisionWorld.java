@@ -3,8 +3,8 @@ package com.kltyton.lumenfx.client.simulation.niagara.interfaces;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld;
 import com.kltyton.lumenfx.client.scene.physics.MinecraftChaosBridge;
 import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
-import com.lowdragmc.photon.client.collision.CollisionQuery;
-import com.lowdragmc.photon.client.collision.Contact;
+import com.kltyton.lumenfx.common.collision.CollisionHit;
+import com.kltyton.lumenfx.common.collision.CollisionRaycaster;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -48,8 +48,8 @@ public record MinecraftNiagaraCollisionWorld(ClientLevel level) implements Niaga
         }
         if (sourceChannel == WORLD_STATIC || sourceChannel == CAMERA || sourceChannel == DESTRUCTIBLE) return closest;
 
-        var contact = new Contact();
-        if (CollisionQuery.raycastEntitiesWithVanillaClip(level, start, end,
+        var contact = new CollisionHit();
+        if (CollisionRaycaster.raycastEntitiesWithVanillaClip(level, start, end,
                 entity -> matchesEntity(entity, sourceChannel), contact)) {
             var position = new Vec3(contact.px, contact.py, contact.pz);
             if (closest == null || start.distanceToSqr(position) < start.distanceToSqr(closest.position())) {

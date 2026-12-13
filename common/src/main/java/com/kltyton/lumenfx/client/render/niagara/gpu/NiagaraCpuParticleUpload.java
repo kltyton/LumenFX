@@ -20,6 +20,12 @@ public final class NiagaraCpuParticleUpload implements AutoCloseable {
         buffers = new NiagaraGpuParticleBuffers(name, this.attributes, runtime);
     }
 
+    public NiagaraCpuParticleUpload(String name, List<NiagaraDefinition.Attribute> attributes, NiagaraGpuPrograms programs) {
+        this.attributes = List.copyOf(attributes);
+        this.runtime = programs.runtime();
+        buffers = new NiagaraGpuParticleBuffers(name, this.attributes, programs, false);
+    }
+
     public NiagaraGpuParticleBuffers buffers() { return buffers; }
 
     public void upload(LumenCommandEncoder encoder, VectorDataSet source, boolean particleSource) {

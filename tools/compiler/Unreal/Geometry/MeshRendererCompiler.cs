@@ -28,7 +28,7 @@ internal static class MeshRendererCompiler
             }
         foreach (JObject mesh in meshes) {
             var entry = SourceEntry(owner, mesh, nativeNanite);
-            BindEntryMaterials(entry, sourceMesh, material);
+            BindEntryMaterials(entry, sourceMesh, material, overrides, owner.Library);
             entries.Add(entry);
         }
         return new JObject {
@@ -68,7 +68,8 @@ internal static class MeshRendererCompiler
             ["lod_range_max"] = mesh["LODRange"]?.Value<int?>("Y") ?? 8 };
     }
 
-    internal static void BindEntryMaterials(JObject entry, Func<string, StaticMeshSourceData> sourceMesh, Func<string, string> material)
+    internal static void BindEntryMaterials(JObject entry, Func<string, StaticMeshSourceData> sourceMesh, Func<string, string> material,
+        JArray? overrides = null, AssetLibrary? library = null)
     {
         JArray bindings = new();
         string? fallback = null;
@@ -78,10 +79,23 @@ internal static class MeshRendererCompiler
             for (int slot = 0; slot < asset.Materials.Count; slot++) {
                 string path = asset.Materials[slot].Material;
                 if (path == "None") path = DefaultSurfaceMaterial;
+                string? overrideMat = overrides is not null && slot < overrides.Count
+                    ? overrides[slot]?["material"]?.Value<string>() : null;
+                string? compiledDefault = null;
+                if (used.Contains(slot)) {
+                    if (overrideMat is not null && library is not null && library.TryLoad(path) is null)
+                        compiledDefault = overrideMat;
+                    else
+                        compiledDefault = material(path);
+                }
                 bindings.Add(new JObject { ["material"] = null, ["user_parameter"] = null,
-                    ["default_material"] = used.Contains(slot) ? material(path) : null });
+                    ["default_material"] = compiledDefault });
             }
-            if (used.Any(index => index < 0 || index >= asset.Materials.Count)) fallback = material(DefaultSurfaceMaterial);
+            if (used.Any(index => index < 0 || index >= asset.Materials.Count)) {
+                string? overrideFallback = overrides is { Count: > 0 } ? overrides[0]?["material"]?.Value<string>() : null;
+                fallback = overrideFallback is not null && library is not null && library.TryLoad(DefaultSurfaceMaterial) is null
+                    ? overrideFallback : material(DefaultSurfaceMaterial);
+            }
         }
         entry["fallback_material"] = fallback;
         entry["materials"] = bindings;

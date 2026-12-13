@@ -11,9 +11,11 @@ namespace LumenFx.Compiler.Output;
 public static partial class ResourcePackage
 {
     private static string WriteOriginalTexture(string source, TextureSettings settings, string ns, string effect,
-        OriginalTextureSources textures, Dictionary<string, byte[]> files)
+        OriginalTextureSources textures, Dictionary<string, byte[]> files, bool allowCookedMipDownscale = false)
     {
         (string path, string id) = textures.Resolve(source);
+        if (Path.GetExtension(path).Equals(".rgba16f", StringComparison.OrdinalIgnoreCase))
+            return WriteHalfSurface(path, settings, ns, $"textures/lumenfx/{effect}/{id}", files);
         string location = $"textures/lumenfx/{effect}/{id}.png";
         byte[] bytes = File.ReadAllBytes(path);
         if (bytes.Length < 33 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
@@ -23,7 +25,16 @@ public static partial class ResourcePackage
         int width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
         int height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
         if (width != settings.Width || height != settings.Height)
-            throw new ConversionException($"Original PNG for {source} is {width}x{height}; expected {settings.Width}x{settings.Height}: {path}");
+        {
+            bool cookedMip = allowCookedMipDownscale
+                && width > 0 && height > 0
+                && settings.Width % width == 0 && settings.Height % height == 0
+                && (settings.Width / width) == (settings.Height / height)
+                && ((settings.Width / width) & ((settings.Width / width) - 1)) == 0;
+            if (!cookedMip)
+                throw new ConversionException($"Original PNG for {source} is {width}x{height}; expected {settings.Width}x{settings.Height}: {path}");
+            settings = settings with { Width = width, Height = height };
+        }
         if (files.TryGetValue(location, out byte[]? existing) && !existing.AsSpan().SequenceEqual(bytes))
             throw new ConversionException($"Texture output collision: {location}");
         files[location] = bytes;

@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
 
+import com.kltyton.lumenfx.client.render.compute.GlComputeKernel;
 import com.kltyton.lumenfx.client.render.niagara.gpu.channel.NiagaraGpuDataChannelWorlds;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraSystem;
 import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuStageSchedule;
@@ -101,7 +102,14 @@ final class NiagaraGpuDispatchGroups implements AutoCloseable {
                 prepared.add(dispatch);
             }
             for (var dispatch : prepared) dispatch.finalizePreStage();
-            for (var dispatch : prepared) dispatch.dispatch();
+            if (prepared.size() <= 1) {
+                for (var dispatch : prepared) dispatch.dispatch();
+            } else {
+                try (var batch = GlComputeKernel.beginDispatchBatch()) {
+                    for (var dispatch : prepared) dispatch.dispatch();
+                    batch.flush();
+                }
+            }
             for (var dispatch : prepared) dispatch.postStage();
             for (var dispatch : prepared) dispatch.finalizePostStage();
             for (var tick : finish) tick.finish();

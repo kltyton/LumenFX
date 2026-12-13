@@ -42,6 +42,21 @@ public final class NiagaraGpuSpriteSorting {
         return false;
     }
 
+    public enum CpuDispatchMode { CPU_ONLY, GPU_ALWAYS, GPU_THRESHOLD }
+
+    public static CpuDispatchMode cpuDispatchMode(NiagaraDefinition.Emitter emitter, NiagaraDefinition.Renderer renderer,
+                                                  EmitterDefinition definition, MaterialDefinition material,
+                                                  NiagaraPlatformEnvironment platform) {
+        if (!renderer.sourceMode().equals("Particles")) return CpuDispatchMode.CPU_ONLY;
+        var attributes = emitter.attributes();
+        boolean needsSort = sortOffset(attributes, renderer, definition.sortMode(), usesTranslucentSort(material)) != -1;
+        boolean needsCull = needsCull(attributes, renderer);
+        if (!platform.canSortOrCullParticlesOnGpu(needsSort, needsCull)) return CpuDispatchMode.CPU_ONLY;
+        if (platform.sortOrCullCpuParticlesOnGpu(needsSort, needsCull, 1)) return CpuDispatchMode.GPU_ALWAYS;
+        return platform.canReachGpuCpuParticleThreshold(needsSort, needsCull)
+                ? CpuDispatchMode.GPU_THRESHOLD : CpuDispatchMode.CPU_ONLY;
+    }
+
     public static boolean dispatchCpu(NiagaraCpuRenderData data, EmitterDefinition definition, MaterialDefinition material,
                                       NiagaraPlatformEnvironment platform) {
         var renderer = data.renderer();

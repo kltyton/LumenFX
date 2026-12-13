@@ -1,0 +1,23 @@
+package com.kltyton.lumenfx.client.surface.adapter.mixin;
+
+import com.kltyton.lumenfx.client.surface.adapter.sprite.LegacySpriteRenderTypeAdapter;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+/** Routes each legacy item/entity BakedQuad before it enters an atlas batch. */
+@Mixin(ItemRenderer.class)
+abstract class LegacyItemSpriteQuadMixin {
+    @WrapOperation(method = "renderQuadList", at = @At(value = "INVOKE", target =
+            "Lcom/mojang/blaze3d/vertex/VertexConsumer;putBulkData(Lcom/mojang/blaze3d/vertex/PoseStack$Pose;Lnet/minecraft/client/renderer/block/model/BakedQuad;FFFII)V"))
+    private static void lumenfx$routeQuad(VertexConsumer consumer, PoseStack.Pose pose, BakedQuad quad,
+            float red, float green, float blue, int light, int overlay, Operation<Void> original) {
+        original.call(LegacySpriteRenderTypeAdapter.routeConsumer(consumer, quad), pose, quad,
+                red, green, blue, light, overlay);
+    }
+}

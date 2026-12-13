@@ -1,0 +1,22 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:elder_guardian",
+      "minecraft:guardian",
+      "minecraft:magma_cube",
+      "minecraft:shulker"
+    ]
+  },
+  "material": {
+    "preset": "stone",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.27,
+    "wet_smoothness_target": 0.68,
+    "droplet_strength": 0.45,
+    "stain_contrast": 0.48
+  }
+}

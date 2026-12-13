@@ -1,0 +1,31 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:bee",
+      "minecraft:cave_spider",
+      "minecraft:cod",
+      "minecraft:ender_dragon",
+      "minecraft:endermite",
+      "minecraft:nautilus",
+      "minecraft:pufferfish",
+      "minecraft:salmon",
+      "minecraft:silverfish",
+      "minecraft:spider",
+      "minecraft:tropical_fish",
+      "minecraft:turtle",
+      "minecraft:zombie_nautilus"
+    ]
+  },
+  "material": {
+    "preset": "scales",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.12,
+    "wet_smoothness_target": 0.81,
+    "droplet_strength": 0.58,
+    "stain_contrast": 0.22
+  }
+}

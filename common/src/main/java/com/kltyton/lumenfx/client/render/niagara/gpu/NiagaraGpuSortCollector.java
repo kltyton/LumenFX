@@ -27,6 +27,34 @@ public final class NiagaraGpuSortCollector implements AutoCloseable {
 
     public NiagaraGpuSortCollector(String name, NiagaraGpuPrograms programs) { this.name = name; this.programs = programs; }
 
+    /** Pre-allocates the default sort batches ahead of the first sorted sprite or mesh frame. */
+    public void prewarm() {
+        prewarm(false);
+    }
+
+    public void prewarm(boolean includePostOpaque) {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        boolean highPrecision = NiagaraPlatforms.snapshot().defaultHighSortPrecision();
+        for (int page = 0; page < 2; page++) {
+            prewarmKey(new Key(false, false, page));
+            if (highPrecision) {
+                prewarmKey(new Key(true, false, page));
+            }
+            if (includePostOpaque) {
+                prewarmKey(new Key(false, true, page));
+                if (highPrecision) {
+                    prewarmKey(new Key(true, true, page));
+                }
+            }
+        }
+    }
+
+    private void prewarmKey(Key key) {
+        batches.computeIfAbsent(key, value -> new NiagaraGpuSortBatch(
+                name + "." + value.highPrecision() + "." + value.postOpaque() + "." + value.page(), programs)).prewarm();
+    }
+
     public <T> Map<T, Sorted> prepare(LumenCommandEncoder encoder, List<T> tasks, Inputs<T> inputs, Predicate<T> postOpaque) {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara sort collector is closed");

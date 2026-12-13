@@ -37,6 +37,12 @@ config="lumenfx.neoforge.graphics.mixins.json"
 config="lumenfx.material_blend.mixins.json"
 
 [[mixins]]
+config="lumenfx.material_overlay.mixins.json"
+
+[[mixins]]
+config="lumenfx.surface.mixins.json"
+
+[[mixins]]
 config="lumenfx.texture.mixins.json"
 
 [[mixins]]
@@ -49,7 +55,7 @@ config="lumenfx.iris.mixins.json"
 config="lumenfx.sodium.mixins.json"
 
 [[mixins]]
-config="lumenfx.photon.mixins.json"
+config="lumenfx.playback.mixins.json"
 
 [[mixins]]
 config="lumenfx.collision.mixins.json"

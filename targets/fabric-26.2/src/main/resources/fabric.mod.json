@@ -9,7 +9,10 @@
   "environment": "*",
   "entrypoints": {
     "main": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabricMod"],
-    "client": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabricClientMod"]
+    "client": [
+      "com.kltyton.lumenfx.loader.fabric.LumenFxFabricClientMod",
+      "com.kltyton.lumenfx.loader.fabric.resource.VanillaSurfacePack"
+    ]
   },
   "accessWidener": "lumenfx.accesswidener",
   "mixins": [
@@ -21,11 +24,13 @@
     "lumenfx.compute.mixins.json",
     "lumenfx.graphics.mixins.json",
     "lumenfx.material_blend.mixins.json",
+    "lumenfx.material_overlay.mixins.json",
+    "lumenfx.surface.mixins.json",
     "lumenfx.texture.mixins.json",
     "lumenfx.virtual_texture.mixins.json",
     "lumenfx.iris.mixins.json",
     "lumenfx.sodium.mixins.json",
-    "lumenfx.photon.mixins.json",
+    "lumenfx.playback.mixins.json",
     "lumenfx.collision.mixins.json",
     "lumenfx.keyframe.mixins.json",
     "lumenfx.fabric.mixins.json"

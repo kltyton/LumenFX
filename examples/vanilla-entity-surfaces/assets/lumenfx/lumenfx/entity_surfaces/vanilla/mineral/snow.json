@@ -1,0 +1,19 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:snow_golem"
+    ]
+  },
+  "material": {
+    "preset": "native_labpbr",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.12,
+    "wet_smoothness_target": 0.53,
+    "droplet_strength": 0.3,
+    "stain_contrast": 0.35
+  }
+}

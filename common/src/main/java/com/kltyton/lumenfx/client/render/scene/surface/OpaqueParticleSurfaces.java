@@ -92,36 +92,91 @@ public final class OpaqueParticleSurfaces implements AutoCloseable {
     private @Nullable OwnedColorTarget standaloneGeometry;
     private final AdaptiveParticleBuffer adaptive = new AdaptiveParticleBuffer();
 
+    /** Pre-allocates requested opaque particle surface MRT attachments for the active viewport. */
+    public int prewarm(int width, int height, boolean includeStandalone,
+                       boolean includeMaterialLighting, boolean includeSubsurface) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || width <= 0 || height <= 0) return 0;
+        int maxAttachments = device.getDeviceInfo().limits().maxColorAttachments();
+        int allocated = 0;
+        if (includeStandalone && maxAttachments >= 4 && ensureStandaloneTargets(width, height)) {
+            allocated += 3;
+        }
+        if (includeMaterialLighting && maxAttachments >= 5 && ensureLightingTarget(width, height)) {
+            allocated++;
+        }
+        if (includeSubsurface) {
+            if (maxAttachments >= 6 && ensureSourceMaterialTarget(width, height)) {
+                allocated++;
+            }
+            if (ensureSubsurfaceDiffuseTarget(width, height)) {
+                allocated++;
+            }
+        }
+        return allocated;
+    }
+
     /** Allocates cleared particle-only receiver attachments when the host owns world surface capture (e.g. active Iris). */
     public Frame beginStandalone(LumenCommandEncoder encoder, LumenRenderTarget target,
                                  boolean gbuffer, boolean anisotropy, boolean custom, int particleLightingFeatures) {
-        if (standaloneAlbedo == null || standaloneAlbedo.width != target.width || standaloneAlbedo.height != target.height) {
-            closeStandalone();
-            OwnedColorTarget nextAlbedo = null, nextNormal = null, nextGeometry = null;
-            try {
-                nextAlbedo = new OwnedColorTarget("LumenFX standalone opaque particle albedo", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-                nextNormal = new OwnedColorTarget("LumenFX standalone opaque particle normal and AO", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-                nextGeometry = new OwnedColorTarget("LumenFX standalone opaque particle geometry", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-                standaloneAlbedo = nextAlbedo;
-                standaloneNormal = nextNormal;
-                standaloneGeometry = nextGeometry;
-            } catch (RuntimeException | Error failure) {
-                if (nextGeometry != null) nextGeometry.closeOnFailure(failure);
-                if (nextNormal != null) nextNormal.closeOnFailure(failure);
-                if (nextAlbedo != null) nextAlbedo.closeOnFailure(failure);
-                throw failure;
-            }
-        }
+        ensureStandaloneTargets(target.width, target.height);
         var clear = new Vector4f();
-        encoder.clearColorTexture(standaloneAlbedo.getColorTexture(), clear);
-        encoder.clearColorTexture(standaloneNormal.getColorTexture(), clear);
-        encoder.clearColorTexture(standaloneGeometry.getColorTexture(), clear);
+        encoder.clearColorTexture(Objects.requireNonNull(standaloneAlbedo).getColorTexture(), clear);
+        encoder.clearColorTexture(Objects.requireNonNull(standaloneNormal).getColorTexture(), clear);
+        encoder.clearColorTexture(Objects.requireNonNull(standaloneGeometry).getColorTexture(), clear);
         var scene = new SceneSurfaceCapture.Surfaces(
                 standaloneAlbedo.getColorTextureView(),
                 standaloneNormal.getColorTextureView(),
                 standaloneGeometry.getColorTextureView(),
                 target.width, target.height);
         return begin(encoder, target, scene, gbuffer, anisotropy, custom, particleLightingFeatures, 0, null);
+    }
+
+    private boolean ensureStandaloneTargets(int width, int height) {
+        if (standaloneAlbedo != null && standaloneAlbedo.width == width && standaloneAlbedo.height == height) {
+            return false;
+        }
+        closeStandalone();
+        OwnedColorTarget nextAlbedo = null, nextNormal = null, nextGeometry = null;
+        try {
+            nextAlbedo = new OwnedColorTarget("LumenFX standalone opaque particle albedo", width, height, LumenGpuFormat.RGBA16_FLOAT);
+            nextNormal = new OwnedColorTarget("LumenFX standalone opaque particle normal and AO", width, height, LumenGpuFormat.RGBA16_FLOAT);
+            nextGeometry = new OwnedColorTarget("LumenFX standalone opaque particle geometry", width, height, LumenGpuFormat.RGBA32_FLOAT);
+            standaloneAlbedo = nextAlbedo;
+            standaloneNormal = nextNormal;
+            standaloneGeometry = nextGeometry;
+            return true;
+        } catch (RuntimeException | Error failure) {
+            if (nextGeometry != null) nextGeometry.closeOnFailure(failure);
+            if (nextNormal != null) nextNormal.closeOnFailure(failure);
+            if (nextAlbedo != null) nextAlbedo.closeOnFailure(failure);
+            throw failure;
+        }
+    }
+
+    private boolean ensureLightingTarget(int width, int height) {
+        if (lighting != null && lighting.width == width && lighting.height == height) return false;
+        var next = new OwnedColorTarget("LumenFX opaque particle specular", width, height, LumenGpuFormat.RGBA16_FLOAT);
+        if (lighting != null) lighting.close();
+        lighting = next;
+        return true;
+    }
+
+    private boolean ensureSourceMaterialTarget(int width, int height) {
+        if (sourceMaterial != null && sourceMaterial.width == width && sourceMaterial.height == height) return false;
+        var next = new OwnedColorTarget("LumenFX opaque particle source material", width, height, LumenGpuFormat.RGBA32_FLOAT);
+        if (sourceMaterial != null) sourceMaterial.close();
+        sourceMaterial = next;
+        return true;
+    }
+
+    private boolean ensureSubsurfaceDiffuseTarget(int width, int height) {
+        if (subsurfaceDiffuse != null && subsurfaceDiffuse.width == width && subsurfaceDiffuse.height == height) return false;
+        var next = new OwnedColorTarget("LumenFX subsurface incident light", width, height, LumenGpuFormat.RGBA16_FLOAT);
+        if (subsurfaceDiffuse != null) subsurfaceDiffuse.close();
+        subsurfaceDiffuse = next;
+        return true;
     }
 
     private void closeStandalone() {
@@ -144,19 +199,11 @@ public final class OpaqueParticleSurfaces implements AutoCloseable {
         int colorAttachments = 5 + (gbuffer ? 1 : 0) + (anisotropy ? 1 : 0) + (custom ? 1 : 0);
         if (LumenGpu.getDevice().getDeviceInfo().limits().maxColorAttachments() < colorAttachments)
             throw new IllegalStateException("Opaque particle materials require " + colorAttachments + " color attachments");
-        if (lighting == null || lighting.width != target.width || lighting.height != target.height) {
-            var next = new OwnedColorTarget("LumenFX opaque particle specular", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-            if (lighting != null) lighting.close();
-            lighting = next;
-        }
-        encoder.clearColorTexture(lighting.getColorTexture(), new Vector4f());
+        ensureLightingTarget(target.width, target.height);
+        encoder.clearColorTexture(Objects.requireNonNull(lighting).getColorTexture(), new Vector4f());
         if (gbuffer) {
-            if (sourceMaterial == null || sourceMaterial.width != target.width || sourceMaterial.height != target.height) {
-                var next = new OwnedColorTarget("LumenFX opaque particle source material", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-                if (sourceMaterial != null) sourceMaterial.close();
-                sourceMaterial = next;
-            }
-            encoder.clearColorTexture(sourceMaterial.getColorTexture(), new Vector4f());
+            ensureSourceMaterialTarget(target.width, target.height);
+            encoder.clearColorTexture(Objects.requireNonNull(sourceMaterial).getColorTexture(), new Vector4f());
         }
         if (anisotropy) {
             LumenGpuFormat format = customFormat(floatingData);
@@ -179,12 +226,8 @@ public final class OpaqueParticleSurfaces implements AutoCloseable {
             encoder.clearColorTexture(customData.getColorTexture(), new Vector4f());
         }
         if (scatter) {
-            if (subsurfaceDiffuse == null || subsurfaceDiffuse.width != target.width || subsurfaceDiffuse.height != target.height) {
-                var next = new OwnedColorTarget("LumenFX subsurface incident light", target.width, target.height, LumenGpuFormat.RGBA32_FLOAT);
-                if (subsurfaceDiffuse != null) subsurfaceDiffuse.close();
-                subsurfaceDiffuse = next;
-            }
-            encoder.clearColorTexture(subsurfaceDiffuse.getColorTexture(), new Vector4f());
+            ensureSubsurfaceDiffuseTarget(target.width, target.height);
+            encoder.clearColorTexture(Objects.requireNonNull(subsurfaceDiffuse).getColorTexture(), new Vector4f());
         }
         return new Frame(scene, lighting.getColorTextureView(), gbuffer ? Objects.requireNonNull(sourceMaterial).getColorTextureView() : null,
                 anisotropy ? Objects.requireNonNull(tangentAnisotropy).getColorTextureView() : null,
@@ -277,7 +320,11 @@ public final class OpaqueParticleSurfaces implements AutoCloseable {
             builder.withBindGroupLayout(bindings.build()).withShaderDefine("LFX_OPAQUE_INDIRECT", 1)
                     .withShaderDefine("LFX_OPAQUE_VOLUMETRIC_LIGHTMAP", variant.volumetricLightmap() ? 1 : 0);
         }
-        for (int attachment = 1; attachment <= (variant.sourceMaterial() ? 5 : 4); attachment++) builder.withColorTargetState(attachment,
+        builder.withColorTargetState(1, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL))
+                .withColorTargetState(2, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL))
+                .withColorTargetState(3, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA32_FLOAT, LumenColorTargetState.WRITE_ALL))
+                .withColorTargetState(4, new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL));
+        if (variant.sourceMaterial()) builder.withColorTargetState(5,
                 new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA32_FLOAT, LumenColorTargetState.WRITE_ALL));
         if (variant.anisotropyTarget() >= 0) builder.withColorTargetState(variant.anisotropyTarget(),
                 new LumenColorTargetState(Optional.empty(), customFormat(variant.floatingCustomData()), LumenColorTargetState.WRITE_ALL));

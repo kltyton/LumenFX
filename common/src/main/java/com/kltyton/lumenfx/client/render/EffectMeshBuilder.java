@@ -41,8 +41,8 @@ import com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneInput;
 import com.kltyton.lumenfx.client.render.mesh.MeshView;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
 import com.kltyton.lumenfx.client.render.niagara.sort.NiagaraIndexSort;
-import com.lowdragmc.photon.client.gameobject.emitter.data.ParticleAtlas;
-import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailSpline;
+import com.kltyton.lumenfx.client.render.geometry.SpriteSheetAtlas;
+import com.kltyton.lumenfx.effect.simulation.trail.TrailCurveMath;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.ints.IntComparator;
 import java.util.ArrayList;
@@ -637,7 +637,7 @@ public final class EffectMeshBuilder {
                 double phase = sampledAtlasPhase(snapshot, particle, values[p + AGE], binding);
                 int frame = (int) Math.floor(phase);
                 float fraction = (float) (phase - frame);
-                int frameIndex = (int) ParticleAtlas.wrappedIndex(frame, definition.atlasColumns(), definition.atlasRows(), -1);
+                int frameIndex = (int) SpriteSheetAtlas.wrappedIndex(frame, definition.atlasColumns(), definition.atlasRows(), -1);
                 data[25] = frameIndex + fraction;
                 if (!spriteFrames.isEmpty()) {
                     var rect = spriteFrames.get(frameIndex);
@@ -1003,26 +1003,26 @@ public final class EffectMeshBuilder {
                 int frame = (int) Math.floor(phase);
                 float fraction = (float) (phase - frame);
                 if (binding != null && !binding.spriteFrames().isEmpty()) {
-                    int index0 = (int) ParticleAtlas.wrappedIndex(frame, definition.atlasColumns(), 1, -1);
+                    int index0 = (int) SpriteSheetAtlas.wrappedIndex(frame, definition.atlasColumns(), 1, -1);
                     var rect = binding.spriteFrames().get(index0);
                     data[start + 6] = rect.u0(); data[start + 7] = rect.v0();
                     data[start + 8] = rect.u1(); data[start + 9] = rect.v1();
                     attributes(raw.values, p, data, start + 10);
-                    int index1 = (int) ParticleAtlas.wrappedIndex(frame + 1, definition.atlasColumns(), 1, -1);
+                    int index1 = (int) SpriteSheetAtlas.wrappedIndex(frame + 1, definition.atlasColumns(), 1, -1);
                     var nextRect = binding.spriteFrames().get(index1);
                     data[start + 22] = nextRect.u0(); data[start + 23] = nextRect.v0();
                     data[start + 24] = nextRect.u1(); data[start + 25] = nextRect.v1();
                 } else {
                     int selectedRow = particle.atlasRow(definition.atlasRow());
                     int row = binding == null ? selectedRow : -1;
-                    ParticleAtlas.wrappedFrame(frame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
+                    SpriteSheetAtlas.wrappedFrame(frame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
                     data[start + 6] = atlasUv.x; data[start + 7] = atlasUv.y;
                     data[start + 8] = atlasUv.z; data[start + 9] = atlasUv.w;
                     attributes(raw.values, p, data, start + 10);
                     int nextFrame = frame + 1;
                     if (binding != null && selectedRow >= 0 && nextFrame == (selectedRow + 1) * definition.atlasColumns())
                         nextFrame = selectedRow * definition.atlasColumns();
-                    ParticleAtlas.wrappedFrame(nextFrame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
+                    SpriteSheetAtlas.wrappedFrame(nextFrame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
                     data[start + 22] = atlasUv.x; data[start + 23] = atlasUv.y;
                     data[start + 24] = atlasUv.z; data[start + 25] = atlasUv.w;
                 }
@@ -1061,7 +1061,7 @@ public final class EffectMeshBuilder {
                 data[start + 45] = inverseRange; data[start + 46] = minimum * minimum * inverseRange;
                 int sub = start + 26;
                 float image = particles.subImage(row);
-                data[sub] = ParticleAtlas.sourceSubImages(image, particles.subImageColumns(),
+                data[sub] = SpriteSheetAtlas.sourceSubImages(image, particles.subImageColumns(),
                         particles.subImageRows(), particles.subImageBlend(), data, start + 6, start + 22);
                 data[sub + 1] = 1;
                 data[sub + 2] = particles.uvScale(row, 0); data[sub + 3] = particles.uvScale(row, 1);
@@ -1464,16 +1464,16 @@ public final class EffectMeshBuilder {
                 if (bladeSweep) {
                     double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
                     for (int axis = 0; axis < 3; axis++) {
-                        double baseVal = TrailSpline.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                        double baseVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
                                 raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
-                        double tipVal = TrailSpline.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                        double tipVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
                                 raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
                         dense.values[p + axis] = 0.5 * (baseVal + tipVal);
                         dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
                     }
                 } else {
                     for (int axis = 0; axis < 3; axis++) {
-                        dense.values[p + axis] = TrailSpline.catmullRom(raw.values[before + axis], raw.values[a + axis],
+                        dense.values[p + axis] = TrailCurveMath.catmullRom(raw.values[before + axis], raw.values[a + axis],
                                 raw.values[b + axis], raw.values[after + axis], t);
                     }
                 }
@@ -1749,15 +1749,15 @@ public final class EffectMeshBuilder {
                 if (bladeSweep) {
                     double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
                     for (int axis = 0; axis < 3; axis++) {
-                        double baseVal = TrailSpline.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                        double baseVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
                                 raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
-                        double tipVal = TrailSpline.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                        double tipVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
                                 raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
                         dense.values[p + axis] = 0.5 * (baseVal + tipVal);
                         dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
                     }
                 } else {
-                    for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = TrailSpline.hermite(raw.values[a + axis], raw.values[b + axis],
+                    for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = TrailCurveMath.hermite(raw.values[a + axis], raw.values[b + axis],
                             raw.values[a + TANGENT + axis] * span, raw.values[b + TANGENT + axis] * span, t);
                 }
                 for (int field = WIDTH; field <= DISTANCE; field++) dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;

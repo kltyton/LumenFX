@@ -27,7 +27,7 @@ public final class StatelessEmitterState {
                                  NiagaraPlatformEnvironment platform) {
         this.seed = seed;
         var definition = (NiagaraDefinition.StatelessSimulation)source.simulation();
-        JsonObject metadata = definition.metadata();
+        JsonObject metadata = definition.metadataView();
         features = metadata.get("allowed_features").getAsInt() & platform.statelessFeatures();
         var scalability = NiagaraScalabilityJson.emitter(metadata.getAsJsonObject("scalability"));
         parameters = new StatelessParameterBuffer(metadata.getAsJsonObject("parameters"), system, source.sourceName());

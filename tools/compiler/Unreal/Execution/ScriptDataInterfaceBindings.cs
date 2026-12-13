@@ -64,9 +64,11 @@ internal static class ScriptDataInterfaceBindings
     {
         JObject properties = script.Properties;
         List<Parameter> store = new();
-        if (runtime[ScriptRuntimeSource.ExecutionStore] is JObject cooked) {
+        if (runtime[ScriptRuntimeSource.ExecutionStore] is JObject cooked
+                && cooked["SortedParameterOffsets"] is JArray cookedOffsets
+                && cookedOffsets.OfType<JObject>().Any(v => v.Count > 0)) {
             JArray saved = cooked["DataInterfaces"] as JArray ?? new();
-            foreach (JObject variable in cooked["SortedParameterOffsets"] as JArray ?? new()) {
+            foreach (JObject variable in cookedOffsets) {
                 if (!IsInterface(asset, variable)) continue;
                 int offset = variable.Value<int?>("offset") ?? -1;
                 if (offset < 0 || offset >= saved.Count) throw new ConversionException("Cooked DI offset is outside its parameter store");
@@ -258,7 +260,7 @@ internal static class ScriptDataInterfaceBindings
             .SingleOrDefault(value => Guid.TryParse(value.Value<string>("Id"), out Guid id) && id == emitter);
         if (handle is null || (!includeDisabled && handle.Value<bool?>("bIsEnabled") == false)
                 || !EmitterHandleSource.IsStandard(handle)) return null;
-        int emitterReference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+        int emitterReference = EmitterHandleSource.EmitterReference(handle);
         if (emitterReference == 0) return null;
         SourceObject owner = asset.Object(emitterReference);
         JObject? version = EmitterVersionSource.Find(owner, handle["VersionedInstance"]?.Value<string>("Version"));

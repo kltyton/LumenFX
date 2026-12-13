@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.render;
 
 import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
+import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
 import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.compat.LumenOffHeapCopy;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
@@ -26,6 +27,7 @@ import org.lwjgl.system.MemoryUtil;
 final class VertexStreamRing implements AutoCloseable {
     private static final int RING_COUNT = 4;
     private static final long MIN_SLOT_BYTES = 65536L;
+    private static final int DEFAULT_PREWARM_BYTES = 256 * 1024;
     private static final long PARALLEL_COPY_MIN_BYTES = 131072L;
 
     private static final class Slot {
@@ -49,6 +51,52 @@ final class VertexStreamRing implements AutoCloseable {
         List<List<Slot>> list = new ArrayList<>(RING_COUNT);
         for (int i = 0; i < RING_COUNT; i++) list.add(new ArrayList<>());
         rings = List.copyOf(list);
+    }
+
+    void prewarm() {
+        prewarm(DEFAULT_PREWARM_BYTES);
+    }
+
+    /**
+     * Pre-allocates or grows the ring's primary GPU vertex buffers (and non-GL staging memory) to at
+     * least {@code minBytes} ahead of gameplay so multi-ribbon casts avoid synchronous reallocations.
+     */
+    public void prewarm(int minBytes) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.getDevice();
+        boolean usePersistentMap = device.isOpenGl();
+        boolean storageBuffer = ComputeRuntime.supportsStorageBufferKernels(device);
+        long targetBytes = Math.max(MIN_SLOT_BYTES, minBytes);
+        if (!usePersistentMap) {
+            ensureStaging((int) Math.min(Integer.MAX_VALUE - 16, targetBytes));
+        }
+        int usage = usePersistentMap
+                ? (LumenGpuBuffer.USAGE_VERTEX | LumenGpuBuffer.USAGE_MAP_WRITE | LumenGpuBuffer.USAGE_HINT_CLIENT_STORAGE)
+                : (LumenGpuBuffer.USAGE_VERTEX | LumenGpuBuffer.USAGE_COPY_DST);
+        if (storageBuffer) usage = ComputeUsage.storageBuffer(usage);
+        for (int i = 0; i < rings.size(); i++) {
+            List<Slot> slots = rings.get(i);
+            if (slots.isEmpty()) slots.add(new Slot());
+            Slot slot = slots.get(0);
+            if (slot.buffer == null || slot.capacity < targetBytes
+                    || (storageBuffer && !slot.storageEnabled)
+                    || slot.persistentMapped != usePersistentMap) {
+                LumenGpuFence fence = ringFences[i];
+                if (fence != null) {
+                    fence.awaitCompletion(Long.MAX_VALUE);
+                    fence.close();
+                    ringFences[i] = null;
+                }
+                long nextCapacity = Math.max(targetBytes, slot.capacity);
+                LumenGpuBuffer replacement = device.createBuffer(
+                        () -> "LumenFX CPU instance vertices", usage, nextCapacity);
+                if (slot.buffer != null) slot.buffer.close();
+                slot.buffer = replacement;
+                slot.capacity = nextCapacity;
+                slot.storageEnabled = storageBuffer;
+                slot.persistentMapped = usePersistentMap;
+            }
+        }
     }
 
     void beginDraw(Object frameIdentity, LumenCommandEncoder encoder) {

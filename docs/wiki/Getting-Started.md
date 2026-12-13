@@ -8,29 +8,33 @@
 
 1. Download the single unified LumenFX JAR matching your Minecraft version and mod loader (NeoForge, Fabric, or Forge).
 2. Place the JAR into your `.minecraft/mods` directory.
-3. On Fabric, install Fabric API for the same Minecraft version. The minimum Fabric API versions are `0.92.11` for Minecraft 1.20.1, `0.116.15` for 1.21.1, `0.155.3` for 26.1.2, `0.161.0` for 26.2, and `0.164.0` for 26.3.
-4. Launch the game. LDLib2, KilaGraph, Iris, Sodium, GeckoLib, and KBR are optional.
+3. On Fabric, install Fabric API for the matching Minecraft version. Minimum Fabric API versions are `0.92.11` (`1.20.1`), `0.116.15` (`1.21.1`), `0.155.3` (`26.1.2`), `0.161.0` (`26.2`), and `0.164.0` (`26.3`).
+4. Launch the game. Iris / Oculus, Sodium, GeckoLib, KBR, PAL, and AnimCue are all optional.
+
+To experience **Entity Dynamic PBR and surface-water simulation capabilities** in `0.4.7`:
+- **Entity Materials:** Install **Iris (or Oculus on Forge `1.20.1`)** with an entity-material-capable shader pack (such as iterationRP, Photon, Complementary Reimagined, or BSL) and enable the built-in **LumenFX · Vanilla Entity Materials** pack (and optionally **Vanilla Block Surfaces**) in the resource-pack menu. Universal fallback starts disabled; edit `config/lumenfx/entity-surfaces.json` and press `F3+T` to reload.
+- **Client Surface Extension APIs:** LumenFX ships rendering pipelines without built-in weather or gameplay; client mods can drive entity surface states via `EntitySurfaceOverlays.registerStateProvider(...)` or draw world overlays on `LumenGpu` via `WorldSurfaceOverlay`. See the [Entity Dynamic PBR Guide](Entity-Dynamic-PBR-Surface.md).
 
 > On **Minecraft 26.2 & 26.3**, there is no separate "Vulkan edition" or "OpenGL edition". One unified JAR dynamically selects Vulkan when supported and falls back to OpenGL automatically when needed.
 
 ---
 
-## Supported Targets & Maven Coordinates
+## Supported Targets & Maven Coordinates (`0.4.7` All Targets)
 
-All official artifacts are published to **Sighs Maven** (`https://maven.sighs.cc/repository/maven-public/`) under group `com.kltyton.lumenfx`.
+All 10 targets publish under Maven group `com.kltyton.lumenfx` on [Sighs Maven](https://maven.sighs.cc/repository/maven-public/).
 
 | Minecraft | Loader | Artifact ID | Version | Java | Backend |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.1` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
-| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.1` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.1` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.1` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.1` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.1` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
-| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.1` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **26.3** | NeoForge | `lumenfx-neoforge-26.3` | `0.4.7` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.3** | Fabric | `lumenfx-fabric-26.3` | `0.4.7` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | NeoForge | `lumenfx-neoforge-26.2` | `0.4.7` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.2** | Fabric | `lumenfx-fabric-26.2` | `0.4.7` | Java 25 | Dynamic Vulkan-first (Renderpearl + OIT) / OpenGL |
+| **26.1.2** | NeoForge | `lumenfx-neoforge-26.1.2` | `0.4.7` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **26.1.2** | Fabric | `lumenfx-fabric-26.1.2` | `0.4.7` | Java 25 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | NeoForge | `lumenfx-neoforge-1.21.1` | `0.4.7` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.21.1** | Fabric | `lumenfx-fabric-1.21.1` | `0.4.7` | Java 21 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Forge | `lumenfx-forge-1.20.1` | `0.4.7` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
+| **1.20.1** | Fabric | `lumenfx-fabric-1.20.1` | `0.4.7` | Java 17 | Unified `LumenGpu` DirectGL (Native OpenGL) |
 
 ---
 
@@ -47,9 +51,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.3:0.4.1'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.7'
     // Optional: bundle inside your mod using jarJar
-    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.3:[0.4.1,)')
+    // jarJar('com.kltyton.lumenfx:lumenfx-neoforge-26.2:[0.4.7,)')
 }
 ```
 
@@ -64,7 +68,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.3:0.4.1'
+    modImplementation 'com.kltyton.lumenfx:lumenfx-fabric-26.2:0.4.7'
 }
 ```
 
@@ -72,7 +76,7 @@ dependencies {
 
 ## Java Client API Quick Start
 
-All effect formats (LumenFX JSON, Effekseer `.efkefc` / `.efk`, Unity exports, Niagara compilations & `.uasset`, and Photon `.fx`) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`. For Effekseer effects with dynamic inputs or triggers, `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` provides dedicated helpers (`spawn`, `setDynamicInput`, `sendTrigger`).
+All effect formats (LumenFX JSON, Effekseer `.efkefc` / `.efk`, Unity exports, Niagara compilations & `.uasset`, and clean-room `.fx` archives) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`. For Effekseer effects with dynamic inputs or triggers, use `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` (`spawn`, `setDynamicInput`, `sendTrigger`). Dynamic entity surface controls and normal baking live in `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`, while camera shakes and material slot overlays are exposed via `VfxCameraShakes` and `MaterialSlotOverlays`.
 
 ### Spawning an Effect
 

@@ -1,0 +1,31 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:iron_golem"
+    ],
+    "textures": [
+      "minecraft:textures/entity/iron_golem/iron_golem.png",
+      "minecraft:textures/entity/iron_golem/iron_golem_crackiness_low.png",
+      "minecraft:textures/entity/iron_golem/iron_golem_crackiness_medium.png",
+      "minecraft:textures/entity/iron_golem/iron_golem_crackiness_high.png"
+    ]
+  },
+  "material": {
+    "preset": "iron",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.1,
+    "wet_smoothness_target": 0.9,
+    "droplet_strength": 0.7,
+    "stain_contrast": 0.18,
+    "entity_space_pattern": true,
+    "droplet_scale": 158.0,
+    "micro_droplet_scale": 360.0
+  },
+  "textures": {
+    "normal": "lumenfx:textures/entity_surfaces/metal/iron_golem_n.png"
+  }
+}

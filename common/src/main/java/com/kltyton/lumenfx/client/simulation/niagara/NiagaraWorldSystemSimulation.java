@@ -482,7 +482,9 @@ public final class NiagaraWorldSystemSimulation {
                 owners.add(spawning ? state.spawnOwner : state.updateOwner);
                 constants.add(spawning ? state.spawnConstants : state.updateConstants);
             }
-            int[] results = machine.executeSystemRows(inputRows, parameters, outputRows, owners, constants);
+            BatchRandom suppliedRandom = rows.size() == 1
+                    ? rows.get(0).instance.nextSystemRandom(spawning ? 1 : 2) : null;
+            int[] results = machine.executeSystemRows(inputRows, parameters, outputRows, owners, constants, suppliedRandom);
             for (int row = 0; row < rows.size(); row++) rows.get(row).accept(outputRows, results[row], script);
         }
 

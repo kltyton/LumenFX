@@ -65,9 +65,123 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
         }
     }
 
+    private record ObjectReaderBinding(String original, @Nullable Key key, List<Request> requests) { }
+
+    private record CompiledPlan(
+            List<Binding> bindings,
+            List<InterfaceBinding> interfaceBindings,
+            List<ObjectReaderBinding> objectReaders,
+            @Nullable List<String> shaderInterfaceClasses) { }
+
+    private static final java.util.concurrent.ConcurrentMap<JsonObject, CompiledPlan> COMBINED_PLANS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final java.util.concurrent.ConcurrentMap<JsonObject, CompiledPlan> DIRECT_PLANS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Pre-parses immutable GPU parameter metadata (interfaces, bindings, Base64 defaults) for a shader metadata view. */
+    public static boolean prewarm(JsonObject program, boolean hasCombined) {
+        if (program == null) return false;
+        var cache = hasCombined ? COMBINED_PLANS : DIRECT_PLANS;
+        if (cache.containsKey(program)) return false;
+        return cache.putIfAbsent(program, compilePlan(program, hasCombined)) == null;
+    }
+
+    private static CompiledPlan compiledPlan(JsonObject program, boolean hasCombined) {
+        var cache = hasCombined ? COMBINED_PLANS : DIRECT_PLANS;
+        CompiledPlan existing = cache.get(program);
+        if (existing != null) return existing;
+        CompiledPlan created = compilePlan(program, hasCombined);
+        CompiledPlan raced = cache.putIfAbsent(program, created);
+        return raced != null ? raced : created;
+    }
+
+    private static CompiledPlan compilePlan(JsonObject program, boolean hasCombined) {
+        List<String> shaderClasses = hasCombined ? shaderInterfaceClasses(program) : null;
+        var interfaces = new ArrayList<InterfaceBinding>();
+        var readers = new ArrayList<ObjectReaderBinding>();
+        var rawInterfaces = program.getAsJsonArray("interfaces");
+        for (var item : rawInterfaces) {
+            JsonObject value = item.getAsJsonObject();
+            if (hasCombined && value.has("interface_key")) {
+                String type = value.get("class").getAsString();
+                boolean externalCurve = switch (type) {
+                    case "NiagaraDataInterfaceCurve", "NiagaraDataInterfaceVector2DCurve", "NiagaraDataInterfaceVectorCurve",
+                            "NiagaraDataInterfaceColorCurve", "NiagaraDataInterfaceVector4Curve" ->
+                            value.has("curve_use_unique_buffer") && value.get("curve_use_unique_buffer").getAsBoolean();
+                    default -> false;
+                };
+                boolean dynamic = type.equals("NiagaraDataInterfaceTexture") || type.equals("NiagaraDataInterfaceRenderTarget2D")
+                        || type.equals("NiagaraDataInterfaceRenderTarget2DArray")
+                        || type.equals("NiagaraDataInterfaceRenderTargetVolume")
+                        || type.equals("NiagaraDataInterfaceRenderTargetCube")
+                        || type.equals("NiagaraDataInterface2DArrayTexture")
+                        || type.equals("NiagaraDataInterfaceCubeTexture")
+                        || type.equals("NiagaraDataInterfaceVolumeTexture")
+                        || type.equals("NiagaraDataInterfaceVolumeCache")
+                        || type.equals("NiagaraDataInterfacePhysicsAsset")
+                        || type.equals("NiagaraDataInterfaceRigidMeshCollisionQuery")
+                        || type.equals("NiagaraDataInterfaceGeometryCollection")
+                        || type.equals("NiagaraDataInterfaceChaosDestruction")
+                        || type.equals("NiagaraDataInterfaceHairStrands")
+                        || type.equals("NiagaraDataInterfacePhysicsField")
+                        || type.equals("NiagaraDataInterfaceVelocityGrid")
+                        || type.equals("NiagaraDataInterfacePressureGrid")
+                        || type.equals("NiagaraDataInterfaceSceneCapture2D")
+                        || type.equals("NiagaraDataInterfaceLandscape")
+                        || type.equals("NiagaraDataInterfaceVirtualTexture") || type.equals("NiagaraDataInterfaceVirtualTextureSample")
+                        || type.startsWith("NiagaraDataInterfaceArray") || type.equals("NiagaraDataInterfaceSimpleCounter")
+                        || type.equals("NiagaraDataInterfacePlatformSet") || type.equals("NiagaraDataInterfaceCurlNoise")
+                        || type.equals("NiagaraDataInterfaceVectorField") || type.equals("NiagaraDataInterfaceCamera")
+                        || type.equals("NiagaraDataInterfaceParticleRead") || type.equals("NiagaraDataInterfaceEmitterProperties")
+                        || type.equals("NiagaraDataInterfaceUObjectPropertyReader")
+                        || type.equals("NiagaraDataInterfaceActorComponent")
+                        || type.equals("NiagaraDataInterfaceAsyncGpuTrace")
+                        || type.equals("NiagaraDataInterfaceStaticMesh") || type.equals("NiagaraDataInterfaceSkeletalMesh")
+                        || type.equals("NiagaraDataInterfaceExport")
+                        || type.equals("NiagaraDataInterfaceDataChannelRead") || type.equals("NiagaraDataInterfaceDataChannelWrite")
+                        || type.equals("NiagaraDataInterfaceAudioSpectrum") || type.equals("NiagaraDataInterfaceAudioOscilloscope")
+                        || type.equals("NiagaraDataInterfaceSimCacheReader") || type.equals("NiagaraDataInterfaceSparseVolumeTexture")
+                        || type.equals("NiagaraDataInterfaceDynamicMesh") || type.equals("NiagaraDataInterfaceMemoryBuffer")
+                        || type.equals("NiagaraDataInterfaceNeighborGrid3D") || type.equals("NiagaraDataInterfaceRasterizationGrid3D")
+                        || type.equals("NiagaraDataInterfaceConsoleVariable")
+                        || value.has("grid2d_collection") || value.has("grid3d_collection") || value.has("data_table")
+                        || value.has("int_render_target_2d") || value.has("velocity_grid") || value.has("neighbor_query")
+                        || value.has("socket_reader") || value.has("spline") || value.has("property_interface_outputs")
+                        || value.has("gaussian_splat_reader") || value.has("gaussian_splat_writer")
+                        || type.equals("NiagaraDataInterfaceGaussianSplatReader") || type.equals("NiagaraDataInterfaceGaussianSplatWriter")
+                        || type.equals("NiagaraDataInterfaceSpriteRendererInfo") || type.equals("NiagaraDataInterfaceMeshRendererInfo") || externalCurve;
+                interfaces.add(new InterfaceBinding(value.get("compile_name").getAsString(),
+                        ScriptParameterStoreJson.key(value.getAsJsonObject("interface_key")), type, dynamic));
+            }
+            if (value.has("property_reader_functions")) {
+                var requests = new ArrayList<Request>();
+                for (var element : value.getAsJsonArray("property_reader_functions")) {
+                    var function = element.getAsJsonObject();
+                    requests.add(Request.read(function.get("name").getAsString(), function));
+                }
+                readers.add(new ObjectReaderBinding(value.get("interface_id").getAsString(),
+                        value.has("interface_key") ? ScriptParameterStoreJson.key(value.getAsJsonObject("interface_key")) : null,
+                        List.copyOf(requests)));
+            }
+        }
+        List<Binding> result = new ArrayList<>();
+        for (var item : program.getAsJsonArray("parameter_bindings")) {
+            JsonObject value = item.getAsJsonObject();
+            String type = value.get("source_type").getAsString();
+            if (hasCombined && value.get("underlying").getAsInt() == 1) continue;
+            if (!hasCombined && !value.has("shader_symbol") && !type.endsWith(".NiagaraInt32") && !type.endsWith(".NiagaraBool")) continue;
+            byte[] defaults = value.has("data") && !value.get("data").isJsonNull()
+                    ? encodeDefault(type, Base64.getDecoder().decode(value.get("data").getAsString())) : null;
+            result.add(new Binding(value.get("name").getAsString(), type,
+                    value.has("shader_symbol") ? value.get("shader_symbol").getAsString() : "", defaults, NiagaraCollectionJson.read(value),
+                    !hasCombined ? null : new Key(value.get("name").getAsString(), type, value.get("underlying").getAsInt(),
+                            value.get("type_flags").getAsInt(), Storage.NUMERIC)));
+        }
+        return new CompiledPlan(List.copyOf(result), List.copyOf(interfaces), List.copyOf(readers), shaderClasses);
+    }
+
     private final List<Binding> bindings;
     private final List<InterfaceBinding> interfaceBindings;
-    private record ObjectReaderBinding(String original, @Nullable Key key, List<Request> requests) { }
     private final List<ObjectReaderBinding> objectReaders;
     private final @Nullable List<String> shaderInterfaceClasses;
     private final @Nullable NiagaraGpuCombinedParameters combined;
@@ -96,90 +210,11 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
         ownedSources = ownsSources ? sources : null;
         if (definition == null && program.has("execution_store")) definition = ScriptParameterStoreJson.read(program.getAsJsonObject("execution_store"));
         combined = definition == null ? null : new NiagaraGpuCombinedParameters(definition, layout, sources);
-        shaderInterfaceClasses = combined == null ? null : shaderInterfaceClasses(program);
-        var interfaces = new ArrayList<InterfaceBinding>();
-        if (combined != null) for (var item : program.getAsJsonArray("interfaces")) {
-            JsonObject value = item.getAsJsonObject();
-            String type = value.get("class").getAsString();
-            boolean externalCurve = switch (type) {
-                case "NiagaraDataInterfaceCurve", "NiagaraDataInterfaceVector2DCurve", "NiagaraDataInterfaceVectorCurve",
-                        "NiagaraDataInterfaceColorCurve", "NiagaraDataInterfaceVector4Curve" ->
-                        value.has("curve_use_unique_buffer") && value.get("curve_use_unique_buffer").getAsBoolean();
-                default -> false;
-            };
-            if (!value.has("interface_key")) continue;
-            boolean dynamic = type.equals("NiagaraDataInterfaceTexture") || type.equals("NiagaraDataInterfaceRenderTarget2D")
-                    || type.equals("NiagaraDataInterfaceRenderTarget2DArray")
-                    || type.equals("NiagaraDataInterfaceRenderTargetVolume")
-                    || type.equals("NiagaraDataInterfaceRenderTargetCube")
-                    || type.equals("NiagaraDataInterface2DArrayTexture")
-                    || type.equals("NiagaraDataInterfaceCubeTexture")
-                    || type.equals("NiagaraDataInterfaceVolumeTexture")
-                    || type.equals("NiagaraDataInterfaceVolumeCache")
-                    || type.equals("NiagaraDataInterfacePhysicsAsset")
-                    || type.equals("NiagaraDataInterfaceRigidMeshCollisionQuery")
-                    || type.equals("NiagaraDataInterfaceGeometryCollection")
-                    || type.equals("NiagaraDataInterfaceChaosDestruction")
-                    || type.equals("NiagaraDataInterfaceHairStrands")
-                    || type.equals("NiagaraDataInterfacePhysicsField")
-                    || type.equals("NiagaraDataInterfaceVelocityGrid")
-                    || type.equals("NiagaraDataInterfacePressureGrid")
-                    || type.equals("NiagaraDataInterfaceSceneCapture2D")
-                    || type.equals("NiagaraDataInterfaceLandscape")
-                    || type.equals("NiagaraDataInterfaceVirtualTexture") || type.equals("NiagaraDataInterfaceVirtualTextureSample")
-                    || type.startsWith("NiagaraDataInterfaceArray") || type.equals("NiagaraDataInterfaceSimpleCounter")
-                    || type.equals("NiagaraDataInterfacePlatformSet") || type.equals("NiagaraDataInterfaceCurlNoise")
-                    || type.equals("NiagaraDataInterfaceVectorField") || type.equals("NiagaraDataInterfaceCamera")
-                    || type.equals("NiagaraDataInterfaceParticleRead") || type.equals("NiagaraDataInterfaceEmitterProperties")
-                    || type.equals("NiagaraDataInterfaceUObjectPropertyReader")
-                    || type.equals("NiagaraDataInterfaceActorComponent")
-                    || type.equals("NiagaraDataInterfaceAsyncGpuTrace")
-                    || type.equals("NiagaraDataInterfaceStaticMesh") || type.equals("NiagaraDataInterfaceSkeletalMesh")
-                    || type.equals("NiagaraDataInterfaceExport")
-                    || type.equals("NiagaraDataInterfaceDataChannelRead") || type.equals("NiagaraDataInterfaceDataChannelWrite")
-                    || type.equals("NiagaraDataInterfaceAudioSpectrum") || type.equals("NiagaraDataInterfaceAudioOscilloscope")
-                    || type.equals("NiagaraDataInterfaceSimCacheReader") || type.equals("NiagaraDataInterfaceSparseVolumeTexture")
-                    || type.equals("NiagaraDataInterfaceDynamicMesh") || type.equals("NiagaraDataInterfaceMemoryBuffer")
-                    || type.equals("NiagaraDataInterfaceNeighborGrid3D") || type.equals("NiagaraDataInterfaceRasterizationGrid3D")
-                    || type.equals("NiagaraDataInterfaceConsoleVariable")
-                    || value.has("grid2d_collection") || value.has("grid3d_collection") || value.has("data_table")
-                    || value.has("int_render_target_2d") || value.has("velocity_grid") || value.has("neighbor_query")
-                    || value.has("socket_reader") || value.has("spline") || value.has("property_interface_outputs")
-                    || value.has("gaussian_splat_reader") || value.has("gaussian_splat_writer")
-                    || type.equals("NiagaraDataInterfaceGaussianSplatReader") || type.equals("NiagaraDataInterfaceGaussianSplatWriter")
-                    || type.equals("NiagaraDataInterfaceSpriteRendererInfo") || type.equals("NiagaraDataInterfaceMeshRendererInfo") || externalCurve;
-            interfaces.add(new InterfaceBinding(value.get("compile_name").getAsString(),
-                    ScriptParameterStoreJson.key(value.getAsJsonObject("interface_key")), type, dynamic));
-        }
-        interfaceBindings = List.copyOf(interfaces);
-        var readers = new ArrayList<ObjectReaderBinding>();
-        for (var item : program.getAsJsonArray("interfaces")) {
-            var value = item.getAsJsonObject();
-            if (!value.has("property_reader_functions")) continue;
-            var requests = new ArrayList<Request>();
-            for (var element : value.getAsJsonArray("property_reader_functions")) {
-                var function = element.getAsJsonObject();
-                requests.add(Request.read(function.get("name").getAsString(), function));
-            }
-            readers.add(new ObjectReaderBinding(value.get("interface_id").getAsString(),
-                    value.has("interface_key") ? ScriptParameterStoreJson.key(value.getAsJsonObject("interface_key")) : null,
-                    List.copyOf(requests)));
-        }
-        objectReaders = List.copyOf(readers);
-        List<Binding> result = new ArrayList<>();
-        for (var item : program.getAsJsonArray("parameter_bindings")) {
-            JsonObject value = item.getAsJsonObject();
-            String type = value.get("source_type").getAsString();
-            if (combined != null && value.get("underlying").getAsInt() == 1) continue;
-            if (combined == null && !value.has("shader_symbol") && !type.endsWith(".NiagaraInt32") && !type.endsWith(".NiagaraBool")) continue;
-            byte[] defaults = value.has("data") && !value.get("data").isJsonNull()
-                    ? encodeDefault(type, Base64.getDecoder().decode(value.get("data").getAsString())) : null;
-            result.add(new Binding(value.get("name").getAsString(), type,
-                    value.has("shader_symbol") ? value.get("shader_symbol").getAsString() : "", defaults, NiagaraCollectionJson.read(value),
-                    combined == null ? null : new Key(value.get("name").getAsString(), type, value.get("underlying").getAsInt(),
-                            value.get("type_flags").getAsInt(), Storage.NUMERIC)));
-        }
-        bindings = List.copyOf(result);
+        CompiledPlan plan = compiledPlan(program, combined != null);
+        shaderInterfaceClasses = plan.shaderInterfaceClasses();
+        interfaceBindings = plan.interfaceBindings();
+        objectReaders = plan.objectReaders();
+        bindings = plan.bindings();
     }
 
     public @Nullable NiagaraParameterStore store() { return combined == null ? null : combined.store(); }

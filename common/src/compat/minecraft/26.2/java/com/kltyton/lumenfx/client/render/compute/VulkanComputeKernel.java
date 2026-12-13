@@ -85,6 +85,9 @@ final class VulkanComputeKernel extends ComputeKernel {
         final int groupsX = groups(width, this.program().workgroupX());
         final int groupsY = groups(height, this.program().workgroupY());
         final int groupsZ = groups(depth, this.program().workgroupZ());
+        if (GlComputeKernel.tryCoalesceDirectDispatch(this, bindings, width, height, depth)) {
+            return;
+        }
 
         final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -100,6 +103,7 @@ final class VulkanComputeKernel extends ComputeKernel {
         if (this.closed) {
             throw new IllegalStateException("Compute kernel is closed: " + this.program().name());
         }
+        GlComputeKernel.flushActiveDispatchBatch();
         final VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) this.vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, stack);
@@ -116,13 +120,16 @@ final class VulkanComputeKernel extends ComputeKernel {
     @Override public void dispatchIndependentBatch(List<Dispatch> requests) {
         RenderSystem.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Compute kernel is closed: " + program().name());
+        Objects.requireNonNull(requests, "requests");
         if (requests.isEmpty()) return;
+        GlComputeKernel.flushActiveDispatchBatch();
         VkCommandBuffer commandBuffer = ((VulkanCommandBufferAccess) vk.createCommandEncoder()).lumenfx$commandBuffer();
         try (MemoryStack boundary = MemoryStack.stackPush()) {
             VulkanCommandEncoder.memoryBarrier(commandBuffer, boundary);
+            VK12.vkCmdBindPipeline(commandBuffer, VK10.VK_PIPELINE_BIND_POINT_COMPUTE, this.pipeline);
             try {
                 for (Dispatch request : requests) try (MemoryStack stack = MemoryStack.stackPush()) {
-                    recordBindings(commandBuffer, request.bindings(), stack);
+                    pushDescriptors(commandBuffer, request.bindings(), stack);
                     VK12.vkCmdDispatch(commandBuffer, groups(request.width(), program().workgroupX()),
                             groups(request.height(), program().workgroupY()), groups(request.depth(), program().workgroupZ()));
                 }
@@ -136,6 +143,14 @@ final class VulkanComputeKernel extends ComputeKernel {
             final MemoryStack stack
     ) {
         VK12.vkCmdBindPipeline(commandBuffer, VK10.VK_PIPELINE_BIND_POINT_COMPUTE, this.pipeline);
+        pushDescriptors(commandBuffer, bindings, stack);
+    }
+
+    private void pushDescriptors(
+            final VkCommandBuffer commandBuffer,
+            final ComputeBindings bindings,
+            final MemoryStack stack
+    ) {
         if (this.program().bindings().isEmpty()) {
             return;
         }
@@ -173,6 +188,7 @@ final class VulkanComputeKernel extends ComputeKernel {
             return;
         }
         RenderSystem.assertOnRenderThread();
+        GlComputeKernel.flushActiveDispatchBatchFor(this);
         this.closed = true;
         final VulkanDevice device = this.vk;
         final long pipeline = this.pipeline;

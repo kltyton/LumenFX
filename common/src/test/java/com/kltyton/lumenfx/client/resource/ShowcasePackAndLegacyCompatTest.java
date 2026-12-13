@@ -10,18 +10,12 @@ import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
 import com.kltyton.lumenfx.effect.curve.ColorFunction;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
+import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
+import com.kltyton.lumenfx.effect.asset.fx.FxNbtArchive;
 import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
-import com.lowdragmc.photon.client.fx.FXData;
-import com.lowdragmc.photon.client.gameobject.IFXObject;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
-import com.lowdragmc.photon.client.render.PhotonInstanceLayouts;
-import com.lowdragmc.photon.client.render.PhotonPipelines;
-import com.lowdragmc.photon.integration.PhotonLDLibPlugin;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -45,7 +39,7 @@ import org.junit.jupiter.api.Test;
  * Regression suite covering all real-client blocking findings from runtime-retest-034-7fd6502:
  * Blaze3D transient buffer double-slice prevention, modern VertexFormat column conversion,
  * all 15 official showcase-pack JSON effects + 6 standalone .lfmesh binaries, omitted materials,
- * color stops / RGB, and legacy Photon .fx NBT constant & rising-curve decoding.
+ * color stops / RGB, and clean-room .fx NBT archive constant & rising-curve compilation.
  */
 final class ShowcasePackAndLegacyCompatTest {
 
@@ -82,7 +76,7 @@ final class ShowcasePackAndLegacyCompatTest {
                     .sorted()
                     .forEach(jsonFiles::add);
         }
-        assertEquals(15, jsonFiles.size(), "Expected all 15 showcase-pack JSON effects");
+        assertEquals(27, jsonFiles.size(), "Expected all 27 showcase-pack JSON effects");
 
         Map<Identifier, StaticMeshAsset> meshCache = new HashMap<>();
         for (Path jsonFile : jsonFiles) {
@@ -163,7 +157,14 @@ final class ShowcasePackAndLegacyCompatTest {
 
     @Test
     void blaze3dVertexFormatPreservesAttributesOffsetsStrideAndColumns() {
-        VertexFormat particleNative = Blaze3dConversions.toNative(PhotonPipelines.PARTICLE_FORMAT);
+        LumenVertexFormat particleFmt = LumenVertexFormat.builder()
+                .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
+                .addAttribute("Color", LumenGpuFormat.RGBA8_UNORM)
+                .addAttribute("UV0", LumenGpuFormat.RG32_FLOAT)
+                .addAttribute("UV2", LumenGpuFormat.RG16_SINT)
+                .addAttribute("Normal", LumenGpuFormat.RGBA8_SNORM)
+                .build();
+        VertexFormat particleNative = Blaze3dConversions.toNative(particleFmt);
         assertEquals(5, particleNative.getElements().size());
         assertEquals(32, particleNative.getVertexSize());
         assertEquals("Position", particleNative.getElements().get(0).name());
@@ -171,7 +172,11 @@ final class ShowcasePackAndLegacyCompatTest {
         assertEquals("Normal", particleNative.getElements().get(4).name());
         assertEquals(28, particleNative.getElements().get(4).offset());
 
-        LumenVertexFormat instanceFmt = PhotonInstanceLayouts.MODEL.instanceFormat(Map.of());
+        LumenVertexFormat instanceFmt = LumenVertexFormat.builder(1)
+                .addAttribute("InstanceTransform", LumenGpuFormat.RGBA32_FLOAT, 4)
+                .addAttribute("InstanceColor", LumenGpuFormat.RGBA32_FLOAT)
+                .addAttribute("InstanceLight", LumenGpuFormat.RG16_SINT)
+                .build();
         VertexFormat instanceNative = Blaze3dConversions.toNative(instanceFmt);
         assertEquals(1, instanceNative.getStepRate());
         assertEquals(instanceFmt.getElements().size(), instanceNative.getElements().size());
@@ -244,29 +249,27 @@ final class ShowcasePackAndLegacyCompatTest {
     }
 
     @Test
-    void legacyPhotonConstantAndRisingCurveFxDecodeCleanly() {
-        PhotonLDLibPlugin.ensureLoaded();
-
-        // 1. Legacy short type "particle" + constant emission & startSize
+    void fxArchiveConstantAndRisingCurveCompileToNativeEffectDefinition() {
+        // 1. Flat short type "particle" + constant emission & startLifetime (ticks -> seconds)
         CompoundTag legacyClean = new CompoundTag();
         legacyClean.putString("type", "particle");
-        legacyClean.putString("name", "photon_clean");
+        legacyClean.putString("name", "fx_clean");
         legacyClean.putFloat("duration", 40f);
         legacyClean.putBoolean("looping", true);
         legacyClean.putFloat("emissionRate", 2.0f);
         legacyClean.putFloat("startLifetime", 30f);
 
-        IFXObject cleanObj = assertDoesNotThrow(() -> IFXObject.deserializeWrapper(legacyClean));
-        ParticleEmitter cleanEmitter = assertInstanceOf(ParticleEmitter.class, cleanObj);
-        assertEquals("photon_clean", cleanEmitter.getName());
-        assertEquals(40, cleanEmitter.config.getDuration());
-        assertTrue(cleanEmitter.config.isLooping());
+        FxNbtArchive.FxScene singleScene = assertDoesNotThrow(() -> FxNbtArchive.parse(legacyClean, "fx_clean"));
+        assertEquals(1, singleScene.nodes().size());
+        assertEquals("fx_clean", singleScene.nodes().get(0).name());
+        assertEquals(2.0, singleScene.nodes().get(0).durationSec(), 1e-6);
+        assertTrue(singleScene.nodes().get(0).looping());
 
-        // 2. Legacy rising curve .fx with 4-float segments & unwrapped data
+        // 2. Rising curve .fx with 4-float segments & nested data/config/emission
         CompoundTag legacyCurve = new CompoundTag();
         legacyCurve.putString("_type", "particle");
         CompoundTag curveData = new CompoundTag();
-        curveData.putString("name", "photon_rising_curve");
+        curveData.putString("name", "fx_rising_curve");
         CompoundTag cfg = new CompoundTag();
         cfg.putFloat("duration", 60f);
         CompoundTag emission = new CompoundTag();
@@ -292,25 +295,41 @@ final class ShowcasePackAndLegacyCompatTest {
         fxObjects.add(legacyCurve);
         fxRoot.put("fxObjects", fxObjects);
 
-        FXData fxData = new FXData();
-        assertDoesNotThrow(() -> fxData.deserializeNBT(null, fxRoot));
-        assertEquals(2, fxData.objects().size());
-        ParticleEmitter curveEmitter = assertInstanceOf(ParticleEmitter.class, fxData.objects().get(1));
-        assertInstanceOf(Curve.class, curveEmitter.config.emission.getEmissionRate());
-        float early = curveEmitter.config.emission.getEmissionRate().get(0.1f, () -> 0.5f).floatValue();
-        float late = curveEmitter.config.emission.getEmissionRate().get(0.9f, () -> 0.5f).floatValue();
+        FxEffectMapper.MappedEffect mapped = assertDoesNotThrow(() -> FxEffectMapper.mapCompound(fxRoot, "test_fx"));
+        assertEquals(2, mapped.mappedEmitterCount());
+        EffectDefinition compiled = assertDoesNotThrow(() -> EffectJson.read(
+                mapped.effectJson(), id -> null, id -> null, id -> null, id -> null, id -> null,
+                id -> null, id -> null, id -> null, id -> null));
+        assertEquals(2, compiled.emitters().size());
+
+        var cleanDef = compiled.emitters().get(0);
+        assertEquals("fx_clean", cleanDef.name());
+        assertEquals(2.0, cleanDef.duration(), 1e-6);
+        assertTrue(cleanDef.looping());
+        assertEquals(1.5, cleanDef.lifetime().sample(0.5, 0.5), 1e-6);
+        assertEquals(40.0, cleanDef.rate().sample(0.5, 0.5), 1e-6);
+
+        var curveDef = compiled.emitters().get(1);
+        assertEquals("fx_rising_curve", curveDef.name());
+        assertEquals(3.0, curveDef.duration(), 1e-6);
+        double early = curveDef.rate().sample(0.1, 0.5);
+        double late = curveDef.rate().sample(0.9, 0.5);
         assertTrue(late > early, "Expected rising curve rate at t=0.9 (" + late + ") > t=0.1 (" + early + ")");
-        assertInstanceOf(Constant.class, cleanEmitter.config.getStartLifetime());
     }
 
     @Test
     void releaseBlockersVulkanDepthlessPipelineLegacyShadersHdrSoftAndSceneFormats() throws IOException {
         // Blocker #2: LumenRenderPipeline.Builder must default depthStencilState to null so Vulkan compiles withoutDepthPipeline
+        LumenVertexFormat testFmt = LumenVertexFormat.builder()
+                .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
+                .addAttribute("Color", LumenGpuFormat.RGBA8_UNORM)
+                .addAttribute("UV0", LumenGpuFormat.RG32_FLOAT)
+                .build();
         var depthless = com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("lumenfx", "pipeline/test_depthless"))
                 .withVertexShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
-                .withVertexBinding(0, PhotonPipelines.PARTICLE_FORMAT)
+                .withVertexBinding(0, testFmt)
                 .build();
         assertNull(depthless.getDepthStencilState(),
                 "Depthless fullscreen pipelines must leave depthStencilState == null for Vulkan withoutDepthPipeline compilation");

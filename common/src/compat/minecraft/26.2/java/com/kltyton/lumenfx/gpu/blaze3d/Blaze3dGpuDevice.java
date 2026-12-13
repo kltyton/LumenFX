@@ -98,7 +98,7 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override
     public LumenCommandEncoder createCommandEncoder() {
-        return new Blaze3dCommandEncoder(device.createCommandEncoder());
+        return new Blaze3dCommandEncoder(device.createCommandEncoder(), isVulkan());
     }
 
     @Override
@@ -291,6 +291,7 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
     @Override
     public LumenCompiledPipeline precompilePipeline(LumenRenderPipeline pipeline) {
         var compiled = device.precompilePipeline(Blaze3dConversions.toNative(pipeline));
+        Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);
         return () -> compiled != null && compiled.isValid();
     }
 
@@ -298,6 +299,7 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
     public LumenCompiledPipeline precompilePipeline(LumenRenderPipeline pipeline, LumenShaderSource shaderSource) {
         var compiled = device.precompilePipeline(
                 Blaze3dConversions.toNative(pipeline), Blaze3dConversions.toNative(shaderSource));
+        Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);
         return () -> compiled != null && compiled.isValid();
     }
 
@@ -312,6 +314,56 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
     @Override
     public void clearPipelineCache() {
         Blaze3dPipelineCacheOps.clearAll(device);
+    }
+
+    @Override
+    public java.util.List<LumenRenderPipeline> standardWorldPipelines() {
+        RenderPipeline[] hostPipelines = {
+                net.minecraft.client.renderer.RenderPipelines.SOLID_TERRAIN,
+                net.minecraft.client.renderer.RenderPipelines.CUTOUT_TERRAIN,
+                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_TERRAIN,
+                net.minecraft.client.renderer.RenderPipelines.SOLID_BLOCK,
+                net.minecraft.client.renderer.RenderPipelines.CUTOUT_BLOCK,
+                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_BLOCK,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_SOLID,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT_CULL,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT_Z_OFFSET,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT_CULL,
+                net.minecraft.client.renderer.RenderPipelines.ENTITY_SHADOW,
+                net.minecraft.client.renderer.RenderPipelines.ARMOR_CUTOUT_NO_CULL,
+                net.minecraft.client.renderer.RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL,
+                net.minecraft.client.renderer.RenderPipelines.ARMOR_TRANSLUCENT,
+                net.minecraft.client.renderer.RenderPipelines.ITEM_CUTOUT,
+                net.minecraft.client.renderer.RenderPipelines.ITEM_TRANSLUCENT,
+                net.minecraft.client.renderer.RenderPipelines.EYES,
+                net.minecraft.client.renderer.RenderPipelines.GLINT,
+                net.minecraft.client.renderer.RenderPipelines.SKY,
+                net.minecraft.client.renderer.RenderPipelines.SUNRISE_SUNSET,
+                net.minecraft.client.renderer.RenderPipelines.STARS,
+                net.minecraft.client.renderer.RenderPipelines.CELESTIAL,
+                net.minecraft.client.renderer.RenderPipelines.CLOUDS,
+                net.minecraft.client.renderer.RenderPipelines.FLAT_CLOUDS,
+                net.minecraft.client.renderer.RenderPipelines.OPAQUE_PARTICLE,
+                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_PARTICLE,
+                net.minecraft.client.renderer.RenderPipelines.LINES,
+                net.minecraft.client.renderer.RenderPipelines.LINES_TRANSLUCENT,
+                net.minecraft.client.renderer.RenderPipelines.LINES_DEPTH_BIAS,
+                net.minecraft.client.renderer.RenderPipelines.WATER_MASK,
+                net.minecraft.client.renderer.RenderPipelines.WORLD_BORDER,
+                net.minecraft.client.renderer.RenderPipelines.WEATHER_DEPTH_WRITE,
+                net.minecraft.client.renderer.RenderPipelines.WEATHER_NO_DEPTH_WRITE
+        };
+        var out = new java.util.ArrayList<LumenRenderPipeline>(hostPipelines.length);
+        for (var nativePipeline : hostPipelines) {
+            if (nativePipeline != null) {
+                out.add(Blaze3dConversions.fromNative(nativePipeline));
+            }
+        }
+        return out;
     }
 
     @Override public Object nativeHandle() { return device; }

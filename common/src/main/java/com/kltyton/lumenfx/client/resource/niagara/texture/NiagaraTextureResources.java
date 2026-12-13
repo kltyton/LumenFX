@@ -42,13 +42,14 @@ public final class NiagaraTextureResources {
                 cpu(result, simulation.spawn()); cpu(result, simulation.update());
             } else if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation simulation) {
                 store(result, simulation.parameterStore());
-                if (simulation.parameterStore() == null && simulation.metadata().has("execution_store"))
-                    store(result, simulation.metadata().getAsJsonObject("execution_store"));
+                var metadata = simulation.metadataView();
+                if (simulation.parameterStore() == null && metadata.has("execution_store"))
+                    store(result, metadata.getAsJsonObject("execution_store"));
                 for (var context : simulation.hostContexts()) store(result, context.parameters());
-                if (simulation.hostContexts().isEmpty() && simulation.metadata().has("host_contexts"))
-                    for (var context : simulation.metadata().getAsJsonArray("host_contexts"))
+                if (simulation.hostContexts().isEmpty() && metadata.has("host_contexts"))
+                    for (var context : metadata.getAsJsonArray("host_contexts"))
                         store(result, context.getAsJsonObject().getAsJsonObject("execution_store"));
-                for (var item : simulation.metadata().getAsJsonArray("interfaces")) {
+                for (var item : metadata.getAsJsonArray("interfaces")) {
                     JsonObject binding = item.getAsJsonObject();
                     if ("NiagaraDataInterfaceTexture".equals(binding.get("class").getAsString()))
                         add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("texture_2d"), "Niagara texture object binding is missing"));

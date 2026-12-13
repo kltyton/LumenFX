@@ -77,10 +77,25 @@ public final class NiagaraGpuSpriteCollector implements AutoCloseable {
                     originX, originY, originZ, time, depth, defaultHighPrecision, stereo, postOpaque, input.pose());
         }
     }
+    private final NiagaraGpuPrograms programs;
     private final NiagaraGpuSortCollector sorting;
     private boolean closed;
 
-    public NiagaraGpuSpriteCollector(NiagaraGpuPrograms programs) { sorting = new NiagaraGpuSortCollector("Niagara.SpriteSort", programs); }
+    public NiagaraGpuSpriteCollector(NiagaraGpuPrograms programs) {
+        this.programs = programs;
+        sorting = new NiagaraGpuSortCollector("Niagara.SpriteSort", programs);
+    }
+
+    public void prewarm() {
+        prewarm(false);
+    }
+
+    public void prewarm(boolean includePostOpaque) {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        sorting.prewarm(includePostOpaque);
+        NiagaraGpuIndirectDraw.prewarm(programs, includePostOpaque);
+    }
 
     public List<NiagaraGpuSpriteFrame> prepare(LumenCommandEncoder encoder, List<Task> tasks) {
         LumenGpu.assertOnRenderThread();
@@ -95,14 +110,17 @@ public final class NiagaraGpuSpriteCollector implements AutoCloseable {
         }
         var sorted = sorting.prepare(encoder, visible, NiagaraGpuSpriteCollector::sortInput, Task::postOpaque);
         List<NiagaraGpuSpriteFrame> frames = new ArrayList<>(visible.size());
-        for (Task task : visible) {
-            var result = sorted.get(task);
-            frames.add(task.draw().prepare(encoder, task.particles(), task.emitter(), task.renderer(), task.definition(),
-                    task.material(), task.system(), task.variables(), task.input(), task.store(), task.camera(),
-                    task.originX(), task.originY(), task.originZ(), task.time(), task.depth(),
-                    result == null ? null : result.indices(), result == null ? 0 : result.offset(),
-                    result == null ? null : result.culledCounts(), result == null ? 0 : result.culledOffset(), task.stereo(),
-                    task.postOpaque(), task.previousPose(), task.componentVelocity(), task.componentBounds()));
+        try (var indirectBatch = NiagaraGpuIndirectDraw.beginBatch()) {
+            for (Task task : visible) {
+                var result = sorted.get(task);
+                frames.add(task.draw().prepare(encoder, task.particles(), task.emitter(), task.renderer(), task.definition(),
+                        task.material(), task.system(), task.variables(), task.input(), task.store(), task.camera(),
+                        task.originX(), task.originY(), task.originZ(), task.time(), task.depth(),
+                        result == null ? null : result.indices(), result == null ? 0 : result.offset(),
+                        result == null ? null : result.culledCounts(), result == null ? 0 : result.culledOffset(), task.stereo(),
+                        task.postOpaque(), task.previousPose(), task.componentVelocity(), task.componentBounds()));
+            }
+            indirectBatch.flush();
         }
         return List.copyOf(frames);
     }

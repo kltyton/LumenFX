@@ -1,0 +1,20 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:cushion",
+      "minecraft:painting"
+    ]
+  },
+  "material": {
+    "preset": "cloth",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.34,
+    "wet_smoothness_target": 0.53,
+    "droplet_strength": 0.3,
+    "stain_contrast": 0.74
+  }
+}

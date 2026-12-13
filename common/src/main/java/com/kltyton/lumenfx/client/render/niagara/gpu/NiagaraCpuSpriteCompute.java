@@ -64,7 +64,7 @@ public final class NiagaraCpuSpriteCompute implements AutoCloseable {
 
         EmitterBuffers(EmitterKey source, NiagaraGpuPrograms programs) {
             name = "Niagara.CpuSprite." + source.system() + "." + source.emitter().sourceName();
-            upload = new NiagaraCpuParticleUpload(name, source.emitter().attributes(), programs.runtime());
+            upload = new NiagaraCpuParticleUpload(name, source.emitter().attributes(), programs);
         }
 
         @Override public void close() {
@@ -90,6 +90,14 @@ public final class NiagaraCpuSpriteCompute implements AutoCloseable {
         for (var source : sources) {
             var data = source.data();
             var key = new EmitterKey(data.systemIdentity(), data.emitter());
+            if (data.particles().count() == 0) {
+                EmitterBuffers existing = emitters.get(key);
+                if (existing != null) {
+                    existing.frame = frame;
+                    for (Draw d : existing.draws.values()) d.frame = frame;
+                }
+                continue;
+            }
             var buffers = emitters.computeIfAbsent(key, value -> new EmitterBuffers(value, programs));
             if (buffers.frame != frame) {
                 buffers.upload.upload(encoder, data.particles(), true);

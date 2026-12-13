@@ -11,11 +11,14 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * High-performance fenced 4-frame ring allocator for per-frame UBO / vertex / indirect transient uploads
+ * High-performance fenced ring allocator for per-frame UBO / vertex / indirect transient uploads
  * on MC 1.20.1 / 1.21.1 / 26.1.2 DirectGL.
+ * Reuses pre-allocated bump-allocated ring slabs, polls fences non-blockingly before rotating or
+ * growing overflow rings up to a bounded cap, and uses unsynchronized/persistent sub-range writes.
  */
 public final class DirectGlTransientMemory implements LumenTransientMemory, AutoCloseable {
-    private static final int RING_COUNT = 4;
+    private static final int INITIAL_RING_COUNT = 4;
+    private static final int MAX_RING_COUNT = 8;
     private static final long INITIAL_CHUNK_BYTES = 1024L * 1024L;
 
     private static final class Chunk {
@@ -31,30 +34,104 @@ public final class DirectGlTransientMemory implements LumenTransientMemory, Auto
         }
     }
 
-    private final List<List<Chunk>> rings = new ArrayList<>(RING_COUNT);
-    private final @Nullable DirectGlFence[] fences = new DirectGlFence[RING_COUNT];
+    private static final class RingSlot {
+        final List<Chunk> chunks = new ArrayList<>();
+        @Nullable DirectGlFence fence;
+        boolean dirty;
+        long lastUsedFrame;
+
+        boolean pollReady() {
+            if (fence == null) return true;
+            if (fence.isSignaled()) {
+                fence.close();
+                fence = null;
+                return true;
+            }
+            return false;
+        }
+
+        void resetForReuse() {
+            if (fence != null) {
+                fence.close();
+                fence = null;
+            }
+            dirty = false;
+            for (int i = 0; i < chunks.size(); i++) {
+                chunks.get(i).cursor = 0L;
+            }
+        }
+
+        void close() {
+            if (fence != null) {
+                fence.close();
+                fence = null;
+            }
+            dirty = false;
+            for (int i = 0; i < chunks.size(); i++) {
+                chunks.get(i).buffer.close();
+            }
+            chunks.clear();
+        }
+    }
+
+    private final List<RingSlot> rings = new ArrayList<>(MAX_RING_COUNT);
     private final List<ByteBuffer> cpuAllocations = new ArrayList<>();
     private int currentRing;
+    private long frameCounter;
 
     public DirectGlTransientMemory() {
-        for (int i = 0; i < RING_COUNT; i++) {
-            rings.add(new ArrayList<>());
+        for (int i = 0; i < INITIAL_RING_COUNT; i++) {
+            rings.add(new RingSlot());
         }
     }
 
     public void advanceFrame() {
-        if (fences[currentRing] != null) fences[currentRing].close();
-        fences[currentRing] = new DirectGlFence();
-        currentRing = (currentRing + 1) % RING_COUNT;
-        if (fences[currentRing] != null) {
-            fences[currentRing].awaitCompletion(Long.MAX_VALUE);
-            fences[currentRing].close();
-            fences[currentRing] = null;
+        RingSlot finished = rings.get(currentRing);
+        if (finished.dirty) {
+            if (finished.fence != null) finished.fence.close();
+            finished.fence = new DirectGlFence();
+            finished.dirty = false;
+            finished.lastUsedFrame = ++frameCounter;
         }
-        List<Chunk> ring = rings.get(currentRing);
-        for (int i = 0; i < ring.size(); i++) {
-            ring.get(i).cursor = 0L;
+
+        int ringCount = rings.size();
+        int chosen = -1;
+        for (int step = 1; step <= ringCount; step++) {
+            int candidate = (currentRing + step) % ringCount;
+            if (candidate == currentRing && finished.fence != null) continue;
+            if (rings.get(candidate).pollReady()) {
+                chosen = candidate;
+                break;
+            }
         }
+
+        if (chosen < 0) {
+            if (ringCount < MAX_RING_COUNT) {
+                RingSlot overflow = new RingSlot();
+                rings.add(overflow);
+                chosen = ringCount;
+            } else {
+                // All bounded ring slots are genuinely in flight on the GPU: wait on the oldest slot.
+                int oldest = (currentRing + 1) % ringCount;
+                long oldestFrame = rings.get(oldest).lastUsedFrame;
+                for (int i = 0; i < ringCount; i++) {
+                    long used = rings.get(i).lastUsedFrame;
+                    if (used < oldestFrame) {
+                        oldestFrame = used;
+                        oldest = i;
+                    }
+                }
+                RingSlot slot = rings.get(oldest);
+                if (slot.fence != null) {
+                    slot.fence.awaitCompletion(Long.MAX_VALUE);
+                }
+                chosen = oldest;
+            }
+        }
+
+        currentRing = chosen;
+        rings.get(currentRing).resetForReuse();
+
         for (int i = 0; i < cpuAllocations.size(); i++) {
             MemoryUtil.memFree(cpuAllocations.get(i));
         }
@@ -64,10 +141,15 @@ public final class DirectGlTransientMemory implements LumenTransientMemory, Auto
     private LumenGpuBufferSlice allocateSlice(long size, long alignment) {
         long align = Math.max(16L, alignment);
         long bytes = Math.max(16L, size);
-        List<Chunk> ring = rings.get(currentRing);
+        boolean powerOfTwo = (align & (align - 1L)) == 0L;
+        RingSlot slot = rings.get(currentRing);
+        slot.dirty = true;
+        List<Chunk> ring = slot.chunks;
         for (int i = 0; i < ring.size(); i++) {
             Chunk c = ring.get(i);
-            long aligned = (c.cursor + align - 1L) & ~(align - 1L);
+            long aligned = powerOfTwo
+                    ? ((c.cursor + align - 1L) & ~(align - 1L))
+                    : (((c.cursor + align - 1L) / align) * align);
             if (aligned + bytes <= c.buffer.size()) {
                 c.cursor = aligned + bytes;
                 return c.buffer.slice(aligned, bytes);
@@ -100,7 +182,7 @@ public final class DirectGlTransientMemory implements LumenTransientMemory, Auto
     @Override
     public LumenGpuBufferSlice.MappedView allocateGpuMapped(long size, long alignment, int usage, long unusedA, long unusedB) {
         LumenGpuBufferSlice slice = allocateSlice(size, alignment);
-        return slice.map(false, true);
+        return ((DirectGlBuffer) slice.buffer()).mapWriteUnsynchronized(slice.offset(), slice.length());
     }
 
     @Override
@@ -114,7 +196,7 @@ public final class DirectGlTransientMemory implements LumenTransientMemory, Auto
         for (int i = 0; i < buffers.size(); i++) total += buffers.get(i).remaining();
         if (total == 0L) total = 16L;
         LumenGpuBufferSlice slice = allocateSlice(total, alignment);
-        try (LumenGpuBufferSlice.MappedView view = slice.map(false, true)) {
+        try (LumenGpuBufferSlice.MappedView view = ((DirectGlBuffer) slice.buffer()).mapWriteUnsynchronized(slice.offset(), slice.length())) {
             ByteBuffer dst = view.data();
             for (int i = 0; i < buffers.size(); i++) {
                 ByteBuffer src = buffers.get(i).duplicate();
@@ -140,11 +222,15 @@ public final class DirectGlTransientMemory implements LumenTransientMemory, Auto
 
     @Override
     public void close() {
-        for (int i = 0; i < RING_COUNT; i++) {
-            if (fences[i] != null) { fences[i].close(); fences[i] = null; }
-            for (Chunk c : rings.get(i)) c.buffer.close();
-            rings.get(i).clear();
+        for (int i = 0; i < rings.size(); i++) {
+            rings.get(i).close();
         }
+        rings.clear();
+        for (int i = 0; i < INITIAL_RING_COUNT; i++) {
+            rings.add(new RingSlot());
+        }
+        currentRing = 0;
+        frameCounter = 0L;
         for (ByteBuffer buf : cpuAllocations) MemoryUtil.memFree(buf);
         cpuAllocations.clear();
     }

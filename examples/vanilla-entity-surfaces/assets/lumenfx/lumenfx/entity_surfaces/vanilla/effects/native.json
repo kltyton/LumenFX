@@ -1,0 +1,29 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:blaze",
+      "minecraft:breeze",
+      "minecraft:breeze_wind_charge",
+      "minecraft:dragon_fireball",
+      "minecraft:experience_orb",
+      "minecraft:fireball",
+      "minecraft:llama_spit",
+      "minecraft:ominous_item_spawner",
+      "minecraft:shulker_bullet",
+      "minecraft:small_fireball",
+      "minecraft:wind_charge"
+    ]
+  },
+  "material": {
+    "preset": "native_labpbr",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.03,
+    "wet_smoothness_target": 0.49,
+    "droplet_strength": 0.12,
+    "stain_contrast": 0.09
+  }
+}

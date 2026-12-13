@@ -117,6 +117,35 @@ public final class DirectGlBuffer implements LumenGpuBuffer {
         return texelBufferTexture;
     }
 
+    /**
+     * Maps a disjoint write-only sub-range without driver synchronization.
+     * Caller must guarantee via fences and sub-range allocation that the GPU is not reading this range.
+     */
+    public LumenGpuBufferSlice.MappedView mapWriteUnsynchronized(long offset, long length) {
+        if (closed) throw new IllegalStateException("Cannot map closed DirectGlBuffer");
+        LumenGpuBufferSlice slice = slice(offset, length);
+        if (persistentMapped && persistentPointer != null) {
+            long addr = MemoryUtil.memAddress(persistentPointer) + offset;
+            ByteBuffer view = MemoryUtil.memByteBuffer(addr, Math.toIntExact(length)).order(ByteOrder.nativeOrder());
+            return new LumenGpuBufferSlice.MappedView(slice, view, () -> { });
+        }
+        int access = GL30C.GL_MAP_WRITE_BIT | GL30C.GL_MAP_UNSYNCHRONIZED_BIT;
+        int prev = GL15C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
+        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, glId);
+        ByteBuffer mapped = GL30C.glMapBufferRange(GL31C.GL_COPY_WRITE_BUFFER, offset, length, access);
+        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, prev);
+        if (mapped == null) {
+            throw new IllegalStateException("glMapBufferRange(unsynchronized) returned null for buffer " + glId);
+        }
+        ByteBuffer ordered = mapped.order(ByteOrder.nativeOrder());
+        return new LumenGpuBufferSlice.MappedView(slice, ordered, () -> {
+            int p = GL15C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, glId);
+            GL15C.glUnmapBuffer(GL31C.GL_COPY_WRITE_BUFFER);
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, p);
+        });
+    }
+
     @Override
     public LumenGpuBufferSlice.MappedView map(long offset, long length, boolean read, boolean write) {
         if (closed) throw new IllegalStateException("Cannot map closed DirectGlBuffer");

@@ -1,0 +1,39 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:allay",
+      "minecraft:axolotl",
+      "minecraft:creeper",
+      "minecraft:dolphin",
+      "minecraft:drowned",
+      "minecraft:enderman",
+      "minecraft:frog",
+      "minecraft:ghast",
+      "minecraft:giant",
+      "minecraft:glow_squid",
+      "minecraft:happy_ghast",
+      "minecraft:husk",
+      "minecraft:pig",
+      "minecraft:piglin",
+      "minecraft:piglin_brute",
+      "minecraft:squid",
+      "minecraft:tadpole",
+      "minecraft:vex",
+      "minecraft:warden",
+      "minecraft:zombie",
+      "minecraft:zombified_piglin"
+    ]
+  },
+  "material": {
+    "preset": "skin",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.16,
+    "wet_smoothness_target": 0.78,
+    "droplet_strength": 0.64,
+    "stain_contrast": 0.31
+  }
+}

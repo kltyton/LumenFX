@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.compat.sodium.mixin;
 
 import com.kltyton.lumenfx.client.compat.kbr.KbrSodiumBillboardBridge;
+import com.kltyton.lumenfx.client.compat.sodium.SodiumVertexWriters;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.caffeinemc.mods.sodium.api.util.ColorARGB;
 import net.caffeinemc.mods.sodium.api.vertex.buffer.VertexBufferWriter;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Preserves KBR rectangular and custom-basis Bedrock billboard particles when Sodium 0.9.3+'s fast
+ * Preserves KBR rectangular and custom-basis Bedrock billboard particles when Sodium's fast
  * intrinsic {@code QuadParticleRenderStateMixin} is active on MC 26.3.
  */
 @Mixin(value = QuadParticleRenderState.class, priority = 900)
@@ -38,7 +39,7 @@ abstract class KbrBillboardSodiumCompatMixin {
         if (!KbrSodiumBillboardBridge.isActive()) {
             return;
         }
-        VertexBufferWriter writer = VertexBufferWriter.sodium$tryOf(builder);
+        VertexBufferWriter writer = SodiumVertexWriters.tryOf(builder);
         if (writer == null) {
             return;
         }
@@ -60,7 +61,7 @@ abstract class KbrBillboardSodiumCompatMixin {
             ptr += ParticleVertex.STRIDE;
             lumenfx$putCorner(ptr, x, y, z, -1.0F, -1.0F, width, u0, v1, abgr, lightCoords);
 
-            writer.sodium$push(stack, base, 4, ParticleVertex.FORMAT);
+            SodiumVertexWriters.push(writer, stack, base, 4, ParticleVertex.FORMAT);
         }
     }
 

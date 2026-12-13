@@ -11,8 +11,10 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.mojang.logging.LogUtils;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.ARBGLSPIRV;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
@@ -33,11 +35,95 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 
 /** GL compute program, exact state restoration and explicit dispatch barrier. */
-final class GlComputeKernel extends ComputeKernel {
+public final class GlComputeKernel extends ComputeKernel {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static @Nullable DispatchBatchScope activeDispatchBatch;
+
+    /**
+     * Scoped render-thread batcher that coalesces consecutive direct {@link ComputeKernel#dispatch}
+     * calls targeting the same kernel into a single {@link ComputeKernel#dispatchIndependentBatch}
+     * wave while preserving exact ordering across kernel changes and indirect dispatches.
+     */
+    public static final class DispatchBatchScope implements AutoCloseable {
+        private final @Nullable DispatchBatchScope parent;
+        private @Nullable ComputeKernel pendingKernel;
+        private final List<Dispatch> pendingRequests = new ArrayList<>();
+        private boolean closed;
+
+        private DispatchBatchScope(@Nullable DispatchBatchScope parent) {
+            this.parent = parent;
+        }
+
+        void enqueue(ComputeKernel kernel, Dispatch request) {
+            if (pendingKernel != null && pendingKernel != kernel) {
+                flush();
+            }
+            pendingKernel = kernel;
+            pendingRequests.add(request);
+        }
+
+        public void flush() {
+            if (pendingKernel == null || pendingRequests.isEmpty()) {
+                pendingKernel = null;
+                pendingRequests.clear();
+                return;
+            }
+            ComputeKernel kernel = pendingKernel;
+            List<Dispatch> batch = List.copyOf(pendingRequests);
+            pendingKernel = null;
+            pendingRequests.clear();
+            kernel.dispatchIndependentBatch(batch);
+        }
+
+        @Override
+        public void close() {
+            LumenGpu.assertOnRenderThread();
+            if (closed) return;
+            closed = true;
+            try {
+                flush();
+            } finally {
+                if (activeDispatchBatch == this) {
+                    activeDispatchBatch = parent;
+                }
+            }
+        }
+    }
+
+    public static DispatchBatchScope beginDispatchBatch() {
+        LumenGpu.assertOnRenderThread();
+        if (activeDispatchBatch != null) {
+            activeDispatchBatch.flush();
+        }
+        DispatchBatchScope scope = new DispatchBatchScope(activeDispatchBatch);
+        activeDispatchBatch = scope;
+        return scope;
+    }
+
+    static boolean tryCoalesceDirectDispatch(ComputeKernel kernel, ComputeBindings bindings, int width, int height, int depth) {
+        DispatchBatchScope scope = activeDispatchBatch;
+        if (scope == null) return false;
+        scope.enqueue(kernel, new Dispatch(bindings, width, height, depth));
+        return true;
+    }
+
+    static void flushActiveDispatchBatch() {
+        DispatchBatchScope scope = activeDispatchBatch;
+        if (scope != null && scope.pendingKernel != null) {
+            scope.flush();
+        }
+    }
+
+    static void flushActiveDispatchBatchFor(ComputeKernel kernel) {
+        DispatchBatchScope scope = activeDispatchBatch;
+        if (scope != null && scope.pendingKernel == kernel) {
+            scope.flush();
+        }
+    }
 
     private final int programId;
     private final GlComputeTexelViews texelViews;
+    private final GlComputeState.CapturePlan capturePlan;
     private final int preDispatchBarriers;
     private boolean closed;
 
@@ -48,6 +134,7 @@ final class GlComputeKernel extends ComputeKernel {
         this.texelViews = program.bindings().stream().anyMatch(binding ->
                 binding instanceof ShaderBinding.StorageBuffer storage && storage.openGlTexelView() != null)
                 ? new GlComputeTexelViews() : null;
+        this.capturePlan = GlComputeState.CapturePlan.of(program.bindings());
         this.preDispatchBarriers = GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
                 | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_COMMAND_BARRIER_BIT
                 | (texelViews == null ? 0 : GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -80,6 +167,10 @@ final class GlComputeKernel extends ComputeKernel {
                 throw new IllegalStateException("Failed to link GL compute program " + name + ": " + log);
             }
             GL20C.glDetachShader(program, shader);
+            if (GL.getCapabilities().OpenGL41) {
+                // Force eager backend program realization during prewarm rather than on first combat dispatch.
+                GL20C.glGetProgrami(program, GL41C.GL_PROGRAM_BINARY_LENGTH);
+            }
             return program;
         } finally {
             GL20C.glDeleteShader(shader);
@@ -95,6 +186,9 @@ final class GlComputeKernel extends ComputeKernel {
         final int groupsX = groups(width, this.program().workgroupX());
         final int groupsY = groups(height, this.program().workgroupY());
         final int groupsZ = groups(depth, this.program().workgroupZ());
+        if (tryCoalesceDirectDispatch(this, bindings, width, height, depth)) {
+            return;
+        }
 
         dispatchCommand(bindings, groupsX, groupsY, groupsZ, null);
     }
@@ -103,14 +197,17 @@ final class GlComputeKernel extends ComputeKernel {
     protected void dispatchIndirectInternal(final ComputeBindings bindings, final LumenGpuBufferSlice args) {
         if (this.closed) throw new IllegalStateException("Compute kernel is closed: " + this.program().name());
         Objects.requireNonNull(bindings, "bindings");
+        flushActiveDispatchBatch();
         dispatchCommand(bindings, 0, 0, 0, args);
     }
 
     @Override public void dispatchIndependentBatch(List<Dispatch> requests) {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Compute kernel is closed: " + program().name());
+        Objects.requireNonNull(requests, "requests");
         if (requests.isEmpty()) return;
-        GlComputeState state = GlComputeState.capture(program().bindings());
+        flushActiveDispatchBatch();
+        GlComputeState state = GlComputeState.capture(this.capturePlan, false);
         int bufferBarriers = 0;
         boolean dispatched = false;
         try {
@@ -131,7 +228,7 @@ final class GlComputeKernel extends ComputeKernel {
     }
 
     private void dispatchCommand(ComputeBindings bindings, int groupsX, int groupsY, int groupsZ, LumenGpuBufferSlice indirect) {
-        final GlComputeState state = GlComputeState.capture(this.program().bindings());
+        final GlComputeState state = GlComputeState.capture(this.capturePlan, indirect != null);
         try {
             GL42C.glMemoryBarrier(preDispatchBarriers);
             GL20C.glUseProgram(this.programId);
@@ -192,6 +289,7 @@ final class GlComputeKernel extends ComputeKernel {
             return;
         }
         LumenGpu.assertOnRenderThread();
+        flushActiveDispatchBatchFor(this);
         this.closed = true;
         LumenGpu.queueFencedTask(() -> {
             if (this.texelViews != null) this.texelViews.delete();
@@ -568,6 +666,10 @@ final class GlComputeKernel extends ComputeKernel {
                 GL20C.glDeleteProgram(program);
                 LOGGER.error("Could not link GL compute program {}: {}", name, log);
                 throw new IllegalStateException("Could not link GL compute program " + name + ": " + log);
+            }
+            if (capabilities.OpenGL41) {
+                // Force eager backend program realization during prewarm rather than on first combat dispatch.
+                GL20C.glGetProgrami(program, GL41C.GL_PROGRAM_BINARY_LENGTH);
             }
             return program;
         } finally {

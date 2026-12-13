@@ -35,7 +35,7 @@ LumenFX ships two JSON parsers across its 10 targets. **Always author in the Cro
 | `blend` | Strict enum: `add`, `additive`, `soft_additive`, `alpha`, `premultiplied`, `opaque`, `holdout`, `modulate`, `colored_transmittance`. **`"multiply"` CRASHES!** | Tolerates `"multiply"` as `MODULATE` | **ALWAYS use `"modulate"`** instead of `"multiply"` |
 | HDR / Bloom | `"render": { "hdr": true }` (root or per-material); top-level `hdr`/`emissive_scale`/`bloom_intensity` ignored | Reads top-level `hdr`, `emissive_scale`, `bloom_intensity` AND `render.hdr` | Set `"render": { "hdr": true }` (may optionally pair with `emissive_scale`/`bloom_intensity` if targeting both) |
 | Top-level `lights` / `volumes` / `decals` | Ignored at root (26.2 uses emitter-level `renderer: "light"|"volume"|"decal"` + settings blocks) | Parsed at root as convenience arrays | Use emitter-based renderers for 26.2/26.3; only use root arrays if targeting `opengl_direct` |
-| `mesh` emitter block | Strict `MeshRendererJson` (all entry/LOD/facing fields required) | Accepts minimal `{ "entries": [{ "asset": "..." }] }` | Export full `MeshRendererJson` via Unity/UE5 plugin or fill all required fields |
+| `mesh` emitter block | Use the full export profile in Section 6.2 | Accepts minimal `{ "entries": [{ "asset": "..." }] }` | Keep explicit fields for portability. All targets must use valid mesh enums. |
 | Custom `.fsh` shaders | Must be full `#version 330` using `effectUV`, `effectColor`, `EffectFrame`, `Sampler0` | Supports BOTH full `#version 330` (`effect*` + `EffectFrame`) AND headerless `vUv`/`uTime` snippets | **ALWAYS write full `#version 330`** with `effect*` varyings and `EffectFrame` UBO |
 
 ---
@@ -202,9 +202,9 @@ When using `"ribbon": { ... }`, note that several strings are **case-sensitive**
 - `tessellation_mode`: `"Automatic"`, `"Custom"`, `"Disabled"` (case-insensitive)
 - `uv0` / `uv1`: `distribution` (`length` / `index` / etc.), `leading_edge` & `trailing_edge` (`"Locked"` or `"SmoothTransition"` — case-sensitive!)
 
-### 6.2 Strict `mesh` Sub-Object (`MeshRendererJson.java` on 26.2/26.3)
+### 6.2 Cross-version mesh export
 
-On `26.2 / 26.3`, a `mesh` emitter requires all fields in `mesh` and each item in `mesh.entries`:
+The validator's full export profile spells out the renderer and entry settings so different versions get the same values. The shared reader supplies defaults for omitted fields. Use `lod_level` for a fixed LOD. Other supported modes are `lod_bias`, `by_component_bounds`, `component_origin` and `per_particle`. A misspelled mode rejects the entire effect at resource load.
 ```json
 "mesh": {
   "entries": [
@@ -215,7 +215,7 @@ On `26.2 / 26.3`, a `mesh` emitter requires all fields in `mesh` and each item i
       "rotation": [0.0, 0.0, 0.0, 1.0],
       "pivot": [0.0, 0.0, 0.0],
       "pivot_space": "local",
-      "lod_mode": "explicit",
+      "lod_mode": "lod_level",
       "lod_level": { "value": 0 },
       "lod_bias": { "value": 0 },
       "lod_distance_factor": 1.0,
@@ -247,4 +247,4 @@ On `26.2 / 26.3`, a `mesh` emitter requires all fields in `mesh` and each item i
 | `JsonParseException: Material parameters must have four components` | `parameters` array length != 4 | Pad/trim to exactly 4 floats: `[p0, p1, p2, p3]`. |
 | `JsonParseException: Emission burst mixes a count curve with a constant range` | Burst object has both `count` and `min`/`max` | Keep either `min`+`max` OR `count`, never both. |
 | `IllegalArgumentException: Vector field reference does not match noise mode` | Set `noise.field` without `mode: "vector_field"` (or vice versa) | Match `mode: "vector_field"` with `field`, or remove `field` for `"displacement"`. |
-| `NullPointerException` inside `MeshRendererJson.read` | Simplified `mesh` block missing `facing_mode`/`rotation`/`lod_*` on 26.2/26.3 | Fill full `MeshRendererJson` structure from Section 6.2. |
+| `No enum constant ...LodMode.EXPLICIT` | Invalid fixed LOD selector | Use `"lod_mode": "lod_level"` with `"lod_level": {"value": 0}`. Reload resources and check that the effect ID resolves. |

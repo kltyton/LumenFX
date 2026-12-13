@@ -18,7 +18,9 @@ class LegacyIdRemapper {
     private static final Pattern RL_DEFAULT = Pattern.compile('ResourceLocation\\.withDefaultNamespace\\(')
 
     static String remapSource(String text, boolean is1201) {
-        String out = text
+        // Authlib and Level expose these same values under their 1.20/1.21 names.
+        String out = text.replace('getGameProfile().name()', 'getGameProfile().getName()')
+                .replace('level.isBrightOutside()', 'level.isDay()')
         if (out.contains('net.minecraft.util.Util')) {
             out = UTIL_IMPORT.matcher(out).replaceAll('net.minecraft.Util')
         }

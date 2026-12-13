@@ -18,6 +18,11 @@ import org.jspecify.annotations.Nullable;
 
 /** Each emitter owns its required runtime slots and the separately bound compiled defaults. */
 public final class NiagaraRendererParameterStores implements AutoCloseable {
+    private static final java.util.concurrent.ConcurrentMap<RendererParameterDefaults, NiagaraParameterLayout> FALLBACK_COMPILED_LAYOUTS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final java.util.concurrent.ConcurrentMap<RendererParameterDefaults, List<NiagaraParameterLayout.Variable>> COMPILED_SLOTS =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
     private final NiagaraParameterStore compiled;
     private final NiagaraParameterStore renderer;
     private final List<NiagaraParameterStore> parents = new ArrayList<>();
@@ -25,30 +30,48 @@ public final class NiagaraRendererParameterStores implements AutoCloseable {
     private final byte[] reader = new byte[16];
     private final ByteBuffer floats = ByteBuffer.wrap(reader).order(ByteOrder.LITTLE_ENDIAN);
 
+    public static NiagaraParameterLayout resolvedCompiledLayout(RendererParameterDefaults definition) {
+        var declared = definition.compiledLayout();
+        if (declared != null) return declared;
+        return FALLBACK_COMPILED_LAYOUTS.computeIfAbsent(definition,
+                key -> new NiagaraParameterLayout(resolvedSlots(key)));
+    }
+
+    public static NiagaraParameterLayout resolvedRequiredLayout(RendererParameterDefaults definition) {
+        var required = definition.requiredLayout();
+        return required != null ? required : resolvedCompiledLayout(definition);
+    }
+
+    private static List<NiagaraParameterLayout.Variable> resolvedSlots(RendererParameterDefaults definition) {
+        return COMPILED_SLOTS.computeIfAbsent(definition, key -> {
+            byte[] data = key.dataBytes();
+            var slots = new ArrayList<NiagaraParameterLayout.Variable>(key.variables().size());
+            for (var variable : key.variables()) {
+                int bytes = variable.bytes();
+                if (bytes < 0) {
+                    int end = data.length;
+                    for (var candidate : key.variables()) if (candidate.offset() > variable.offset()) end = Math.min(end, candidate.offset());
+                    bytes = end - variable.offset();
+                }
+                slots.add(new NiagaraParameterLayout.Variable(new Key(variable.name(), variable.sourceType(), variable.underlyingType(),
+                        variable.flags(), Storage.NUMERIC), bytes, variable.lwc()));
+            }
+            return slots.isEmpty() ? List.of() : List.copyOf(slots);
+        });
+    }
+
     public NiagaraRendererParameterStores(RendererParameterDefaults definition) {
         this(definition, true);
     }
     public NiagaraRendererParameterStores(RendererParameterDefaults definition, boolean bindCompiled) {
         externalObjects = definition.externalObjects();
         byte[] data = definition.dataBytes();
-        var slots = new ArrayList<NiagaraParameterLayout.Variable>();
-        for (var variable : definition.variables()) {
-            int bytes = variable.bytes();
-            if (bytes < 0) {
-                int end = data.length;
-                for (var candidate : definition.variables()) if (candidate.offset() > variable.offset()) end = Math.min(end, candidate.offset());
-                bytes = end - variable.offset();
-            }
-            slots.add(new NiagaraParameterLayout.Variable(new Key(variable.name(), variable.sourceType(), variable.underlyingType(),
-                    variable.flags(), Storage.NUMERIC), bytes, variable.lwc()));
-        }
-        var declared = definition.compiledLayout();
-        var layout = declared == null ? new NiagaraParameterLayout(slots) : declared;
+        var slots = resolvedSlots(definition);
+        var layout = resolvedCompiledLayout(definition);
         compiled = new NiagaraParameterStore(layout);
         for (int index = 0; index < slots.size(); index++)
             compiled.setNumeric(slots.get(index).key(), data, definition.variables().get(index).offset(), slots.get(index).bytes());
-        var required = definition.requiredLayout();
-        renderer = new NiagaraParameterStore(required == null ? layout : required);
+        renderer = new NiagaraParameterStore(resolvedRequiredLayout(definition));
         if (bindCompiled) compiled.bindTo(renderer);
     }
 

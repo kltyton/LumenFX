@@ -14,6 +14,7 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
@@ -30,6 +31,7 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraRenderVisibility implements AutoCloseable {
     private static final int QUERIES_PER_BATCH = 128, QUERY_BYTES = 32, HEADER_BYTES = 16;
     private static final int MAX_PENDING_FRAMES = 4;
+    private static final int MAX_POOLED_STAGING = MAX_PENDING_FRAMES + 1;
     private static final String PARAMETERS = "OcclusionQueries";
     private static final LumenGpuFormat FORMAT = LumenGpuFormat.R8_UNORM;
     private static final LumenRenderPipeline PIPELINE = LumenRenderPipeline.builder()
@@ -59,10 +61,29 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
 
     private final HierarchicalSceneDepth depth = new HierarchicalSceneDepth();
     private final ArrayDeque<Readback> pending = new ArrayDeque<>();
+    private final ArrayDeque<LumenGpuBuffer> stagingPool = new ArrayDeque<>();
+    private @Nullable Object poolDeviceHandle;
     private @Nullable Target target;
     private double completedTime = Double.NaN;
 
     public double completedTime() { return completedTime; }
+
+    /** Precompiles HZB depth-reduction and visibility pipelines and pre-allocates their targets before first playback. */
+    public int prewarm(int viewportWidth, int viewportHeight) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        int compiled = depth.prewarm(viewportWidth, viewportHeight);
+        device.precompilePipeline(PIPELINE);
+        compiled++;
+        var t = target();
+        prewarmStagingPool(device);
+        if (device.isOpenGl()) {
+            var encoder = device.createCommandEncoder();
+            try (var pass = encoder.createRenderPass(() -> "LumenFX.Prewarm.Visibility", t.view(), Optional.empty())) { }
+        }
+        return compiled;
+    }
 
     public void submit(LumenGpuTextureView opaqueDepth, Matrix4fc clip, Vec3 camera, double time,
                        List<EffectInstance> instances) {
@@ -88,8 +109,7 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
         var hzb = depth.buildFurthest(encoder, opaqueDepth);
         var output = target();
         int batches = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(queries.size(), QUERIES_PER_BATCH);
-        LumenGpuBuffer staging = device.createBuffer(() -> "LumenFX Niagara visibility readback",
-                LumenGpuBuffer.USAGE_MAP_READ | LumenGpuBuffer.USAGE_COPY_DST, (long)batches * QUERIES_PER_BATCH);
+        LumenGpuBuffer staging = acquireStaging(device, (long) batches * QUERIES_PER_BATCH);
         LumenGpuFence fence = null;
         try {
             var point = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
@@ -115,9 +135,11 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
 
     public void poll() {
         while (!pending.isEmpty() && com.kltyton.lumenfx.compat.LumenCollections.first(pending).ready()) {
-            try (Readback result = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending)) {
-                if (result.buffer() != null) {
-                    try (var mapped = result.buffer().map(true, false)) {
+            Readback result = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+            LumenGpuBuffer staging = result.buffer();
+            try {
+                if (staging != null) {
+                    try (var mapped = staging.map(true, false)) {
                         var samples = mapped.data();
                         for (int index = 0; index < result.queries().size(); index++) {
                             var query = result.queries().get(index);
@@ -128,8 +150,66 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
                     }
                 }
                 completedTime = result.time();
+            } finally {
+                try {
+                    if (result.fence() != null) result.fence().close();
+                } finally {
+                    if (staging != null) recycleStaging(staging);
+                }
             }
         }
+    }
+
+    private void prewarmStagingPool(LumenGpuDevice device) {
+        Object handle = device.nativeHandle();
+        if (poolDeviceHandle != null && poolDeviceHandle != handle) {
+            clearStagingPool();
+        }
+        poolDeviceHandle = handle;
+        while (stagingPool.size() < 2) {
+            stagingPool.addLast(device.createBuffer(() -> "LumenFX Niagara visibility readback",
+                    LumenGpuBuffer.USAGE_MAP_READ | LumenGpuBuffer.USAGE_COPY_DST, QUERIES_PER_BATCH));
+        }
+    }
+
+    private LumenGpuBuffer acquireStaging(LumenGpuDevice device, long requiredBytes) {
+        Object handle = device.nativeHandle();
+        if (poolDeviceHandle != null && poolDeviceHandle != handle) {
+            clearStagingPool();
+        }
+        poolDeviceHandle = handle;
+        int remaining = stagingPool.size();
+        for (int i = 0; i < remaining; i++) {
+            LumenGpuBuffer candidate = stagingPool.pollFirst();
+            if (candidate == null || candidate.isClosed()) continue;
+            if (candidate.size() >= requiredBytes) {
+                return candidate;
+            }
+            candidate.close();
+        }
+        return device.createBuffer(() -> "LumenFX Niagara visibility readback",
+                LumenGpuBuffer.USAGE_MAP_READ | LumenGpuBuffer.USAGE_COPY_DST, requiredBytes);
+    }
+
+    private void recycleStaging(LumenGpuBuffer buffer) {
+        if (buffer.isClosed()) return;
+        var current = LumenGpu.tryGetDevice();
+        if (current == null || poolDeviceHandle == null || current.nativeHandle() != poolDeviceHandle
+                || stagingPool.size() >= MAX_POOLED_STAGING) {
+            buffer.close();
+            return;
+        }
+        stagingPool.addLast(buffer);
+    }
+
+    private void clearStagingPool() {
+        while (!stagingPool.isEmpty()) {
+            LumenGpuBuffer pooled = stagingPool.pollFirst();
+            if (pooled != null && !pooled.isClosed()) {
+                pooled.close();
+            }
+        }
+        poolDeviceHandle = null;
     }
 
     private static LumenGpuBufferSlice uniform(LumenCommandEncoder encoder, List<Query> queries, int first, int count,
@@ -163,8 +243,14 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
         }
     }
 
+    /** Package-private sibling classes on the cold visibility occlusion path. */
+    public static java.util.List<Class<?>> packagePrewarmClasses() {
+        return java.util.List.of(NiagaraOcclusionBounds.class);
+    }
+
     @Override public void close() {
         while (!pending.isEmpty()) com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending).close();
+        clearStagingPool();
         completedTime = Double.NaN;
         try { depth.close(); }
         finally {

@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.Minecraft;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -50,6 +51,7 @@ public final class ParticleDecalRenderer implements AutoCloseable {
     private final Map<MaterialDefinition, LumenGpuBufferSlice> materialInstances = new IdentityHashMap<>();
     private DecalBuffers.@Nullable Frame frame;
     private @Nullable LumenGpuBufferSlice viewUniforms;
+    private @Nullable LumenGpuBufferSlice dynamicTransforms;
     private @Nullable LumenGpuBufferSlice materialViewUniforms;
     private @Nullable LumenGpuTextureView sceneDepth;
     private @Nullable LumenGpuTextureView surfaceMask;
@@ -105,6 +107,7 @@ public final class ParticleDecalRenderer implements AutoCloseable {
         var encoder = device.createCommandEncoder();
         var collectionFrame = MaterialCollectionUniforms.INSTANCE.frame(encoder, Minecraft.getInstance().level);
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
+        dynamicTransforms = LumenGpu.getDynamicUniforms().writeTransform(new Matrix4f());
         viewUniforms = viewUniforms(encoder, projection, camera, target, alignment);
         int materialViewInputs = visible.stream().mapToInt(decal -> decal.decal().material().materialView()).reduce(0, (a, b) -> a | b);
         materialViewUniforms = materialViewInputs != 0
@@ -177,6 +180,7 @@ public final class ParticleDecalRenderer implements AutoCloseable {
                 pass.setPipeline(pipelines.get(material, stage, format, surfaceMask != null, stageCustomDepth != null,
                         stageCustomStencil != null, history != null));
                 LumenGpu.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", Objects.requireNonNull(dynamicTransforms));
                 pass.setUniform("DecalPrimitive", draw.primitive());
                 pass.setUniform("EffectFrame", draw.frame());
                 if (draw.instance() != null) pass.setUniform("MaterialInstance", draw.instance());
@@ -240,7 +244,7 @@ public final class ParticleDecalRenderer implements AutoCloseable {
 
     private static DecalMaterialSettings settings(Draw draw) { return Objects.requireNonNull(draw.decal().decal().material().decalSettings()); }
     public DecalBuffers.@Nullable Frame frame() { return frame; }
-    public void resetFrame() { frame = null; sceneDepth = null; surfaceMask = null; shadingSurface = null; customDepth = null; customStencil = null; atmosphere = null; normalHistory = null; viewUniforms = null; materialViewUniforms = null; drawing.clear(); materialFrames.clear(); materialInstances.clear(); }
+    public void resetFrame() { frame = null; sceneDepth = null; surfaceMask = null; shadingSurface = null; customDepth = null; customStencil = null; atmosphere = null; normalHistory = null; viewUniforms = null; dynamicTransforms = null; materialViewUniforms = null; drawing.clear(); materialFrames.clear(); materialInstances.clear(); }
     public void resetScene() { resetFrame(); scene.clear(); }
     @Override public void close() { resetFrame(); scene.clear(); pipelines.clear(); buffers.close(); }
 }

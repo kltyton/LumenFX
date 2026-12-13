@@ -6,7 +6,7 @@ import com.kltyton.lumenfx.effect.curve.ScalarFunction;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding.LifetimeLoop;
 import com.kltyton.lumenfx.effect.unity.UnitySpaceTransform;
 import com.kltyton.lumenfx.effect.unity.UnitySpeedModules;
-import com.lowdragmc.photon.client.gameobject.particle.ParticleLifetime;
+import com.kltyton.lumenfx.effect.simulation.emission.EmissionClock;
 import java.util.Objects;
 import com.kltyton.lumenfx.effect.noise.ImprovedNoise;
 import net.minecraft.world.phys.Vec3;
@@ -215,7 +215,7 @@ public final class ParticleState {
     }
     public double normalizedAge(double time) {
         var loop = lifetimeLoop;
-        return loop == null ? ParticleLifetime.once(appearanceTime(time) - born + collisionAgeOffset, lifetime)
+        return loop == null ? EmissionClock.normalizedLifetime(appearanceTime(time) - born + collisionAgeOffset, lifetime)
                 : com.kltyton.lumenfx.compat.LumenMath.clamp(loopAge(loop, unwrappedAge(time)), 0, 1);
     }
     public double elapsedLifetime(double time) {

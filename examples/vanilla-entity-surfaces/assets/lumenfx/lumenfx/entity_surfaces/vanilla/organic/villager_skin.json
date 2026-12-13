@@ -1,0 +1,24 @@
+{
+  "priority": -80,
+  "targets": {
+    "entities": [
+      "minecraft:villager",
+      "minecraft:zombie_villager"
+    ],
+    "textures": [
+      "minecraft:textures/entity/villager/villager.png",
+      "minecraft:textures/entity/zombie_villager/zombie_villager.png"
+    ]
+  },
+  "material": {
+    "preset": "skin",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.18,
+    "wet_smoothness_target": 0.76,
+    "droplet_strength": 0.57,
+    "stain_contrast": 0.37
+  }
+}

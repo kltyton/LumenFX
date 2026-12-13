@@ -19,17 +19,45 @@ examples/showcase-pack/
 └── assets/lumenfx_showcase/
     ├── lumenfx/
     │   ├── effects/
+    │   │   ├── aether/           # 8 original Aether showcase scenes with companion GLSL shaders
+    │   │   ├── cinema/           # 4 cinematic world-space + camera-field scenes
     │   │   ├── classic/          # 5 focused single-feature starter effects
-    │   │   ├── photon/           # 5 Photon-parity architectural, lighting, shader & mesh scenes
+    │   │   ├── photon/           # 5 core architectural, lighting, shader & mesh scenes
     │   │   └── bonus/            # 5 advanced multi-layer next-gen showcase scenes
     │   └── meshes/               # 6 custom 3D .lfmesh models (quads, discs, beam, fan, fox, crystal)
-    ├── shaders/vfx/              # 16 GLSL 330 Core custom fragment shaders (.fsh)
+    ├── shaders/vfx/              # 28 GLSL 330 Core custom fragment shaders (.fsh)
     └── textures/vfx/             # 6 procedural PNG textures (glow, sparkle, pentagram, frost, scorch, petal)
 ```
 
+> See also the standalone MIT **[`examples/riverlight-pack/`](https://github.com/kltyton/LumenFX/tree/main/examples/riverlight-pack)** resource pack (`riverlight:celestial_tide` and `riverlight:ink_moon`), demonstrating how LumenFX composites 64-frame flipbooks baked from Kurie's UE5 Niagara assets with real-time GLSL shaders.
+
 ---
 
-## Complete Example Catalog (15 Effects)
+## Complete Example Catalog (27 Effects)
+
+### 0A. Aether Originals (`lumenfx_showcase:aether/*` · 8 Effects)
+Native JSON particle definitions paired with custom GLSL materials:
+
+| Effect ID | In-Game Composition | Source File |
+| :--- | :--- | :--- |
+| `lumenfx_showcase:aether/ember_wings` | Paired banks of glowing feathers opening and folding around a bright core | [`ember_wings.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/ember_wings.json) |
+| `lumenfx_showcase:aether/binary_horizon` | Warm and cool accretion disc curving around a dark center | [`binary_horizon.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/binary_horizon.json) |
+| `lumenfx_showcase:aether/frozen_heart` | Faceted ice crystal rotating inside a rippling blue halo | [`frozen_heart.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/frozen_heart.json) |
+| `lumenfx_showcase:aether/crystal_lotus` | Translucent pink crystal petals opening in layers around a gold core | [`crystal_lotus.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/crystal_lotus.json) |
+| `lumenfx_showcase:aether/celestial_engine` | Three colored stellar orbits crossing at different inclinations | [`celestial_engine.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/celestial_engine.json) |
+| `lumenfx_showcase:aether/woven_light` | Spectral filaments weaving through one another in traveling waves | [`woven_light.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/woven_light.json) |
+| `lumenfx_showcase:aether/tidal_column` | Twisting blue light column meeting an expanding ground ring | [`tidal_column.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/tidal_column.json) |
+| `lumenfx_showcase:aether/sky_festival` | Staggered fans of red, green, and gold sparks arcing across the night sky | [`sky_festival.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/sky_festival.json) |
+
+### 0B. Cinematic Scenes (`lumenfx_showcase:cinema/*` · 4 Effects)
+Best viewed 8–10 blocks from the camera with at least 5 blocks of vertical clearance:
+
+| Effect ID | In-Game Composition | Source File |
+| :--- | :--- | :--- |
+| `lumenfx_showcase:cinema/solar_eclipse` | Dark solar disc edged with turbulent plasma and rising embers | [`solar_eclipse.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/solar_eclipse.json) |
+| `lumenfx_showcase:cinema/polar_veil` | Three independently flowing aurora curtains, vertical light rays, and floating glints | [`polar_veil.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/polar_veil.json) |
+| `lumenfx_showcase:cinema/tempest_gate` | Paired arcing discharges encircled by a rippling ionized ring | [`tempest_gate.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/tempest_gate.json) |
+| `lumenfx_showcase:cinema/sidereal_clock` | Five rotating elliptical tracks, path-following stars, and a graduated dial | [`sidereal_clock.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/cinema/sidereal_clock.json) |
 
 ### 1. Focused Starter Examples (`lumenfx_showcase:classic/*`)
 Minimal, easy-to-read JSON templates ideal for copying into your own mod or resource pack:
@@ -97,6 +125,6 @@ See **[[GeckoLib & KBR Particle Keyframes|GeckoLib-and-KBR-Keyframes]]** for ful
 ### 3. Authoring Best Practices Learned from the Showcase Pack
 
 - **Single Static Visuals (Sigils, Orbs, Beams):** Use a one-shot burst (`"rate": 0.0`, `"bursts": [{"time": 0.0, "min": 1, "max": 1, "cycles": 1}]`, `"max_particles": 1`, `"lifetime": 20.0`) instead of continuous emission so additive shaders never stack and blow out to white.
-- **Color Over Lifetime:** Use explicit `stops` arrays: `{"stops": [{"time": 0.0, "color": [r, g, b, a]}, ...]}` rather than mixing scalar floats and nested curve objects inside `[r, g, b, a]`.
-- **HDR & Bloom Calibration:** Start with `"emissive_scale": 1.1`–`1.25` and `"bloom_intensity": 0.35`–`0.55` on additive layers; keep solid cores (like black hole horizons or toon fire) on `"blend": "alpha"` so they retain crisp silhouettes against bright additive glow.
-- **Custom GLSL Fragment Shaders:** Place `.fsh` files under `assets/<namespace>/shaders/vfx/<name>.fsh` and reference them as `"<namespace>:vfx/<name>"` in material definitions. Built-in inputs `vUv`, `vColor`, `uTime`, and `Sampler0` are automatically bound by LumenFX.
+- **Color Over Lifetime (Cross-Version Safe):** Always author 4-channel `[R, G, B, A]` arrays where each channel is a constant, `{min, max}`, or `{keys: [{"time": 0.0, "value": ...}, ...]}` (never use `{"stops": [...]}` on `26.2 / 26.3`; validate with the bundled script in [[AI Agent Skill\|AI-Agent-Skill]]).
+- **HDR & Bloom Calibration:** Enable `"render": { "hdr": true }` for `26.2 / 26.3`; keep solid cores (like black hole horizons or toon fire) on `"blend": "alpha"` so they retain crisp silhouettes against bright additive glow.
+- **Custom GLSL Fragment Shaders:** Place full `#version 330` `.fsh` files under `assets/<namespace>/shaders/vfx/<name>.fsh` using the cross-version `effectUV`, `effectColor`, `effectParticle`, `EffectFrame`, and `Sampler0` contract so one shader runs cleanly on both `26.2 / 26.3` and `1.20.1–26.1.2`.

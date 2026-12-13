@@ -35,13 +35,14 @@ public final class NiagaraCollectionSources {
             if (emitter.simulation() instanceof NiagaraDefinition.CpuSimulation cpu) {
                 result.program(cpu.spawn()); result.program(cpu.update());
             } else if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
-                result.metadata(gpu.metadata().getAsJsonArray("parameter_bindings"));
+                var gpuMeta = gpu.metadataView();
+                result.metadata(gpuMeta.getAsJsonArray("parameter_bindings"));
                 for (var context : gpu.hostContexts()) for (var binding : context.collections()) result.addBinding(binding);
-                if (gpu.hostContexts().isEmpty() && gpu.metadata().has("host_contexts"))
-                    for (var context : gpu.metadata().getAsJsonArray("host_contexts"))
+                if (gpu.hostContexts().isEmpty() && gpuMeta.has("host_contexts"))
+                    for (var context : gpuMeta.getAsJsonArray("host_contexts"))
                         result.metadata(context.getAsJsonObject().getAsJsonArray("collections"));
             } else if (emitter.simulation() instanceof NiagaraDefinition.StatelessSimulation stateless)
-                result.metadata(stateless.metadata().getAsJsonObject("parameters").getAsJsonArray("bindings"));
+                result.metadata(stateless.metadataView().getAsJsonObject("parameters").getAsJsonArray("bindings"));
             for (NiagaraDefinition.EventHandler handler : emitter.eventHandlers()) if (handler.program() != null) result.program(handler.program());
         }
         return new Sources(List.copyOf(result.bindings), List.copyOf(result.materials.values()));

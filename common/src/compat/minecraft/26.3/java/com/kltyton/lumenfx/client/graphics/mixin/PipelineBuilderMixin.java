@@ -19,7 +19,7 @@ abstract class PipelineBuilderMixin {
     @ModifyVariable(method = "generateBackendCreateInfo", at = @At("HEAD"), argsOnly = true)
     private ShaderSource lumenfx$linkShaderStages(ShaderSource source, @Local(argsOnly = true) RenderPipeline pipeline) {
         String namespace = pipeline.getLocation().getNamespace();
-        return namespace.equals("lumenfx") || namespace.equals("photon")
+        return namespace.equals("lumenfx")
                 ? RenderPearlShaderStages.adapt(pipeline, source) : source;
     }
 

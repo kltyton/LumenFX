@@ -11,6 +11,10 @@ description='''${mod_description}'''
 
 [[mixins]]
 config="lumenfx.keyframe.mixins.json"
+[[mixins]]
+config="lumenfx.surface.mixins.json"
+[[mixins]]
+config="lumenfx.surface.iris.legacy.mixins.json"
 
 [[dependencies.${mod_id}]]
 modId="neoforge"

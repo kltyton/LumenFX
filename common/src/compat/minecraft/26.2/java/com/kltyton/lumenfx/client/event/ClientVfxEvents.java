@@ -6,18 +6,15 @@ import com.kltyton.lumenfx.client.audio.MinecraftNiagaraAudio;
 import com.kltyton.lumenfx.client.audio.analysis.NiagaraAudioBusAnalysis;
 import com.kltyton.lumenfx.client.compat.iris.IrisParticleRenderScope;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayRegistry;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuBatchDispatcher.TickStage;
 import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContext;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackFrame;
 import com.kltyton.lumenfx.client.platform.LumenClientPlatform;
+import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
+import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
-import com.lowdragmc.photon.client.render.OpaqueDepthCapture;
-import com.lowdragmc.photon.client.render.PhotonDeferredLayer;
-import com.lowdragmc.photon.client.render.PhotonFXRenderState;
-import com.lowdragmc.photon.client.render.PhotonRenderOutput;
-import com.lowdragmc.photon.client.render.PhotonStage;
-import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
@@ -41,9 +38,12 @@ public final class ClientVfxEvents {
     private static SceneEffects sceneEffects;
     private static boolean irisBridgeWired;
 
+    static {
+        VfxEngine.INSTANCE.registerPrewarmHook(MaterialSlotOverlayRegistry::prewarm);
+    }
+
     public record LevelFrame(long identity, VfxEngine.FrameInput input, Matrix4fc modelView,
-                             Matrix4fc projection, int width, int height,
-                             PhotonWorldRenderState.@Nullable Frame photon) { }
+                             Matrix4fc projection, int width, int height) { }
     public record SceneEffects(VfxEngine.FrameInput input, VfxEngine.PreparedFrame effects) { }
 
     private ClientVfxEvents() { }
@@ -93,16 +93,9 @@ public final class ClientVfxEvents {
             long seq = frameSequence++;
             VfxEngine.INSTANCE.beginRenderBudgetFrame(seq);
             levelFrame = new LevelFrame(seq, frame, new Matrix4f(modelView), projection,
-                    target.width, target.height, photonFrame(state));
+                    target.width, target.height);
         } else levelFrame = null;
         return previous;
-    }
-
-    private static PhotonWorldRenderState.@Nullable Frame photonFrame(LevelRenderState state) {
-        for (var particles : state.particlesRenderState.particles) {
-            if (particles instanceof PhotonFXRenderState photon) return photon.frame(state.cameraRenderState);
-        }
-        return null;
     }
 
     public static void dispatchNativeGpu(TickStage stage) {
@@ -137,9 +130,8 @@ public final class ClientVfxEvents {
         if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
                 || IrisParticleRenderScope.isShadowPass()) return;
         if (!WorldHdrCapture.INSTANCE.externalSceneOwner()) {
-            drawPhoton(current, PhotonStage.AFTER_OPAQUE_FEATURES);
             drawNativeOpaque();
-            if (WorldHdrCapture.INSTANCE.capturingNative()) OpaqueDepthCapture.demand();
+            if (WorldHdrCapture.INSTANCE.capturingNative()) SceneDepthSnapshot.demand();
         }
     }
 
@@ -147,7 +139,7 @@ public final class ClientVfxEvents {
     public static boolean needsTranslucentFeatureDepthCapture() {
         var current = levelFrame;
         return current != null && !WorldHdrCapture.INSTANCE.externalSceneOwner()
-                && !IrisParticleRenderScope.isShadowPass() && OpaqueDepthCapture.isDemanded();
+                && !IrisParticleRenderScope.isShadowPass() && SceneDepthSnapshot.isDemanded();
     }
 
     /**
@@ -159,14 +151,11 @@ public final class ClientVfxEvents {
         var current = levelFrame;
         if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
                 || WorldHdrCapture.INSTANCE.externalSceneOwner() || IrisParticleRenderScope.isShadowPass()) return;
-        OpaqueDepthCapture.capture();
+        SceneDepthSnapshot.capture();
     }
 
     public static void onAfterTranslucentParticles(LevelRenderState state) {
-        var current = levelFrame;
-        if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
-                || WorldHdrCapture.INSTANCE.externalSceneOwner() || IrisParticleRenderScope.isShadowPass()) return;
-        drawPhoton(current, PhotonStage.AFTER_TRANSLUCENT_PARTICLES);
+        // Unified particle effects (including compiled .fx archives) draw on LumenFX's native pipeline.
     }
 
     /** RenderPearl's main render pass only needs splitting when LumenFX uses the inter-pass boundary. */
@@ -174,13 +163,7 @@ public final class ClientVfxEvents {
         var current = levelFrame;
         var capture = WorldHdrCapture.INSTANCE;
         return current != null && !capture.externalSceneOwner() && !IrisParticleRenderScope.isShadowPass()
-                && (current.photon() != null || capture.capturingNative() || VfxEngine.INSTANCE.hasActiveSceneStages());
-    }
-
-    private static void drawPhoton(LevelFrame frame, PhotonStage stage) {
-        var photon = frame.photon();
-        if (photon != null) IrisParticleRenderScope.withParticlePrograms(() ->
-                PhotonRenderOutput.withModelView(frame.modelView(), () -> photon.execute(stage)));
+                && (capture.capturingNative() || VfxEngine.INSTANCE.hasActiveSceneStages());
     }
 
     private static void drawNativeOpaque() {
@@ -198,7 +181,6 @@ public final class ClientVfxEvents {
         sceneEffects = new SceneEffects(current.input(), effects);
         if (effects != null) {
             VfxEngine.INSTANCE.drawPrepared(effects, current.modelView(), capture.linearTarget(), true);
-            if (effects.needsSceneColor()) capture.prepareMaterialSceneColor();
         }
         capture.resumeNativeTransparency();
     }
@@ -212,24 +194,7 @@ public final class ClientVfxEvents {
     }
 
     public static boolean hasShaderpackOpaqueWork(@Nullable Matrix4fc viewMatrix) {
-        if (VfxEngine.INSTANCE.hasActiveSceneStages()) return true;
-        LevelFrame current = levelFrame;
-        if (current == null || current.photon() == null) return false;
-        var photon = current.photon();
-        Matrix4fc effectiveView = viewMatrix != null ? viewMatrix : current.modelView();
-        boolean[] hasOpaque = new boolean[1];
-        IrisParticleRenderScope.withParticlePrograms(() ->
-                PhotonRenderOutput.withModelView(effectiveView, () ->
-                        hasOpaque[0] = photon.hasStage(PhotonStage.AFTER_OPAQUE_FEATURES)));
-        return hasOpaque[0];
-    }
-
-    private static boolean hasPendingTranslucentPhoton(PhotonWorldRenderState.Frame photon, Matrix4fc viewMatrix) {
-        boolean[] pending = new boolean[1];
-        PhotonRenderOutput.withModelView(viewMatrix, () ->
-                pending[0] = photon.hasStage(PhotonStage.AFTER_TRANSLUCENT_PARTICLES)
-                        || photon.hasStage(PhotonStage.DEFERRED));
-        return pending[0];
+        return VfxEngine.INSTANCE.hasActiveSceneStages();
     }
 
     private static void renderVirtualTexturePagesOnce(LevelFrame frame) {
@@ -254,6 +219,7 @@ public final class ClientVfxEvents {
                     Minecraft.getInstance().gameRenderer.mainCamera().entity());
             withCapturedProjection(() -> {
                 renderVirtualTexturePagesOnce(current);
+                WorldSurfaceOverlayRuntime.draw(current.input(), frame.viewMatrix(), capture.linearTarget());
                 if (prepared == null) VfxEngine.INSTANCE.draw(current.input(), frame.viewMatrix(), capture.linearTarget());
                 else {
                     if (prepared.input() != current.input()) throw new IllegalStateException("Shaderpack effects belong to another level frame");
@@ -262,13 +228,6 @@ public final class ClientVfxEvents {
                         prepared.effects().finish();
                     }
                     sceneEffects = null;
-                }
-                var photon = current.photon();
-                if (photon != null && hasPendingTranslucentPhoton(photon, frame.viewMatrix())) {
-                    capture.drawExternalPhoton(frame.viewMatrix(), () -> {
-                        photon.execute(PhotonStage.AFTER_TRANSLUCENT_PARTICLES);
-                        PhotonDeferredLayer.compositePending();
-                    });
                 }
                 capture.finishExternalCompositionStages(frame, immediateStages, !moreStagesFollow);
             });
@@ -302,23 +261,11 @@ public final class ClientVfxEvents {
                     Minecraft.getInstance().gameRenderer.mainCamera().entity());
             withCapturedProjection(() -> {
                 renderVirtualTexturePagesOnce(current);
-                var photon = current.photon();
-                if (photon != null) {
-                    boolean[] hasOpaque = new boolean[1];
-                    PhotonRenderOutput.withModelView(frame.viewMatrix(), () ->
-                            hasOpaque[0] = photon.hasStage(PhotonStage.AFTER_OPAQUE_FEATURES));
-                    if (hasOpaque[0]) {
-                        capture.drawExternalPhoton(frame.viewMatrix(),
-                                () -> photon.execute(PhotonStage.AFTER_OPAQUE_FEATURES));
-                        capture.noteOpaqueParticleDepthWrite();
-                    }
-                }
                 if (VfxEngine.INSTANCE.hasActiveSceneStages()) {
                     var prepared = VfxEngine.INSTANCE.prepareFrame(current.input(), frame.viewMatrix(), capture.linearTarget());
                     sceneEffects = new SceneEffects(current.input(), prepared);
                     if (prepared != null) {
                         VfxEngine.INSTANCE.drawPrepared(prepared, frame.viewMatrix(), capture.linearTarget(), true);
-                        if (prepared.needsSceneColor()) capture.prepareMaterialSceneColor();
                     }
                 }
                 capture.finishExternalOpaqueComposition(frame);
@@ -362,18 +309,17 @@ public final class ClientVfxEvents {
         VfxEngine.FrameInput frame = LumenClientPlatform.getFrameInput(state);
         var capture = WorldHdrCapture.INSTANCE;
         if (capture.externalSceneOwner()) {
-            // External shaderpacks already composited PhotonDeferredLayer before Iris composite/final passes.
-            PhotonDeferredLayer.discardPending();
             return;
         }
         capture.captureCameraProjection(state.cameraRenderState.projectionMatrix);
-        if (OpaqueDepthCapture.isDemanded()) OpaqueDepthCapture.capture();
+        if (SceneDepthSnapshot.isDemanded()) SceneDepthSnapshot.capture();
         capture.beginComposition();
         if (frame != null) VfxEngine.INSTANCE.renderVirtualTexturePages(frame);
         SceneEffects prepared = sceneEffects;
         if (frame != null && prepared == null && capture.composing()) capture.prepareFogView(modelView, frame.camera(), frame.level(),
                 Minecraft.getInstance().gameRenderer.mainCamera().entity());
         var target = capture.composing() ? capture.linearTarget() : com.kltyton.lumenfx.gpu.LumenGpu.mainRenderTarget();
+        if (frame != null) WorldSurfaceOverlayRuntime.draw(frame, modelView, target);
         if (prepared != null) {
             if (prepared.input() != frame) throw new IllegalStateException("Native effects belong to a different level frame");
             if (prepared.effects() != null) {
@@ -383,7 +329,6 @@ public final class ClientVfxEvents {
             sceneEffects = null;
         } else if (frame != null) VfxEngine.INSTANCE.draw(frame, modelView, target);
         capture.finishComposition();
-        PhotonDeferredLayer.compositePending();
     }
 
     public static void onAfterLevelFromCurrent(LevelRenderState state) {

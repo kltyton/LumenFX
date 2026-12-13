@@ -8,6 +8,10 @@
 
 LumenFX includes a dedicated, open-standard Agent Skill at [`skills/lumenfx-vfx/`](https://github.com/kltyton/LumenFX/tree/main/skills/lumenfx-vfx) designed for AI coding agents (**Codex**, **Antigravity**, **Claude Code**, **Cursor**, and any Agent Skills-compatible client).
 
+## Entity materials
+
+For an entity skin or coating, start with [entity surface authoring](../../skills/lumenfx-vfx/references/entity-surfaces.md) and the [reusable profile](../../skills/lumenfx-vfx/examples/entity_surface.json). The workflow covers original colour and alpha, material masks and seams, fixed-camera wet/dry comparisons, and [material baking in Unreal Editor](UE-Entity-Material-Baking.md).
+
 ---
 
 ## What It Includes
@@ -19,12 +23,14 @@ skills/lumenfx-vfx/
 │   ├── effect-json-schema.md                    # Source-verified JSON v1 schema + 26.2/26.3 vs 1.20.1–26.1.2 matrix
 │   ├── custom-glsl-shaders.md                   # Cross-version #version 330 .fsh contract, EffectFrame UBO & procedural idioms
 │   ├── aesthetics-timing-and-performance.md     # 6-layer VFX contrast stack, 3-phase timing & multi-instance budgets
-│   └── java-api-and-authoring-pipelines.md      # VfxEffects, EffectHandle, LumenFxKeyframeBridge, Unity/UE5/Photon/ParticleCue
+│   ├── java-api-and-authoring-pipelines.md      # VfxEffects, EffectHandle, LumenFxKeyframeBridge, Unity/UE5/Photon/ParticleCue
+│   └── entity-surfaces.md                       # Entity dynamic PBR zones, connected garments, animation-following rain & UE baking
 ├── scripts/
 │   └── validate_lumenfx_effect.py               # Zero-dependency strict schema, GLSL, asset & budget validator (Python 3)
 └── examples/
     ├── arcane_impact_burst.json                 # Cross-version verified 3-layer combat impact template
-    └── procedural_fresnel_ring.fsh              # Cross-version #version 330 procedural Fresnel ring shader
+    ├── procedural_fresnel_ring.fsh              # Cross-version #version 330 procedural Fresnel ring shader
+    └── entity_surface.json                      # Reusable texture-targeted entity PBR profile template
 ```
 
 ---

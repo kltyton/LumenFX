@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
 import com.kltyton.lumenfx.client.render.compute.ComputeKernel;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
 import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
+import com.kltyton.lumenfx.effect.EffectDefinition;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
@@ -23,6 +24,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -109,6 +111,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         final PoolKey key;
         final int poolOrder;
         final EffectMesh.Key meshKey;
+        boolean prewarmed;
         long activeFrame = -1L;
         int framePoolIndex;
         int maxOutputInstances;
@@ -208,6 +211,67 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         }
         scratch(65536);
         return true;
+    }
+
+    /**
+     * Pre-populates {@link MaterialPool} entries, bakes GPU catalog LUTs/definitions, and pre-allocates
+     * staging/mega-buffers for eligible non-Niagara JSON effects so first-cast playback avoids lazy
+     * pool construction and buffer allocations.
+     */
+    public int prewarmEffects(Collection<EffectDefinition> definitions) {
+        if (definitions == null || definitions.isEmpty()) return 0;
+        if (!prewarm()) return 0;
+        int warmedEmitters = 0;
+        boolean hasSprite = false;
+        boolean hasRibbon = false;
+        for (EffectDefinition effect : definitions) {
+            if (effect == null || effect.niagara() != null) continue;
+            for (EmitterDefinition emitter : effect.emitters()) {
+                MaterialDefinition material = effect.materials().get(emitter.material());
+                if (!JsonGpuEligibility.supportsEmitter(effect, emitter, material)) continue;
+                catalog.register(emitter);
+                EffectMesh.Kind kind = emitter.renderer() == EmitterDefinition.Renderer.RIBBON
+                        ? EffectMesh.Kind.RIBBON : EffectMesh.Kind.SPRITE;
+                if (kind == EffectMesh.Kind.RIBBON) hasRibbon = true;
+                else hasSprite = true;
+                int widthSegs = kind == EffectMesh.Kind.RIBBON ? emitter.widthSegments() : 1;
+                PoolKey poolKey = new PoolKey(material, null, kind, widthSegs, emitter.sortOrder(), false);
+                MaterialPool pool = pools.computeIfAbsent(poolKey, k -> new MaterialPool(k, nextPoolOrder++));
+                pool.prewarmed = true;
+                warmedEmitters++;
+            }
+        }
+        if (warmedEmitters > 0) {
+            var encoder = LumenGpu.getDevice().createCommandEncoder();
+            catalog.syncGpu(encoder);
+            int scratchUsage = ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST);
+            int indirectUsage = ComputeUsage.storageBuffer(
+                    LumenGpuBuffer.USAGE_INDIRECT_PARAMETERS | LumenGpuBuffer.USAGE_COPY_DST);
+            emittersBuffer = ensureComputeScratchBuffer(emittersBuffer, "LumenFX JSON GPU Emitters", scratchUsage, 65536L);
+            simTilesBuffer = ensureComputeScratchBuffer(simTilesBuffer, "LumenFX JSON GPU SimTiles", scratchUsage, 4096L);
+            poolMetaBuffer = ensureComputeScratchBuffer(poolMetaBuffer, "LumenFX JSON GPU PoolMeta", scratchUsage, 4096L);
+            drawCmdsBuffer = ensureComputeScratchBuffer(drawCmdsBuffer, "LumenFX JSON GPU DrawCmds", indirectUsage, 4096L);
+            if (hasSprite) {
+                spriteTilesBuffer = ensureComputeScratchBuffer(spriteTilesBuffer, "LumenFX JSON GPU SpriteTiles", scratchUsage, 4096L);
+                spriteVerticesBuffer = ensureVertexMegaBuffer(spriteVerticesBuffer, "LumenFX JSON GPU SpriteVerts", 65536L);
+            }
+            if (hasRibbon) {
+                ribbonWorkBuffer = ensureComputeScratchBuffer(ribbonWorkBuffer, "LumenFX JSON GPU RibbonWork", scratchUsage, 4096L);
+                ribbonVerticesBuffer = ensureVertexMegaBuffer(ribbonVerticesBuffer, "LumenFX JSON GPU RibbonVerts", 65536L);
+            }
+        }
+        return warmedEmitters;
+    }
+
+    private LumenGpuBuffer ensureComputeScratchBuffer(@Nullable LumenGpuBuffer current, String label, int usage, long minBytes) {
+        if (current != null && current.size() >= minBytes) return current;
+        long alloc = current == null ? minBytes : Math.max(minBytes, current.size() * 2L);
+        if (current != null) {
+            LumenGpuResourcePool.INSTANCE.releaseTrackedExternally(current, Category.COMPUTE_SCRATCH, usage, frameIndex);
+        }
+        return LumenGpuResourcePool.INSTANCE.acquireTrackedExternally(
+                Category.COMPUTE_SCRATCH, usage, alloc,
+                allocBytes -> LumenGpu.getDevice().createBuffer(() -> label, usage, allocBytes));
     }
 
     public boolean hasLiveEmitters() {
@@ -422,7 +486,8 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
             var poolIt = pools.values().iterator();
             boolean removed = false;
             while (poolIt.hasNext()) {
-                if (poolIt.next().activeFrame < currentFrame - 120L) {
+                MaterialPool pool = poolIt.next();
+                if (!pool.prewarmed && pool.activeFrame < currentFrame - 120L) {
                     poolIt.remove();
                     removed = true;
                 }

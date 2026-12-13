@@ -31,6 +31,14 @@ public final class NiagaraGpuSortBatch implements AutoCloseable {
         radix = new NiagaraGpuRadixSort(name, programs);
     }
 
+    /** Pre-allocates the initial 1024-element bitonic sort and 16-slot cull buffers ahead of first sort. */
+    public void prewarm() {
+        LumenGpu.assertOnRenderThread();
+        if (closed) return;
+        bitonic.prepare(1024);
+        ensureCullCapacity(16);
+    }
+
     public record Result(LumenGpuBuffer indices, @Nullable LumenGpuBufferSlice culledCounts) { }
 
     public Result sort(LumenCommandEncoder encoder, List<NiagaraGpuSortKeyGenerator.Input> inputs) {
@@ -69,7 +77,7 @@ public final class NiagaraGpuSortBatch implements AutoCloseable {
             keys = radix.inputKeys();
             indices = radix.inputIndices();
         }
-        for (var input : inputs) generator.generate(encoder, input, keys.slice(), indices.slice(), cullBuffer);
+        generator.generateBatch(encoder, inputs, keys.slice(), indices.slice(), cullBuffer);
         var layout = NiagaraGpuSortKeyGenerator.KeyLayout.forBatch(inputs.size(), precision);
         int bits = inputs.size() == 1 ? 0 : 32 - Integer.numberOfLeadingZeros(inputs.size() - 1);
         int elementMask = (1 << bits) - 1;

@@ -65,5 +65,6 @@ abstract class WorldRenderCaptureMixin {
     private void lumenfx$closeTargets(CallbackInfo callback) {
         VfxEngine.INSTANCE.releaseRenderResources();
         EffectTextures.clear();
+        com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayRegistry.close();
     }
 }

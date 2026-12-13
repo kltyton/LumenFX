@@ -3,23 +3,27 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Arrays
 import java.util.HexFormat
+import java.util.jar.JarInputStream
+import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 /**
  * Pure lossless build-time packaging helpers:
  * 1. Packs assets/lumenfx/shaders/compute/** into a single LFPK v1 Deflate-9 bundle with exact alias,
  *    sparse byte-patch, and block-copy delta deduplication (verified byte-for-byte on every build).
- * 2. Losslessly recompresses the release JAR at Deflate level 9 with deterministic timestamps and
- *    stripped extended extra headers while preserving all entries and CRC32 integrity.
+ * 2. Losslessly recompresses the release JAR at Deflate level 9 (picking STORED per entry only when
+ *    uncompressed is smaller), omits redundant ZIP directory entries, strips extended extra headers
+ *    and 16-byte data descriptors, and verifies all file entries, CRCs, and manifest streaming.
  */
 class LumenFxLosslessPacker {
     static final int MAGIC = 0x4C46504B // "LFPK"
@@ -390,77 +394,179 @@ class LumenFxLosslessPacker {
         }
     }
 
+    private static void writeLe16(OutputStream out, int v) {
+        out.write(v & 0xFF)
+        out.write((v >>> 8) & 0xFF)
+    }
+
+    private static void writeLe32(OutputStream out, long v) {
+        out.write((int) (v & 0xFFL))
+        out.write((int) ((v >>> 8) & 0xFFL))
+        out.write((int) ((v >>> 16) & 0xFFL))
+        out.write((int) ((v >>> 24) & 0xFFL))
+    }
+
     static void optimizeJarLossless(File jarFile) {
         long before = jarFile.length()
         File tempFile = new File(jarFile.parentFile, jarFile.name + '.opt.tmp')
         int fileCount = 0
+        int skippedDirs = 0
+        boolean hadManifest = false
         new ZipFile(jarFile).withCloseable { ZipFile zin ->
             List<ZipEntry> entries = []
             def en = zin.entries()
             while (en.hasMoreElements()) {
-                entries.add(en.nextElement())
+                ZipEntry e = en.nextElement()
+                if (e.isDirectory()) {
+                    skippedDirs++
+                } else {
+                    if (e.name == 'META-INF/MANIFEST.MF') hadManifest = true
+                    entries.add(e)
+                }
+            }
+            if (entries.size() >= 0xFFFF) {
+                println("LumenFX optimizeJarLossless (${jarFile.name}): skipped (>=65535 entries requires ZIP64)")
+                return
             }
             entries.sort { ZipEntry a, ZipEntry b ->
                 if (a.name == 'META-INF/MANIFEST.MF') return -1
                 if (b.name == 'META-INF/MANIFEST.MF') return 1
                 return a.name <=> b.name
             }
-            new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tempFile), 65536)).withCloseable { ZipOutputStream zos ->
-                zos.setLevel(Deflater.BEST_COMPRESSION)
-                byte[] buf = new byte[32768]
-                for (ZipEntry src : entries) {
-                    ZipEntry dst = new ZipEntry(src.name)
-                    dst.setTime(0L)
-                    dst.setExtra(null)
-                    if (src.isDirectory()) {
-                        dst.setMethod(ZipEntry.STORED)
-                        dst.setSize(0L)
-                        dst.setCompressedSize(0L)
-                        dst.setCrc(0L)
-                        zos.putNextEntry(dst)
-                        zos.closeEntry()
-                    } else {
+
+            List<Object[]> cdRecords = new ArrayList<>(entries.size())
+            long offset = 0L
+            Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true)
+            CRC32 crc32 = new CRC32()
+            byte[] deflateBuf = new byte[32768]
+            ByteArrayOutputStream deflatedBaos = new ByteArrayOutputStream(32768)
+
+            try {
+                new BufferedOutputStream(new FileOutputStream(tempFile), 65536).withCloseable { OutputStream out ->
+                    for (ZipEntry src : entries) {
                         byte[] raw = zin.getInputStream(src).withCloseable { InputStream is -> is.readAllBytes() }
-                        boolean precompressed = src.name.endsWith('.lfpack') || src.name.endsWith('.png') || src.name.endsWith('.jar')
-                        if (precompressed) {
-                            def crc = new java.util.zip.CRC32()
-                            crc.update(raw)
-                            dst.setMethod(ZipEntry.STORED)
-                            dst.setSize(raw.length)
-                            dst.setCompressedSize(raw.length)
-                            dst.setCrc(crc.value)
-                            zos.putNextEntry(dst)
-                            zos.write(raw)
-                            zos.closeEntry()
-                        } else {
-                            zos.putNextEntry(dst)
-                            zos.write(raw)
-                            zos.closeEntry()
+                        byte[] nameBytes = src.name.getBytes(StandardCharsets.UTF_8)
+                        crc32.reset()
+                        crc32.update(raw)
+                        long crc = crc32.value
+
+                        int method = ZipEntry.STORED
+                        byte[] payload = raw
+                        if (raw.length > 0) {
+                            deflater.reset()
+                            deflater.setInput(raw)
+                            deflater.finish()
+                            deflatedBaos.reset()
+                            while (!deflater.finished()) {
+                                int n = deflater.deflate(deflateBuf)
+                                if (n > 0) deflatedBaos.write(deflateBuf, 0, n)
+                            }
+                            if (deflatedBaos.size() < raw.length) {
+                                method = ZipEntry.DEFLATED
+                                payload = deflatedBaos.toByteArray()
+                            }
                         }
+
+                        long localOffset = offset
+                        if (localOffset > 0xFFFFFFFFL) {
+                            throw new IllegalStateException("ZIP64 offset exceeded while optimizing ${jarFile.name}")
+                        }
+                        // Local File Header (30 + nameLen, flags=0x0800 UTF-8, no data descriptor)
+                        writeLe32(out, 0x04034B50L)
+                        writeLe16(out, 20)
+                        writeLe16(out, 0x0800)
+                        writeLe16(out, method)
+                        writeLe16(out, 0)
+                        writeLe16(out, 0x0021) // 1980-01-01
+                        writeLe32(out, crc)
+                        writeLe32(out, payload.length)
+                        writeLe32(out, raw.length)
+                        writeLe16(out, nameBytes.length)
+                        writeLe16(out, 0)
+                        out.write(nameBytes)
+                        out.write(payload)
+
+                        offset += 30L + nameBytes.length + payload.length
+                        cdRecords.add([nameBytes, method, crc, payload.length, raw.length, localOffset] as Object[])
                         fileCount++
                     }
+
+                    long cdOffset = offset
+                    long cdSize = 0L
+                    for (Object[] rec : cdRecords) {
+                        byte[] nameBytes = (byte[]) rec[0]
+                        int method = (int) rec[1]
+                        long crc = (long) rec[2]
+                        int compLen = (int) rec[3]
+                        int rawLen = (int) rec[4]
+                        long localOffset = (long) rec[5]
+
+                        writeLe32(out, 0x02014B50L)
+                        writeLe16(out, 20)
+                        writeLe16(out, 20)
+                        writeLe16(out, 0x0800)
+                        writeLe16(out, method)
+                        writeLe16(out, 0)
+                        writeLe16(out, 0x0021)
+                        writeLe32(out, crc)
+                        writeLe32(out, compLen)
+                        writeLe32(out, rawLen)
+                        writeLe16(out, nameBytes.length)
+                        writeLe16(out, 0)
+                        writeLe16(out, 0)
+                        writeLe16(out, 0)
+                        writeLe16(out, 0)
+                        writeLe32(out, 0L)
+                        writeLe32(out, localOffset)
+                        out.write(nameBytes)
+                        cdSize += 46L + nameBytes.length
+                    }
+
+                    // End of Central Directory Record (22 bytes)
+                    writeLe32(out, 0x06054B50L)
+                    writeLe16(out, 0)
+                    writeLe16(out, 0)
+                    writeLe16(out, cdRecords.size())
+                    writeLe16(out, cdRecords.size())
+                    writeLe32(out, cdSize)
+                    writeLe32(out, cdOffset)
+                    writeLe16(out, 0)
                 }
+            } finally {
+                deflater.end()
             }
         }
-        // Verify every file CRC & size survived intact before replacing
+        // Verify every file CRC & size survived intact, zero directory entries remain, and manifest streams cleanly
         new ZipFile(jarFile).withCloseable { ZipFile orig ->
             new ZipFile(tempFile).withCloseable { ZipFile opt ->
+                if (opt.size() != fileCount) {
+                    tempFile.delete()
+                    throw new IllegalStateException("Lossless JAR entry count mismatch: ${opt.size()} != ${fileCount}")
+                }
                 def en = orig.entries()
                 while (en.hasMoreElements()) {
                     ZipEntry a = en.nextElement()
                     if (a.isDirectory()) continue
                     ZipEntry b = opt.getEntry(a.name)
-                    if (b == null || b.size != a.size || b.crc != a.crc) {
+                    if (b == null || b.isDirectory() || b.size != a.size || b.crc != a.crc) {
                         tempFile.delete()
                         throw new IllegalStateException("Lossless JAR verification failed for ${a.name}")
                     }
                 }
             }
         }
+        if (hadManifest) {
+            new JarInputStream(new FileInputStream(tempFile)).withCloseable { JarInputStream jis ->
+                if (jis.manifest == null) {
+                    tempFile.delete()
+                    throw new IllegalStateException("Lossless JAR manifest streaming check failed for ${jarFile.name}")
+                }
+            }
+        }
         long after = tempFile.length()
         if (after < before) {
             Files.move(tempFile.toPath(), jarFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            println("LumenFX optimizeJarLossless (${jarFile.name}): ${fileCount} files | " +
+            println("LumenFX optimizeJarLossless (${jarFile.name}): ${fileCount} files (dropped ${skippedDirs} dir entries) | " +
                     "${String.format('%.2f', before / 1048576.0d)} MB -> ${String.format('%.2f', after / 1048576.0d)} MB " +
                     "(-${String.format('%.1f', (before - after) / 1024.0d)} KB)")
         } else {

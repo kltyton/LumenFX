@@ -17,8 +17,8 @@ import com.kltyton.lumenfx.effect.simulation.unity.UnityBirthRandom;
 import com.kltyton.lumenfx.effect.unity.UnityAtlasAnimation;
 import com.kltyton.lumenfx.effect.unity.UnityConeEmission;
 import com.kltyton.lumenfx.effect.unity.UnityShapeSettings;
-import com.lowdragmc.photon.client.gameobject.emitter.data.ContinuousEmission;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeArcMode;
+import com.kltyton.lumenfx.effect.simulation.emission.EmissionClock;
+import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -171,7 +171,7 @@ final class UnitySimulationParityTest {
 
     @Test
     void shurikenBurstSpreadIncludesOnlyDistinctPathEndpoints() {
-        var spread = new UnityShapeSettings.Traversal(ShapeArcMode.BurstSpread, 0, ScalarFunction.constant(1));
+        var spread = new UnityShapeSettings.Traversal(EmissionArcMode.BurstSpread, 0, ScalarFunction.constant(1));
         assertEquals(0, spread.sample(0, 0, 1, 0, true), EPS);
         assertEquals(1, spread.sample(0, 1, 2, 0, true), EPS);
         assertEquals(1.0 / 3, spread.sample(0, 1, 4, 0, true), EPS);
@@ -181,7 +181,7 @@ final class UnitySimulationParityTest {
 
     @Test
     void shurikenPingPongSpreadMeasuresTravelFromEachTurnaround() {
-        var traversal = new UnityShapeSettings.Traversal(ShapeArcMode.PingPong, 0.25f, ScalarFunction.constant(1));
+        var traversal = new UnityShapeSettings.Traversal(EmissionArcMode.PingPong, 0.25f, ScalarFunction.constant(1));
         assertEquals(0.75, traversal.sample(0.95f, 0, 1, 0, true), EPS);
         assertEquals(1, traversal.sample(1, 0, 1, 0, true), EPS);
         assertEquals(1, traversal.sample(1.125f, 0, 1, 0, true), EPS);
@@ -438,8 +438,8 @@ final class UnitySimulationParityTest {
 
     @Test
     void rateOverDistanceCurvesAndContinuousEmissionEmitDistanceWorkAcrossNonConstantCurves() {
-        // 1) Direct ContinuousEmission non-linear RateIntegral test: integral(a, b) = (b^2 - a^2) * 10
-        ContinuousEmission emission = new ContinuousEmission(2.0, false, (a, b) -> (b * b - a * a) * 10.0);
+        // 1) Direct EmissionClock non-linear RateIntegral test: integral(a, b) = (b^2 - a^2) * 10
+        EmissionClock emission = new EmissionClock(2.0, false, (a, b) -> (b * b - a * a) * 10.0);
         List<Double> birthFractions = new ArrayList<>();
         emission.emitDistance(1.0, 0.0, 2.0, (a, b) -> (b * b - a * a) * 10.0, () -> true, birthFractions::add);
         // Total integral across full [0, duration=2] (normalized [0, 1]) is 10 -> 10 particles with quadratically accelerating density (later gaps smaller)
@@ -703,14 +703,14 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(1.0), com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         var mode2dContacts = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts(mode2dSettings, false);
         // Solid wall at voxel (1, 0, 0) plus Z wall along [0,2]x[0,1]x[1,2]: in 2D mode, X bounces off (1,0,0) and Z passes Z=[1,2] unobstructed!
-        com.lowdragmc.photon.client.collision.BlockBoxSource wallAndFloor = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery wallAndFloor = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             boolean added = false;
             if (maxX > 1.0 && minX < 2.0 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(1.0, 0.0, 0.0, 2.0, 1.0, 1.0, com.lowdragmc.photon.client.collision.BoxBuffer.BLOCK, 1L, null);
+                out.add(1.0, 0.0, 0.0, 2.0, 1.0, 1.0, com.kltyton.lumenfx.common.collision.AabbList.BLOCK, 1L, null);
                 added = true;
             }
             if (maxX > 0.0 && minX < 2.0 && maxY > 0.0 && minY < 1.0 && maxZ > 1.0 && minZ < 2.0) {
-                out.add(0.0, 0.0, 1.0, 2.0, 1.0, 2.0, com.lowdragmc.photon.client.collision.BoxBuffer.BLOCK, 2L, null);
+                out.add(0.0, 0.0, 1.0, 2.0, 1.0, 2.0, com.kltyton.lumenfx.common.collision.AabbList.BLOCK, 2L, null);
                 added = true;
             }
             return added;
@@ -725,7 +725,7 @@ final class UnitySimulationParityTest {
 
         // #4b: Real runtime quality query budget (Low=1 cell/step vs Medium=4 vs High=unthrottled).
         var blockCalls = new int[1];
-        com.lowdragmc.photon.client.collision.BlockBoxSource meteredWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery meteredWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             blockCalls[0]++;
             return false;
         };
@@ -803,14 +803,14 @@ final class UnitySimulationParityTest {
 
         // #1: MEDIUM spatial entity cache must NOT let particle B overwrite particle A's entities on even steps.
         var entityCollectCalls = new int[1];
-        var ent1 = new com.lowdragmc.photon.client.collision.EntityTarget("e1", 1, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
-        var ent2 = new com.lowdragmc.photon.client.collision.EntityTarget("e2", 2, 101.0, 0.0, 0.0, 102.0, 1.0, 1.0, 0, 0, 0, false);
+        var ent1 = new com.kltyton.lumenfx.common.collision.EntityCollider("e1", 1, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
+        var ent2 = new com.kltyton.lumenfx.common.collision.EntityCollider("e2", 2, 101.0, 0.0, 0.0, 102.0, 1.0, 1.0, 0, 0, 0, false);
         com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.EntityBoxSource spatialEntities = (bounds, max, now, s) -> {
             entityCollectCalls[0]++;
-            var out = new java.util.ArrayList<com.lowdragmc.photon.client.collision.EntityTarget>();
+            var out = new java.util.ArrayList<com.kltyton.lumenfx.common.collision.EntityCollider>();
             if (bounds.intersects(ent1.minX(), ent1.minY(), ent1.minZ(), ent1.maxX(), ent1.maxY(), ent1.maxZ())) out.add(ent1);
             if (bounds.intersects(ent2.minX(), ent2.minY(), ent2.minZ(), ent2.maxX(), ent2.maxY(), ent2.maxZ())) out.add(ent2);
-            return out.toArray(com.lowdragmc.photon.client.collision.EntityTarget[]::new);
+            return out.toArray(com.kltyton.lumenfx.common.collision.EntityCollider[]::new);
         };
         var mediumEntitySettings = new com.kltyton.lumenfx.effect.unity.UnityCollision(
                 List.of(),
@@ -837,10 +837,10 @@ final class UnitySimulationParityTest {
         assertTrue(evenB.touched, "Particle B must still hit entity 2 on even step");
 
         // #2: Dynamic entities in mode_2d MUST NOT revert sphericalBody=true (which expands thin Z slice to 3D radius!).
-        var xyEnt = new com.lowdragmc.photon.client.collision.EntityTarget("xy", 10, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
-        var zOffsetEnt = new com.lowdragmc.photon.client.collision.EntityTarget("zOff", 11, 0.0, 0.0, 0.55, 2.0, 1.0, 1.5, 0, 0, 0, false);
+        var xyEnt = new com.kltyton.lumenfx.common.collision.EntityCollider("xy", 10, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
+        var zOffsetEnt = new com.kltyton.lumenfx.common.collision.EntityCollider("zOff", 11, 0.0, 0.0, 0.55, 2.0, 1.0, 1.5, 0, 0, 0, false);
         com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.EntityBoxSource entities2d = (b, max, now, s) ->
-                new com.lowdragmc.photon.client.collision.EntityTarget[] { xyEnt, zOffsetEnt };
+                new com.kltyton.lumenfx.common.collision.EntityCollider[] { xyEnt, zOffsetEnt };
         var dynamic2dSettings = new com.kltyton.lumenfx.effect.unity.UnityCollision(
                 List.of(),
                 new com.kltyton.lumenfx.effect.unity.UnityCollision.World(true, 4, -1,
@@ -859,7 +859,7 @@ final class UnitySimulationParityTest {
 
         // #3: MEDIUM voxelCache must invalidate when layer inputs or tag generation change even if worldVersion stays identical.
         var layerWallCalls = new int[1];
-        com.lowdragmc.photon.client.collision.BlockBoxSource layerWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery layerWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             layerWallCalls[0]++;
             return true;
         };
@@ -875,7 +875,7 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0),
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         var layerContacts = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts(layerSettings, false);
-        java.util.function.Function<List<String>, com.lowdragmc.photon.client.collision.BlockFilter> noopFilter = b -> null;
+        java.util.function.Function<List<String>, com.kltyton.lumenfx.common.collision.BlockSelectorFilter> noopFilter = b -> null;
         layerContacts.prepareSources(layerWall, null, 7, identityPose, 0.0, 0.1, layerSetA, noopFilter);
         layerContacts.move(0.25, 0.25, 0.25, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.1, 0.02, 0.0, 1.0, 1.0, 0.0, null);
         int cachedCalls = layerWallCalls[0];
@@ -891,7 +891,7 @@ final class UnitySimulationParityTest {
         assertTrue(layerWallCalls[0] > beforeRequery, "Layer input change must invalidate voxelCache with unchanged worldVersion");
         // Tag generation bump with same layer object & same worldVersion must also invalidate voxelCache!
         int beforeTagChange = layerWallCalls[0];
-        com.lowdragmc.photon.client.collision.BlockFilter.tagsChanged();
+        com.kltyton.lumenfx.common.collision.BlockSelectorFilter.tagsChanged();
         layerContacts.prepareSources(layerWall, null, 7, identityPose, 0.2, 0.3, layerSetB, noopFilter);
         layerContacts.move(0.25, 0.25, 0.25, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2, 0.1, 0.02, 0.2, 0.8, 1.0, 0.0, null);
         assertTrue(layerWallCalls[0] > beforeTagChange, "Tag generation change must invalidate voxelCache");
@@ -932,9 +932,9 @@ final class UnitySimulationParityTest {
         var coneCollision = cone2dDef.unityRenderers().get("cone2d").collision();
         assertEquals(com.kltyton.lumenfx.effect.unity.UnityCollision.Plane2D.XZ, coneCollision.world().plane2d());
         var xzContacts = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts(coneCollision, false);
-        com.lowdragmc.photon.client.collision.BlockBoxSource xzWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery xzWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             if (maxZ > 1.0 && minZ < 2.0 && maxX > 0.0 && minX < 1.0 && maxY > 0.0 && minY < 1.0) {
-                out.add(0.0, 0.0, 1.0, 1.0, 1.0, 2.0, com.lowdragmc.photon.client.collision.BoxBuffer.BLOCK, 3L, null);
+                out.add(0.0, 0.0, 1.0, 1.0, 1.0, 2.0, com.kltyton.lumenfx.common.collision.AabbList.BLOCK, 3L, null);
                 return true;
             }
             return false;
@@ -1050,7 +1050,7 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(1.0),
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         int[] blockProbeCount = { 0 };
-        com.lowdragmc.photon.client.collision.BlockBoxSource meteredAirSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery meteredAirSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             blockProbeCount[0]++;
             return true; // Loaded empty air
         };
@@ -1074,11 +1074,11 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         // 2 irrelevant entities near cell center (8,8,8), plus Enear on cell edge (0.55, 0.0, 0.0).
         // MEDIUM sets maxContacts=2 -> querying cell with maximum=2 sorted by cellBounds.getCenter() would drop Enear!
-        var eCenter1 = new com.lowdragmc.photon.client.collision.EntityTarget("c1", 1, 7.5, 7.5, 7.5, 8.5, 8.5, 8.5, 0, 0, 0, false);
-        var eCenter2 = new com.lowdragmc.photon.client.collision.EntityTarget("c2", 2, 7.6, 7.6, 7.6, 8.6, 8.6, 8.6, 0, 0, 0, false);
-        var eNear = new com.lowdragmc.photon.client.collision.EntityTarget("near", 3, 0.55, 0.0, 0.0, 0.95, 1.0, 1.0, 0, 0, 0, false);
+        var eCenter1 = new com.kltyton.lumenfx.common.collision.EntityCollider("c1", 1, 7.5, 7.5, 7.5, 8.5, 8.5, 8.5, 0, 0, 0, false);
+        var eCenter2 = new com.kltyton.lumenfx.common.collision.EntityCollider("c2", 2, 7.6, 7.6, 7.6, 8.6, 8.6, 8.6, 0, 0, 0, false);
+        var eNear = new com.kltyton.lumenfx.common.collision.EntityCollider("near", 3, 0.55, 0.0, 0.0, 0.95, 1.0, 1.0, 0, 0, 0, false);
         com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.EntityBoxSource cellCenterSortedSource = (bounds, maximum, time, speed) -> {
-            var all = new ArrayList<com.lowdragmc.photon.client.collision.EntityTarget>(List.of(eCenter1, eCenter2, eNear));
+            var all = new ArrayList<com.kltyton.lumenfx.common.collision.EntityCollider>(List.of(eCenter1, eCenter2, eNear));
             var c = bounds.getCenter();
             all.sort(java.util.Comparator.comparingDouble(t -> {
                 double dx = (t.minX() + t.maxX()) * 0.5 - c.x;
@@ -1087,7 +1087,7 @@ final class UnitySimulationParityTest {
                 return dx * dx + dy * dy + dz * dz;
             }));
             return all.subList(0, Math.min(maximum, all.size()))
-                    .toArray(com.lowdragmc.photon.client.collision.EntityTarget[]::new);
+                    .toArray(com.kltyton.lumenfx.common.collision.EntityCollider[]::new);
         };
         var medContacts = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts(medCollision, false);
         medContacts.prepareSources(null, cellCenterSortedSource, 1, airPose, 0.0, 1.0,
@@ -1424,9 +1424,9 @@ final class UnitySimulationParityTest {
         assertTrue(voxelCollision.world().multiplyForceByParticleSize());
         assertFalse(voxelCollision.sendCollisionMessages());
 
-        com.lowdragmc.photon.client.collision.BlockBoxSource narrowWallSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery narrowWallSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             if (maxX > 0.6 && minX < 0.7 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(0.6, 0.0, 0.0, 0.7, 1.0, 1.0, com.lowdragmc.photon.client.collision.Contact.BLOCK, 1L, 0L);
+                out.add(0.6, 0.0, 0.0, 0.7, 1.0, 1.0, com.kltyton.lumenfx.common.collision.CollisionHit.BLOCK, 1L, 0L);
             }
             return true;
         };
@@ -1462,9 +1462,9 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0),
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(1.0),
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
-        var targetEntity = new com.lowdragmc.photon.client.collision.EntityTarget("target", 77, 0.5, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 0, 0, false);
+        var targetEntity = new com.kltyton.lumenfx.common.collision.EntityCollider("target", 77, 0.5, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 0, 0, false);
         com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.EntityBoxSource entitySrc =
-                (bounds, maximum, time, speed) -> new com.lowdragmc.photon.client.collision.EntityTarget[] { targetEntity };
+                (bounds, maximum, time, speed) -> new com.kltyton.lumenfx.common.collision.EntityCollider[] { targetEntity };
         var forceContacts = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts(forceCollision, false);
         forceContacts.prepareSources(null, entitySrc, 1, originPose, 0.0, 0.1,
                 com.kltyton.lumenfx.api.client.parameter.UnityCollisionLayers.EMPTY);
@@ -1520,9 +1520,9 @@ final class UnitySimulationParityTest {
                         com.kltyton.lumenfx.effect.unity.UnityCollision.Plane2D.NONE,
                         2.0, 0.0, false, false, false),
                 voxelCollision.bounce(), voxelCollision.dampen(), voxelCollision.lifetimeLoss(), 0.0, 100.0, 1.0, true);
-        com.lowdragmc.photon.client.collision.BlockBoxSource cornerSolidSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        com.kltyton.lumenfx.common.collision.WorldBoxQuery cornerSolidSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
             if (maxX > 0.0 && minX < 1.0 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, com.lowdragmc.photon.client.collision.Contact.BLOCK, realSolidBlockKey, 0L);
+                out.add(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, com.kltyton.lumenfx.common.collision.CollisionHit.BLOCK, realSolidBlockKey, 0L);
             }
             return true;
         };
@@ -1945,7 +1945,7 @@ final class UnitySimulationParityTest {
         var zero = com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0);
         var one = com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(1);
         var fieldA = new com.kltyton.lumenfx.effect.unity.UnityExternalForces.Field(
-                com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldConfig.Shape.Sphere,
+                com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape.Sphere,
                 Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1),
                 0f, 10f, 0f,
                 List.of(com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(3.0), zero, zero),
@@ -1956,7 +1956,7 @@ final class UnitySimulationParityTest {
                 com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(0.4), false, true,
                 null, zero, zero, "dyn_a", true);
         var fieldB = new com.kltyton.lumenfx.effect.unity.UnityExternalForces.Field(
-                com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldConfig.Shape.Sphere,
+                com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape.Sphere,
                 Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1),
                 0f, 10f, 0f,
                 List.of(zero, com.kltyton.lumenfx.effect.curve.ScalarFunction.constant(-2.0),

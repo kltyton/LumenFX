@@ -114,6 +114,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.kltyton.lumenfx.effect.noise.NiagaraCurlNoise;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraEmitterBounds;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraInterfaces;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraObjectPropertyReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.property.NiagaraPropertyInterface;
 import com.kltyton.lumenfx.client.render.niagara.gpu.property.NiagaraGpuPropertyInterfaces;
@@ -153,60 +154,60 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     private final NiagaraGpuMeshInfo meshInformation;
     private final NiagaraGpuArrayRegistry arrays;
     private final NiagaraGpuCounterRegistry counters;
-    private final NiagaraGpuEmitterProperties emitterProperties;
-    private final NiagaraGpuObjectPropertyBindings objectProperties;
-    private final NiagaraGpuPropertyInterfaces propertyInterfaces;
-    private final NiagaraGpuConsoleVariables consoleVariables;
-    private final NiagaraGpuAsyncTraceBindings asyncTraces;
-    private final NiagaraGpuStaticMeshBindings staticMeshes;
+    private final @Nullable NiagaraGpuEmitterProperties emitterProperties;
+    private final @Nullable NiagaraGpuObjectPropertyBindings objectProperties;
+    private final @Nullable NiagaraGpuPropertyInterfaces propertyInterfaces;
+    private final @Nullable NiagaraGpuConsoleVariables consoleVariables;
+    private final @Nullable NiagaraGpuAsyncTraceBindings asyncTraces;
+    private final @Nullable NiagaraGpuStaticMeshBindings staticMeshes;
     private @Nullable NiagaraGpuDebugLines debugLines;
-    private final NiagaraGpuSkeletalMeshBindings skeletalMeshes;
-    private final NiagaraGpuParticleExportBindings particleExports;
-    private final NiagaraGpuDataChannelReadBindings dataChannelReads;
-    private final NiagaraGpuDataChannelWriteBindings dataChannelWrites;
+    private final @Nullable NiagaraGpuSkeletalMeshBindings skeletalMeshes;
+    private final @Nullable NiagaraGpuParticleExportBindings particleExports;
+    private final @Nullable NiagaraGpuDataChannelReadBindings dataChannelReads;
+    private final @Nullable NiagaraGpuDataChannelWriteBindings dataChannelWrites;
     private final List<Consumer<NiagaraGpuDataChannelWorlds.StageAccess>> dataChannelStages;
-    private final NiagaraGpuAudioAnalysisBindings audioAnalysis;
-    private final NiagaraGpuCacheReaderBindings simCacheReaders;
-    private final NiagaraGpuSparseVolumeBindings sparseVolumes;
-    private final NiagaraGpuVolumeCacheBindings volumeCaches;
-    private final NiagaraGpuPhysicsBindings physicsAssets;
-    private final NiagaraGpuRigidMeshBindings rigidMeshes;
-    private final NiagaraGpuGeometryBindings geometryCollections;
-    private final NiagaraGpuChaosBindings chaosDestruction;
-    private final NiagaraGpuHairBindings hairStrands;
-    private final NiagaraGpuPhysicsFieldBindings physicsField;
-    private final NiagaraGpuSceneCaptureBindings sceneCaptures;
-    private final NiagaraGpuLandscapeBindings landscapes;
-    private final NiagaraGpuVirtualTextureBindings virtualTextures;
-    private final NiagaraGpuMemoryBindings memoryBuffers;
-    private final NiagaraGpuDataTableBindings dataTables;
-    private final NiagaraGpuGaussianSplatReaderBindings gaussianSplatReaders;
-    private final NiagaraGpuGaussianSplatWriterBindings gaussianSplatWriters;
+    private final @Nullable NiagaraGpuAudioAnalysisBindings audioAnalysis;
+    private final @Nullable NiagaraGpuCacheReaderBindings simCacheReaders;
+    private final @Nullable NiagaraGpuSparseVolumeBindings sparseVolumes;
+    private final @Nullable NiagaraGpuVolumeCacheBindings volumeCaches;
+    private final @Nullable NiagaraGpuPhysicsBindings physicsAssets;
+    private final @Nullable NiagaraGpuRigidMeshBindings rigidMeshes;
+    private final @Nullable NiagaraGpuGeometryBindings geometryCollections;
+    private final @Nullable NiagaraGpuChaosBindings chaosDestruction;
+    private final @Nullable NiagaraGpuHairBindings hairStrands;
+    private final @Nullable NiagaraGpuPhysicsFieldBindings physicsField;
+    private final @Nullable NiagaraGpuSceneCaptureBindings sceneCaptures;
+    private final @Nullable NiagaraGpuLandscapeBindings landscapes;
+    private final @Nullable NiagaraGpuVirtualTextureBindings virtualTextures;
+    private final @Nullable NiagaraGpuMemoryBindings memoryBuffers;
+    private final @Nullable NiagaraGpuDataTableBindings dataTables;
+    private final @Nullable NiagaraGpuGaussianSplatReaderBindings gaussianSplatReaders;
+    private final @Nullable NiagaraGpuGaussianSplatWriterBindings gaussianSplatWriters;
     private Map<String, NiagaraDataTable> dataTableSnapshots = Map.of();
     private Map<String, NiagaraGaussianSplatReader> gaussianSplatReaderSnapshots = Map.of();
     private Map<String, NiagaraGaussianSplatWriter.Snapshot> gaussianSplatWriterSnapshots = Map.of();
     private @Nullable NiagaraGpuGaussianSplatWriters gaussianSplatWriterRegistry;
-    private final NiagaraGpuIntDistributionBindings intDistributions;
+    private final @Nullable NiagaraGpuIntDistributionBindings intDistributions;
     private Map<String, NiagaraIntDistribution> intDistributionSnapshots = Map.of();
-    private final NiagaraGpuIntRenderTargetBindings intRenderTargets;
+    private final @Nullable NiagaraGpuIntRenderTargetBindings intRenderTargets;
     private @Nullable NiagaraGpuIntRenderTargets intRenderTargetRegistry;
     private Map<String, IntTargetPublication> intRenderTargetSnapshots = Map.of();
-    private final NiagaraGpuSocketBindings socketReaders;
+    private final @Nullable NiagaraGpuSocketBindings socketReaders;
     private @Nullable NiagaraGpuSocketBuffers socketBuffers;
     private Map<String, NiagaraSocketReader.Snapshot> socketSnapshots = Map.of();
-    private final NiagaraGpuSplineBindings splines;
+    private final @Nullable NiagaraGpuSplineBindings splines;
     private @Nullable NiagaraGpuSplineBuffers splineBuffers;
     private Map<String, GpuFrame> splineSnapshots = Map.of();
-    private final NiagaraGpuViewQueries viewQueries;
-    private final NiagaraGpuNeighborQueryBindings neighborQueries;
+    private final @Nullable NiagaraGpuViewQueries viewQueries;
+    private final @Nullable NiagaraGpuNeighborQueryBindings neighborQueries;
     private @Nullable NiagaraGpuNeighborQueries neighborQueryRegistry;
     private Map<String, NiagaraNeighborQuery.Snapshot> neighborQuerySnapshots = Map.of();
-    private final NiagaraGpuNeighborGridBindings neighborGrids;
-    private final NiagaraGpuRasterizationGridBindings rasterizationGrids;
-    private final NiagaraGpuVelocityGridBindings velocityGrids;
-    private final NiagaraGpuGrid3DCollectionBindings grid3DCollections;
-    private final NiagaraGpuGrid2DCollectionBindings grid2DCollections;
-    private final NiagaraGpuDynamicMeshBindings dynamicMeshes;
+    private final @Nullable NiagaraGpuNeighborGridBindings neighborGrids;
+    private final @Nullable NiagaraGpuRasterizationGridBindings rasterizationGrids;
+    private final @Nullable NiagaraGpuVelocityGridBindings velocityGrids;
+    private final @Nullable NiagaraGpuGrid3DCollectionBindings grid3DCollections;
+    private final @Nullable NiagaraGpuGrid2DCollectionBindings grid2DCollections;
+    private final @Nullable NiagaraGpuDynamicMeshBindings dynamicMeshes;
     private @Nullable NiagaraGpuDynamicMeshes dynamicMeshRegistry;
     private Map<String, NiagaraDynamicMeshFrame> dynamicMeshSnapshots = Map.of();
     private @Nullable NiagaraGpuMemoryBuffers memoryRegistry;
@@ -250,15 +251,15 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     private Map<String, NiagaraSkeletalGpuSnapshot> skeletalMeshSnapshots = Map.of();
     private @Nullable NiagaraPlatformEnvironment consoleTickEnvironment;
     private @Nullable Initialization consoleInitialization;
-    private final NiagaraGpuActorComponents actorComponents;
+    private final @Nullable NiagaraGpuActorComponents actorComponents;
     private Map<String, NiagaraObjectPropertyReader.Snapshot> objectPropertySnapshots = Map.of();
     private Map<String, NiagaraPropertyInterface.Frame> propertyInterfaceSnapshots = Map.of();
     private Map<String, NiagaraActorComponent.Snapshot> actorComponentSnapshots = Map.of();
-    private final NiagaraGpuTextureBindings textureBindings;
+    private final @Nullable NiagaraGpuTextureBindings textureBindings;
     private final NiagaraPlatformSetProxies platformSets;
     private final Map<String, String> platformSetSymbols;
     private final Map<String, String> platformOriginals;
-    private final com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.NiagaraGpuRenderTargets renderTargets;
+    private final com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.@Nullable NiagaraGpuRenderTargets renderTargets;
     private final boolean ownsRenderTargets;
     private final List<JsonObject> targetBindings;
     private final Map<String, String> targetSymbols, targetNames;
@@ -292,7 +293,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     private record ParticleReaderBinding(NiagaraGpuParticleRead reader, String key, String original, String target) { }
     private final List<ParticleReaderBinding> particleReaderBindings;
     private @Nullable Function<String, @Nullable EmitterBinding> emitterObjects;
-    private final NiagaraGpuReaderSnapshot readerSnapshot;
+    private final @Nullable NiagaraGpuReaderSnapshot readerSnapshot;
     private final List<NiagaraGpuParticleRead> particleReaders;
     private final Map<String, ParticleReaderBinding> particleReaderNames;
     private final List<JsonObject> counterBindings;
@@ -376,74 +377,191 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
                                 @Nullable Function<String, byte[]> curlObjects,
                                 @Nullable Function<String, @Nullable VectorFieldBinding> vectorFieldObjects,
                                 @Nullable NiagaraGpuCurveRegistry curveObjects) {
+        long profileStart = NiagaraRuntimeProfiler.begin();
         this.programs = programs;
         this.curlObjects = curlObjects;
         this.shaders = shaders;
         this.arrays = arrays;
         this.counters = counters;
         this.platformSets = Objects.requireNonNull(platformSets);
-        platformSets.registerGpu(program);
-        ownsRenderTargets = renderTargets == null;
-        this.renderTargets = ownsRenderTargets
-                ? new com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.NiagaraGpuRenderTargets(programs,
-                        new com.kltyton.lumenfx.client.simulation.niagara.NiagaraInterfaces()) : renderTargets;
-        emitterProperties = new NiagaraGpuEmitterProperties(program, boundsSources);
-        objectProperties = new NiagaraGpuObjectPropertyBindings(programs, program);
-        propertyInterfaces = new NiagaraGpuPropertyInterfaces(programs.runtime(), program);
-        consoleVariables = new NiagaraGpuConsoleVariables(programs, program);
-        asyncTraces = new NiagaraGpuAsyncTraceBindings(program);
-        staticMeshes = new NiagaraGpuStaticMeshBindings(programs, shaders, program);
-        skeletalMeshes = new NiagaraGpuSkeletalMeshBindings(programs, shaders, program);
-        particleExports = new NiagaraGpuParticleExportBindings(programs, program);
-        dataChannelReads = new NiagaraGpuDataChannelReadBindings(programs, program);
-        dataChannelWrites = new NiagaraGpuDataChannelWriteBindings(programs, program);
-        var channelStages = new ArrayList<Consumer<NiagaraGpuDataChannelWorlds.StageAccess>>();
-        for (var entry : program.getAsJsonArray("interfaces")) {
-            var binding = entry.getAsJsonObject();
-            if (!binding.has("shader_symbol")) continue;
-            String symbol = binding.get("shader_symbol").getAsString();
-            switch (binding.get("class").getAsString()) {
-                case "NiagaraDataInterfaceDataChannelRead" -> channelStages.add(access -> dataChannelReads.beginStage(symbol, access));
-                case "NiagaraDataInterfaceDataChannelWrite" -> channelStages.add(access -> dataChannelWrites.beginStage(symbol, access));
-                default -> { }
+        var interfaceList = program.getAsJsonArray("interfaces");
+        boolean hasEmitterProps = false, hasObjectProps = false, hasPropInterfaces = false, hasConsoleVars = false;
+        boolean hasAsyncTraces = false, hasStaticMeshes = false, hasSkeletalMeshes = false, hasParticleExports = false;
+        boolean hasChannelReads = false, hasChannelWrites = false, hasAudioAnalysis = false, hasSimCacheReaders = false;
+        boolean hasSparseVolumes = false, hasVolumeCaches = false, hasPhysicsAssets = false, hasRigidMeshes = false;
+        boolean hasGeometryCollections = false, hasChaosDestruction = false, hasHairStrands = false, hasPhysicsField = false;
+        boolean hasSceneCaptures = false, hasLandscapes = false, hasVirtualTextures = false, hasMemoryBuffers = false;
+        boolean hasDataTables = false, hasGaussianReaders = false, hasGaussianWriters = false, hasIntDistributions = false;
+        boolean hasIntRenderTargets = false, hasSocketReaders = false, hasSplines = false, hasViewQueries = false;
+        boolean hasNeighborQueries = false, hasNeighborGrids = false, hasRasterizationGrids = false, hasVelocityGrids = false;
+        boolean hasGrid3D = false, hasGrid2D = false, hasDynamicMeshes = false, hasActorComponents = false;
+        boolean hasTextureBindings = false, hasRenderTarget2D = false, hasParticleRead = false, hasPlatformSet = false;
+        if (interfaceList != null) {
+            for (var entry : interfaceList) {
+                var binding = entry.getAsJsonObject();
+                String type = binding.has("class") ? binding.get("class").getAsString() : "";
+                boolean hasSymbol = binding.has("shader_symbol");
+                if (type.equals("NiagaraDataInterfaceEmitterProperties")) hasEmitterProps = true;
+                else if (type.equals("NiagaraDataInterfacePlatformSet")) hasPlatformSet = true;
+                else if (type.equals("NiagaraDataInterfaceRenderTarget2D")) hasRenderTarget2D = true;
+                else if (type.equals("NiagaraDataInterfaceParticleRead")) hasParticleRead = true;
+                else if (type.equals("NiagaraDataInterfaceTexture") || type.equals("NiagaraDataInterface2DArrayTexture")
+                        || type.equals("NiagaraDataInterfaceCubeTexture") || type.equals("NiagaraDataInterfaceVolumeTexture"))
+                    hasTextureBindings = true;
+                if (binding.has("property_interface_outputs")) hasPropInterfaces = true;
+                if (hasSymbol) {
+                    switch (type) {
+                        case "NiagaraDataInterfaceUObjectPropertyReader" -> hasObjectProps = true;
+                        case "NiagaraDataInterfaceConsoleVariable" -> hasConsoleVars = true;
+                        case "NiagaraDataInterfaceAsyncGpuTrace" -> hasAsyncTraces = true;
+                        case "NiagaraDataInterfaceStaticMesh" -> hasStaticMeshes = true;
+                        case "NiagaraDataInterfaceSkeletalMesh" -> hasSkeletalMeshes = true;
+                        case "NiagaraDataInterfaceExport" -> hasParticleExports = true;
+                        case "NiagaraDataInterfaceDataChannelRead" -> hasChannelReads = true;
+                        case "NiagaraDataInterfaceDataChannelWrite" -> hasChannelWrites = true;
+                        case "NiagaraDataInterfaceAudioSpectrum", "NiagaraDataInterfaceAudioOscilloscope" -> hasAudioAnalysis = true;
+                        case "NiagaraDataInterfaceSimCacheReader" -> hasSimCacheReaders = true;
+                        case "NiagaraDataInterfaceSparseVolumeTexture" -> hasSparseVolumes = true;
+                        case "NiagaraDataInterfaceMemoryBuffer" -> hasMemoryBuffers = true;
+                        case "NiagaraDataInterfaceMousePosition", "NiagaraDataInterfaceMRQ" -> hasViewQueries = true;
+                        case "NiagaraDataInterfaceNeighborGrid3D" -> hasNeighborGrids = true;
+                        case "NiagaraDataInterfaceRasterizationGrid3D" -> hasRasterizationGrids = true;
+                        case "NiagaraDataInterfaceDynamicMesh" -> hasDynamicMeshes = true;
+                        case "NiagaraDataInterfaceActorComponent" -> hasActorComponents = true;
+                        default -> { }
+                    }
+                    if (binding.has("volume_cache")) hasVolumeCaches = true;
+                    if (binding.has("physics_asset")) hasPhysicsAssets = true;
+                    if (binding.has("rigid_mesh_collision")) hasRigidMeshes = true;
+                    if (binding.has("geometry_collection")) hasGeometryCollections = true;
+                    if (binding.has("chaos_destruction")) hasChaosDestruction = true;
+                    if (binding.has("hair_strands")) hasHairStrands = true;
+                    if (binding.has("physics_field")) hasPhysicsField = true;
+                    if (binding.has("scene_capture_2d")) hasSceneCaptures = true;
+                    if (binding.has("landscape")) hasLandscapes = true;
+                    if (binding.has("virtual_texture")) hasVirtualTextures = true;
+                    if (binding.has("data_table")) hasDataTables = true;
+                    if (binding.has("int_distribution")) hasIntDistributions = true;
+                    if (binding.has("int_render_target_2d")) hasIntRenderTargets = true;
+                    if (binding.has("socket_reader")) hasSocketReaders = true;
+                    if (binding.has("spline")) hasSplines = true;
+                    if (binding.has("neighbor_query")) hasNeighborQueries = true;
+                    if (binding.has("velocity_grid")) hasVelocityGrids = true;
+                    if (binding.has("grid3d_collection")) hasGrid3D = true;
+                    if (binding.has("grid2d_collection")) hasGrid2D = true;
+                }
+                if (binding.has("gaussian_splat_reader") || type.equals(NiagaraGaussianSplatReader.TYPE)) hasGaussianReaders = true;
+                if (binding.has("gaussian_splat_writer") || type.equals(NiagaraGaussianSplatWriter.TYPE)) hasGaussianWriters = true;
             }
         }
-        dataChannelStages = List.copyOf(channelStages);
-        audioAnalysis = new NiagaraGpuAudioAnalysisBindings(programs, program);
-        simCacheReaders = new NiagaraGpuCacheReaderBindings(programs, program);
-        sparseVolumes = new NiagaraGpuSparseVolumeBindings(programs, program);
-        volumeCaches = new NiagaraGpuVolumeCacheBindings(programs, program);
-        physicsAssets = new NiagaraGpuPhysicsBindings(program);
-        rigidMeshes = new NiagaraGpuRigidMeshBindings(programs, program);
-        geometryCollections = new NiagaraGpuGeometryBindings(programs, program);
-        chaosDestruction = new NiagaraGpuChaosBindings(program);
-        hairStrands = new NiagaraGpuHairBindings(program);
-        physicsField = new NiagaraGpuPhysicsFieldBindings(programs, program);
-        sceneCaptures = new NiagaraGpuSceneCaptureBindings(program);
-        landscapes = new NiagaraGpuLandscapeBindings(program, programs.terrainImages());
-        virtualTextures = new NiagaraGpuVirtualTextureBindings(program, programs.terrainImages());
-        memoryBuffers = new NiagaraGpuMemoryBindings(program);
-        dataTables = new NiagaraGpuDataTableBindings(programs.runtime(), program);
-        gaussianSplatReaders = new NiagaraGpuGaussianSplatReaderBindings(programs.runtime(), program);
-        gaussianSplatWriters = new NiagaraGpuGaussianSplatWriterBindings(program);
-        intDistributions = new NiagaraGpuIntDistributionBindings(programs.runtime(), program);
-        intRenderTargets = new NiagaraGpuIntRenderTargetBindings(program);
-        socketReaders = new NiagaraGpuSocketBindings(program);
-        splines = new NiagaraGpuSplineBindings(program);
-        viewQueries = new NiagaraGpuViewQueries(program);
-        neighborQueries = new NiagaraGpuNeighborQueryBindings(program);
-        neighborGrids = new NiagaraGpuNeighborGridBindings(program);
-        rasterizationGrids = new NiagaraGpuRasterizationGridBindings(program);
-        velocityGrids = new NiagaraGpuVelocityGridBindings(program);
-        grid3DCollections = new NiagaraGpuGrid3DCollectionBindings(program);
-        grid2DCollections = new NiagaraGpuGrid2DCollectionBindings(program);
-        dynamicMeshes = new NiagaraGpuDynamicMeshBindings(program);
-        actorComponents = new NiagaraGpuActorComponents(program);
-        textureBindings = new NiagaraGpuTextureBindings(programs, program, textures);
-        vectorFields = programs.vectorFields(emitter);
+        if (hasPlatformSet) platformSets.registerGpu(program);
+        ownsRenderTargets = renderTargets == null && hasRenderTarget2D;
+        this.renderTargets = renderTargets != null ? renderTargets
+                : hasRenderTarget2D ? new com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.NiagaraGpuRenderTargets(programs,
+                        new com.kltyton.lumenfx.client.simulation.niagara.NiagaraInterfaces()) : null;
+        int activeBindingCount = 0;
+        emitterProperties = hasEmitterProps ? new NiagaraGpuEmitterProperties(program, boundsSources) : null;
+        if (emitterProperties != null) activeBindingCount++;
+        objectProperties = hasObjectProps ? new NiagaraGpuObjectPropertyBindings(programs, program) : null;
+        if (objectProperties != null) activeBindingCount++;
+        propertyInterfaces = hasPropInterfaces ? new NiagaraGpuPropertyInterfaces(programs.runtime(), program) : null;
+        if (propertyInterfaces != null) activeBindingCount++;
+        consoleVariables = hasConsoleVars ? new NiagaraGpuConsoleVariables(programs, program) : null;
+        if (consoleVariables != null) activeBindingCount++;
+        asyncTraces = hasAsyncTraces ? new NiagaraGpuAsyncTraceBindings(program) : null;
+        if (asyncTraces != null) activeBindingCount++;
+        staticMeshes = hasStaticMeshes ? new NiagaraGpuStaticMeshBindings(programs, shaders, program) : null;
+        if (staticMeshes != null) activeBindingCount++;
+        skeletalMeshes = hasSkeletalMeshes ? new NiagaraGpuSkeletalMeshBindings(programs, shaders, program) : null;
+        if (skeletalMeshes != null) activeBindingCount++;
+        particleExports = hasParticleExports ? new NiagaraGpuParticleExportBindings(programs, program) : null;
+        if (particleExports != null) activeBindingCount++;
+        dataChannelReads = hasChannelReads ? new NiagaraGpuDataChannelReadBindings(programs, program) : null;
+        if (dataChannelReads != null) activeBindingCount++;
+        dataChannelWrites = hasChannelWrites ? new NiagaraGpuDataChannelWriteBindings(programs, program) : null;
+        if (dataChannelWrites != null) activeBindingCount++;
+        if (hasChannelReads || hasChannelWrites) {
+            var channelStages = new ArrayList<Consumer<NiagaraGpuDataChannelWorlds.StageAccess>>();
+            for (var entry : interfaceList) {
+                var binding = entry.getAsJsonObject();
+                if (!binding.has("shader_symbol")) continue;
+                String symbol = binding.get("shader_symbol").getAsString();
+                switch (binding.get("class").getAsString()) {
+                    case "NiagaraDataInterfaceDataChannelRead" -> channelStages.add(access -> dataChannelReads.beginStage(symbol, access));
+                    case "NiagaraDataInterfaceDataChannelWrite" -> channelStages.add(access -> dataChannelWrites.beginStage(symbol, access));
+                    default -> { }
+                }
+            }
+            dataChannelStages = List.copyOf(channelStages);
+        } else {
+            dataChannelStages = List.of();
+        }
+        audioAnalysis = hasAudioAnalysis ? new NiagaraGpuAudioAnalysisBindings(programs, program) : null;
+        if (audioAnalysis != null) activeBindingCount++;
+        simCacheReaders = hasSimCacheReaders ? new NiagaraGpuCacheReaderBindings(programs, program) : null;
+        if (simCacheReaders != null) activeBindingCount++;
+        sparseVolumes = hasSparseVolumes ? new NiagaraGpuSparseVolumeBindings(programs, program) : null;
+        if (sparseVolumes != null) activeBindingCount++;
+        volumeCaches = hasVolumeCaches ? new NiagaraGpuVolumeCacheBindings(programs, program) : null;
+        if (volumeCaches != null) activeBindingCount++;
+        physicsAssets = hasPhysicsAssets ? new NiagaraGpuPhysicsBindings(program) : null;
+        if (physicsAssets != null) activeBindingCount++;
+        rigidMeshes = hasRigidMeshes ? new NiagaraGpuRigidMeshBindings(programs, program) : null;
+        if (rigidMeshes != null) activeBindingCount++;
+        geometryCollections = hasGeometryCollections ? new NiagaraGpuGeometryBindings(programs, program) : null;
+        if (geometryCollections != null) activeBindingCount++;
+        chaosDestruction = hasChaosDestruction ? new NiagaraGpuChaosBindings(program) : null;
+        if (chaosDestruction != null) activeBindingCount++;
+        hairStrands = hasHairStrands ? new NiagaraGpuHairBindings(program) : null;
+        if (hairStrands != null) activeBindingCount++;
+        physicsField = hasPhysicsField ? new NiagaraGpuPhysicsFieldBindings(programs, program) : null;
+        if (physicsField != null) activeBindingCount++;
+        sceneCaptures = hasSceneCaptures ? new NiagaraGpuSceneCaptureBindings(program) : null;
+        if (sceneCaptures != null) activeBindingCount++;
+        landscapes = hasLandscapes ? new NiagaraGpuLandscapeBindings(program, programs.terrainImages()) : null;
+        if (landscapes != null) activeBindingCount++;
+        virtualTextures = hasVirtualTextures ? new NiagaraGpuVirtualTextureBindings(program, programs.terrainImages()) : null;
+        if (virtualTextures != null) activeBindingCount++;
+        memoryBuffers = hasMemoryBuffers ? new NiagaraGpuMemoryBindings(program) : null;
+        if (memoryBuffers != null) activeBindingCount++;
+        dataTables = hasDataTables ? new NiagaraGpuDataTableBindings(programs.runtime(), program) : null;
+        if (dataTables != null) activeBindingCount++;
+        gaussianSplatReaders = hasGaussianReaders ? new NiagaraGpuGaussianSplatReaderBindings(programs.runtime(), program) : null;
+        if (gaussianSplatReaders != null) activeBindingCount++;
+        gaussianSplatWriters = hasGaussianWriters ? new NiagaraGpuGaussianSplatWriterBindings(program) : null;
+        if (gaussianSplatWriters != null) activeBindingCount++;
+        intDistributions = hasIntDistributions ? new NiagaraGpuIntDistributionBindings(programs.runtime(), program) : null;
+        if (intDistributions != null) activeBindingCount++;
+        intRenderTargets = hasIntRenderTargets ? new NiagaraGpuIntRenderTargetBindings(program) : null;
+        if (intRenderTargets != null) activeBindingCount++;
+        socketReaders = hasSocketReaders ? new NiagaraGpuSocketBindings(program) : null;
+        if (socketReaders != null) activeBindingCount++;
+        splines = hasSplines ? new NiagaraGpuSplineBindings(program) : null;
+        if (splines != null) activeBindingCount++;
+        viewQueries = hasViewQueries ? new NiagaraGpuViewQueries(program) : null;
+        if (viewQueries != null) activeBindingCount++;
+        neighborQueries = hasNeighborQueries ? new NiagaraGpuNeighborQueryBindings(program) : null;
+        if (neighborQueries != null) activeBindingCount++;
+        neighborGrids = hasNeighborGrids ? new NiagaraGpuNeighborGridBindings(program) : null;
+        if (neighborGrids != null) activeBindingCount++;
+        rasterizationGrids = hasRasterizationGrids ? new NiagaraGpuRasterizationGridBindings(program) : null;
+        if (rasterizationGrids != null) activeBindingCount++;
+        velocityGrids = hasVelocityGrids ? new NiagaraGpuVelocityGridBindings(program) : null;
+        if (velocityGrids != null) activeBindingCount++;
+        grid3DCollections = hasGrid3D ? new NiagaraGpuGrid3DCollectionBindings(program) : null;
+        if (grid3DCollections != null) activeBindingCount++;
+        grid2DCollections = hasGrid2D ? new NiagaraGpuGrid2DCollectionBindings(program) : null;
+        if (grid2DCollections != null) activeBindingCount++;
+        dynamicMeshes = hasDynamicMeshes ? new NiagaraGpuDynamicMeshBindings(program) : null;
+        if (dynamicMeshes != null) activeBindingCount++;
+        actorComponents = hasActorComponents ? new NiagaraGpuActorComponents(program) : null;
+        if (actorComponents != null) activeBindingCount++;
+        textureBindings = hasTextureBindings ? new NiagaraGpuTextureBindings(programs, program, textures) : null;
+        if (textureBindings != null) activeBindingCount++;
+        vectorFields = programs == null ? null : programs.vectorFields(emitter);
         vectorFieldBindings = vectorFieldObjects == null ? null : new NiagaraGpuVectorFieldBindings(programs, program, vectorFieldObjects);
         curveBindings = curveObjects == null ? null : new NiagaraGpuCurveBindings(program, shaders.curves(), curveObjects);
-        meshInformation = programs.meshInformation(emitter);
+        meshInformation = programs == null ? null : programs.meshInformation(emitter);
         var bindings = new java.util.ArrayList<JsonObject>();
         var symbols = new LinkedHashMap<String, String>();
         var arraysByName = new LinkedHashMap<String, String>();
@@ -470,7 +588,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         var gBuffers = new java.util.LinkedHashSet<String>();
         var proxyIterations = new java.util.LinkedHashSet<String>();
         boolean collisionInterface = false;
-        readerSnapshot = new NiagaraGpuReaderSnapshot(emitterName);
+        readerSnapshot = hasParticleRead ? new NiagaraGpuReaderSnapshot(emitterName) : null;
         boolean readsSelf = false;
         for (var element : program.getAsJsonArray("interfaces")) {
             JsonObject binding = element.getAsJsonObject();
@@ -618,6 +736,10 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         hasCollisionInterface = collisionInterface;
         dimensionalTargetSymbols = Map.copyOf(dimensionalTargetsBySymbol);
         dimensionalTargetNames = Map.copyOf(dimensionalTargetsByName);
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.recordEvent("NiagaraGpuInterfaces.<init>", emitterName,
+                    "activeBindings=" + activeBindingCount, System.nanoTime() - profileStart, activeBindingCount == 0);
+        }
     }
 
     public static boolean supportsRuntimeInterface(String type, JsonObject binding) {
@@ -694,51 +816,58 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
             String selected = selectedImage(key);
             if (!selected.equals(targetOriginals.get(key))) renderTargets.prepareSelected(selected);
         }
-        emitterProperties.beginTick(interfaceSelections, emitterObjects, emitterBounds);
-        objectProperties.beginTick(encoder, interfaceSelections, objectPropertySnapshots);
-        propertyInterfaces.beginTick(encoder, interfaceSelections, propertyInterfaceSnapshots);
-        var environment = consoleTickEnvironment == null ? NiagaraPlatforms.snapshot() : consoleTickEnvironment;
-        var initialization = consoleInitialization;
-        if (initialization == null) consoleInitialization = initialization = new Initialization(environment);
-        consoleVariables.beginTick(encoder, environment, initialization, interfaceSelections);
-        actorComponents.beginTick(interfaceSelections, actorComponentSnapshots);
-        staticMeshes.beginTick(interfaceSelections, staticMeshSnapshots);
-        skeletalMeshes.beginTick(encoder, interfaceSelections, skeletalMeshSnapshots);
-        particleExports.beginTick(interfaceSelections, particleExportSnapshots, particleExportWorld, environment.particleExportReadbackLimit());
-        dataChannelReads.beginTick(dataChannelReaders, interfaceSelections, dataChannelSnapshots);
-        dataChannelWrites.beginTick(dataChannelWriters, interfaceSelections, dataChannelWriterSnapshots);
-        audioAnalysis.beginTick(interfaceSelections, audioAnalysisSnapshots);
-        simCacheReaders.beginTick(interfaceSelections, simCacheReaderSnapshots);
-        sparseVolumes.beginTick(interfaceSelections, sparseVolumeSnapshots);
-        volumeCaches.beginTick(volumeCacheRegistry, interfaceSelections, volumeCacheSnapshots);
-        physicsAssets.beginTick(physicsRegistry, interfaceSelections, physicsSnapshots);
-        rigidMeshes.beginTick(rigidMeshRegistry, interfaceSelections, rigidMeshSnapshots);
-        geometryCollections.beginTick(geometryRegistry, interfaceSelections, geometrySnapshots);
-        chaosDestruction.beginTick(chaosRegistry, interfaceSelections, chaosSnapshots);
-        hairStrands.beginTick(hairRegistry, interfaceSelections, hairSnapshots,
-                consoleTickEnvironment == null ? NiagaraPlatforms.snapshot() : consoleTickEnvironment);
-        sceneCaptures.beginTick(interfaceSelections, sceneCaptureSnapshots);
-        landscapes.beginTick(landscapeGrids, interfaceSelections, landscapeSnapshots);
-        virtualTextures.beginTick(interfaceSelections, virtualTextureSnapshots);
-        memoryBuffers.beginTick(encoder, memoryRegistry, interfaceSelections, memorySnapshots);
-        dataTables.beginTick(interfaceSelections, dataTableSnapshots);
-        gaussianSplatReaders.beginTick(interfaceSelections, gaussianSplatReaderSnapshots);
-        gaussianSplatWriters.beginTick(gaussianSplatWriterRegistry, interfaceSelections, proxySourceNames, gaussianSplatWriterSnapshots);
-        intDistributions.beginTick(interfaceSelections, intDistributionSnapshots);
-        intRenderTargets.beginTick(intRenderTargetRegistry, interfaceSelections, proxySourceNames, intRenderTargetSnapshots);
-        socketReaders.beginTick(socketBuffers, interfaceSelections, socketSnapshots);
-        splines.beginTick(splineBuffers, interfaceSelections, splineSnapshots);
-        neighborGrids.beginTick(neighborGridRegistry, interfaceSelections, proxySourceNames, neighborGridSnapshots,
+        if (emitterProperties != null) emitterProperties.beginTick(interfaceSelections, emitterObjects, emitterBounds);
+        if (objectProperties != null) objectProperties.beginTick(encoder, interfaceSelections, objectPropertySnapshots);
+        if (propertyInterfaces != null) propertyInterfaces.beginTick(encoder, interfaceSelections, propertyInterfaceSnapshots);
+        NiagaraPlatformEnvironment environment = null;
+        if (consoleVariables != null || particleExports != null || hairStrands != null || neighborGrids != null
+                || neighborQueries != null || rasterizationGrids != null) {
+            environment = consoleTickEnvironment == null ? NiagaraPlatforms.snapshot() : consoleTickEnvironment;
+        }
+        if (consoleVariables != null) {
+            var initialization = consoleInitialization;
+            if (initialization == null) consoleInitialization = initialization = new Initialization(environment);
+            consoleVariables.beginTick(encoder, environment, initialization, interfaceSelections);
+        }
+        if (actorComponents != null) actorComponents.beginTick(interfaceSelections, actorComponentSnapshots);
+        if (staticMeshes != null) staticMeshes.beginTick(interfaceSelections, staticMeshSnapshots);
+        if (skeletalMeshes != null) skeletalMeshes.beginTick(encoder, interfaceSelections, skeletalMeshSnapshots);
+        if (particleExports != null) particleExports.beginTick(interfaceSelections, particleExportSnapshots, particleExportWorld, environment.particleExportReadbackLimit());
+        if (dataChannelReads != null) dataChannelReads.beginTick(dataChannelReaders, interfaceSelections, dataChannelSnapshots);
+        if (dataChannelWrites != null) dataChannelWrites.beginTick(dataChannelWriters, interfaceSelections, dataChannelWriterSnapshots);
+        if (audioAnalysis != null) audioAnalysis.beginTick(interfaceSelections, audioAnalysisSnapshots);
+        if (simCacheReaders != null) simCacheReaders.beginTick(interfaceSelections, simCacheReaderSnapshots);
+        if (sparseVolumes != null) sparseVolumes.beginTick(interfaceSelections, sparseVolumeSnapshots);
+        if (volumeCaches != null) volumeCaches.beginTick(volumeCacheRegistry, interfaceSelections, volumeCacheSnapshots);
+        if (physicsAssets != null) physicsAssets.beginTick(physicsRegistry, interfaceSelections, physicsSnapshots);
+        if (rigidMeshes != null) rigidMeshes.beginTick(rigidMeshRegistry, interfaceSelections, rigidMeshSnapshots);
+        if (geometryCollections != null) geometryCollections.beginTick(geometryRegistry, interfaceSelections, geometrySnapshots);
+        if (chaosDestruction != null) chaosDestruction.beginTick(chaosRegistry, interfaceSelections, chaosSnapshots);
+        if (hairStrands != null) hairStrands.beginTick(hairRegistry, interfaceSelections, hairSnapshots, environment);
+        if (sceneCaptures != null) sceneCaptures.beginTick(interfaceSelections, sceneCaptureSnapshots);
+        if (landscapes != null) landscapes.beginTick(landscapeGrids, interfaceSelections, landscapeSnapshots);
+        if (virtualTextures != null) virtualTextures.beginTick(interfaceSelections, virtualTextureSnapshots);
+        if (memoryBuffers != null) memoryBuffers.beginTick(encoder, memoryRegistry, interfaceSelections, memorySnapshots);
+        if (dataTables != null) dataTables.beginTick(interfaceSelections, dataTableSnapshots);
+        if (gaussianSplatReaders != null) gaussianSplatReaders.beginTick(interfaceSelections, gaussianSplatReaderSnapshots);
+        if (gaussianSplatWriters != null) gaussianSplatWriters.beginTick(gaussianSplatWriterRegistry, interfaceSelections, proxySourceNames, gaussianSplatWriterSnapshots);
+        if (intDistributions != null) intDistributions.beginTick(interfaceSelections, intDistributionSnapshots);
+        if (intRenderTargets != null) intRenderTargets.beginTick(intRenderTargetRegistry, interfaceSelections, proxySourceNames, intRenderTargetSnapshots);
+        if (socketReaders != null) socketReaders.beginTick(socketBuffers, interfaceSelections, socketSnapshots);
+        if (splines != null) splines.beginTick(splineBuffers, interfaceSelections, splineSnapshots);
+        if (neighborGrids != null) neighborGrids.beginTick(neighborGridRegistry, interfaceSelections, proxySourceNames, neighborGridSnapshots,
                 NiagaraNeighborGrid.sourceMaximum(environment));
-        neighborQueries.beginTick(neighborQueryRegistry, interfaceSelections, proxySourceNames, neighborQuerySnapshots,
+        if (neighborQueries != null) neighborQueries.beginTick(neighborQueryRegistry, interfaceSelections, proxySourceNames, neighborQuerySnapshots,
                 Math.min(environment.neighborQueryCellMaximum(), programs.runtime().maxStorageBufferBytes() / Integer.BYTES));
-        var rasterizationLimit = environment.console(NiagaraRasterizationGrid.MAXIMUM_CELLS_VARIABLE);
-        rasterizationGrids.beginTick(rasterizationGridRegistry, interfaceSelections, proxySourceNames, rasterizationGridSnapshots,
-                rasterizationLimit == null ? NiagaraRasterizationGrid.DEFAULT_MAXIMUM_CELLS : rasterizationLimit.bits());
-        velocityGrids.beginTick(velocityGridRegistry, interfaceSelections, proxySourceNames, velocityGridSnapshots);
-        grid3DCollections.beginTick(grid3DCollectionRegistry, interfaceSelections, proxySourceNames, grid3DCollectionSnapshots);
-        grid2DCollections.beginTick(grid2DCollectionRegistry, interfaceSelections, proxySourceNames, grid2DCollectionSnapshots);
-        dynamicMeshes.beginTick(encoder, dynamicMeshRegistry, interfaceSelections, dynamicMeshSnapshots);
+        if (rasterizationGrids != null) {
+            var rasterizationLimit = environment.console(NiagaraRasterizationGrid.MAXIMUM_CELLS_VARIABLE);
+            rasterizationGrids.beginTick(rasterizationGridRegistry, interfaceSelections, proxySourceNames, rasterizationGridSnapshots,
+                    rasterizationLimit == null ? NiagaraRasterizationGrid.DEFAULT_MAXIMUM_CELLS : rasterizationLimit.bits());
+        }
+        if (velocityGrids != null) velocityGrids.beginTick(velocityGridRegistry, interfaceSelections, proxySourceNames, velocityGridSnapshots);
+        if (grid3DCollections != null) grid3DCollections.beginTick(grid3DCollectionRegistry, interfaceSelections, proxySourceNames, grid3DCollectionSnapshots);
+        if (grid2DCollections != null) grid2DCollections.beginTick(grid2DCollectionRegistry, interfaceSelections, proxySourceNames, grid2DCollectionSnapshots);
+        if (dynamicMeshes != null) dynamicMeshes.beginTick(encoder, dynamicMeshRegistry, interfaceSelections, dynamicMeshSnapshots);
         for (JsonObject binding : arrayBindings) {
             String key = SourceNames.canonical(binding.get("compile_name").getAsString());
             String selected = selected(key, arrayOriginals);
@@ -777,11 +906,11 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     }
 
     @Override public void textureSnapshots(Map<String, com.kltyton.lumenfx.api.client.parameter.TextureParameter.Snapshot> textures) {
-        textureBindings.snapshots(textures);
+        if (textureBindings != null) textureBindings.snapshots(textures);
     }
     public void dataInterfaces(Map<String, String> selections) {
         interfaceSelections = Map.copyOf(selections);
-        textureBindings.selections(interfaceSelections);
+        if (textureBindings != null) textureBindings.selections(interfaceSelections);
     }
     public void cameraSource(ToIntFunction<String> source) { cameraObjects = Objects.requireNonNull(source); }
     public void hostSnapshots(@Nullable Map<String, Integer> cameras,
@@ -805,95 +934,97 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     }
     public void releaseTickSnapshots() {
         hostSnapshots(null, null, null);
-        textureBindings.snapshots(null);
+        if (textureBindings != null) textureBindings.snapshots(null);
         objectPropertySnapshots = Map.of();
         actorComponentSnapshots = Map.of();
         consoleTickEnvironment = null;
-        asyncTraces.clearStage();
-        asyncTraces.snapshots(null);
+        if (asyncTraces != null) {
+            asyncTraces.clearStage();
+            asyncTraces.snapshots(null);
+        }
         staticMeshSnapshots = Map.of();
         propertyInterfaceSnapshots = Map.of();
-        staticMeshes.clearSnapshots();
+        if (staticMeshes != null) staticMeshes.clearSnapshots();
         skeletalMeshSnapshots = Map.of();
-        skeletalMeshes.clearSnapshots();
+        if (skeletalMeshes != null) skeletalMeshes.clearSnapshots();
         particleExportSnapshots = Map.of();
         particleExportWorld = null;
-        particleExports.clearSnapshots();
+        if (particleExports != null) particleExports.clearSnapshots();
         dataChannelSnapshots = Map.of();
-        dataChannelReads.clearSnapshots();
+        if (dataChannelReads != null) dataChannelReads.clearSnapshots();
         dataChannelWriterSnapshots = Map.of();
-        dataChannelWrites.clearSnapshots();
+        if (dataChannelWrites != null) dataChannelWrites.clearSnapshots();
         audioAnalysisSnapshots = Map.of();
-        audioAnalysis.clearSnapshots();
+        if (audioAnalysis != null) audioAnalysis.clearSnapshots();
         simCacheReaderSnapshots = Map.of();
-        simCacheReaders.clearSnapshots();
+        if (simCacheReaders != null) simCacheReaders.clearSnapshots();
         sparseVolumeSnapshots = Map.of();
-        sparseVolumes.clearSnapshots();
+        if (sparseVolumes != null) sparseVolumes.clearSnapshots();
         volumeCacheSnapshots = Map.of();
         volumeCacheRegistry = null;
-        volumeCaches.clear();
+        if (volumeCaches != null) volumeCaches.clear();
         physicsSnapshots = Map.of();
         physicsRegistry = null;
-        physicsAssets.clear();
+        if (physicsAssets != null) physicsAssets.clear();
         rigidMeshSnapshots = Map.of();
         rigidMeshRegistry = null;
-        rigidMeshes.clear();
+        if (rigidMeshes != null) rigidMeshes.clear();
         geometryRegistry = null;
         geometrySnapshots = Map.of();
-        geometryCollections.clear();
-        chaosDestruction.clear();
-        hairStrands.clear();
-        physicsField.snapshot(null);
+        if (geometryCollections != null) geometryCollections.clear();
+        if (chaosDestruction != null) chaosDestruction.clear();
+        if (hairStrands != null) hairStrands.clear();
+        if (physicsField != null) physicsField.snapshot(null);
         sceneCaptureSnapshots = Map.of();
-        sceneCaptures.clear();
-        landscapes.clear();
+        if (sceneCaptures != null) sceneCaptures.clear();
+        if (landscapes != null) landscapes.clear();
         landscapeSnapshots = Map.of();
         landscapeGrids = null;
-        virtualTextures.clear();
+        if (virtualTextures != null) virtualTextures.clear();
         virtualTextureSnapshots = Map.of();
         memoryRegistry = null;
         memorySnapshots = Map.of();
-        memoryBuffers.clearSnapshots();
+        if (memoryBuffers != null) memoryBuffers.clearSnapshots();
         neighborGridRegistry = null;
         neighborGridSnapshots = Map.of();
-        neighborGrids.clearSnapshots();
+        if (neighborGrids != null) neighborGrids.clearSnapshots();
         rasterizationGridRegistry = null;
         rasterizationGridSnapshots = Map.of();
-        rasterizationGrids.clearSnapshots();
+        if (rasterizationGrids != null) rasterizationGrids.clearSnapshots();
         velocityGridRegistry = null;
         velocityGridSnapshots = Map.of();
-        velocityGrids.clearSnapshots();
+        if (velocityGrids != null) velocityGrids.clearSnapshots();
         grid3DCollectionRegistry = null;
         grid3DCollectionSnapshots = Map.of();
-        grid3DCollections.clearSnapshots();
+        if (grid3DCollections != null) grid3DCollections.clearSnapshots();
         grid2DCollectionRegistry = null;
         grid2DCollectionSnapshots = Map.of();
-        grid2DCollections.clearSnapshots();
+        if (grid2DCollections != null) grid2DCollections.clearSnapshots();
         dataTableSnapshots = Map.of();
-        dataTables.clearSnapshots();
+        if (dataTables != null) dataTables.clearSnapshots();
         gaussianSplatReaderSnapshots = Map.of();
-        gaussianSplatReaders.clearSnapshots();
+        if (gaussianSplatReaders != null) gaussianSplatReaders.clearSnapshots();
         gaussianSplatWriterSnapshots = Map.of();
         gaussianSplatWriterRegistry = null;
-        gaussianSplatWriters.clearSnapshots();
+        if (gaussianSplatWriters != null) gaussianSplatWriters.clearSnapshots();
         intDistributionSnapshots = Map.of();
-        intDistributions.clearSnapshots();
+        if (intDistributions != null) intDistributions.clearSnapshots();
         intRenderTargetRegistry = null;
         intRenderTargetSnapshots = Map.of();
-        intRenderTargets.clearSnapshots();
+        if (intRenderTargets != null) intRenderTargets.clearSnapshots();
         socketBuffers = null;
         socketSnapshots = Map.of();
-        socketReaders.clearSnapshots();
+        if (socketReaders != null) socketReaders.clearSnapshots();
         splineBuffers = null;
         splineSnapshots = Map.of();
-        splines.clearSnapshots();
-        viewQueries.capture(NiagaraViewQueries.EMPTY);
+        if (splines != null) splines.clearSnapshots();
+        if (viewQueries != null) viewQueries.capture(NiagaraViewQueries.EMPTY);
         neighborQueryRegistry = null;
         neighborQuerySnapshots = Map.of();
-        neighborQueries.clearSnapshots();
+        if (neighborQueries != null) neighborQueries.clearSnapshots();
         dynamicMeshRegistry = null;
         dynamicMeshSnapshots = Map.of();
-        dynamicMeshes.clearSnapshots();
+        if (dynamicMeshes != null) dynamicMeshes.clearSnapshots();
     }
 
     public void objectPropertySnapshots(Map<String, NiagaraObjectPropertyReader.Snapshot> snapshots) {
@@ -994,7 +1125,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         gaussianSplatWriterSnapshots = snapshots;
     }
     public void intDistributionSnapshots(Map<String, NiagaraIntDistribution> snapshots) { intDistributionSnapshots = snapshots; }
-    public void physicsFieldSnapshot(@Nullable NiagaraPhysicsField snapshot) { physicsField.snapshot(snapshot); }
+    public void physicsFieldSnapshot(@Nullable NiagaraPhysicsField snapshot) { if (physicsField != null) physicsField.snapshot(snapshot); }
     public void intRenderTargetSnapshots(@Nullable NiagaraGpuIntRenderTargets registry, Map<String, IntTargetPublication> snapshots) {
         intRenderTargetRegistry = registry;
         intRenderTargetSnapshots = snapshots;
@@ -1009,7 +1140,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         splineSnapshots = snapshots;
     }
 
-    public void viewQueries(NiagaraViewQueries snapshot) { viewQueries.capture(snapshot); }
+    public void viewQueries(NiagaraViewQueries snapshot) { if (viewQueries != null) viewQueries.capture(snapshot); }
 
     public void neighborQuerySnapshots(@Nullable NiagaraGpuNeighborQueries registry, Map<String, NiagaraNeighborQuery.Snapshot> snapshots) {
         neighborQueryRegistry = registry;
@@ -1023,10 +1154,10 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         consoleTickEnvironment = environment;
         consoleInitialization = initialization;
     }
-    public void asyncTraceSource(Function<String, @Nullable NiagaraAsyncGpuTraceDefinition> source) { asyncTraces.source(source); }
+    public void asyncTraceSource(Function<String, @Nullable NiagaraAsyncGpuTraceDefinition> source) { if (asyncTraces != null) asyncTraces.source(source); }
     public void proxySourceNames(Map<String, String> sourceNames) { proxySourceNames = Map.copyOf(sourceNames); }
-    public void asyncTraceSnapshots(Map<String, AsyncTraceSnapshot> snapshots) { asyncTraces.snapshots(snapshots); }
-    void asyncTraceRegistry(NiagaraGpuAsyncTraces registry) { asyncTraces.registry(registry); }
+    public void asyncTraceSnapshots(Map<String, AsyncTraceSnapshot> snapshots) { if (asyncTraces != null) asyncTraces.snapshots(snapshots); }
+    void asyncTraceRegistry(NiagaraGpuAsyncTraces registry) { if (asyncTraces != null) asyncTraces.registry(registry); }
     public void dimensionalTargets(NiagaraGpuDimensionalRenderTargets arrays) { dimensionalTargets = Objects.requireNonNull(arrays); }
     private NiagaraGpuDimensionalRenderTargets dimensionalTargets() {
         return Objects.requireNonNull(dimensionalTargets, "Writable render target arrays have no system publication");
@@ -1047,7 +1178,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
 
     @Override public void beforeParticleStage(LumenCommandEncoder encoder, NiagaraGpuParticleBuffers particles,
                                               NiagaraGpuStageSchedule.Invocation stage) {
-        if (selfParticleRead && stage.access() == NiagaraGpuStageSchedule.ParticleAccess.PARTIAL)
+        if (selfParticleRead && readerSnapshot != null && stage.access() == NiagaraGpuStageSchedule.ParticleAccess.PARTIAL)
             readerSnapshot.capture(encoder, particles);
     }
 
@@ -1055,14 +1186,14 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         try (sparseVolumes; simCacheReaders; audioAnalysis; dataChannelReads; dataChannelWrites; particleExports; skeletalMeshes; dataTables; gaussianSplatReaders; intDistributions; propertyInterfaces) {
         }
         finally {
-            try { staticMeshes.close(); }
+            try { if (staticMeshes != null) staticMeshes.close(); }
             finally {
-                try { consoleVariables.close(); }
+                try { if (consoleVariables != null) consoleVariables.close(); }
                 finally {
-                    try { objectProperties.close(); }
+                    try { if (objectProperties != null) objectProperties.close(); }
                     finally {
-                        try { readerSnapshot.close(); }
-                        finally { if (ownsRenderTargets) renderTargets.close(); }
+                        try { if (readerSnapshot != null) readerSnapshot.close(); }
+                        finally { if (ownsRenderTargets && renderTargets != null) renderTargets.close(); }
                     }
                 }
             }
@@ -1090,9 +1221,13 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
 
     @Override public String variant(int stageIndex) {
         var variants = shaders.stages().get(stageIndex);
-        if (variants != null && (grid2DCollections.active() || grid3DCollections.active())) {
-            return variants.entrySet().stream().filter(entry -> grid2DCollections.matches(stageIndex, entry.getValue().shader())
-                    && grid3DCollections.matches(stageIndex, entry.getValue().shader())).map(Map.Entry::getKey).min(String::compareTo)
+        boolean active2D = grid2DCollections != null && grid2DCollections.active();
+        boolean active3D = grid3DCollections != null && grid3DCollections.active();
+        if (variants != null && (active2D || active3D)) {
+            return variants.entrySet().stream().filter(entry ->
+                    (grid2DCollections == null || grid2DCollections.matches(stageIndex, entry.getValue().shader()))
+                    && (grid3DCollections == null || grid3DCollections.matches(stageIndex, entry.getValue().shader())))
+                    .map(Map.Entry::getKey).min(String::compareTo)
                     .orElseThrow(() -> new IllegalStateException("No Niagara Grid Collection variant matches stage " + stageIndex));
         }
         if (variants == null || variants.size() != 1)
@@ -1105,14 +1240,14 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     @Override public NiagaraGpuSimulation.@Nullable InterfaceIteration iteration(LumenCommandEncoder encoder,
             NiagaraGpuStageSchedule.Invocation stage, int iteration, int currentParticles, ShaderProgram shader) {
         String name = SourceNames.canonical(stage.iterationDataInterface());
-        if (neighborGrids.hasIteration(name)) return stage.indirect() ? null : neighborGrids.iteration(name);
-        if (neighborQueries.hasIteration(name)) return stage.indirect() ? null : neighborQueries.iteration(name);
-        if (rasterizationGrids.hasIteration(name)) return stage.indirect() ? null : rasterizationGrids.iteration(name);
-        if (velocityGrids.hasIteration(name)) return stage.indirect() ? null : velocityGrids.iteration(name);
-        if (grid3DCollections.hasIteration(name)) return stage.indirect() ? null : grid3DCollections.iteration(name);
-        if (grid2DCollections.hasIteration(name)) return stage.indirect() ? null : grid2DCollections.iteration(name);
-        if (intRenderTargets.hasIteration(name)) return stage.indirect() ? null : intRenderTargets.iteration(name);
-        var splats = gaussianSplatWriters.iteration(name);
+        if (neighborGrids != null && neighborGrids.hasIteration(name)) return stage.indirect() ? null : neighborGrids.iteration(name);
+        if (neighborQueries != null && neighborQueries.hasIteration(name)) return stage.indirect() ? null : neighborQueries.iteration(name);
+        if (rasterizationGrids != null && rasterizationGrids.hasIteration(name)) return stage.indirect() ? null : rasterizationGrids.iteration(name);
+        if (velocityGrids != null && velocityGrids.hasIteration(name)) return stage.indirect() ? null : velocityGrids.iteration(name);
+        if (grid3DCollections != null && grid3DCollections.hasIteration(name)) return stage.indirect() ? null : grid3DCollections.iteration(name);
+        if (grid2DCollections != null && grid2DCollections.hasIteration(name)) return stage.indirect() ? null : grid2DCollections.iteration(name);
+        if (intRenderTargets != null && intRenderTargets.hasIteration(name)) return stage.indirect() ? null : intRenderTargets.iteration(name);
+        var splats = gaussianSplatWriters == null ? null : gaussianSplatWriters.iteration(name);
         if (splats != null) return stage.indirect() ? null : splats;
         var renderArray = findProxyIteration(name, dimensionalTargetNames, this::selectedDimensionalTarget);
         if (renderArray != null) {
@@ -1122,7 +1257,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         }
         String target = findProxyIteration(name, targetNames, this::selectedImage);
         if (target != null) {
-            var control = renderTargets.control(selectedImage(target));
+            var control = Objects.requireNonNull(renderTargets).control(selectedImage(target));
             return new NiagaraGpuSimulation.InterfaceIteration(new NiagaraGpuDispatchGrid.Extent(control.width(), control.height(), 1),
                     null, -1);
         }
@@ -1136,7 +1271,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
             // but skips the dispatch when the alternate iteration proxy cannot be found.
             if (declaredProxyIterations.contains(name) || targetNames.containsKey(name) || dimensionalTargetNames.containsKey(name)
                     || particleReaderNames.containsKey(name) || arrayNames.containsKey(name) || counterNames.containsKey(name)
-                    || gaussianSplatWriters.declaresIteration(name)) return null;
+                    || (gaussianSplatWriters != null && gaussianSplatWriters.declaresIteration(name))) return null;
             throw new IllegalArgumentException("Unsupported Niagara GPU iteration interface " + stage.iterationDataInterface());
         }
         if (!stage.indirect()) return new NiagaraGpuSimulation.InterfaceIteration(
@@ -1172,85 +1307,85 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         }
         var fieldValue = distanceField().value(name);
         if (fieldValue != null) return fieldValue;
-        byte[] value = asyncTraces.value(name);
+        byte[] value = asyncTraces == null ? null : asyncTraces.value(name);
         if (value != null) return value;
-        value = objectProperties.value(name);
+        value = objectProperties == null ? null : objectProperties.value(name);
         if (value != null) return value;
-        value = propertyInterfaces.value(name);
+        value = propertyInterfaces == null ? null : propertyInterfaces.value(name);
         if (value != null) return value;
-        value = actorComponents.value(name);
+        value = actorComponents == null ? null : actorComponents.value(name);
         if (value != null) return value;
-        value = staticMeshes.value(name);
+        value = staticMeshes == null ? null : staticMeshes.value(name);
         if (value != null) return value;
         value = programs.sharedMeshFields().value(name);
         if (value != null) return value;
         value = debugLines == null ? null : debugLines.value(name);
         if (value != null) return value;
-        value = skeletalMeshes.value(name);
+        value = skeletalMeshes == null ? null : skeletalMeshes.value(name);
         if (value != null) return value;
-        value = particleExports.value(name);
+        value = particleExports == null ? null : particleExports.value(name);
         if (value != null) return value;
-        value = dataChannelReads.value(name);
+        value = dataChannelReads == null ? null : dataChannelReads.value(name);
         if (value != null) return value;
-        value = dataChannelWrites.value(name);
+        value = dataChannelWrites == null ? null : dataChannelWrites.value(name);
         if (value != null) return value;
-        value = audioAnalysis.value(name);
+        value = audioAnalysis == null ? null : audioAnalysis.value(name);
         if (value != null) return value;
-        value = simCacheReaders.value(name);
+        value = simCacheReaders == null ? null : simCacheReaders.value(name);
         if (value != null) return value;
-        value = sparseVolumes.value(name);
+        value = sparseVolumes == null ? null : sparseVolumes.value(name);
         if (value != null) return value;
-        value = volumeCaches.value(name);
+        value = volumeCaches == null ? null : volumeCaches.value(name);
         if (value != null) return value;
-        value = physicsAssets.value(name);
+        value = physicsAssets == null ? null : physicsAssets.value(name);
         if (value != null) return value;
-        value = rigidMeshes.value(name);
+        value = rigidMeshes == null ? null : rigidMeshes.value(name);
         if (value != null) return value;
-        value = hairStrands.value(name);
+        value = hairStrands == null ? null : hairStrands.value(name);
         if (value != null) return value;
-        value = chaosDestruction.value(name);
+        value = chaosDestruction == null ? null : chaosDestruction.value(name);
         if (value != null) return value;
-        value = geometryCollections.value(name);
+        value = geometryCollections == null ? null : geometryCollections.value(name);
         if (value != null) return value;
-        value = physicsField.value(name);
+        value = physicsField == null ? null : physicsField.value(name);
         if (value != null) return value;
-        value = sceneCaptures.value(name);
+        value = sceneCaptures == null ? null : sceneCaptures.value(name);
         if (value != null) return value;
-        value = landscapes.value(name);
+        value = landscapes == null ? null : landscapes.value(name);
         if (value != null) return value;
-        value = virtualTextures.value(name);
+        value = virtualTextures == null ? null : virtualTextures.value(name);
         if (value != null) return value;
-        value = memoryBuffers.value(name);
+        value = memoryBuffers == null ? null : memoryBuffers.value(name);
         if (value != null) return value;
-        value = neighborGrids.value(name);
+        value = neighborGrids == null ? null : neighborGrids.value(name);
         if (value != null) return value;
-        value = neighborQueries.value(name);
+        value = neighborQueries == null ? null : neighborQueries.value(name);
         if (value != null) return value;
-        value = rasterizationGrids.value(name);
+        value = rasterizationGrids == null ? null : rasterizationGrids.value(name);
         if (value != null) return value;
-        value = velocityGrids.value(name);
+        value = velocityGrids == null ? null : velocityGrids.value(name);
         if (value != null) return value;
-        value = grid3DCollections.value(name);
+        value = grid3DCollections == null ? null : grid3DCollections.value(name);
         if (value != null) return value;
-        value = grid2DCollections.value(name);
+        value = grid2DCollections == null ? null : grid2DCollections.value(name);
         if (value != null) return value;
-        value = dataTables.value(name);
+        value = dataTables == null ? null : dataTables.value(name);
         if (value != null) return value;
-        value = gaussianSplatReaders.value(name);
+        value = gaussianSplatReaders == null ? null : gaussianSplatReaders.value(name);
         if (value != null) return value;
-        value = gaussianSplatWriters.value(name);
+        value = gaussianSplatWriters == null ? null : gaussianSplatWriters.value(name);
         if (value != null) return value;
-        value = intDistributions.value(name);
+        value = intDistributions == null ? null : intDistributions.value(name);
         if (value != null) return value;
-        value = intRenderTargets.value(name);
+        value = intRenderTargets == null ? null : intRenderTargets.value(name);
         if (value != null) return value;
-        value = socketReaders.value(name);
+        value = socketReaders == null ? null : socketReaders.value(name);
         if (value != null) return value;
-        value = splines.value(name);
+        value = splines == null ? null : splines.value(name);
         if (value != null) return value;
-        value = viewQueries.value(name);
+        value = viewQueries == null ? null : viewQueries.value(name);
         if (value != null) return value;
-        value = dynamicMeshes.value(name);
+        value = dynamicMeshes == null ? null : dynamicMeshes.value(name);
         if (value != null) return value;
         value = vectorFieldBindings == null ? null : vectorFieldBindings.value(name);
         if (value != null) return value;
@@ -1270,8 +1405,8 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
             return ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(active).array();
         }
         for (var entry : targetSymbols.entrySet()) {
-            if (name.equals(entry.getKey() + "_TextureSize")) return renderTargets.size(selectedImage(entry.getValue()));
-            if (name.equals(entry.getKey() + "_MipLevels")) return renderTargets.mips(selectedImage(entry.getValue()));
+            if (name.equals(entry.getKey() + "_TextureSize")) return Objects.requireNonNull(renderTargets).size(selectedImage(entry.getValue()));
+            if (name.equals(entry.getKey() + "_MipLevels")) return Objects.requireNonNull(renderTargets).mips(selectedImage(entry.getValue()));
         }
         for (var entry : dimensionalTargetSymbols.entrySet()) {
             if (name.equals(entry.getKey() + "_TextureSize"))
@@ -1287,9 +1422,9 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
                     .apply(interfaceSelections.get(curl));
         value = curlParameters.get(name);
         if (value != null) return value.clone();
-        value = emitterProperties.value(name);
+        value = emitterProperties == null ? null : emitterProperties.value(name);
         if (value != null) return value;
-        value = textureBindings.value(name);
+        value = textureBindings == null ? null : textureBindings.value(name);
         if (value != null) return value;
         for (var reader : particleReaders) {
             value = reader.value(name);
@@ -1381,41 +1516,41 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     }
     @Override public void preStage(NiagaraGpuStageSchedule.Invocation stage, int iteration) { }
     @Override public void preStage(NiagaraGpuStageSchedule.Invocation stage, int iteration, int destinationParticles) {
-        volumeCaches.preStage(stage.stageIndex());
+        if (volumeCaches != null) volumeCaches.preStage(stage.stageIndex());
         if (stage.first() && iteration == 0) {
-            physicsAssets.upload(tickEncoder);
-            rigidMeshes.upload(tickEncoder);
-            landscapes.preStage();
+            if (physicsAssets != null) physicsAssets.upload(tickEncoder);
+            if (rigidMeshes != null) rigidMeshes.upload(tickEncoder);
+            if (landscapes != null) landscapes.preStage();
         }
-        neighborGrids.clearOutputs(stage.stageIndex());
-        rasterizationGrids.beginStage(stage.stageIndex());
-        particleExports.preStage(destinationParticles);
+        if (neighborGrids != null) neighborGrids.clearOutputs(stage.stageIndex());
+        if (rasterizationGrids != null) rasterizationGrids.beginStage(stage.stageIndex());
+        if (particleExports != null) particleExports.preStage(destinationParticles);
     }
     @Override public void preStage(NiagaraGpuStageSchedule.Invocation stage, int iteration, int destinationParticles,
                                    NiagaraGpuDispatchGrid.Extent elements) {
         preStage(stage, iteration, destinationParticles);
-        grid3DCollections.beginStage(stage.stageIndex(), elements);
-        grid2DCollections.beginStage(stage.stageIndex(), elements);
+        if (grid3DCollections != null) grid3DCollections.beginStage(stage.stageIndex(), elements);
+        if (grid2DCollections != null) grid2DCollections.beginStage(stage.stageIndex(), elements);
     }
     @Override public void preStage(NiagaraGpuStageSchedule.Invocation stage, int iteration, int sourceParticles, int destinationParticles,
                                    NiagaraGpuDispatchGrid.Extent elements, NiagaraGpuComputeStage shader) {
-        velocityGrids.beginStage(tickEncoder, shader, stage.first() && iteration == 0);
-        hairStrands.beginStage(tickEncoder, shader);
-        asyncTraces.prepare(shader, interfaceSelections, destinationParticles);
+        if (velocityGrids != null) velocityGrids.beginStage(tickEncoder, shader, stage.first() && iteration == 0);
+        if (hairStrands != null) hairStrands.beginStage(tickEncoder, shader);
+        if (asyncTraces != null) asyncTraces.prepare(shader, interfaceSelections, destinationParticles);
         preStage(stage, iteration, destinationParticles, elements);
-        neighborQueries.beginStage(stage.stageIndex(), Math.max(sourceParticles, destinationParticles));
+        if (neighborQueries != null) neighborQueries.beginStage(stage.stageIndex(), Math.max(sourceParticles, destinationParticles));
     }
-    @Override public void finalizePreStage() { asyncTraces.finalizeRequests(tickEncoder); }
+    @Override public void finalizePreStage() { if (asyncTraces != null) asyncTraces.finalizeRequests(tickEncoder); }
     @Override public void acquireSharedStageInputs(NiagaraGpuDataChannelWorlds.StageAccess access) {
         for (var acquire : dataChannelStages) acquire.accept(access);
     }
     @Override public void reset(Supplier<NiagaraGpuComputeStage> initialStage) {
-        velocityGrids.reset(initialStage);
-        neighborGrids.reset();
-        neighborQueries.reset();
-        rasterizationGrids.reset();
-        grid3DCollections.reset();
-        grid2DCollections.reset();
+        if (velocityGrids != null) velocityGrids.reset(initialStage);
+        if (neighborGrids != null) neighborGrids.reset();
+        if (neighborQueries != null) neighborQueries.reset();
+        if (rasterizationGrids != null) rasterizationGrids.reset();
+        if (grid3DCollections != null) grid3DCollections.reset();
+        if (grid2DCollections != null) grid2DCollections.reset();
     }
     @Override public void bind(NiagaraGpuStageSchedule.Invocation stage, int iteration, ShaderProgram shader, ComputeBindings.Builder resources) {
         for (var reader : particleReaders) {
@@ -1429,46 +1564,46 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         }
         var information = rendererInformation;
         meshInformation.bind(shader, resources, programs.dummyBuffer().slice(), information == null ? Map.of() : information.buffers());
-        textureBindings.bind(shader, resources);
-        objectProperties.bind(shader, resources);
-        propertyInterfaces.bind(shader, resources);
-        staticMeshes.bind(shader, resources);
+        if (textureBindings != null) textureBindings.bind(shader, resources);
+        if (objectProperties != null) objectProperties.bind(shader, resources);
+        if (propertyInterfaces != null) propertyInterfaces.bind(shader, resources);
+        if (staticMeshes != null) staticMeshes.bind(shader, resources);
         programs.sharedMeshFields().bind(shader, resources);
         if (debugLines != null) debugLines.bind(programs, shader, resources);
-        skeletalMeshes.bind(shader, resources);
-        particleExports.bind(tickEncoder, shader, resources);
-        dataChannelReads.bind(tickEncoder, shader, resources);
-        dataChannelWrites.bind(tickEncoder, shader, resources);
-        audioAnalysis.bind(tickEncoder, shader, resources);
-        simCacheReaders.bind(shader, resources);
-        sparseVolumes.bind(shader, resources);
-        volumeCaches.bind(shader, resources);
-        physicsAssets.bind(shader, resources, programs.dummyBuffer().slice());
-        rigidMeshes.bind(shader, resources);
-        geometryCollections.bind(tickEncoder, shader, resources);
-        chaosDestruction.bind(tickEncoder, shader, resources);
-        hairStrands.bind(tickEncoder, shader, resources);
-        physicsField.bind(tickEncoder, shader, resources);
-        sceneCaptures.bind(shader, resources, programs::whiteSceneTexture);
-        landscapes.bind(shader, resources, programs::blackTexture);
-        virtualTextures.bind(shader, resources, programs::blackTexture);
-        memoryBuffers.bind(shader, resources);
-        neighborGrids.bind(shader, resources);
-        neighborQueries.bind(shader, resources);
-        rasterizationGrids.bind(shader, resources);
-        velocityGrids.bind(shader, resources);
-        grid3DCollections.bind(shader, resources);
-        grid2DCollections.bind(shader, resources);
-        dataTables.bind(shader, resources);
-        gaussianSplatReaders.bind(shader, resources);
-        gaussianSplatWriters.bind(shader, resources);
-        intDistributions.bind(shader, resources);
-        intRenderTargets.bind(shader, resources);
-        socketReaders.bind(shader, resources);
-        splines.bind(shader, resources);
-        dynamicMeshes.bind(shader, resources);
-        consoleVariables.bind(shader, resources);
-        targetSymbols.forEach((symbol, id) -> renderTargets.bind(selectedImage(id), symbol, shader, resources));
+        if (skeletalMeshes != null) skeletalMeshes.bind(shader, resources);
+        if (particleExports != null) particleExports.bind(tickEncoder, shader, resources);
+        if (dataChannelReads != null) dataChannelReads.bind(tickEncoder, shader, resources);
+        if (dataChannelWrites != null) dataChannelWrites.bind(tickEncoder, shader, resources);
+        if (audioAnalysis != null) audioAnalysis.bind(tickEncoder, shader, resources);
+        if (simCacheReaders != null) simCacheReaders.bind(shader, resources);
+        if (sparseVolumes != null) sparseVolumes.bind(shader, resources);
+        if (volumeCaches != null) volumeCaches.bind(shader, resources);
+        if (physicsAssets != null) physicsAssets.bind(shader, resources, programs.dummyBuffer().slice());
+        if (rigidMeshes != null) rigidMeshes.bind(shader, resources);
+        if (geometryCollections != null) geometryCollections.bind(tickEncoder, shader, resources);
+        if (chaosDestruction != null) chaosDestruction.bind(tickEncoder, shader, resources);
+        if (hairStrands != null) hairStrands.bind(tickEncoder, shader, resources);
+        if (physicsField != null) physicsField.bind(tickEncoder, shader, resources);
+        if (sceneCaptures != null) sceneCaptures.bind(shader, resources, programs::whiteSceneTexture);
+        if (landscapes != null) landscapes.bind(shader, resources, programs::blackTexture);
+        if (virtualTextures != null) virtualTextures.bind(shader, resources, programs::blackTexture);
+        if (memoryBuffers != null) memoryBuffers.bind(shader, resources);
+        if (neighborGrids != null) neighborGrids.bind(shader, resources);
+        if (neighborQueries != null) neighborQueries.bind(shader, resources);
+        if (rasterizationGrids != null) rasterizationGrids.bind(shader, resources);
+        if (velocityGrids != null) velocityGrids.bind(shader, resources);
+        if (grid3DCollections != null) grid3DCollections.bind(shader, resources);
+        if (grid2DCollections != null) grid2DCollections.bind(shader, resources);
+        if (dataTables != null) dataTables.bind(shader, resources);
+        if (gaussianSplatReaders != null) gaussianSplatReaders.bind(shader, resources);
+        if (gaussianSplatWriters != null) gaussianSplatWriters.bind(shader, resources);
+        if (intDistributions != null) intDistributions.bind(shader, resources);
+        if (intRenderTargets != null) intRenderTargets.bind(shader, resources);
+        if (socketReaders != null) socketReaders.bind(shader, resources);
+        if (splines != null) splines.bind(shader, resources);
+        if (dynamicMeshes != null) dynamicMeshes.bind(shader, resources);
+        if (consoleVariables != null) consoleVariables.bind(shader, resources);
+        if (renderTargets != null) targetSymbols.forEach((symbol, id) -> renderTargets.bind(selectedImage(id), symbol, shader, resources));
         dimensionalTargetSymbols.forEach((symbol, binding) -> dimensionalTargets().bind(selectedDimensionalTarget(binding), symbol, shader, resources));
         for (var binding : shader.bindings()) {
             if (binding instanceof ShaderBinding.SampledTexture sampled) {
@@ -1489,7 +1624,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
                 continue;
             }
             if (!(binding instanceof com.kltyton.lumenfx.client.render.compute.ShaderBinding.StorageBuffer storage)) continue;
-            asyncTraces.bind(storage, resources);
+            if (asyncTraces != null) asyncTraces.bind(storage, resources);
             for (var entry : arraySymbols.entrySet()) {
                 if (storage.name().equals(entry.getKey() + "_ArrayReadBuffer") || storage.name().equals(entry.getKey() + "_ArrayRWBuffer")) {
                     resources.storage(storage.name(), arrays.buffer(selected(entry.getValue(), arrayOriginals)), storage.access());
@@ -1499,20 +1634,20 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         }
     }
     @Override public void postStage(NiagaraGpuStageSchedule.Invocation stage, int iteration) {
-        neighborQueries.finishStage(tickEncoder);
-        velocityGrids.finishStage(tickEncoder);
-        grid3DCollections.finishStage();
-        grid2DCollections.finishStage();
-        particleExports.postStage(tickEncoder);
-        dataChannelReads.endStage();
-        dataChannelWrites.endStage();
-        for (String id : selectedTargets()) renderTargets.postStage(tickEncoder, id);
+        if (neighborQueries != null) neighborQueries.finishStage(tickEncoder);
+        if (velocityGrids != null) velocityGrids.finishStage(tickEncoder);
+        if (grid3DCollections != null) grid3DCollections.finishStage();
+        if (grid2DCollections != null) grid2DCollections.finishStage();
+        if (particleExports != null) particleExports.postStage(tickEncoder);
+        if (dataChannelReads != null) dataChannelReads.endStage();
+        if (dataChannelWrites != null) dataChannelWrites.endStage();
+        if (renderTargets != null) for (String id : selectedTargets()) renderTargets.postStage(tickEncoder, id);
     }
     @Override public void postSimulate(LumenCommandEncoder encoder, boolean dataToRender) {
-        hairStrands.postSimulate(encoder, dataToRender);
-        grid3DCollections.postSimulate();
-        grid2DCollections.postSimulate();
-        for (String id : selectedTargets()) renderTargets.postSimulate(encoder, id);
+        if (hairStrands != null) hairStrands.postSimulate(encoder, dataToRender);
+        if (grid3DCollections != null) grid3DCollections.postSimulate();
+        if (grid2DCollections != null) grid2DCollections.postSimulate();
+        if (renderTargets != null) for (String id : selectedTargets()) renderTargets.postSimulate(encoder, id);
         var selectedArrays = new java.util.LinkedHashSet<String>();
         for (String key : arrayNames.values()) selectedArrays.add(selected(key, arrayOriginals));
         for (String id : selectedArrays) arrays.postSimulate(encoder, id, arrayInput(id));

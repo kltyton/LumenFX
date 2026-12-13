@@ -37,6 +37,170 @@ public final class NiagaraParticles {
         return ribbonSettings == null ? defaults : ribbonSettings;
     }
     private record FloatBinding(int component, int type) { }
+    private record ResolvedLayout(
+            List<NiagaraDefinition.Attribute> attributes, boolean ribbon, boolean mesh, boolean emitterSource,
+            FloatBinding position, FloatBinding color, FloatBinding width, FloatBinding age, FloatBinding normalizedAge,
+            FloatBinding lifetime, FloatBinding random, FloatBinding rotation, FloatBinding customSort,
+            FloatBinding velocity, FloatBinding facing, FloatBinding alignment, FloatBinding cameraOffset, FloatBinding pivotOffset,
+            FloatBinding ribbonUvDistance, FloatBinding ribbonU0, FloatBinding ribbonV0, FloatBinding ribbonU1, FloatBinding ribbonV1,
+            FloatBinding ribbonFacing, FloatBinding ribbonTwist,
+            FloatBinding meshScale, FloatBinding meshOrientation,
+            FloatBinding previousPosition, FloatBinding previousMeshScale, FloatBinding previousMeshOrientation,
+            FloatBinding previousVelocity, FloatBinding previousCameraOffset,
+            FloatBinding previousSpriteSize, FloatBinding previousSpriteRotation, FloatBinding previousSpriteFacing, FloatBinding previousSpriteAlignment,
+            FloatBinding previousRibbonWidth, FloatBinding previousRibbonFacing, FloatBinding previousRibbonTwist,
+            int meshIndexAttribute, NiagaraDefinition.@Nullable RendererAttributeBinding meshIndexBinding,
+            int uniqueId, int subImage, int subImageType, int visibilityAttribute,
+            int ribbonLink, int ribbonLinkType, int ribbonId, int ribbonIdComponents,
+            int uvScale, int uvScaleType, int dynamicParameter, int dynamicType,
+            FloatBinding[] extraDynamic, NiagaraDefinition.RendererAttributeBinding[] extraBindings) {
+        boolean matches(List<NiagaraDefinition.Attribute> attrs, boolean ribbonFlag, boolean meshFlag) {
+            return this.attributes == attrs && this.ribbon == ribbonFlag && this.mesh == meshFlag;
+        }
+    }
+    // Identity-keyed weak ConcurrentMap: avoids structural Renderer record hashCode() on every spawn.
+    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Renderer, ResolvedLayout> LAYOUT_CACHE =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+
+    /** Pre-resolves and caches the immutable attribute layout for a renderer definition ahead of first spawn. */
+    public static boolean prewarm(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer,
+                                  boolean ribbon, boolean mesh) {
+        if (source == null || renderer == null) return false;
+        boolean[] hit = new boolean[1];
+        resolveLayout(source, renderer, ribbon, mesh, hit);
+        return !hit[0];
+    }
+
+    private static ResolvedLayout resolveLayout(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer,
+                                                boolean ribbon, boolean mesh, boolean[] cacheHitOut) {
+        List<NiagaraDefinition.Attribute> attributes = source.attributes();
+        ResolvedLayout cached = LAYOUT_CACHE.get(renderer);
+        if (cached != null && cached.matches(attributes, ribbon, mesh)) {
+            cacheHitOut[0] = true;
+            return cached;
+        }
+        cacheHitOut[0] = false;
+        boolean emitterSource = !ribbon && renderer.sourceMode().equals("Emitter");
+        Map<String, NiagaraDefinition.RendererAttributeBinding> rendererBindings = renderer.attributeBindings();
+        Map<String, NiagaraDefinition.Attribute> attrByName = new java.util.HashMap<>(Math.max(16, attributes.size() * 2));
+        for (var attr : attributes) {
+            attrByName.putIfAbsent(unqualifiedParticle(attr.name()).toLowerCase(java.util.Locale.ROOT), attr);
+        }
+        FloatBinding meshScale = boundParticle(attrByName, rendererBindings, emitterSource, "Scale", 3);
+        FloatBinding meshOrientation = boundParticle(attrByName, rendererBindings, emitterSource, "MeshOrientation", 4);
+        FloatBinding previousPosition = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousPosition", 3);
+        FloatBinding previousMeshScale = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousScale", 3);
+        FloatBinding previousMeshOrientation = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousMeshOrientation", 4);
+        FloatBinding previousVelocity = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousVelocity", 3);
+        FloatBinding previousCameraOffset = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousCameraOffset", 1);
+        FloatBinding previousSpriteSize = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousSpriteSize", 2);
+        FloatBinding previousSpriteRotation = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousSpriteRotation", 1);
+        FloatBinding previousSpriteFacing = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousSpriteFacing", 3);
+        FloatBinding previousSpriteAlignment = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousSpriteAlignment", 3);
+        FloatBinding previousRibbonWidth = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousRibbonWidth", 1);
+        FloatBinding previousRibbonFacing = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousRibbonFacing", 3);
+        FloatBinding previousRibbonTwist = boundParticle(attrByName, rendererBindings, emitterSource, "PreviousRibbonTwist", 1);
+        var meshIndexBinding = rendererBindings.get("MeshIndex");
+        var meshIndex = emitterSource || meshIndexBinding != null && !meshIndexBinding.particle() ? null
+                : NiagaraParticleReadTypes.renderer(attributes, meshIndexBinding == null ? "MeshIndex" : meshIndexBinding.name(), "Int");
+        int meshIndexAttribute = meshIndex == null ? -1 : meshIndex.component();
+        NiagaraDefinition.Attribute visibility = ribbon || emitterSource || !renderer.visibilityParticleBinding() ? null
+                : NiagaraParticleReadTypes.renderer(attributes, renderer.visibilityBinding(), "Int");
+        int visibilityAttribute = visibility == null ? -1 : visibility.component();
+        FloatBinding[] extraDynamic = new FloatBinding[3];
+        NiagaraDefinition.RendererAttributeBinding[] extraBindings = new NiagaraDefinition.RendererAttributeBinding[3];
+        for (int slot = 1; slot <= 3; slot++) {
+            String semantic = "DynamicMaterial" + slot;
+            var binding = rendererBindings.get(semantic);
+            if (binding == null) binding = new NiagaraDefinition.RendererAttributeBinding("Particles.DynamicMaterialParameter" + slot, true);
+            extraBindings[slot - 1] = binding;
+            if (!emitterSource && binding.particle()) {
+                var attribute = optionalAttribute(attrByName, binding.name());
+                if (attribute != null && attribute.count() == 4 && (attribute.type() == 0 || attribute.type() == 2))
+                    extraDynamic[slot - 1] = new FloatBinding(attribute.component(), attribute.type());
+            }
+        }
+        FloatBinding position = boundParticle(attrByName, rendererBindings, emitterSource, "Position", 3);
+        FloatBinding color = boundParticle(attrByName, rendererBindings, emitterSource, "Color", 4);
+        FloatBinding age = emitterSource ? null : floatingBinding(attrByName, "Age", 1);
+        var normalizedBinding = rendererBindings.get("NormalizedAge");
+        var ribbonAge = ribbon && (normalizedBinding == null || normalizedBinding.particle())
+                ? NiagaraParticleReadTypes.renderer(attributes,
+                        normalizedBinding == null ? "NormalizedAge" : normalizedBinding.name(), "Float") : null;
+        FloatBinding normalizedAge = ribbon ? ribbonAge == null ? null : new FloatBinding(ribbonAge.component(), ribbonAge.type())
+                : boundParticle(attrByName, rendererBindings, emitterSource, "NormalizedAge", 1);
+        FloatBinding lifetime = emitterSource ? null : floatingBinding(attrByName, "Lifetime", 1);
+        FloatBinding random = boundParticle(attrByName, rendererBindings, emitterSource, "MaterialRandom", 1);
+        FloatBinding velocity = boundParticle(attrByName, rendererBindings, emitterSource, "Velocity", 3);
+        FloatBinding facing = boundParticle(attrByName, rendererBindings, emitterSource, "SpriteFacing", 3);
+        FloatBinding alignment = boundParticle(attrByName, rendererBindings, emitterSource, "SpriteAlignment", 3);
+        FloatBinding cameraOffset = boundParticle(attrByName, rendererBindings, emitterSource, "CameraOffset", 1);
+        FloatBinding pivotOffset = boundParticle(attrByName, rendererBindings, emitterSource, "PivotOffset", 2);
+        NiagaraDefinition.Attribute unique = NiagaraParticleReadTypes.renderer(attributes, "UniqueID", "Int");
+        int uniqueId = unique == null || emitterSource ? -1 : unique.component();
+        FloatBinding rotation = boundParticle(attrByName, rendererBindings, emitterSource, "SpriteRotation", 1);
+        FloatBinding width = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonWidth", 1)
+                : boundParticle(attrByName, rendererBindings, emitterSource, "SpriteSize", 2);
+        FloatBinding ribbonUvDistance = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonUVDistance", 1) : null;
+        FloatBinding ribbonU0 = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonU0Override", 1) : null;
+        FloatBinding ribbonV0 = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonV0RangeOverride", 2) : null;
+        FloatBinding ribbonU1 = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonU1Override", 1) : null;
+        FloatBinding ribbonV1 = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonV1RangeOverride", 2) : null;
+        FloatBinding ribbonFacing = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonFacing", 3) : null;
+        FloatBinding ribbonTwist = ribbon ? boundParticle(attrByName, rendererBindings, emitterSource, "RibbonTwist", 1) : null;
+        NiagaraDefinition.Attribute sort = renderer.customSortParticleBinding() ? optionalAttribute(attrByName, renderer.customSortBinding()) : null;
+        FloatBinding customSort = !emitterSource && sort != null && (sort.type() == 0 || sort.type() == 2) && sort.count() == 1
+                ? new FloatBinding(sort.component(), sort.type()) : null;
+        NiagaraDefinition.Attribute link = ribbon ? NiagaraParticleReadTypes.renderer(attributes, renderer.ribbonLinkBinding(), "Float") : null;
+        int ribbonLink, ribbonLinkType;
+        if (link != null) {
+            ribbonLink = link.component(); ribbonLinkType = link.type();
+        } else if (ribbon && renderer.ribbonUniqueFallback() && uniqueId >= 0) {
+            ribbonLink = uniqueId; ribbonLinkType = 1;
+        } else {
+            ribbonLink = ribbon && normalizedAge != null ? normalizedAge.component() : -1;
+            ribbonLinkType = ribbonLink < 0 ? -1 : normalizedAge.type();
+        }
+        NiagaraDefinition.Attribute id = ribbon ? NiagaraParticleReadTypes.ribbonId(attributes, renderer) : null;
+        int ribbonId = id == null ? -1 : id.component();
+        int ribbonIdComponents = id == null ? 0 : id.count();
+        NiagaraDefinition.Attribute subImageAttribute = ribbon || emitterSource || renderer.subImageBinding() == null || !renderer.subImageParticleBinding() ? null
+                : optionalAttribute(attrByName, renderer.subImageBinding());
+        if (subImageAttribute != null && (subImageAttribute.count() != 1 || subImageAttribute.type() != 0 && subImageAttribute.type() != 2))
+            subImageAttribute = null;
+        int subImage = subImageAttribute == null ? -1 : subImageAttribute.component();
+        int subImageType = subImageAttribute == null ? -1 : subImageAttribute.type();
+        NiagaraDefinition.Attribute uvAttribute = ribbon || emitterSource || renderer.uvScaleBinding() == null || !renderer.uvScaleParticleBinding() ? null
+                : optionalAttribute(attrByName, renderer.uvScaleBinding());
+        if (uvAttribute != null && (uvAttribute.count() != 2 || uvAttribute.type() != 0 && uvAttribute.type() != 2)) uvAttribute = null;
+        int uvScale = uvAttribute == null ? -1 : uvAttribute.component();
+        int uvScaleType = uvAttribute == null ? -1 : uvAttribute.type();
+        NiagaraDefinition.Attribute dynamicAttribute = emitterSource || renderer.dynamicParameterBinding() == null || !renderer.dynamicParameterParticleBinding() ? null
+                : optionalAttribute(attrByName, renderer.dynamicParameterBinding());
+        if (dynamicAttribute != null && (dynamicAttribute.count() != 4 || dynamicAttribute.type() != 0 && dynamicAttribute.type() != 2)) dynamicAttribute = null;
+        int dynamicParameter = dynamicAttribute == null ? -1 : dynamicAttribute.component();
+        int dynamicType = dynamicAttribute == null ? -1 : dynamicAttribute.type();
+        ResolvedLayout resolved = new ResolvedLayout(
+                attributes, ribbon, mesh, emitterSource,
+                position, color, width, age, normalizedAge, lifetime, random, rotation, customSort,
+                velocity, facing, alignment, cameraOffset, pivotOffset,
+                ribbonUvDistance, ribbonU0, ribbonV0, ribbonU1, ribbonV1, ribbonFacing, ribbonTwist,
+                meshScale, meshOrientation,
+                previousPosition, previousMeshScale, previousMeshOrientation, previousVelocity, previousCameraOffset,
+                previousSpriteSize, previousSpriteRotation, previousSpriteFacing, previousSpriteAlignment,
+                previousRibbonWidth, previousRibbonFacing, previousRibbonTwist,
+                meshIndexAttribute, meshIndexBinding,
+                uniqueId, subImage, subImageType, visibilityAttribute,
+                ribbonLink, ribbonLinkType, ribbonId, ribbonIdComponents,
+                uvScale, uvScaleType, dynamicParameter, dynamicType,
+                extraDynamic, extraBindings);
+        LAYOUT_CACHE.put(renderer, resolved);
+        return resolved;
+    }
+
+    public static void clearLayoutCacheForTests() {
+        LAYOUT_CACHE.clear();
+    }
     private final FloatBinding position, color, width, age, normalizedAge, lifetime, random, rotation, customSort;
     private final FloatBinding velocity, facing, alignment, cameraOffset, pivotOffset;
     private final FloatBinding ribbonUvDistance, ribbonU0, ribbonV0, ribbonU1, ribbonV1;
@@ -98,8 +262,8 @@ public final class NiagaraParticles {
     private final boolean dynamicParticleBinding;
     private final int dynamicParameter, dynamicType;
     private final int dynamicChannelMask;
-    private final FloatBinding[] extraDynamic = new FloatBinding[3];
-    private final NiagaraDefinition.RendererAttributeBinding[] extraBindings = new NiagaraDefinition.RendererAttributeBinding[3];
+    private final FloatBinding[] extraDynamic;
+    private final NiagaraDefinition.RendererAttributeBinding[] extraBindings;
     private final float[][] hostExtra = new float[3][4];
     private final boolean[] hasHostExtra = new boolean[3];
     private final float[] hostDynamic = new float[4];
@@ -156,6 +320,7 @@ public final class NiagaraParticles {
                      com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings decalSettings,
                      @Nullable SplatRendererSettings splatSettings,
                      com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.@Nullable TextureValues exposedTextures) {
+        long profileStart = NiagaraRuntimeProfiler.begin();
         materialInstances = new com.kltyton.lumenfx.client.simulation.niagara.material.NiagaraMaterialInstances(null, exposedTextures);
         emitterDefinition = source;
         rendererDefinition = renderer;
@@ -165,31 +330,11 @@ public final class NiagaraParticles {
         lights = lightSettings == null ? null : new com.kltyton.lumenfx.client.simulation.niagara.light.NiagaraLightParticles(source, renderer);
         this.splatSettings = splatSettings;
         splats = splatSettings == null ? null : new NiagaraSplatParticles(source, renderer);
-        List<NiagaraDefinition.Attribute> attributes = source.attributes();
         this.ribbon = ribbon;
         this.mesh = mesh;
         motion = renderer.motion();
         this.localSpace = localSpace;
-        emitterSource = !ribbon && renderer.sourceMode().equals("Emitter");
         rendererBindings = renderer.attributeBindings();
-        meshScale = boundParticle(attributes, "Scale", 3);
-        meshOrientation = boundParticle(attributes, "MeshOrientation", 4);
-        previousPosition = boundParticle(attributes, "PreviousPosition", 3);
-        previousMeshScale = boundParticle(attributes, "PreviousScale", 3);
-        previousMeshOrientation = boundParticle(attributes, "PreviousMeshOrientation", 4);
-        previousVelocity = boundParticle(attributes, "PreviousVelocity", 3);
-        previousCameraOffset = boundParticle(attributes, "PreviousCameraOffset", 1);
-        previousSpriteSize = boundParticle(attributes, "PreviousSpriteSize", 2);
-        previousSpriteRotation = boundParticle(attributes, "PreviousSpriteRotation", 1);
-        previousSpriteFacing = boundParticle(attributes, "PreviousSpriteFacing", 3);
-        previousSpriteAlignment = boundParticle(attributes, "PreviousSpriteAlignment", 3);
-        previousRibbonWidth = boundParticle(attributes, "PreviousRibbonWidth", 1);
-        previousRibbonFacing = boundParticle(attributes, "PreviousRibbonFacing", 3);
-        previousRibbonTwist = boundParticle(attributes, "PreviousRibbonTwist", 1);
-        meshIndexBinding = rendererBindings.get("MeshIndex");
-        var meshIndex = emitterSource || meshIndexBinding != null && !meshIndexBinding.particle() ? null
-                : NiagaraParticleReadTypes.renderer(attributes, meshIndexBinding == null ? "MeshIndex" : meshIndexBinding.name(), "Int");
-        meshIndexAttribute = meshIndex == null ? -1 : meshIndex.component();
         facingMode = renderer.facingMode(); alignmentMode = renderer.alignment();
         pivotX = renderer.pivotX(); pivotY = renderer.pivotY();
         facingBlendMin = renderer.facingBlendMin(); facingBlendMax = renderer.facingBlendMax();
@@ -201,9 +346,6 @@ public final class NiagaraParticles {
         enabledBinding = renderer.enabledBinding();
         visibilityParticleBinding = renderer.visibilityParticleBinding();
         rendererVisibility = renderer.rendererVisibility();
-        NiagaraDefinition.Attribute visibility = ribbon || emitterSource || !visibilityParticleBinding ? null
-                : NiagaraParticleReadTypes.renderer(attributes, visibilityBinding, "Int");
-        visibilityAttribute = visibility == null ? -1 : visibility.component();
         coverage = renderer.coverage();
         subImageColumns = renderer.subImageColumns(); subImageRows = renderer.subImageRows();
         subImageBlend = renderer.subImageBlend();
@@ -215,73 +357,65 @@ public final class NiagaraParticles {
         dynamicBinding = renderer.dynamicParameterBinding();
         dynamicParticleBinding = renderer.dynamicParameterParticleBinding();
         dynamicChannelMask = renderer.dynamicParameterChannelMask();
-        for (int slot = 1; slot <= 3; slot++) {
-            String semantic = "DynamicMaterial" + slot;
-            var binding = rendererBindings.get(semantic);
-            if (binding == null) binding = new NiagaraDefinition.RendererAttributeBinding("Particles.DynamicMaterialParameter" + slot, true);
-            extraBindings[slot - 1] = binding;
-            if (!emitterSource && binding.particle()) {
-                var attribute = optionalAttribute(attributes, binding.name());
-                if (attribute != null && attribute.count() == 4 && (attribute.type() == 0 || attribute.type() == 2))
-                    extraDynamic[slot - 1] = new FloatBinding(attribute.component(), attribute.type());
-            }
+        boolean[] hit = new boolean[1];
+        ResolvedLayout layout = resolveLayout(source, renderer, ribbon, mesh, hit);
+        emitterSource = layout.emitterSource();
+        meshScale = layout.meshScale();
+        meshOrientation = layout.meshOrientation();
+        previousPosition = layout.previousPosition();
+        previousMeshScale = layout.previousMeshScale();
+        previousMeshOrientation = layout.previousMeshOrientation();
+        previousVelocity = layout.previousVelocity();
+        previousCameraOffset = layout.previousCameraOffset();
+        previousSpriteSize = layout.previousSpriteSize();
+        previousSpriteRotation = layout.previousSpriteRotation();
+        previousSpriteFacing = layout.previousSpriteFacing();
+        previousSpriteAlignment = layout.previousSpriteAlignment();
+        previousRibbonWidth = layout.previousRibbonWidth();
+        previousRibbonFacing = layout.previousRibbonFacing();
+        previousRibbonTwist = layout.previousRibbonTwist();
+        meshIndexBinding = layout.meshIndexBinding();
+        meshIndexAttribute = layout.meshIndexAttribute();
+        visibilityAttribute = layout.visibilityAttribute();
+        extraDynamic = layout.extraDynamic();
+        extraBindings = layout.extraBindings();
+        position = layout.position();
+        color = layout.color();
+        age = layout.age();
+        normalizedAge = layout.normalizedAge();
+        lifetime = layout.lifetime();
+        random = layout.random();
+        velocity = layout.velocity();
+        facing = layout.facing();
+        alignment = layout.alignment();
+        cameraOffset = layout.cameraOffset();
+        pivotOffset = layout.pivotOffset();
+        uniqueId = layout.uniqueId();
+        rotation = layout.rotation();
+        width = layout.width();
+        ribbonUvDistance = layout.ribbonUvDistance();
+        ribbonU0 = layout.ribbonU0();
+        ribbonV0 = layout.ribbonV0();
+        ribbonU1 = layout.ribbonU1();
+        ribbonV1 = layout.ribbonV1();
+        ribbonFacing = layout.ribbonFacing();
+        ribbonTwist = layout.ribbonTwist();
+        customSort = layout.customSort();
+        ribbonLink = layout.ribbonLink();
+        ribbonLinkType = layout.ribbonLinkType();
+        ribbonId = layout.ribbonId();
+        ribbonIdComponents = layout.ribbonIdComponents();
+        subImage = layout.subImage();
+        subImageType = layout.subImageType();
+        uvScale = layout.uvScale();
+        uvScaleType = layout.uvScaleType();
+        dynamicParameter = layout.dynamicParameter();
+        dynamicType = layout.dynamicType();
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.recordEvent("NiagaraParticles.<init>", source.sourceName(),
+                    renderer.name() + (ribbon ? ":ribbon" : mesh ? ":mesh" : ":sprite"),
+                    System.nanoTime() - profileStart, hit[0]);
         }
-        position = boundParticle(attributes, "Position", 3); color = boundParticle(attributes, "Color", 4);
-        age = emitterSource ? null : floatingBinding(attributes, "Age", 1);
-        var normalizedBinding = rendererBindings.get("NormalizedAge");
-        var ribbonAge = ribbon && (normalizedBinding == null || normalizedBinding.particle())
-                ? NiagaraParticleReadTypes.renderer(attributes,
-                        normalizedBinding == null ? "NormalizedAge" : normalizedBinding.name(), "Float") : null;
-        normalizedAge = ribbon ? ribbonAge == null ? null : new FloatBinding(ribbonAge.component(), ribbonAge.type())
-                : boundParticle(attributes, "NormalizedAge", 1);
-        lifetime = emitterSource ? null : floatingBinding(attributes, "Lifetime", 1);
-        random = boundParticle(attributes, "MaterialRandom", 1);
-        velocity = boundParticle(attributes, "Velocity", 3);
-        facing = boundParticle(attributes, "SpriteFacing", 3);
-        alignment = boundParticle(attributes, "SpriteAlignment", 3);
-        cameraOffset = boundParticle(attributes, "CameraOffset", 1);
-        pivotOffset = boundParticle(attributes, "PivotOffset", 2);
-        NiagaraDefinition.Attribute unique = NiagaraParticleReadTypes.renderer(attributes, "UniqueID", "Int");
-        uniqueId = unique == null || emitterSource ? -1 : unique.component();
-        rotation = boundParticle(attributes, "SpriteRotation", 1);
-        width = ribbon ? boundParticle(attributes, "RibbonWidth", 1) : boundParticle(attributes, "SpriteSize", 2);
-        ribbonUvDistance = ribbon ? boundParticle(attributes, "RibbonUVDistance", 1) : null;
-        ribbonU0 = ribbon ? boundParticle(attributes, "RibbonU0Override", 1) : null;
-        ribbonV0 = ribbon ? boundParticle(attributes, "RibbonV0RangeOverride", 2) : null;
-        ribbonU1 = ribbon ? boundParticle(attributes, "RibbonU1Override", 1) : null;
-        ribbonV1 = ribbon ? boundParticle(attributes, "RibbonV1RangeOverride", 2) : null;
-        ribbonFacing = ribbon ? boundParticle(attributes, "RibbonFacing", 3) : null;
-        ribbonTwist = ribbon ? boundParticle(attributes, "RibbonTwist", 1) : null;
-        NiagaraDefinition.Attribute sort = renderer.customSortParticleBinding() ? optionalAttribute(attributes, renderer.customSortBinding()) : null;
-        customSort = !emitterSource && sort != null && (sort.type() == 0 || sort.type() == 2) && sort.count() == 1
-                ? new FloatBinding(sort.component(), sort.type()) : null;
-        NiagaraDefinition.Attribute link = ribbon ? NiagaraParticleReadTypes.renderer(attributes, renderer.ribbonLinkBinding(), "Float") : null;
-        if (link != null) {
-            ribbonLink = link.component(); ribbonLinkType = link.type();
-        } else if (ribbon && renderer.ribbonUniqueFallback() && uniqueId >= 0) {
-            ribbonLink = uniqueId; ribbonLinkType = 1;
-        } else {
-            ribbonLink = ribbon && normalizedAge != null ? normalizedAge.component() : -1;
-            ribbonLinkType = ribbonLink < 0 ? -1 : normalizedAge.type();
-        }
-        NiagaraDefinition.Attribute id = ribbon ? NiagaraParticleReadTypes.ribbonId(attributes, renderer) : null;
-        ribbonId = id == null ? -1 : id.component(); ribbonIdComponents = id == null ? 0 : id.count();
-        NiagaraDefinition.Attribute subImageAttribute = ribbon || emitterSource || renderer.subImageBinding() == null || !renderer.subImageParticleBinding() ? null
-                : optionalAttribute(attributes, renderer.subImageBinding());
-        if (subImageAttribute != null && (subImageAttribute.count() != 1 || subImageAttribute.type() != 0 && subImageAttribute.type() != 2))
-            subImageAttribute = null;
-        subImage = subImageAttribute == null ? -1 : subImageAttribute.component();
-        subImageType = subImageAttribute == null ? -1 : subImageAttribute.type();
-        NiagaraDefinition.Attribute uvAttribute = ribbon || emitterSource || uvScaleBinding == null || !uvScaleParticleBinding ? null
-                : optionalAttribute(attributes, uvScaleBinding);
-        if (uvAttribute != null && (uvAttribute.count() != 2 || uvAttribute.type() != 0 && uvAttribute.type() != 2)) uvAttribute = null;
-        uvScale = uvAttribute == null ? -1 : uvAttribute.component();
-        uvScaleType = uvAttribute == null ? -1 : uvAttribute.type();
-        NiagaraDefinition.Attribute dynamicAttribute = emitterSource || dynamicBinding == null || !dynamicParticleBinding ? null
-                : optionalAttribute(attributes, dynamicBinding);
-        if (dynamicAttribute != null && (dynamicAttribute.count() != 4 || dynamicAttribute.type() != 0 && dynamicAttribute.type() != 2)) dynamicAttribute = null;
-        dynamicParameter = dynamicAttribute == null ? -1 : dynamicAttribute.component();
-        dynamicType = dynamicAttribute == null ? -1 : dynamicAttribute.type();
     }
 
     public void bind(VectorDataSet data, double originX, double originY, double originZ,
@@ -674,7 +808,9 @@ public final class NiagaraParticles {
         return (floating(rotation, row, 0, hostRotation[0]) / 180.0f) * (float)Math.PI;
     }
 
-    private FloatBinding boundParticle(List<NiagaraDefinition.Attribute> attributes, String semantic, int count) {
+    private static FloatBinding boundParticle(Map<String, NiagaraDefinition.Attribute> attributes,
+                                              Map<String, NiagaraDefinition.RendererAttributeBinding> rendererBindings,
+                                              boolean emitterSource, String semantic, int count) {
         if (emitterSource) return null;
         var binding = rendererBindings.get(semantic);
         if (binding != null && !binding.particle()) return null;
@@ -703,7 +839,7 @@ public final class NiagaraParticles {
                 : data.half(binding.component() + component, row);
     }
 
-    private static FloatBinding floatingBinding(List<NiagaraDefinition.Attribute> attributes, String name, int count) {
+    private static FloatBinding floatingBinding(Map<String, NiagaraDefinition.Attribute> attributes, String name, int count) {
         NiagaraDefinition.Attribute value = optionalAttribute(attributes, name);
         if (value == null) return null;
         if ((value.type() != 0 && value.type() != 2) || value.count() != count)
@@ -711,15 +847,9 @@ public final class NiagaraParticles {
         return new FloatBinding(value.component(), value.type());
     }
 
-    private static NiagaraDefinition.Attribute optionalAttribute(List<NiagaraDefinition.Attribute> attributes, String name) {
+    private static NiagaraDefinition.Attribute optionalAttribute(Map<String, NiagaraDefinition.Attribute> attributes, String name) {
         if (name == null) return null;
-        String bare = unqualifiedParticle(name);
-        for (var value : attributes) {
-            if (com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.equal(unqualifiedParticle(value.name()), bare)) {
-                return value;
-            }
-        }
-        return null;
+        return attributes.get(unqualifiedParticle(name).toLowerCase(java.util.Locale.ROOT));
     }
 
     private static String unqualifiedParticle(String name) {

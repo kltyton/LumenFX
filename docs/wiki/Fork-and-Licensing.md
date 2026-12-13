@@ -16,7 +16,7 @@ All previously bundled code, shaders, models, and compatibility shims derived fr
 
 have been **completely removed** from this repository.
 
-LumenFX is **not** a fork of, affiliated with, endorsed by, or derived from Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash. Any future `.fx` asset compatibility will be implemented strictly through an independent clean-room format reader or optional external runtime interoperability, without incorporating any Photon or LDLib2 source code or assets.
+LumenFX is **not** a fork of, affiliated with, endorsed by, or derived from Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash. Compatibility with `.fx` archives is implemented independently via a clean-room NBT reader and LumenFX IR compiler (`com.kltyton.lumenfx.effect.asset.fx.*`) without incorporating any Photon or LDLib2 source code or assets.
 
 ---
 

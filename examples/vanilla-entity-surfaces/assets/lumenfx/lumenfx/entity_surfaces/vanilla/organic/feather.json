@@ -1,0 +1,21 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:chicken",
+      "minecraft:parrot",
+      "minecraft:phantom"
+    ]
+  },
+  "material": {
+    "preset": "cloth",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.31,
+    "wet_smoothness_target": 0.55,
+    "droplet_strength": 0.56,
+    "stain_contrast": 0.69
+  }
+}

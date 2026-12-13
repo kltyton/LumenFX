@@ -1,0 +1,28 @@
+{
+  "priority": -100,
+  "targets": {
+    "entities": [
+      "minecraft:copper_golem"
+    ],
+    "textures": [
+      "minecraft:textures/entity/copper_golem/copper_golem.png",
+      "minecraft:textures/entity/copper_golem/copper_golem_exposed.png",
+      "minecraft:textures/entity/copper_golem/copper_golem_weathered.png",
+      "minecraft:textures/entity/copper_golem/copper_golem_oxidized.png"
+    ]
+  },
+  "material": {
+    "preset": "copper",
+    "native_labpbr": true
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.09,
+    "wet_smoothness_target": 0.89,
+    "droplet_strength": 0.72,
+    "stain_contrast": 0.16
+  },
+  "textures": {
+    "normal": "lumenfx:textures/entity_surfaces/metal/copper_golem_n.png"
+  }
+}

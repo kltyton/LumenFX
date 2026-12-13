@@ -56,12 +56,13 @@ public sealed record TextureSettings(
 {
     public string SourcePixelFormat { get; init; } = "";
     public JObject? Processing { get; init; }
+    public bool CookedTextureSource { get; init; }
     internal bool FontPage { get; init; }
     public JObject ToJson(string pngSha256) => new()
     {
         ["format_version"] = 1,
         ["source"] = "unreal-texture2d",
-        ["build_backend"] = "unreal_native",
+        ["build_backend"] = CookedTextureSource ? "cooked_oodle" : "unreal_native",
         ["asset"] = AssetPath,
         ["png_sha256"] = pngSha256,
         ["width"] = Width,
@@ -240,11 +241,16 @@ public static class Textures
 
         JToken? source = properties["Source"];
         int sourceMips = (int)SourceAsset.Number(source?["NumMips"], 1);
+        bool cookedTextureSource = source is null || source.Type == JTokenType.Null;
+        string rawFormat = Tag(tags, "Format") ?? properties.Value<string>("Format") ?? "";
+        string resolvedFormat = !string.IsNullOrWhiteSpace(rawFormat)
+            ? rawFormat
+            : cookedTextureSource ? DefaultCookedPixelFormat(compression) : "";
 
         return new TextureSettings(
             assetPath, width, height, srgb, mode, sharpen, kernelSize, downsample, withoutColorShift,
             useNewMipFilter, mipGen, groupName, compression, MaxAnisotropy, minMag, mipFilter, addressX, addressY,
-            Tag(tags, "Format") ?? properties.Value<string>("Format") ?? "", false, sourceMips,
+            resolvedFormat, false, sourceMips,
             properties["LODBias"]?.ToString() ?? Tag(tags, "LODBias") ?? "0",
             properties["MaxTextureSize"]?.ToString() ?? Tag(tags, "MaxTextureSize") ?? "0",
             properties.Value<string>("MipLoadOptions")?.Split("::").Last() ?? Tag(tags, "MipLoadOptions") ?? "Default",
@@ -252,8 +258,21 @@ public static class Textures
             properties.Value<string>("OodleTextureSdkVersion") is { Length: > 0 } sdk && sdk != "None" ? sdk : "2.9.5",
             properties.Value<bool?>("bOodlePreserveExtremes") ?? false, properties.Value<bool?>("bUseLegacyGamma") ?? false) {
                 SourcePixelFormat = source?.Value<string>("Format") ?? "",
+                CookedTextureSource = cookedTextureSource,
                 Processing = TextureSource.TextureProcessingSettings.Read(properties, compression, groupName, source?.Value<string>("Format") ?? "") };
     }
+
+    internal static string DefaultCookedPixelFormat(string compression) => compression.Split("::").Last() switch
+    {
+        "TC_Normalmap" => "BC5",
+        "TC_Grayscale" or "TC_Displacementmap" => "G8",
+        "TC_Alpha" => "BC4",
+        "TC_BC7" => "BC7",
+        "TC_HDR_Compressed" => "BC6H",
+        "TC_HDR" or "TC_HDR_F32" => "FloatRGBA",
+        "TC_EditorIcon" or "TC_UserInterface2D" or "TC_VectorDisplacementmap" => "B8G8R8A8",
+        _ => "DXT5"
+    };
 
     internal static TextureAddressMode VolumeAddress(SourceObject texture, string source) =>
         Address(texture.Properties.Value<string>("AddressMode") ?? "TA_Wrap", source);

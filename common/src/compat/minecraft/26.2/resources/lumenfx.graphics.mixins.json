@@ -6,7 +6,9 @@
   "client": [
     "GlBooleanStateMixin",
     "GlCommandEncoderBlendMixin",
+    "GlCommandEncoderTextureUnitMixin",
     "GlStateManagerBlendMixin",
+    "GlStateManagerTextureUnitMixin",
     "PreferredGraphicsApiMixin",
     "VulkanGlslCompilerMixin",
     "VulkanIntermediaryShaderMixin"

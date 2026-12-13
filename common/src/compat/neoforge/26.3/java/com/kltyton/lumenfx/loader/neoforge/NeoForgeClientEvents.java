@@ -5,33 +5,22 @@ import com.kltyton.lumenfx.client.event.ClientVfxEvents;
 import com.kltyton.lumenfx.client.event.WorldFxClientEvents;
 import com.kltyton.lumenfx.client.render.temporal.view.ViewFrameClockEvents;
 import com.kltyton.lumenfx.client.resource.EffectResources;
-import com.lowdragmc.photon.client.fx.FXPreloader;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
-import com.lowdragmc.photon.client.light.DynamicLightRenderer;
-import com.lowdragmc.photon.client.render.PhotonFeatureRenderer;
-import com.lowdragmc.photon.client.render.PhotonParticleGroup;
-import com.lowdragmc.photon.client.render.PhotonParticleRenderTypes;
-import com.lowdragmc.photon.client.render.PhotonPipelines;
-import com.lowdragmc.photon.client.render.PhotonRenderTypes;
-import com.lowdragmc.photon.client.resource.PhotonAssetLibrary;
-import com.lowdragmc.photon.client.resource.PhotonPackSource;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+import com.kltyton.lumenfx.client.surface.command.EntitySurfaceDebugCommand;
+import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileLoader;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
-import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterParticleGroupsEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.sound.SoundEngineLoadEvent;
 import net.neoforged.neoforge.client.resources.VanillaClientListeners;
-import net.neoforged.neoforge.event.AddPackFindersEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -46,57 +35,28 @@ public final class NeoForgeClientEvents {
     }
 
     @SubscribeEvent
-    public static void registerParticleGroup(RegisterParticleGroupsEvent event) {
-        event.register(PhotonParticleRenderTypes.FX, PhotonParticleGroup::new);
-    }
-
-    @SubscribeEvent
-    public static void registerFeatureRenderer(RegisterFeatureRenderersEvent event) {
-        event.register(PhotonFeatureRenderer.TYPE, new PhotonFeatureRenderer());
-    }
-
-    @SubscribeEvent
     public static void registerPipelines(RegisterRenderPipelinesEvent event) {
         com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend.ensureInstalled();
-        PhotonPipelines.register(p -> event.registerPipeline(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
-        DynamicLightRenderer.register(p -> event.registerPipeline(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(p)));
-    }
-
-    @SubscribeEvent
-    public static void registerPackSource(AddPackFindersEvent event) {
-        if (event.getPackType() == PackType.CLIENT_RESOURCES) {
-            event.addRepositorySource(PhotonPackSource.installedPacks());
-        }
     }
 
     @SubscribeEvent
     public static void registerResources(AddClientReloadListenersEvent event) {
-        com.lowdragmc.photon.integration.PhotonLDLibPlugin.ensureLoaded();
         ClientVfxEvents.initializeShaderpackBridge();
         var effects = LumenFx.id("effects");
-        var meshes = LumenFx.id("photon_mesh_cache");
-        var assets = LumenFx.id("photon_asset_library");
-        var materials = LumenFx.id("photon_material_reload");
-        var preloader = LumenFx.id("photon_fx_preload");
         event.addListener(effects, new EffectResources());
         event.addDependency(VanillaClientListeners.TEXTURES, effects);
         event.addDependency(VanillaClientListeners.SHADERS, effects);
-        event.addListener(meshes, PhotonMeshCache.INSTANCE);
-        event.addListener(assets, PhotonAssetLibrary.INSTANCE);
-        event.addListener(materials, (ResourceManagerReloadListener) manager -> PhotonRenderTypes.onResourceReload());
-        event.addListener(preloader, (ResourceManagerReloadListener) manager -> FXPreloader.onResourcesReloaded());
-        event.addDependency(effects, preloader);
-        event.addDependency(meshes, preloader);
-        event.addDependency(assets, preloader);
-        event.addDependency(materials, preloader);
-        event.addDependency(VanillaClientListeners.TEXTURES, preloader);
-        event.addDependency(VanillaClientListeners.SHADERS, materials);
+        var entitySurfaces = LumenFx.id("entity_surface_profiles");
+        event.addListener(entitySurfaces, new EntitySurfaceProfileLoader(EntitySurfaceCoordinator::onResourceReload));
+        event.addDependency(VanillaClientListeners.TEXTURES, entitySurfaces);
+        event.addDependency(VanillaClientListeners.SHADERS, entitySurfaces);
     }
 
     @SubscribeEvent
     public static void prepareFrame(RenderFrameEvent.Pre event) {
         ViewFrameClockEvents.begin();
         WorldFxClientEvents.onFrameStart();
+        EntitySurfaceCoordinator.onFrameStart();
     }
 
     @SubscribeEvent
@@ -129,6 +89,7 @@ public final class NeoForgeClientEvents {
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ClientLevel level) {
             WorldFxClientEvents.onLevelUnload(level);
+            EntitySurfaceCoordinator.onLevelUnload();
         }
     }
 
@@ -145,5 +106,11 @@ public final class NeoForgeClientEvents {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         ClientVfxEvents.onClientTickPost();
+        EntitySurfaceCoordinator.onClientTick(net.minecraft.client.Minecraft.getInstance());
+    }
+
+    @SubscribeEvent
+    public static void registerClientCommands(RegisterClientCommandsEvent event) {
+        EntitySurfaceDebugCommand.register(event.getDispatcher());
     }
 }

@@ -84,7 +84,7 @@ internal static class EmitterBindingCompiler
         return null;
 
         SourceObject? Emitter(JObject handle) {
-            int reference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+            int reference = EmitterHandleSource.EmitterReference(handle);
             return reference != 0 ? asset.Object(reference) : null;
         }
         JObject? Runtime(int reference, Guid owner) {
@@ -120,7 +120,7 @@ internal static class EmitterBindingCompiler
         Dictionary<string, string> emitters = new(StringComparer.Ordinal);
         Dictionary<string, string> handles = new(StringComparer.Ordinal);
         foreach (JObject handle in system.Properties["EmitterHandles"] as JArray ?? new()) {
-            int reference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+            int reference = EmitterHandleSource.EmitterReference(handle);
             if (reference == 0) continue;
             SourceObject emitter = asset.Object(reference);
             string path = asset.ObjectPath(reference), name = emitter.Properties.Value<string>("UniqueEmitterName") ?? "None";

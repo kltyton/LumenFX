@@ -71,7 +71,7 @@ internal static class PersistentDebugDrawSource
         yield return new(asset.Object(system.Properties.Value<int>("SystemUpdateScript")), false);
         foreach (JObject handle in (system.Properties["EmitterHandles"] as JArray ?? new()).OfType<JObject>()) {
             if (!EmitterHandleSource.IsStandard(handle)) continue;
-            int index = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+            int index = EmitterHandleSource.EmitterReference(handle);
             if (index <= 0) continue;
             JObject? version = EmitterVersionSource.Find(asset.Object(index), handle["VersionedInstance"]?.Value<string>("Version"));
             if (version is null) continue;

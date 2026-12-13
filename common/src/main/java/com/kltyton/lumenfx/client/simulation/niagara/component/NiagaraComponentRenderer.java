@@ -7,7 +7,9 @@ import com.kltyton.lumenfx.api.client.component.ComponentFactory;
 import com.kltyton.lumenfx.api.client.component.ComponentOwner;
 import com.kltyton.lumenfx.api.client.component.ComponentValue;
 import com.kltyton.lumenfx.api.client.component.EffectComponent;
+import com.kltyton.lumenfx.api.client.component.NiagaraComponentEvent;
 import com.kltyton.lumenfx.api.client.component.PrimitiveOwnerVisibility;
+import com.kltyton.lumenfx.client.component.DynamicSceneComponentFactory;
 import com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds;
 import com.kltyton.lumenfx.client.component.light.DirectionalLightEffectComponent;
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshEffectComponent;
@@ -55,6 +57,7 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
         int particle = -1;
         double lastActive;
         final Map<String, Access> access = new HashMap<>();
+        final Map<String, ComponentValue> boundValues = new LinkedHashMap<>();
         Entry(EffectComponent component) { this.component = component; }
     }
 
@@ -78,8 +81,13 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
     public NiagaraComponentRenderer(ComponentRendererSettings settings, List<NiagaraDefinition.Attribute> attributes,
                                     boolean localSpace, Set<Integer> everCreated) {
         this.settings = settings; this.localSpace = localSpace;
-        factory = settings.preparedFactory() != null ? settings.preparedFactory()
-                : VfxComponents.factory(settings.sourceClass()).prepare(settings.template());
+        if (settings.preparedFactory() != null) {
+            factory = settings.preparedFactory();
+        } else {
+            var registered = VfxComponents.findFactory(settings.sourceClass());
+            factory = registered != null ? registered.prepare(settings.template())
+                    : DynamicSceneComponentFactory.prepareDeferred(settings);
+        }
         this.everCreated = Objects.requireNonNull(everCreated);
         enabledComponent = integerComponent(attributes, settings.enabledAttribute(), ComponentValue.Kind.BOOL);
         visibilityComponent = integerComponent(attributes, settings.visibilityAttribute(), ComponentValue.Kind.INT);
@@ -142,18 +150,24 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
                     entry.component = create(level, input, simulationOrigin);
                     entry.attachment = null;
                     entry.access.clear();
+                    entry.boundValues.clear();
                 }
             }
+            if (acquired) entry.boundValues.clear();
             updateAttachment(entry, input.pose());
             bind(entry, data, row, simulationOrigin);
             if (settings.inheritOwnerVisibility() && entry.component instanceof EffectComponent.Primitive primitive)
                 primitive.setOwnerVisibility(ownerVisibility);
+            boolean activatedNow = false;
             if ((!settings.assignByParticleId() || acquired || !settings.activateOnlyNew()) && !entry.component.active()) {
                 entry.component.setVisible(true, true);
                 entry.component.activate(false);
                 entry.component.resetSceneVelocity();
+                activatedNow = entry.component.active();
             }
             entry.particle = id; entry.lastActive = realTime;
+            if (activatedNow) publish(this.host, NiagaraComponentEvent.Phase.ACTIVATED, entry);
+            if (entry.component.active()) publish(this.host, NiagaraComponentEvent.Phase.UPDATED, entry);
             if (settings.firstParticleFrameOnly()) everCreated.add(id);
             if (++active >= settings.countLimit()) break;
         }
@@ -164,15 +178,17 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
                 int last = pool.size() - 1;
                 if (index != last) pool.set(index, pool.get(last));
                 com.kltyton.lumenfx.compat.LumenCollections.removeLast(pool); index--;
+                deactivate(entry);
+                publish(this.host, NiagaraComponentEvent.Phase.DESTROYED, entry);
                 ComponentWorlds.destroyComponent(Objects.requireNonNull(owner), entry.component);
-            } else deactivate(entry.component);
+            } else deactivate(entry);
         }
     }
 
     private EffectComponent create(ClientLevel level, EffectHandle.Input input, Vec3 simulationOrigin) {
         if (owner == null || !owner.alive())
             owner = ComponentWorlds.createOwner(level, this::viewOwners);
-        var component = factory.create(new ComponentFactory.Context(level, input, localSpace, simulationOrigin, owner));
+        var component = factory.create(new ComponentFactory.Context(level, input, localSpace, simulationOrigin, owner, host));
         owner.attach(component);
         return component;
     }
@@ -199,8 +215,10 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
                 value = ComponentValueConversion.convert(value, target, simulationOrigin);
             if (access.setter() != null) {
                 access.setter().invoke(value, binding.setterDefaults());
+                entry.boundValues.put(binding.property(), value);
             } else if (access.property() != null) {
                 access.property().set(value);
+                entry.boundValues.put(binding.property(), value);
             }
         }
     }
@@ -228,9 +246,19 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
         return rendererEnabled && integer(data, row, enabledComponent, -1) != 0
                 && (visibilityComponent < 0 || data.integer(visibilityComponent, row) == settings.visibilityTag());
     }
-    private void release(int index) { Entry entry = pool.get(index); deactivate(entry.component); entry.particle = -1; free.add(index); }
-    private static void deactivate(EffectComponent component) {
-        if (component.alive() && component.active()) { component.deactivate(); component.setVisible(false, true); }
+    private void release(int index) { Entry entry = pool.get(index); deactivate(entry); entry.particle = -1; free.add(index); }
+    private void deactivate(Entry entry) {
+        if (entry.component.alive() && entry.component.active()) {
+            entry.component.deactivate();
+            entry.component.setVisible(false, true);
+            publish(this.host, NiagaraComponentEvent.Phase.DEACTIVATED, entry);
+        }
+    }
+    private void publish(@Nullable EffectHandle targetHost, NiagaraComponentEvent.Phase phase, Entry entry) {
+        if (targetHost == null || targetHost.niagaraComponentListener() == null) return;
+        targetHost.publishNiagaraComponentEvent(new NiagaraComponentEvent(
+                phase, targetHost, settings.sourceClass(), settings.templateKey(),
+                entry.particle, settings.template(), entry.boundValues, entry.component));
     }
     private static int integer(VectorDataSet data, int row, int component, int fallback) { return component < 0 ? fallback : data.integer(component, row); }
     private static int integerComponent(List<NiagaraDefinition.Attribute> attributes, String name, ComponentValue.Kind kind) {
@@ -268,9 +296,19 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
     public void destroyRenderState() {
         requireClientThread();
         ComponentOwner previousOwner = owner;
+        EffectHandle previousHost = host;
+        List<Entry> snapshot = pool.isEmpty() ? List.of() : List.copyOf(pool);
         owner = null;
         host = null;
         pool.clear(); used.clear(); retained.clear(); free.clear();
+        for (Entry entry : snapshot) {
+            if (entry.component.alive() && entry.component.active()) {
+                entry.component.deactivate();
+                entry.component.setVisible(false, true);
+                publish(previousHost, NiagaraComponentEvent.Phase.DEACTIVATED, entry);
+            }
+            publish(previousHost, NiagaraComponentEvent.Phase.DESTROYED, entry);
+        }
         if (previousOwner != null) previousOwner.destroy();
     }
     public void reset() { everCreated.clear(); destroyRenderState(); }

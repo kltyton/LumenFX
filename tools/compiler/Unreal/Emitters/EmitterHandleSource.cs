@@ -8,10 +8,16 @@ internal static class EmitterHandleSource
 {
     internal sealed record Resolved(SourceObject Source, JObject Settings, string Namespace, bool Stateless, string Target);
 
+    internal static int EmitterReference(JObject handle)
+    {
+        JToken? token = handle["VersionedInstance"]?["Emitter"];
+        return token is { Type: JTokenType.Integer } ? token.Value<int>() : 0;
+    }
+
     internal static Resolved Resolve(SourceAsset asset, JObject handle)
     {
         bool standard = IsStandard(handle);
-        int standardReference = handle["VersionedInstance"]?.Value<int?>("Emitter") ?? 0;
+        int standardReference = EmitterReference(handle);
         SourceObject source = asset.Object(standard ? standardReference : handle.Value<int>("StatelessEmitter"));
         // GetUniqueInstanceName still prefers a saved standard emitter when both representations are present.
         SourceObject namespaceSource = standardReference != 0 ? asset.Object(standardReference) : source;

@@ -9,11 +9,17 @@
   "environment": "*",
   "entrypoints": {
     "main": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabric1201Mod"],
-    "client": ["com.kltyton.lumenfx.loader.fabric.LumenFxFabric1201ClientMod"]
+    "client": [
+      "com.kltyton.lumenfx.loader.fabric.LumenFxFabric1201ClientMod",
+      "com.kltyton.lumenfx.loader.fabric.resource.VanillaSurfacePack"
+    ]
   },
   "accessWidener": "lumenfx.accesswidener",
   "mixins": [
-    "lumenfx.keyframe.mixins.json"
+    "lumenfx.keyframe.mixins.json",
+    "lumenfx.surface.fabric.mixins.json",
+    "lumenfx.surface.mixins.json",
+    "lumenfx.surface.iris.legacy.mixins.json"
   ],
   "depends": {
     "fabricloader": "${loader_version_range}",

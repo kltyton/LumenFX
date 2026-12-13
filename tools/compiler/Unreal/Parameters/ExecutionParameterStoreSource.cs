@@ -84,7 +84,109 @@ internal static class ExecutionParameterStoreSource
                         resolved.Value<string>("InstanceInitialization") ?? "loaded", library,
                         resolved["InstanceRuntimeOuter"] as JObject, system, asset));
                 });
-            JObject[] slots = ((JArray)result["variables"]!).Cast<JObject>().ToArray();
+            JArray variablesArray = (JArray)result["variables"]!;
+            JArray referencesArray = (JArray)result["references"]!;
+            JArray interfaceValues = (JArray)result["interface_values"]!;
+            JArray objectValues = (JArray)result["object_values"]!;
+            int[] cookedInterfaces = (cooked["DataInterfaces"] as JArray ?? new()).Values<int>().ToArray();
+            int[] cookedObjects = (cooked["UObjects"] as JArray ?? new()).Values<int>().ToArray();
+            var usedInterfaceSlots = new HashSet<int>(variablesArray.OfType<JObject>()
+                .Where(v => v.Value<string>("storage") == "interface" && v["object_index"] is not null)
+                .Select(v => v.Value<int>("object_index")));
+            var usedObjectSlots = new HashSet<int>(variablesArray.OfType<JObject>()
+                .Where(v => v.Value<string>("storage") == "object" && v["object_index"] is not null)
+                .Select(v => v.Value<int>("object_index")));
+
+            bool HasDeclaration(string name, string sourceType, string storage) => variablesArray.OfType<JObject>().Any(v =>
+                v.Value<string>("storage") == storage
+                && SourceNameOrder.Equal(v.Value<string>("name"), name)
+                && SourceNameOrder.Equal(v.Value<string>("source_type"), sourceType));
+
+            foreach (JObject resolved in (runtime["ResolvedDataInterfaces"] as JArray ?? new()).OfType<JObject>())
+            {
+                if (resolved["ParameterStoreVariable"] is not JObject variable) continue;
+                var info = ExecutionNumericParameterSource.Read(asset, variable, false);
+                if (HasDeclaration(info.Name, info.Type.Path, "interface")) continue;
+                int diRef = resolved.Value<int>("ResolvedDataInterface");
+                int slotIndex = Array.FindIndex(cookedInterfaces, 0, cookedInterfaces.Length,
+                    val => val == diRef);
+                while (slotIndex >= 0 && usedInterfaceSlots.Contains(slotIndex))
+                {
+                    int next = slotIndex + 1;
+                    slotIndex = next < cookedInterfaces.Length
+                        ? Array.FindIndex(cookedInterfaces, next, cookedInterfaces.Length - next, val => val == diRef)
+                        : -1;
+                }
+                if (slotIndex < 0)
+                {
+                    slotIndex = interfaceValues.Count;
+                    interfaceValues.Add(JValue.CreateNull());
+                }
+                usedInterfaceSlots.Add(slotIndex);
+                JObject declaration = new()
+                {
+                    ["name"] = info.Name,
+                    ["source_type"] = info.Type.Path,
+                    ["underlying"] = 1,
+                    ["flags"] = info.Type.Flags,
+                    ["lwc"] = false,
+                    ["storage"] = "interface",
+                    ["offset"] = slotIndex,
+                    ["bytes"] = 0,
+                    ["object_index"] = slotIndex
+                };
+                variablesArray.Add(declaration);
+                JObject reference = ObjectReference(variable, true, Reference(
+                    ScriptDataInterfaceBindings.ObjectAsset(asset, resolved, library),
+                    diRef, resolved.Value<string>("InstanceId"),
+                    resolved.Value<string>("InstanceInitialization") ?? "loaded", library,
+                    resolved["InstanceRuntimeOuter"] as JObject, system, asset));
+                reference["key"] = Key(declaration);
+                referencesArray.Add(reference);
+                interfaceValues[slotIndex] = reference["value"]!.DeepClone();
+            }
+
+            foreach (JObject resolved in (runtime["ResolvedUObjects"] as JArray ?? new()).OfType<JObject>())
+            {
+                if (resolved["ResolvedVariable"] is not JObject variable) continue;
+                var info = ExecutionNumericParameterSource.Read(asset, variable, false);
+                if (HasDeclaration(info.Name, info.Type.Path, "object")) continue;
+                int objRef = resolved.Value<int>("Object");
+                int slotIndex = Array.FindIndex(cookedObjects, 0, cookedObjects.Length, val => val == objRef);
+                while (slotIndex >= 0 && usedObjectSlots.Contains(slotIndex))
+                {
+                    int next = slotIndex + 1;
+                    slotIndex = next < cookedObjects.Length
+                        ? Array.FindIndex(cookedObjects, next, cookedObjects.Length - next, val => val == objRef)
+                        : -1;
+                }
+                if (slotIndex < 0)
+                {
+                    slotIndex = objectValues.Count;
+                    objectValues.Add(JValue.CreateNull());
+                }
+                usedObjectSlots.Add(slotIndex);
+                JObject declaration = new()
+                {
+                    ["name"] = info.Name,
+                    ["source_type"] = info.Type.Path,
+                    ["underlying"] = 1,
+                    ["flags"] = info.Type.Flags,
+                    ["lwc"] = false,
+                    ["storage"] = "object",
+                    ["offset"] = slotIndex,
+                    ["bytes"] = 0,
+                    ["object_index"] = slotIndex
+                };
+                variablesArray.Add(declaration);
+                JObject reference = ObjectReference(variable, false, Reference(asset, objRef, null, "reference", library,
+                    system: system, systemAsset: asset));
+                reference["key"] = Key(declaration);
+                referencesArray.Add(reference);
+                objectValues[slotIndex] = reference["value"]!.DeepClone();
+            }
+
+            JObject[] slots = variablesArray.Cast<JObject>().ToArray();
             int size = cooked.Value<int?>("ParameterSize") ?? 0;
             string mode = (script.Properties["CachedScriptVMId"]?.Value<string>("InterpolatedSpawnMode") ?? "NoInterpolation").Split("::").Last();
             bool interpolate = mode is not ("NoInterpolation" or "0");

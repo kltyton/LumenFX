@@ -170,7 +170,7 @@ public final class DeferredSkyLighting {
                 .withColorTargetState(new LumenColorTargetState(Optional.of(LumenBlendFunction.ADDITIVE), variant.format(), 7));
         if (variant.preserveEnergy() || variant.reflectionEnergy()) builder.withShaderDefine("LFX_REFLECTION_ENERGY");
         if (variant.separateDiffuse())
-            builder.withColorTargetState(1, new LumenColorTargetState(Optional.of(LumenBlendFunction.ADDITIVE), LumenGpuFormat.RGBA32_FLOAT, 7));
+            builder.withColorTargetState(1, new LumenColorTargetState(Optional.of(LumenBlendFunction.ADDITIVE), LumenGpuFormat.RGBA16_FLOAT, 7));
         return builder.build();
     }
 }

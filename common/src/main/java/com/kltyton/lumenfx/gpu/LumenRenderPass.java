@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.nio.IntBuffer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 
 /** Backend-agnostic scoped graphics render pass. */
@@ -29,7 +30,7 @@ public interface LumenRenderPass extends AutoCloseable {
     void setUniform(String name, LumenGpuBufferSlice slice);
     void enableScissor(int x, int y, int width, int height);
     void disableScissor();
-    void setVertexBuffer(int slot, LumenGpuBufferSlice slice);
+    void setVertexBuffer(int slot, @Nullable LumenGpuBufferSlice slice);
     void setIndexBuffer(LumenGpuBuffer buffer, LumenIndexType indexType);
 
     void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance);

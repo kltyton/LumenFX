@@ -6,6 +6,7 @@ description: >-
   Unity Shuriken UPM exports, UE5 Niagara compilations & .uasset, Blockbench ParticleCue Studio
   overrides, and Java VfxEffects / EffekseerEffects / EffectHandle / LumenFxKeyframeBridge APIs
   across Minecraft 1.20.1–26.3).
+  Also author reusable entity surface PBR profiles, UE material bakes, continuous garment normals, weather wetness, and animated runoff outlets.
   Use whenever creating, editing, debugging, or auditing LumenFX effects, materials, shaders,
   or animation keyframes to prevent 26.2/26.3 resource-reload crashes (such as invalid color
   stops syntax, unsupported blend enums, incomplete mesh blocks, or snippet-only GLSL),
@@ -20,7 +21,11 @@ Dedicated authoring, validation, and optimization workflow for **LumenFX** acros
 
 ---
 
+For glass, folding props or rain on a moving surface, use [Contact, shade and animation](references/entity-surfaces.md#contact-shade-and-animation). For Niagara material sequences, follow [Baked sequences and runtime emitters](references/java-api-and-authoring-pipelines.md#baked-sequences-and-runtime-emitters).
+
 ## 0. Pre-Flight Decisions (Lock Before Writing Any File)
+
+For an entity skin, material, or garment, start with [Entity surface authoring](references/entity-surfaces.md) and the [texture-targeted profile](examples/entity_surface.json). These use the entity profile loader and its own JSON format. Dynamic environmental surface states or custom world overlays are supplied by client mods implementing `EntitySurfaceStateProvider` or `WorldSurfaceOverlay`; the library itself ships no weather controller. Use the particle workflow below for emitted effects.
 
 1. **Choose the Authoring Route**:
    - **Hand-authored / AI-authored Native JSON + Custom GLSL**: Fast, lightweight, version-control friendly. Put JSON at `assets/<ns>/lumenfx/effects/<path>.json` and custom shaders at `assets/<ns>/shaders/vfx/<name>.fsh`.
@@ -93,7 +98,7 @@ Load only the reference needed for the current task:
 ## 4. Bundled Deterministic Validator (`scripts/validate_lumenfx_effect.py`)
 
 Zero external Python dependencies (Python 3.9+ stdlib only). Checks:
-- Exact `EffectJson` / `EffectEmitterJson` / `EffectJsonFields` / `MeshRendererJson` parser rules (catches `color.stops`, invalid `blend` like `"multiply"`, mixed `burst` fields, mismatched `noise.mode`/`field`, missing `mesh` fields, invalid curve/vector shapes).
+- Parser checks cover colour curves, blend modes, bursts, noise fields and mesh enums. Use `lod_mode: "lod_level"` for a fixed mesh LOD. The full export profile also checks for omitted fields. For a complete example, see [Frozen Heart](../../examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/aether/frozen_heart.json). Confirm the effect loads and is visible in the target client after validation.
 - Asset existence & shader compatibility when `--assets-root <assets-dir>` is provided (verifies referenced `.fsh` & textures exist, flags headerless `vUv`/`uTime` shaders when targeting `26.2` or `all`).
 - Visual contrast & performance budgets (`--tier ambient | combat | boss | showcase`): particle cap, emitter cap, overdraw score, dynamic light cap, ribbon tessellation, and All-Additive Whiteout detection.
 

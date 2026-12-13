@@ -37,15 +37,15 @@ flowchart TD
 
 ## 原生 OpenGL 目标（1.20.1、1.21.1、26.1.2）— 统一 `LumenGpu` DirectGL 后端
 
-Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与 **26.1.2（NeoForge / Fabric）** 统一接入 `LumenGpu` 硬件抽象层，由专用 **DirectGL** 后端驱动（OpenGL 3.3+ / 4.3+，内置延迟 Pass 绑定、FBO 绘制缓冲恢复、GL 状态隔离保护与单 Mip 采样器处理）：提供内置 RGBA16F HDR 泛光、自定义 GLSL 330 Core 材质着色器、场景深度软粒子、完整 Photon `.fx` 时间线/力场/碰撞/子发射器、纯 Java Effekseer（`.efkefc` / `.efk`）、Niagara GPU 零回读 SSBO 直出与 GPU Ribbon、GPU 驱动 JSON 粒子（支持 `-Dlumenfx.disableJsonGpu=true` 回退开关）、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾/贴花/动态光、3D OpenAL 空间音频以及无锁工作窃取多线程模拟。
+Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与 **26.1.2（NeoForge / Fabric）** 统一接入 `LumenGpu` 硬件抽象层，由专用 **DirectGL** 后端驱动（OpenGL 3.3+ / 4.3+，内置延迟 Pass 绑定、脏状态短路、FBO 绘制缓冲恢复、GL 状态隔离保护、扩展纹理单元支持与单 Mip 采样器处理）：提供内置 RGBA16F HDR 泛光、自定义 GLSL 330 Core 材质着色器、场景深度软粒子、全屏后处理与镜头震动、净室 `.fx` 资产兼容、纯 Java Effekseer（`.efkefc` / `.efk`）、Niagara GPU 零回读 SSBO 直出与 GPU Ribbon、GPU 驱动 JSON 粒子（支持 `-Dlumenfx.disableJsonGpu=true` 回退开关）、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾/贴花/动态光、3D OpenAL 空间音频、无锁工作窃取多线程模拟以及 Iris 实体动态 PBR 与天气浸湿管线。
 
 ---
 
-## 核心渲染与伸缩架构（`0.4.1`）
+## 核心渲染与伸缩架构（`0.4.7`）
 
-- **Renderpearl 26.2 / 26.3、半透明实体后深度捕获与原版 Vulkan OIT**：深度适配 Renderpearl 并集成顺序无关透明（OIT）合成，在 26.2 / 26.3 上于半透明实体绘制后捕获不透明场景深度以保证准确的深度遮挡关系，不支持 Vulkan 或存在仅限 OpenGL 的光影模组时自动回退 OpenGL。
-- **Iris 动态 `colortexN`、景深后延迟注入（`AFTER_DOF`）与线性 HDR 交接**：按当前光影包管线动态规划 Iris 合成阶段注入点（支持开启景深的光影包在 `AFTER_DOF` 阶段写入），并通过 `HdrPostProcessCoordinator` 协调线性 HDR 输出，与光影包自带泛光和色调映射自然融合、避免重复色调映射。
-- **渲染提取与绘制解耦、GPU 预热及 Shader / Pipeline 缓存**：使用不可变冻结快照将每帧提取与后端绘制提交严格分离，并通过 `LumenShaderPipelineCache` 跨帧预热与缓存已编译着色器、管线和 Uniform 布局。
+- **Renderpearl 26.2 / 26.3、半透明实体后深度与折射捕获及 Vulkan OIT**：深度适配 Renderpearl 并集成顺序无关透明（OIT）合成，在半透明实体绘制后捕获不透明场景深度与折射场景色（避免折射特效误擦除半透明角色模型），不支持 Vulkan 或存在仅限 OpenGL 的光影模组时自动回退 OpenGL。
+- **Iris 动态 `colortexN`、体积云/景深阶段规划与光影分析缓存**：通过 `IrisCompositeStagePlanner` 按当前光影包管线动态规划合成注入阶段（修复高空特效体积云遮挡与景深顺序问题），按颜色附件格式与合成阶段缓存光影源码分析结果（彻底避免 Photon 等光影在一帧内切换附件格式时反复解析着色器，实体材质全关时同样零开销），并协调线性 HDR 输出避免重复色调映射；同时面向 iterationRP、Photon、Complementary Reimagined、BSL 等 LabPBR 光影注入逐片元实体动态 PBR、随动水珠与外形法线管线。无光影环境下亦完善了半透明粒子共享场景深度快照时的附件与复制权限。
+- **全量管线预热、提取与绘制解耦及批处理池化**：使用不可变冻结快照将每帧提取与绘制提交严格分离；进图预热覆盖全量 Niagara 定义、多渲染器 GPU 发射器、GPU 排序/场景采集网格、`Plane` 条带背面剔除变体与粒子点光源管线（`ParticleLightRenderer`），同时裁剪死变体并结合 `LumenShaderPipelineCache`、动态 4-MRT 按需开关与 GPU Batch 对象池降低冷启动与实战帧耗。
 - **GPU Driven VFX、自适应模拟路由、刀光丝带扫描与实例级材质覆写**：通过 `AdaptiveSimulationRouter` 协同 CPU/GPU 模拟，支持 JSON 丝带 `CustomSideVector` / `setBladeSegment` Catmull–Rom 武器拖尾与零泄漏的实例级 `MaterialParametersOverride`，并由全局粒子预算（`LumenGlobalFxBudget`）与距离动态 LOD（`LumenDynamicLodPolicy`）协同控帧。
 - **世界几何/环境缓存、移动参考系与 `/tick` 变速时钟**：缓存方块碰撞体与光照/环境采样并在方块变更时即时失效（`MinecraftWorldGeometryCache` / `MinecraftWorldEnvironmentSampler`），支持移动结构附着（`MovingReferenceFrame`），并通过 `VfxGameClock` 精确遵循 `/tick rate`、`/tick freeze` 与 `/tick step`。
 - **跨库生态联动与独立预览视口**：提供零前置 6-DOF 骨骼/插槽附着接口（`VfxBoneSocketRegistry`）、离屏/UI 独立预览视口（`VfxViewportRenderer`）、AnimCue 服务端权威 `epoch` 关键帧事件同步以及专用服务端类加载隔离。
@@ -59,16 +59,16 @@ Minecraft **1.20.1（Forge / Fabric）**、**1.21.1（NeoForge / Fabric）** 与
 
 ## 可选模组兼容
 
-Fabric 版需要对应 Minecraft 版本的 Fabric API。LDLib2、KilaGraph、渲染优化、光影和动画模组均为可选。
+Fabric 版需要对应 Minecraft 版本的 Fabric API。渲染优化、光影和动画模组均为可选。
 
 | 模组 | 依赖类型 | 共装表现 |
 | :--- | :---: | :--- |
-| **Iris** | 可选（Optional） | 26.2 与 26.3 下自动选择 OpenGL 后端，并将场景颜色、深度与曝光与活动光影包正确合成。 |
+| **Iris / Oculus** | 可选（Optional） | 26.2 与 26.3 下自动选择 OpenGL 后端，与活动光影包正确合成场景颜色、深度与曝光，并在全部 10 个目标上驱动实体动态 PBR（Forge `1.20.1` 兼容 Oculus）。注：Minecraft `26.3` 当前实体材质光影适配面向 **Iris `1.11.x`** OpenGL 路径，Iris `1.12.3` 重写后的 Vulkan 后端仍需另行适配。 |
 | **Sodium** | 可选（Optional） | 同时兼容 26.2 / 26.3 Vulkan 与 OpenGL 管线，完整保留区块深度与透明粒子合成。 |
 | **GeckoLib（4.x / 5.x）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动启用 3D 定位点/骨骼姿态跟随与重置清理（详见 [[动画粒子关键帧集成\|GeckoLib-and-KBR-Keyframes-zh]]）。 |
 | **KBR / KBR-Lite（KltytonBedrockRuntime）** | 可选（Optional） | 共享渲染兼容，并在 KBR 自动关键帧入口自动分流 LumenFX 与 KBR 暴雪/3D 粒子（避免 KBR 对非 KBR ID 报错，且不受 Mixin 顺序影响），并支持完整版 KBR 原生基岩动画回落。 |
 | **PAL / PALMore（PlayerAnimationLibrary / MoreRotation）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动逐帧追踪玩家骨骼（含原生及 PALMore 3 轴 bend 变形）与动画停止清理。 |
 | **合拍（AnimCue，`interactive_animation` 0.1.2+）** | 可选（Optional） | 遵循原版粒子 → KBR → LumenFX 优先级自动播放本地与联机服务端同步场景中的 LumenFX 关键帧，支持多参与者同名定位点隔离、骨骼/bend 3D 跟随与场景结束自动清理。 |
-| **KilaGraph** | 可选（NeoForge 26.2） | 当环境中同时安装了 `kilagraph` 与 `ldlib2` 时，自动通过软兼容桥接启用 Photon `.fx` 着色器图材质；未安装时完全零依赖。 |
+| **`.fx` 资产兼容** | 内置（零前置依赖） | 通过完全独立的净室 `.fx` NBT 解析与编译层（`com.kltyton.lumenfx.effect.asset.fx.*`）将 `.fx` 资产转换为 LumenFX 原生 IR 运行，全 10 个目标可用，不内置亦不依赖 Photon 或 LDLib2。 |
 
 所有可选依赖均使用开放兼容版本范围声明，不锁死单一发行版本。

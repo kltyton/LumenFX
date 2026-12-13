@@ -48,12 +48,19 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         Dictionary<string, CompiledMaterial> materials = new(StringComparer.Ordinal);
         Dictionary<(string Path, string Kind, bool TwoSided, bool Nanite, string Constants, string Bindings), string> materialNames = new();
         Dictionary<string, List<JObject>> emitterRenderers = new(StringComparer.Ordinal);
+        Dictionary<string, List<JObject>> emitterCustomLogicRenderers = new(StringComparer.Ordinal);
         Dictionary<string, JObject> emitterVersions = new(StringComparer.Ordinal);
         Dictionary<string, IReadOnlyList<StatelessTemplateSource.Module>> statelessModules = new(StringComparer.Ordinal);
         Dictionary<string, StaticMeshSourceData> sourceMeshes = new(StringComparer.Ordinal);
         StaticMeshSourceData ResolveMesh(string path) {
             if (!sourceMeshes.TryGetValue(path, out var mesh)) {
-                mesh = StaticMeshSourceCompiler.Compile(library.Load(path), path, oodleDataLibrary);
+                SourceAsset? meshAsset = library.TryLoad(path);
+                if (meshAsset is not null)
+                    mesh = StaticMeshSourceCompiler.Compile(meshAsset, path, oodleDataLibrary);
+                else if (library.CookedStaticMeshes?.TryCompileByPath(path, out var cookedMesh) == true)
+                    mesh = cookedMesh;
+                else
+                    mesh = StaticMeshSourceCompiler.Compile(library.Load(path), path, oodleDataLibrary);
                 if (meshTools?.MeshDescriptionExecutable is not null)
                     mesh = NativeMeshRender.BuildAsync(mesh, meshTools).GetAwaiter().GetResult();
                 else if (NativeMeshRender.Required(mesh))
@@ -80,6 +87,8 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
             if (resolved.Stateless) statelessModules.Add(emitterName, StatelessTemplateSource.Resolve(asset, version, library).Modules);
             List<JObject> rendererList = new();
             emitterRenderers.Add(emitterName, rendererList);
+            List<JObject> customLogicRendererList = new();
+            emitterCustomLogicRenderers.Add(emitterName, customLogicRendererList);
             JToken? rendererProperties = version["RendererProperties"];
             if (rendererProperties is null || rendererProperties.Type == JTokenType.Null) continue;
             if (rendererProperties is not JArray rendererReferences)
@@ -90,8 +99,14 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
                 var renderer = asset.Object(index);
                 JObject sourceRenderer = RendererAttributeBindings.LoadedProperties(asset, renderer);
                 if (sourceRenderer.Value<bool?>("bIsEnabled") == false) continue;
+                if (renderer.ClassName == "NiagaraCustomLogicRendererProperties") {
+                    if (!IsGameplaySweepRenderer(asset, sourceRenderer))
+                        throw new ConversionException($"Unsupported Niagara custom logic renderer: {emitter.Name} ({renderer.Name})");
+                    customLogicRendererList.Add(CustomLogicRendererMetadata(asset, renderer, sourceRenderer));
+                    continue;
+                }
                 bool nativeNanite = renderer.ClassName == NaniteRendererSource.ClassName;
-                string kind = renderer.ClassName switch {
+                string? kind = renderer.ClassName switch {
                     "NiagaraRibbonRendererProperties" => "ribbon", "NiagaraSpriteRendererProperties" => "sprite",
                     "NiagaraMeshRendererProperties" or NaniteRendererSource.ClassName => "mesh",
                     "NiagaraLightRendererProperties" => "light",
@@ -99,7 +114,11 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
                     "NiagaraVolumeRendererProperties" => "volume",
                     "NiagaraSplatRendererProperties" => "splat",
                     "NiagaraComponentRendererProperties" => "component",
-                    var name => throw new ConversionException($"Unsupported Niagara renderer {name}: {emitter.Name}") };
+                    _ => null };
+                if (kind is null)
+                {
+                    throw new ConversionException($"Unsupported Niagara renderer {renderer.ClassName}: {emitter.Name}");
+                }
                 // Component rendering requires a stateful CPU emitter. A stateless renderer may still affect target selection.
                 if (kind == "component" && (gpuTarget || resolved.Stateless
                         || sourceRenderer.Value<int>("TemplateComponent") == 0)) continue;
@@ -188,7 +207,7 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
                     int suffix = rendererList.Count;
                     do rendererName = emitterName + "_renderer_" + suffix++; while (!rendererNames.Add(rendererName));
                 }
-                var converted = RendererDefinition(asset, rendererName, version, sourceRenderer, kind, materialName,
+                var converted = RendererDefinition(asset, rendererName, emitterName, version, sourceRenderer, kind, materialName,
                         resolved.Namespace, renderer.ClassName, nativeNanite);
                 if (kind is "sprite" or "ribbon" or "mesh")
                     converted["cast_shadows"] = sourceRenderer.Value<bool?>("bCastShadows") ?? true;
@@ -220,7 +239,11 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         }
         foreach (JObject emitter in (JArray)execution["emitters"]!)
         {
-            List<JObject> rendererList = emitter["disabled"] is JObject ? new() : emitterRenderers[emitter.Value<string>("name")!];
+            string emitterName = emitter.Value<string>("name")!;
+            if (emitterCustomLogicRenderers.TryGetValue(emitterName, out List<JObject>? customLogicRenderers)
+                    && customLogicRenderers.Count != 0)
+                emitter["custom_logic_renderers"] = new JArray(customLogicRenderers);
+            List<JObject> rendererList = emitter["disabled"] is JObject ? new() : emitterRenderers[emitterName];
             if (rendererList.Count == 0)
             {
                 emitter["pixel_coverage"] = new JObject { ["channels"] = 0, ["blend"] = 0 };
@@ -346,16 +369,26 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         });
     }
 
-    private static JObject RendererDefinition(SourceAsset asset, string name, JObject version, JObject renderer,
+    private static JObject RendererDefinition(SourceAsset asset, string name, string ownerEmitter, JObject version, JObject renderer,
             string kind, string material, string sourceEmitter, string rendererClass, bool nativeNanite)
     {
         string sourceMode = RendererAttributeBindings.SourceMode(renderer, RendererFieldBindings.DefaultSourceMode(rendererClass));
         var bindings = new RendererAttributeBindings(renderer, sourceEmitter, asset, sourceMode);
-        return new JObject {
-        ["name"] = name.ToLowerInvariant(), ["renderer"] = kind, ["material"] = material,
+        string allocationMode = EmitterHandleSource.AllocationMode(version);
+        int preAllocationCount = Math.Max(0, version.Value<int?>("PreAllocationCount") ?? 0);
+        int? estimatedMaxParticles = allocationMode is "FixedCount" or "ManualEstimate" && preAllocationCount > 0
+            ? preAllocationCount
+            : null;
+        var result = new JObject {
+        ["name"] = name.ToLowerInvariant(), ["source_emitter"] = ownerEmitter, ["renderer"] = kind, ["material"] = material,
         ["integrator"] = "niagara",
         ["macro_uv_radius"] = kind == "sprite" ? SourceAsset.Number(renderer["MacroUVRadius"]) : 0,
         ["local_space"] = version.Value<bool>("bLocalSpace"), ["max_particles"] = 1000000,
+        ["allocation_mode"] = allocationMode switch {
+            "FixedCount" => "fixed_count",
+            "ManualEstimate" => "manual_estimate",
+            _ => "automatic_estimate"
+        },
         ["attach_head"] = false, ["scale_size_with_owner"] = false,
         ["width_segments"] = renderer.Value<int?>("WidthSegmentationCount") ?? 1,
         ["sub_image_columns"] = kind is "sprite" or "mesh" ? Math.Max(1, SourceAsset.Number(renderer["SubImageSize"]?["X"], 1)) : 1,
@@ -408,6 +441,9 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
             var sorting => throw new ConversionException($"Unknown Niagara renderer sorting mode: {sorting}") },
         ["ribbon"] = kind == "ribbon" ? NiagaraRenderer.Ribbon(asset, renderer, sourceEmitter, NiagaraVersion(asset)) : null
         };
+        if (estimatedMaxParticles.HasValue)
+            result["estimated_max_particles"] = estimatedMaxParticles.Value;
+        return result;
     }
 
     private static JObject RendererBindings(SourceAsset asset, JObject renderer, string emitter, string mode,
@@ -520,21 +556,11 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         return result;
     }
 
-    internal static int NiagaraVersion(SourceAsset asset)
-    {
-        const string niagaraVersion = "{FCF57AFA-5076-4283-B9A9-E658FFA02D32}";
-        return (asset.Raw["CustomVersionContainer"] as JArray)?.OfType<JObject>()
-            .SingleOrDefault(value => string.Equals(value.Value<string>("Key"), niagaraVersion, StringComparison.OrdinalIgnoreCase))
-            ?.Value<int>("Version") ?? -1;
-    }
+    internal static int NiagaraVersion(SourceAsset asset) =>
+        asset.CustomVersion("{FCF57AFA-5076-4283-B9A9-E658FFA02D32}");
 
-    private static int MainVersion(SourceAsset asset)
-    {
-        const string mainVersion = "{697DD581-E64F-41AB-AA4A-51ECBEB7B628}";
-        return (asset.Raw["CustomVersionContainer"] as JArray)?.OfType<JObject>()
-            .SingleOrDefault(value => string.Equals(value.Value<string>("Key"), mainVersion, StringComparison.OrdinalIgnoreCase))
-            ?.Value<int>("Version") ?? -1;
-    }
+    private static int MainVersion(SourceAsset asset) =>
+        asset.CustomVersion("{697DD581-E64F-41AB-AA4A-51ECBEB7B628}");
 
     private static int DynamicChannelMask(SourceAsset asset, JObject version, string binding, IReadOnlyList<StatelessTemplateSource.Module>? modules)
     {
@@ -596,5 +622,55 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         byte[] bytes = System.Convert.FromBase64String(data);
         if (bytes.Length < sizeof(float)) throw new ConversionException("Truncated SubImageIndexBinding default value");
         return BitConverter.Int32BitsToSingle(BitConverter.ToInt32(bytes, 0));
+    }
+
+    private static JObject CustomLogicRendererMetadata(SourceAsset asset, SourceObject renderer, JObject properties)
+    {
+        JArray logicObjects = new();
+        foreach (JToken reference in properties["CustomLogicObjects"] as JArray ?? new JArray()) {
+            string path = ObjectPropertyReaderCompiler.ObjectPath(asset, reference);
+            if (path.Length == 0) continue;
+            SourceObject? logicObject = reference.Type == JTokenType.Integer && reference.Value<int>() > 0
+                ? asset.Object(reference.Value<int>()) : null;
+            JObject? logicProperties = null;
+            JArray objectPaths = new();
+            if (logicObject is not null) {
+                if (logicObject.Raw["Data"] is JArray data) {
+                    logicProperties = asset.NativeProperties(logicObject, out IReadOnlyList<string> references,
+                        data.OfType<JObject>().Select(value => value.Value<string>("Name") ?? "")
+                            .Where(name => name.Length != 0).Distinct(StringComparer.Ordinal).ToArray());
+                    objectPaths = new JArray(references);
+                } else {
+                    logicProperties = logicObject.Properties;
+                }
+            }
+            logicObjects.Add(new JObject {
+                ["class"] = logicObject?.ClassName,
+                ["name"] = logicObject?.Name,
+                ["source_path"] = path,
+                ["object_paths"] = objectPaths,
+                ["properties"] = logicProperties
+            });
+        }
+        return new JObject {
+            ["kind"] = "custom_logic",
+            ["class"] = renderer.ClassName,
+            ["name"] = renderer.Name,
+            ["source_path"] = asset.ObjectPath(renderer.Index),
+            ["rendering"] = false,
+            ["properties"] = properties.DeepClone(),
+            ["logic_objects"] = logicObjects
+        };
+    }
+
+    private static bool IsGameplaySweepRenderer(SourceAsset asset, JObject properties)
+    {
+        if (properties["CustomLogicObjects"] is not JArray { Count: > 0 } logicObjects) return false;
+        foreach (JToken reference in logicObjects) {
+            if (reference.Type != JTokenType.Integer || reference.Value<int>() <= 0
+                    || asset.Object(reference.Value<int>()).ClassName != "NiagaraSweepTraceObject")
+                return false;
+        }
+        return true;
     }
 }

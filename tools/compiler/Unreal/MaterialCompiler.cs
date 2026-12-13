@@ -57,6 +57,11 @@ public sealed record CompiledMaterial(string Fragment, IReadOnlyDictionary<strin
     public bool VirtualTextureFeedback { get; init; }
     internal IReadOnlyDictionary<string, string> SparseVolumeTextures { get; init; } = new Dictionary<string, string>();
     internal LumenFx.Compiler.Unreal.Decals.CompiledDecalMaterial? Decal { get; init; }
+    public string? CookedShaderOwner { get; init; }
+    public string? CookedVertexFactory { get; init; }
+    public string? CookedShaderPass { get; init; }
+    public string? CookedShaderMapHash { get; init; }
+    public string? CookedDxilLlPath { get; init; }
 }
 
 public sealed record CompiledNaniteMaterialSource(string Domain, string BlendMode, string ShadingModel,
@@ -69,6 +74,7 @@ public sealed partial class MaterialCompiler
 {
     private readonly AssetLibrary library;
     private readonly IReadOnlyDictionary<string, string>? textureAliases;
+    private readonly MaterialVertexFactory activeVertexFactory;
     private readonly bool spriteCoordinates, meshCoordinates, naniteCoordinates, decalCoordinates, lightFunctionCoordinates, volumeCoordinates;
     private readonly MaterialPrecisionSettings precision;
     private readonly RendererMaterialConstants rendererConstants;
@@ -86,6 +92,7 @@ public sealed partial class MaterialCompiler
     {
         this.library = library;
         this.textureAliases = textureAliases;
+        activeVertexFactory = vertexFactory;
         spriteCoordinates = vertexFactory == MaterialVertexFactory.Sprite;
         naniteCoordinates = vertexFactory is MaterialVertexFactory.Mesh or MaterialVertexFactory.Nanite;
         meshCoordinates = naniteCoordinates;
@@ -264,23 +271,45 @@ public sealed partial class MaterialCompiler
         double? maskClipOverride = null;
         int materialInstanceDepth = 0;
         HashSet<(string Asset, int Object)> materialParents = new();
+        var cookedChain = new List<MaterialChainNode>();
         while (material.ClassName is "MaterialInstanceConstant" or "MaterialInstanceDynamic")
         {
             if (!materialParents.Add((asset.Name, material.Index)))
                 throw new ConversionException($"Recursive material instance parent: {asset.Name}:{material.Name}");
             JObject properties = material.Properties;
             materialInstanceSources.Add(new MaterialInstanceSource(asset, material));
+            var localSwitches = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             if (material.ClassName == "MaterialInstanceConstant")
+            {
                 ReadStaticParameters(asset, material, materialInstanceDepth++ != 0);
+                foreach (var sp in StaticParameterValues(asset, material))
+                {
+                    if (sp.Switch is bool enabled
+                        && string.Equals(sp.Key.Association, "GlobalParameter", StringComparison.OrdinalIgnoreCase)
+                        && sp.Key.Index == -1)
+                    {
+                        localSwitches[sp.Key.Name] = enabled;
+                    }
+                }
+            }
+            string? localBlendOverride = null;
+            string? localShadingOverride = null;
             if (properties["BasePropertyOverrides"] is JObject overrides)
             {
-                if (blendOverride is null && overrides.Value<bool?>("bOverride_BlendMode") == true)
-                    blendOverride = overrides.Value<string>("BlendMode");
-                if (shadingModelOverride is null && material.ClassName == "MaterialInstanceConstant"
+                if (overrides.Value<bool?>("bOverride_BlendMode") == true)
+                {
+                    localBlendOverride = overrides.Value<string>("BlendMode")?.Split("::").Last();
+                    if (blendOverride is null) blendOverride = overrides.Value<string>("BlendMode");
+                }
+                if (material.ClassName == "MaterialInstanceConstant"
                         && overrides.Value<bool?>("bOverride_ShadingModel") == true)
                 {
                     string? model = overrides.Value<string>("ShadingModel")?.Split("::").Last();
-                    if (model != "MSM_FromMaterialExpression") shadingModelOverride = model;
+                    if (model != "MSM_FromMaterialExpression")
+                    {
+                        localShadingOverride = model;
+                        if (shadingModelOverride is null) shadingModelOverride = model;
+                    }
                 }
                 if (twoSidedOverride is null && overrides.Value<bool?>("bOverride_TwoSided") == true)
                     twoSidedOverride = overrides.Value<bool>("TwoSided");
@@ -292,18 +321,34 @@ public sealed partial class MaterialCompiler
                         && overrides.Value<bool?>("bOverride_CastDynamicShadowAsMasked") == true)
                     castAsMaskedOverride = overrides.Value<bool>("bCastDynamicShadowAsMasked");
             }
+            cookedChain.Add(new MaterialChainNode(
+                asset,
+                material,
+                asset.ObjectPath(material.Index),
+                localSwitches,
+                localBlendOverride,
+                localShadingOverride,
+                properties.Value<bool?>("bHasStaticPermutationResource") == true));
             ReadInstanceParameters(asset, material);
             string parent = asset.ObjectPath(properties.Value<int>("Parent"));
             asset = library.Load(parent);
             material = asset.ResolveObject(parent, IsMaterial);
         }
+        cookedChain.Add(new MaterialChainNode(
+            asset,
+            material,
+            asset.ObjectPath(material.Index),
+            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+            null,
+            null,
+            false));
         compiledMaterialProperties = material.Properties;
         compiledBlendMode = (blendOverride ?? material.Properties.Value<string>("BlendMode") ?? "BLEND_Opaque").Split("::").Last();
         compiledShadingModel = (shadingModelOverride ?? material.Properties.Value<string>("ShadingModel") ?? "MSM_DefaultLit").Split("::").Last();
         if (runtimeVirtualTextureWriter && (decalCoordinates || lightFunctionCoordinates || volumeCoordinates
                 || (material.Properties.Value<string>("MaterialDomain") ?? "MD_Surface").Split("::").Last() != "MD_Surface"))
             throw new ConversionException($"A runtime virtual texture writer requires a surface material: {sourceObject}");
-        if (decalCoordinates) return CompileDecalMaterial(asset, material, sourceObject, blendOverride);
+        if (decalCoordinates) return CompileDecalMaterial(asset, material, cookedChain, sourceObject, blendOverride);
         if (lightFunctionCoordinates) return CompileLightFunctionMaterial(asset, material, sourceObject);
         if (volumeCoordinates) return CompileVolumeMaterial(asset, material, sourceObject);
         string mode = compiledBlendMode;
@@ -324,6 +369,12 @@ public sealed partial class MaterialCompiler
         SourceObject data = material.Properties["EditorOnlyData"] is { } editor
             ? asset.Object(editor.Value<int>()) : material;
         Context context = new(nextContext++, asset, new Dictionary<int, FunctionInputBinding>());
+        if (!runtimeVirtualTextureWriter && IsCookedMaterialWithoutGraph(material, data)
+            && TryCompileCookedMaterial(asset, material, cookedChain, context, sourceObject, mode, compiledShadingModel,
+                cull, applyFogging, fogPerPixel, translucencyPass, sourcePass) is { } cookedCompiled)
+        {
+            return cookedCompiled;
+        }
         if (!runtimeVirtualTextureWriter) {
             rasterNormalSource = (context, data);
             rasterTwoSided = !cull;

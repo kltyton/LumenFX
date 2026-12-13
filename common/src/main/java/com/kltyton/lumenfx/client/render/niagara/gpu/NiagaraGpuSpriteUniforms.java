@@ -23,6 +23,28 @@ public final class NiagaraGpuSpriteUniforms {
             + com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms.BYTES;
     public static final int MESH_BYTES = BYTES + 176;
     private static final int MISSING = -1;
+    private static final String[] DYNAMIC_MATERIAL_SEMANTICS = { "DynamicMaterial1", "DynamicMaterial2", "DynamicMaterial3" };
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+    private static final class Scratch {
+        final float[] hostPosition = new float[3];
+        final float[] hostSize = new float[2];
+        final float[] hostRotation = new float[1];
+        final float[] hostColor = new float[4];
+        final float[] hostAge = new float[1];
+        final float[] hostRandom = new float[1];
+        final float[] hostVelocity = new float[3];
+        final float[] hostFacing = new float[3];
+        final float[] hostAlignment = new float[3];
+        final float[] hostOffset = new float[1];
+        final float[] hostPivot = new float[2];
+        final int[] extraDynamic = new int[3];
+        final float[][] hostExtra = new float[3][4];
+        final boolean[] hasHostExtra = new boolean[3];
+        final float[] resolvedSubImage = new float[1];
+        final float[] hostUV = new float[2];
+        final float[] hostDynamic = new float[4];
+    }
 
     private NiagaraGpuSpriteUniforms() { }
 
@@ -139,23 +161,39 @@ public final class NiagaraGpuSpriteUniforms {
         int cameraOffset = descriptor(attributes, renderer, "CameraOffset", 1, emitterSource);
         int pivot = descriptor(attributes, renderer, "PivotOffset", 2, emitterSource);
 
-        float[] hostPosition = new float[3], hostSize = {50, 50}, hostRotation = {0}, hostColor = {1, 1, 1, 1};
+        Scratch scratch = SCRATCH.get();
+        float[] hostPosition = scratch.hostPosition;
+        float[] hostSize = scratch.hostSize;
+        float[] hostRotation = scratch.hostRotation;
+        float[] hostColor = scratch.hostColor;
+        hostPosition[0] = 0f; hostPosition[1] = 0f; hostPosition[2] = 0f;
+        hostSize[0] = 50f; hostSize[1] = 50f;
+        hostRotation[0] = 0f;
+        hostColor[0] = 1f; hostColor[1] = 1f; hostColor[2] = 1f; hostColor[3] = 1f;
         if (!emitter.localSpace()) {
             var owner = input.pose().position();
             hostPosition[0] = (float)(owner.x * 100 - originX);
             hostPosition[1] = (float)(owner.z * 100 - originY);
             hostPosition[2] = (float)(owner.y * 100 - originZ);
         }
-        float[] hostAge = {0}, hostRandom = {0};
-        float[] hostVelocity = {0, 0, 0}, hostFacing = {1, 0, 0}, hostAlignment = {1, 0, 0};
-        float[] hostOffset = {0}, hostPivot = {renderer.pivotX(), renderer.pivotY()};
-        int[] extraDynamic = new int[3];
-        float[][] hostExtra = new float[3][4];
-        boolean[] hasHostExtra = new boolean[3];
+        float[] hostAge = scratch.hostAge, hostRandom = scratch.hostRandom;
+        hostAge[0] = 0f; hostRandom[0] = 0f;
+        float[] hostVelocity = scratch.hostVelocity, hostFacing = scratch.hostFacing, hostAlignment = scratch.hostAlignment;
+        hostVelocity[0] = 0f; hostVelocity[1] = 0f; hostVelocity[2] = 0f;
+        hostFacing[0] = 1f; hostFacing[1] = 0f; hostFacing[2] = 0f;
+        hostAlignment[0] = 1f; hostAlignment[1] = 0f; hostAlignment[2] = 0f;
+        float[] hostOffset = scratch.hostOffset, hostPivot = scratch.hostPivot;
+        hostOffset[0] = 0f;
+        hostPivot[0] = renderer.pivotX(); hostPivot[1] = renderer.pivotY();
+        int[] extraDynamic = scratch.extraDynamic;
+        float[][] hostExtra = scratch.hostExtra;
+        boolean[] hasHostExtra = scratch.hasHostExtra;
         for (int i = 0; i < 3; i++) {
-            String semantic = "DynamicMaterial" + (i + 1);
+            String semantic = DYNAMIC_MATERIAL_SEMANTICS[i];
+            float[] extraRow = hostExtra[i];
+            extraRow[0] = 0f; extraRow[1] = 0f; extraRow[2] = 0f; extraRow[3] = 0f;
             extraDynamic[i] = descriptor(attributes, renderer, semantic, 4, emitterSource);
-            hasHostExtra[i] = host(renderer, semantic, system, variables, input, store, hostExtra[i]);
+            hasHostExtra[i] = host(renderer, semantic, system, variables, input, store, extraRow);
         }
         boolean hasHostPosition = host(renderer, "Position", system, variables, input, store, hostPosition);
         host(renderer, "SpriteSize", system, variables, input, store, hostSize);
@@ -187,20 +225,23 @@ public final class NiagaraGpuSpriteUniforms {
 
         float subImageValue = renderer.subImageParticleBinding() ? 0 : renderer.subImageDefault();
         if (!renderer.subImageParticleBinding() && renderer.subImageBinding() != null) {
-            float[] resolvedSubImage = { subImageValue };
+            float[] resolvedSubImage = scratch.resolvedSubImage;
+            resolvedSubImage[0] = subImageValue;
             NiagaraRendererParameters.floating(renderer.subImageBinding(), system, variables, input, store, resolvedSubImage);
             subImageValue = resolvedSubImage[0];
         }
-        float[] hostUV = {1, 1};
+        float[] hostUV = scratch.hostUV;
+        hostUV[0] = 1f; hostUV[1] = 1f;
         if (!renderer.uvScaleParticleBinding() && renderer.uvScaleBinding() != null)
             NiagaraRendererParameters.floating(renderer.uvScaleBinding(), system, variables, input, store, hostUV);
-        float[] hostDynamic = new float[4];
+        float[] hostDynamic = scratch.hostDynamic;
+        hostDynamic[0] = 0f; hostDynamic[1] = 0f; hostDynamic[2] = 0f; hostDynamic[3] = 0f;
         int dynamicMask = dynamic != MISSING ? renderer.dynamicParameterChannelMask() : 0;
         if (!renderer.dynamicParameterParticleBinding() && renderer.dynamicParameterBinding() != null
                 && NiagaraRendererParameters.floating(renderer.dynamicParameterBinding(), system, variables, input, store, hostDynamic))
             dynamicMask = 15;
         for (int i = 0; i < 3; i++) {
-            var binding = renderer.attributeBindings().get("DynamicMaterial" + (i + 1));
+            var binding = renderer.attributeBindings().get(DYNAMIC_MATERIAL_SEMANTICS[i]);
             int mask = extraDynamic[i] != MISSING ? binding == null ? 15 : binding.channelMask() : hasHostExtra[i] ? 15 : 0;
             dynamicMask |= mask << ((i + 1) * 4);
         }

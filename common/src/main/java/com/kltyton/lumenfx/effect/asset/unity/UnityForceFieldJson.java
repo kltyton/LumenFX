@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.kltyton.lumenfx.effect.noise.VectorFieldVolume;
 import com.kltyton.lumenfx.effect.unity.UnityExternalForces;
-import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldConfig.Shape;
+import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -24,7 +24,7 @@ final class UnityForceFieldJson {
         for (var element : value.getAsJsonArray("fields")) {
             var field = element.getAsJsonObject();
             String name = field.get("shape").getAsString().toLowerCase(Locale.ROOT);
-            Shape shape = Shape.valueOf(Character.toUpperCase(name.charAt(0)) + name.substring(1));
+            ForceFieldShape shape = ForceFieldShape.valueOf(Character.toUpperCase(name.charAt(0)) + name.substring(1));
             float end = field.get("end").getAsFloat();
             float length = field.get("length").getAsFloat();
             fields.add(new UnityExternalForces.Field(shape, vector(field, "center"), vector(field, "x_axis"),
@@ -63,7 +63,7 @@ final class UnityForceFieldJson {
         return EffectJsonFields.vector(field, name, Vec3.ZERO);
     }
 
-    private static @Nullable VectorFieldVolume volume(@Nullable JsonObject input, Shape shape, float radius, float length) {
+    private static @Nullable VectorFieldVolume volume(@Nullable JsonObject input, ForceFieldShape shape, float radius, float length) {
         if (input == null) return null;
         int width = input.get("width").getAsInt(), height = input.get("height").getAsInt(), depth = input.get("depth").getAsInt();
         if (width < 1 || height < 1 || depth < 1) throw new JsonParseException("Invalid Unity vector Texture3D dimensions");
@@ -78,8 +78,8 @@ final class UnityForceFieldJson {
             if (!Float.isFinite(vectors[i])) throw new JsonParseException("Non-finite Unity vector Texture3D texel");
         }
         double extent = radius > 0 ? radius : 1;
-        double vertical = shape == Shape.Cylinder && length > 0 ? length * .5 : extent;
-        return new VectorFieldVolume(width, height, depth, -extent, shape == Shape.Hemisphere ? 0 : -vertical,
+        double vertical = shape == ForceFieldShape.Cylinder && length > 0 ? length * .5 : extent;
+        return new VectorFieldVolume(width, height, depth, -extent, shape == ForceFieldShape.Hemisphere ? 0 : -vertical,
                 -extent, extent, vertical, extent, vectors);
     }
 }

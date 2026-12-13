@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.loader.fabric.mixin;
 
 import com.kltyton.lumenfx.client.event.WorldFxClientEvents;
 import com.kltyton.lumenfx.client.render.temporal.view.ViewFrameClockEvents;
+import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,6 +16,7 @@ abstract class FabricLifecycleMixin {
     private void lumenfx$frameStart(boolean advanceGameTime, CallbackInfo ci) {
         ViewFrameClockEvents.begin();
         WorldFxClientEvents.onFrameStart();
+        EntitySurfaceCoordinator.onFrameStart();
     }
 
     @Inject(method = "renderFrame(Z)V", at = @At("RETURN"))

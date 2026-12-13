@@ -326,6 +326,15 @@ public final class NiagaraGpuSimulation implements AutoCloseable {
         hasFullWriteThisFrame = false;
     }
 
+    /** Package-private sibling classes on the cold GPU simulation dispatch path. */
+    public static List<Class<?>> packagePrewarmClasses() {
+        return List.of(
+                NiagaraGpuDispatchGroups.class,
+                NiagaraGpuVectorFieldBindings.class,
+                NiagaraGpuCurveBindings.class,
+                NiagaraGpuRendererInfoBindings.class);
+    }
+
     @Override public void close() {
         LumenGpu.assertOnRenderThread();
         if (closed) return;

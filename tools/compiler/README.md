@@ -46,6 +46,8 @@ CPU系统读取保存的`ExperimentalContextData`、常量重映射、输入/输
 
 材质编译处理算术、点积、插值、遮罩、UV、时间、粒子颜色、动态参数、常量/参数、纹理采样、函数输入/输出、静态分支、旋转、三角函数及限定的Custom HLSL。材质实例按最近覆盖保留BlendMode、TwoSided及OpacityMaskClipValue；透明拖带与加法火花分别使用源混合模式。共同表达式与纹理采样编译为main内的局部值，避免重复展开整棵表达式。纹理函数、参数覆盖和通道掩码保留；fmod和反向smoothstep按HLSL代数实现，不借用GLSL对反向边界未定义的行为。
 
+当 cooked preshader 的同名数值参数需要按 DXIL/preshader 输入槽对应，而非按读取次序猜测时，输入可在材质 JSON 中提供 `preshader_parameter_indices` 对象，键使用 `preshader_cb_map` 的行分量（如 `row7.x`），值使用 `numeric_parameters[].index` 的原始整数索引。编译器据此选择该索引的默认值，并优先读取材质实例覆盖键 `参数名@索引`；兼容 `参数名_索引` 和现有按重复出现序号的覆盖名。无该对象的旧输入继续使用既有名称和出现次序解析。
+
 转换显式保存ApplyFogging、逐像素雾开关与TranslucencyPass，默认值来自源材质。生成材质与内置材质共用运行库的雾出口；散射/透射由当前场景提供，材质本身不携带NewMap全局雾场。AfterMotionBlur材质禁用源深度测试；未使用DOF或运动模糊的宿主按阶段顺序合成。AlphaHoldout使用独立的遮除混合，不作为普通透明材质处理。
 
 平面Ribbon不补发射器头点，保留源渲染器的双面默认值、CurveTension和自适应细分配置；UV0/UV1分别保存分布、比例和偏移。Sprite保留源旋转、像素覆盖补偿、显式视距/视深排序及SortOrderHint。材质保留深度测试标记、纹理寻址和硬件sRGB采样；Power采用UE5.8的PositiveClampedPow阈值。源CPU发射器采用默认一百万粒子的容量上界，按实际出生数量分配。

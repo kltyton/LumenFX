@@ -49,6 +49,28 @@ public final class NiagaraGpuMeshSorting {
         return false;
     }
 
+    public static NiagaraGpuSpriteSorting.CpuDispatchMode cpuDispatchMode(
+            NiagaraDefinition.Emitter emitter, NiagaraDefinition.Renderer renderer,
+            EmitterDefinition definition, MaterialDefinition material, NiagaraPlatformEnvironment platform) {
+        var settings = definition.meshSettings();
+        if (settings == null) return NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+        if (settings.sceneTransforms() != MeshRendererSettings.SceneTransforms.LEGACY)
+            return NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+        if (!renderer.sourceMode().equals("Particles")) return NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+        var attributes = emitter.attributes();
+        boolean sort = NiagaraGpuSpriteSorting.sortOffset(attributes, renderer, definition.sortMode(),
+                material.blend().translucent()) != -1;
+        boolean perParticleLods = settings.entries().stream().anyMatch(entry ->
+                entry.lodMode() == MeshRendererSettings.LodMode.PER_PARTICLE && entry.asset() != null
+                        && entry.asset().lods().size() > 1);
+        boolean cull = perParticleLods || needsCull(attributes, renderer, settings);
+        if (!platform.canSortOrCullParticlesOnGpu(sort, cull)) return NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+        if (platform.sortOrCullCpuParticlesOnGpu(sort, cull, 1, perParticleLods))
+            return NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+        return platform.canReachGpuCpuParticleThreshold(sort, cull)
+                ? NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_THRESHOLD : NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+    }
+
     public static boolean dispatchCpu(EffectDefinition effect, EmitterInstance.Snapshot snapshot, MeshView view,
                                       NiagaraPlatformEnvironment platform) {
         var particles = Objects.requireNonNull(snapshot.nativeParticles());

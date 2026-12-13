@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara;
 
-import com.lowdragmc.photon.client.render.PhotonTextureCopy;
+import com.kltyton.lumenfx.client.render.pass.TextureSnapshotCopy;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
@@ -8,14 +8,31 @@ import org.joml.Matrix4fc;
 
 /** A sampleable snapshot of the scene depth preceding a particle draw. */
 public final class ParticleSceneDepth implements AutoCloseable {
-    private final PhotonTextureCopy snapshot = new PhotonTextureCopy("Niagara.SceneDepth", 0);
+    private final TextureSnapshotCopy snapshot = new TextureSnapshotCopy("Niagara.SceneDepth", 0);
+    private long lastReadOnlyFrame = Long.MIN_VALUE;
+    private LumenGpuTextureView lastReadOnlySource;
 
     public void capture(LumenCommandEncoder encoder, LumenRenderTarget source) {
         LumenGpuTextureView depth = source.getDepthTextureView();
         if (depth == null) throw new IllegalStateException("Particle material requires scene depth");
+        lastReadOnlyFrame = Long.MIN_VALUE;
+        lastReadOnlySource = null;
         if (snapshot.copyOf(encoder, depth) == null) {
             throw new IllegalStateException("Particle material cannot sample the current scene depth");
         }
+    }
+
+    /** Captures a read-only depth attachment once per frame/source across non-depth-writing translucency stages. */
+    public void captureReadOnly(LumenCommandEncoder encoder, LumenGpuTextureView depth, long frameSequence) {
+        if (depth == null) throw new IllegalStateException("Particle material requires scene depth");
+        if (lastReadOnlyFrame == frameSequence && lastReadOnlySource == depth && snapshot.view() != null) {
+            return;
+        }
+        if (snapshot.copyOf(encoder, depth) == null) {
+            throw new IllegalStateException("Particle material cannot sample the current scene depth");
+        }
+        lastReadOnlyFrame = frameSequence;
+        lastReadOnlySource = depth;
     }
 
     public LumenGpuTextureView view() {
@@ -34,6 +51,8 @@ public final class ParticleSceneDepth implements AutoCloseable {
     }
 
     @Override public void close() {
+        lastReadOnlyFrame = Long.MIN_VALUE;
+        lastReadOnlySource = null;
         snapshot.close();
     }
 }

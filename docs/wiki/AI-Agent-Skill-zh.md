@@ -8,6 +8,10 @@
 
 LumenFX 在仓库 [`skills/lumenfx-vfx/`](https://github.com/kltyton/LumenFX/tree/main/skills/lumenfx-vfx) 目录提供了遵循开放 Agent Skills 规范的专用技能包，适用于 **Codex**、**Antigravity**、**Claude Code**、**Cursor** 及其他兼容 `SKILL.md` 的 AI 编程助手。
 
+## 实体材质
+
+制作实体表面时，从[实体材质制作流程](../../skills/lumenfx-vfx/references/entity-surfaces.md)和[可复制的材质配置](../../skills/lumenfx-vfx/examples/entity_surface.json)开始。流程涵盖模型 UV 分区、保留原绘、连续曲面、高光与浸湿的实机对照，也可接收 [UE 材质烘焙](UE-Entity-Material-Baking.md)。
+
 ---
 
 ## 目录内容
@@ -19,12 +23,14 @@ skills/lumenfx-vfx/
 │   ├── effect-json-schema.md                    # 源码核验的 JSON v1 规范与 26.2/26.3 vs 1.20.1–26.1.2 兼容矩阵
 │   ├── custom-glsl-shaders.md                   # 跨版本 #version 330 片元着色器契约、EffectFrame UBO 与程序化模板
 │   ├── aesthetics-timing-and-performance.md     # 六层视觉对比堆栈、三段非线性节奏与多实例并发预算
-│   └── java-api-and-authoring-pipelines.md      # VfxEffects / EffectHandle / LumenFxKeyframeBridge 与三端工作流
+│   ├── java-api-and-authoring-pipelines.md      # VfxEffects / EffectHandle / LumenFxKeyframeBridge 与三端工作流
+│   └── entity-surfaces.md                       # 实体动态 PBR 分区图、跨骨骼连续曲面、随动水珠与 UE 烘焙指南
 ├── scripts/
 │   └── validate_lumenfx_effect.py               # 零依赖 Python 3 严格结构、GLSL 着色器、资产与预算校验脚本
 └── examples/
     ├── arcane_impact_burst.json                 # 跨全版本 0 报错的 3 层战斗受击参考模板
-    └── procedural_fresnel_ring.fsh              # 跨全版本 #version 330 程序化菲涅尔光环片元着色器模板
+    ├── procedural_fresnel_ring.fsh              # 跨全版本 #version 330 程序化菲涅尔光环片元着色器模板
+    └── entity_surface.json                      # 按精确贴图匹配的实体动态 PBR 材质配置模板
 ```
 
 ---

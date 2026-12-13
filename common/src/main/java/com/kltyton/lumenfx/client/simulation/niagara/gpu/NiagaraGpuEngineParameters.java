@@ -14,4 +14,9 @@ public final class NiagaraGpuEngineParameters {
     public @Nullable byte[] value(String name) {
         return parameters.value(name);
     }
+
+    /** Package-private sibling classes on the cold GPU parameter staging path. */
+    public static java.util.List<Class<?>> packagePrewarmClasses() {
+        return java.util.List.of(NiagaraGpuCombinedParameters.class);
+    }
 }

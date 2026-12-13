@@ -65,6 +65,21 @@ public sealed class SourceAsset
     public SourceObject Object(int index) => index > 0 && index <= Objects.Count ? Objects[index - 1]
         : throw new ConversionException($"Invalid export {index} in {Name}");
 
+    /// <summary>
+    /// Reads a package custom version GUID. Unversioned cooked UE 5.x packages (Zen IOStore) omit
+    /// <c>CustomVersionContainer</c> and serialize against current engine CDO defaults, so an absent
+    /// container resolves to <see cref="int.MaxValue"/>; an explicit container returns the recorded
+    /// version or <c>-1</c> if that GUID is not present.
+    /// </summary>
+    internal int CustomVersion(string key)
+    {
+        if (Raw["CustomVersionContainer"] is not JArray versions)
+            return int.MaxValue;
+        return versions.OfType<JObject>()
+            .SingleOrDefault(value => string.Equals(value.Value<string>("Key"), key, StringComparison.OrdinalIgnoreCase))
+            ?.Value<int>("Version") ?? -1;
+    }
+
     public string Reference(int index)
     {
         if (index == 0) return "None";

@@ -58,9 +58,15 @@ public final class UAssetConverterCli {
                 String relStr = rel.toString();
                 String outRel = relStr.substring(0, relStr.length() - ".uasset".length()) + ".json";
                 Path target = output.resolve(outRel);
-                results.add(convertFile(uasset, target));
+                try {
+                    results.add(convertFile(uasset, target));
+                } catch (NoRendererException skipped) {
+                    // Content folders mix effects, textures and materials. Report each skip explicitly.
+                    System.err.println("[SKIP] " + skipped.getMessage());
+                }
             }
         }
+        if (results.isEmpty()) throw new IOException("No convertible Niagara renderers in " + input);
         return results;
     }
 
@@ -73,10 +79,17 @@ public final class UAssetConverterCli {
         String effectName = stripExtension(uassetPath.getFileName().toString());
         UAssetNiagaraMapper.MappedEffect mapped = UAssetNiagaraMapper.map(pkg, effectName);
 
+        if (mapped.mappedEmitterCount() == 0) {
+            throw new NoRendererException(uassetPath + " — " + String.join(" / ", mapped.warnings()));
+        }
         Path parent = outputJsonPath.getParent();
         if (parent != null) Files.createDirectories(parent);
         Files.writeString(outputJsonPath, mapped.toPrettyJson(), StandardCharsets.UTF_8);
         return new ConversionResult(uassetPath, outputJsonPath, mapped.mappedEmitterCount(), mapped.warnings());
+    }
+
+    private static final class NoRendererException extends IOException {
+        NoRendererException(String message) { super(message); }
     }
 
     private static Path findPairedUexp(Path uassetPath) {

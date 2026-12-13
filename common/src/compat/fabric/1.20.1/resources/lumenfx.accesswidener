@@ -9,3 +9,11 @@ accessible	field	com/mojang/blaze3d/audio/Library	currentDevice	J
 accessible	field	com/mojang/blaze3d/audio/Channel	source	I
 accessible	field	net/minecraft/client/particle/ParticleEngine	spriteSets	Ljava/util/Map;
 accessible	field	net/minecraft/client/renderer/LightTexture	lightTexture	Lnet/minecraft/client/renderer/texture/DynamicTexture;
+
+# Preserve vanilla CompositeState when routing shared entity atlas sprites through an identity-specific RenderType.
+accessible class net/minecraft/client/renderer/RenderType$CompositeState
+# Read the original diffuse texture when custom models submit a prebuilt composite draw layer.
+accessible field net/minecraft/client/renderer/RenderType$CompositeState textureState Lnet/minecraft/client/renderer/RenderStateShard$EmptyTextureStateShard;
+accessible method net/minecraft/client/renderer/RenderStateShard$EmptyTextureStateShard cutoutTexture ()Ljava/util/Optional;
+accessible method net/minecraft/client/renderer/RenderStateShard$TextureStateShard cutoutTexture ()Ljava/util/Optional;
+accessible method net/minecraft/client/renderer/RenderStateShard$MultiTextureStateShard cutoutTexture ()Ljava/util/Optional;

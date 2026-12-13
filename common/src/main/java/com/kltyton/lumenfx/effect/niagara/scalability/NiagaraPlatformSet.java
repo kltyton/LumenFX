@@ -4,11 +4,14 @@ import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.mojang.logging.LogUtils;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 
 /** Runtime IsActive evaluates quality, nearest explicit profile state, then ordered CVar responses. */
 public record NiagaraPlatformSet(int qualityMask, List<ProfileState> profiles, List<Condition> conditions) {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Set<String> WARNED_UNAVAILABLE_CVARS = ConcurrentHashMap.newKeySet();
     public enum Response { NONE, ENABLE, DISABLE }
     public record ProfileState(String name, int enabledMask, int setMask) { }
     public record Condition(String console, Response pass, Response fail, boolean boolValue,
@@ -17,7 +20,9 @@ public record NiagaraPlatformSet(int qualityMask, List<ProfileState> profiles, L
         public boolean passes(NiagaraPlatformEnvironment environment) {
             var value = environment.console(console);
             if (value == null) {
-                LOGGER.warn("Niagara platform set references an unavailable console variable '{}'", console);
+                if (WARNED_UNAVAILABLE_CVARS.add(console == null ? "<null>" : console)) {
+                    LOGGER.warn("Niagara platform set references an unavailable console variable '{}'", console);
+                }
                 return false;
             }
             return switch (value.type()) {

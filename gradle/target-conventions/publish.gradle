@@ -91,9 +91,16 @@ def platform = providers.gradleProperty('publish_platform').getOrElse('none')
 if (!(platform in ['none', 'modrinth', 'curseforge', 'both', 'maven'])) {
     throw new GradleException("Unknown publish_platform: ${platform}")
 }
+def notesFile = layout.projectDirectory.file("../../docs/publishing/releases/${minecraft_version}/${mod_version}.md")
+def sharedNotes = layout.projectDirectory.file("../../docs/publishing/releases/${mod_version}.md")
+def releaseChangelog = providers.environmentVariable('PUBLISH_CHANGELOG')
+        .filter { !it.isBlank() }
+        .orElse(providers.fileContents(notesFile).asText)
+        .orElse(providers.fileContents(sharedNotes).asText)
+
 publishMods {
     file = productionFile
-    changelog = providers.environmentVariable('PUBLISH_CHANGELOG').getOrElse('See the project changelog.')
+    changelog = releaseChangelog.getOrElse('See the project changelog.')
     type = STABLE
     modLoaders.add(loader)
     if (platform in ['curseforge', 'both']) {

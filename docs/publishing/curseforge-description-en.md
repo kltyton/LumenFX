@@ -1,107 +1,115 @@
 <!-- ====================================================================== -->
-<!-- ONE-SENTENCE ABOUT / SUMMARY (Paste into CurseForge Summary field)     -->
+<!-- ONE-SENTENCE ABOUT / SUMMARY (Paste into CurseForge Summary, <= 256)   -->
 <!-- ====================================================================== -->
 <!--
-A lightweight cross-engine VFX runtime bringing Unity, Unreal Niagara (.uasset), Effekseer (.efkefc/.efk), dynamic lights, volumetric fog, and custom GLSL particle VFX to Minecraft with automatic Vulkan/OpenGL support.
+Cross-engine VFX and entity PBR library for Minecraft 1.20.1–26.3. Runs Unity, UE5 Niagara, Effekseer, dynamic lights, volumetric fog, custom GLSL, and shader-ready entity PBR with WorldSurfaceOverlay hooks.
 -->
 
-# ✨ LumenFX
+# LumenFX
 
-**A lightweight, resource-driven next-gen VFX runtime for Minecraft — bringing Unity ParticleSystem, Unreal Engine Niagara (including `.uasset`), Effekseer (`.efkefc` / `.efk`), dynamic lights, volumetric fog, 3D mesh swarms, and custom GLSL shaders to life with built-in HDR bloom and automatic Vulkan / OpenGL rendering.**
+A client-side VFX and dynamic entity PBR library for Minecraft `1.20.1`–`26.3`. Plays Unity ParticleSystem, Unreal Engine Niagara (including `.uasset`), Effekseer (`.efkefc` / `.efk`), `.fx`, and native JSON effects, with dynamic lights, volumetric fog, post-processing, camera shakes, custom GLSL shaders, and shader-ready entity PBR.
 
-> **Independent Open-Source Runtime:** LumenFX is an independent, MIT-licensed cross-engine client VFX runtime supporting Minecraft **1.20.1, 1.21.1, 26.1.2, 26.2, and 26.3** across **Forge, NeoForge, and Fabric**. All previously bundled Photon / LDLib2 / KilaGraph code and assets have been completely removed.
+Covers **1.20.1 (Forge / Fabric)** and **1.21.1, 26.1.2, 26.2, 26.3 (NeoForge / Fabric)** with one unified JAR per target. `26.2` / `26.3` use Vulkan when available and fall back to OpenGL automatically (including when Iris is installed). Original code and offline tools are **MIT-licensed**; bundled Unreal shader compatibility components remain under the terms in [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE).
 
 ---
 
-## 🌟 Visual Showcase
+## Entity Dynamic PBR & Client Extension APIs
 
-*All 10 live animated captures below were captured live in-game using LumenFX's native renderer — **no shader mod required!** Every effect is also available in the official [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack) resource pack.*
+LumenFX is strictly a runtime library—it includes no gameplay features or built-in weather controller. Other mods can feed per-entity surface state via `EntitySurfaceOverlays` / `EntitySurfaceStateProvider` or draw custom world overlays on `LumenGpu` (with automatic Iris post-composite ordering) via `WorldSurfaceOverlay`.
 
-### 💡 Dynamic Point & Spot Lights
-Real-time colored point and spot lights that illuminate blocks, pillars, and world geometry — paired with glowing Fresnel orbs, vertical light beams, and pentagram magic seals.
+With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack (iterationRP, Photon, Complementary Reimagined, BSL), entities keep crisp `GL_NEAREST` pixels and original alpha while gaining per-fragment PBR shading:
 
+- **23 Presets & 10 Material Zones:** Use `surface_zones` for skin, eyes, hair, cotton, satin/nylon, sheer fabric, iridescent film, glossy patent leather, leather, and brushed metal, plus 23 base presets (`velvet`, `waxed_canvas`, `glazed_ceramic`, etc.). Configure roughness, specular, anisotropy, clear coat, and `material.normal_filter` (`linear` / `nearest`), or import UE material parameters and Unreal Editor glTF bakes ([UE Baking Guide](https://github.com/kltyton/LumenFX/blob/main/docs/wiki/UE-Entity-Material-Baking.md)).
+  - Shader settings: select `labPBR` in Complementary Reimagined, enable `Normal Mapping` & `Specular Mapping` in Photon, or enable `Advanced Materials -> labPBR 1.3` in BSL.
+- **Cross-Bone Connected Normals (`block_merge`) & Sockets:** Group adjacent parts via `block_merge.surface_groups` and `textures.normal` / `textures.connected_normal` so sleeves, boots, and armor share smooth reflection normals without changing textures or bone animation. Surface droplets anchor to interpolated UVs by default, and drip tips bind to live `VfxBoneSocketRegistry` sockets via `wetness.runoff_outlets`.
+- **Default Policy & Optional Example Packs:**
+  - Generates `config/lumenfx/entity-surfaces.json` defaulting to `DEFAULT` (authored profiles only; supports `ALL`, `SELECTED`, and hard client `OFF`; reload with `F3+T`).
+  - **Vanilla Entity Materials** (bundled + standalone ZIP): 29 profiles covering 159 entity IDs + 6 normal/specular maps, preserving dry detail from active external LabPBR packs.
+  - **Vanilla Block Surfaces:** Optional lightweight LabPBR fallback pack (place dedicated PBR packs above it).
+  - **Showcase Pack (27 Effects) & Riverlight:** 8 `aether/*` and 4 `cinema/*` effects plus 15 core/composite scenes; **Riverlight** composites two night-sky effects baked from [Kurie's MIT Niagara library](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9).
+
+### Copper Golem Oxidation Stages
+The optional Vanilla Entity Materials pack assigns distinct roughness and metal reflections from oxidized copper to fresh copper.
+
+![Four stages of copper golem oxidation](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/entity-surfaces/copper-oxidation.png)
+
+### Cross-Bone Patent Sleeve Reflections
+Sleeve panels share smooth reflection normals across bones while keeping original pixel edges intact.
+
+![Patent sleeve continuous reflection](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/entity-surfaces/miku-patent-rain.png)
+
+> *YSM models shown are by [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click) (Miku 1.1 & Anby 1.1 modeling: `Tu_tou`; Miku technical support: `sheng_zi`).*
+
+### Wet vs. Dry Iron Golems with External LabPBR
+Wet on the left, dry on the right — keeping iron plates, normals, and vines from the active external LabPBR pack.
+
+![Wet and dry iron golems with LabPBR](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/entity-surfaces/iron-golem-labpbr.png)
+
+> *External LabPBR pack shown: [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click) (showcase only, not bundled).*
+
+---
+
+## Particle VFX Captures (No Shaders Required)
+
+All 10 captures run on LumenFX's native renderer with no shader pack. Source packs are in [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack).
+
+### Dynamic Point & Spot Lights
 ![Dynamic Point & Spot Lights](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/01_dynamic_lights.gif)
 
-### 🌫️ Volumetric Lights & Fog Volumes
-3D raymarched fog volumes, warm interior point/spot lights, and depth-soft volumetric light shafts streaming through temple doorways with illuminated dust motes.
-
+### Volumetric Lights & Fog Volumes
 ![Volumetric Lights & Fog Volumes](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/02_volumetric_light_shafts.gif)
 
-### 🎨 All-in-One Procedural VFX Materials (Custom GLSL)
-Drive custom fragment shaders for cel-shaded toon fireballs, crisp HDR energy rings, crackling lightning arcs, translucent Fresnel forcefields, swirling astral vortices, cellular dissolve cores, organic flames, and glowing ground sigils.
+### Custom GLSL Material Matrix
+![Custom GLSL Material Matrix](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/03_kila_material_gallery.gif)
 
-![All-in-One Procedural VFX Materials](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/03_kila_material_gallery.gif)
-
-### 💥 Real-Time Particle Collision
-Gravity-driven sparkle showers colliding against real Minecraft stairs, slabs, and walls — bouncing, damping, cascading across every step, and spilling onto the grass.
-
+### Real-Time Particle Collision
 ![Real-Time Particle Collision](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/04_particle_collision.gif)
 
-### 🦊 3D Hologram Mesh Swarms
-Render custom 3D `.lfmesh` and glTF models as particle swarms with animated horizontal hologram scanlines, edge glow, and dynamic ground lighting.
+### 3D Mesh Swarms (`.lfmesh` / glTF)
+![3D Mesh Swarms](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/05_hologram_fox_swarm.gif)
 
-![3D Hologram Mesh Swarms](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/05_hologram_fox_swarm.gif)
+### Black Hole & Accretion Disk
+![Black Hole & Accretion Disk](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/06_supernova_black_hole.gif)
 
-### 🕳️ Black Hole & Relativistic Accretion Disk
-Combine opaque pitch-black event horizons, blazing Einstein photon rings, tilted swirling accretion disk shaders, relativistic polar jets, and orbiting star dust.
+### Arcane Mandala & Tri-Color Ribbons
+![Arcane Mandala & Tri-Color Ribbons](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/07_arcane_prism_ribbons.gif)
 
-![Black Hole & Relativistic Accretion Disk](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/06_supernova_black_hole.gif)
+### Orbital Plasma Beam & Shockwave
+![Orbital Plasma Beam & Shockwave](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/08_orbital_plasma_beam.gif)
 
-### 🔮 Arcane Mandala & Multi-Ribbon Trails
-Weave smooth, multi-layered glowing ribbons, orbital curves, and double-layered rotating golden-cyan arcane hexagram seals directly in the world.
+### 3D Frost Crystal Nova
+![3D Frost Crystal Nova](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/09_frost_nova_shatter.gif)
 
-![Arcane Mandala & Multi-Ribbon Trails](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/07_arcane_prism_ribbons.gif)
-
-### ⚡ Orbital Plasma Cannon & Shockwave Impact
-Sky-to-ground HDR plasma pillars with rising charge rings, expanding ground shockwave rings, deferred ground scorch decals, volumetric mist, and bouncing sparks.
-
-![Orbital Plasma Cannon & Shockwave Impact](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/08_orbital_plasma_beam.gif)
-
-### ❄️ Crystalline 3D Frost Nova
-Erupting faceted 3D hexagonal ice crystal spires with translucent glacial Fresnel shading, glowing snowflake ground seals, cryogenic volumetric fog, and snowflakes.
-
-![Crystalline 3D Frost Nova](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/09_frost_nova_shatter.gif)
-
-### 🌸 Celestial Sakura & Golden Firefly Sanctuary
-Noise-driven drifting cherry blossom petals, HDR glowing golden fireflies, multi-color localized dynamic lighting, and dreamy moonlit volumetric mist.
-
-![Celestial Sakura & Golden Firefly Sanctuary](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif)
+### Moonlit Sakura & Fireflies
+![Moonlit Sakura & Fireflies](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif)
 
 ---
 
-## ⚡ Why Players & Modpack Makers Love LumenFX
+## Core Capabilities
 
-- **One Unified Download — Zero Backend Headaches (26.2 & 26.3):** No separate "Vulkan edition" or "OpenGL edition" to worry about! On Minecraft 26.2 and 26.3, LumenFX integrates with Renderpearl, post-translucent-entity opaque depth capture, and Order-Independent Transparency (OIT) to automatically use **Vulkan** when your GPU and mod list support it, and seamlessly falls back to **OpenGL** when needed (including dynamic Iris `colortexN` / `AFTER_DOF` deferred compositing and linear HDR handoff with shader packs), while lossless compute-shader packaging keeps JAR sizes compact.
-- **Unified `LumenGpu` DirectGL Engine on 1.20.1, 1.21.1 & 26.1.2:** Every supported Minecraft version shares the unified `LumenGpu` HAL with built-in HDR Bloom, custom GLSL material shaders, per-instance material parameter overrides, depth soft particles, weapon-trail Catmull–Rom ribbon sweeps (`CustomSideVector` / `setBladeSegment`), complete Photon `.fx` timelines/forcefields/collisions/sub-emitters, pure-Java **Effekseer (`.efkefc` / `.efk`)** runtime & single-JAR converter CLI, zero-readback GPU Niagara & GPU Ribbon rendering, GPU-driven JSON particles, Nanite cluster LOD meshes, 3D Gaussian Splatting, Runtime Virtual Textures (RVT), Groom hair strands, Vibrant Visuals `.texture_set.json` PBR support, volumetric fog/decals/lights, and 3D OpenAL spatial audio.
-- **High-Throughput Multi-Threaded Simulation, `/tick` Time Dilation & VRAM Pool:** Lock-free work-stealing worker pools with adaptive simulation routing, decoupled immutable frame extraction, GPU prewarm and shader/pipeline caching, configurable global particle budgets with dynamic distance LOD, world geometry/environment caching with instant block-change invalidation, moving reference frames, `/tick rate` / `/tick freeze` / `/tick step` time-dilation support, centralized VRAM/GPU resource pooling, pre-compiled Niagara parameter bindings, hoisted VectorVM execution, and ring-buffered GPU uploads keep frame pacing smooth across all 10 targets.
-- **Lightweight Runtime & Dedicated-Server Safe:** Fabric builds require Fabric API for the matching Minecraft version. The runtime JAR ships without any in-game editor or demo assets and maintains strict dedicated-server classloading isolation. Optional soft-compatibility with **Iris**, **Sodium**, **GeckoLib (4.x / 5.x)**, **KBR / KBR-Lite**, **PAL / PALMore**, and **AnimCue** activates automatically when those mods are present.
-- **Animation Particle Keyframes, Bone Sockets & Preview Viewport:** Optional zero-dependency soft-compat across all 10 targets for **GeckoLib (4.x / 5.x)**, **KBR / KBR-Lite**, **PAL / PALMore**, and **AnimCue (0.1.2+)** — supporting 6-DOF bone/socket attachment (`VfxBoneSocketRegistry`), isolated offscreen/UI preview rendering (`VfxViewportRenderer`), 3D locator and 3-axis bend pose tracking via `LumenFxKeyframeBridge.trigger(...)`, seamless KBR coexistence, and Vanilla → KBR → LumenFX priority routing with authoritative server `epoch` synchronization for AnimCue local & multiplayer scenes.
-- **Cross-Engine Power & Official Creator Plugins:** Runs native LumenFX JSON effects, **Effekseer `.efkefc` / `.efk`** packages (AAA Particles-compatible resource layout, no native JNI required), **Photon `.fx`** assets, offline-exported **Unity ParticleSystem (Shuriken)** hierarchies (with a dedicated **Unity UPM Editor Plugin**), and **Unreal Engine Niagara** systems (CPU VectorVM, GPU compute, SimCache, and direct **UE5 `.uasset`** loader, with a dedicated **UE5 `.uplugin` Editor Plugin** & CLI compiler) — plus Blockbench visual authoring via **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)**.
+- **Cross-Engine Assets:** Single `VfxEffects` API for LumenFX JSON, pure-Java Effekseer (`.efkefc` / `.efk`), clean-room `.fx` archives, Unity ParticleSystem exports, and UE5 Niagara (CPU VectorVM, GPU SPIR-V compute, SimCache, direct `.uasset`).
+- **Renderers & Effects:** Sprites, Ribbons (including melee `setBladeSegment`), Beams, 3D Meshes, Nanite cluster LOD, 3D Gaussian Splatting, RVT, Groom hair, Volumetric Fog, Deferred Decals, Dynamic Point/Spot Lights, Depth Soft Particles, Fullscreen Post-Processing, Camera Shakes, Material Slot Overlays, 3D OpenAL Spatial Audio, and built-in HDR Bloom.
+- **Performance & Compatibility:** Multi-threaded simulation, startup pipeline prewarm, Iris shader-analysis caching, GPU memory pooling, `/tick` time-dilation support. Fabric needs matching Fabric API; Forge / NeoForge have no hard dependencies. Iris, Sodium, GeckoLib (4/5), KBR / KBR-Lite, PAL / PALMore, and AnimCue (0.1.2+) are optional; client rendering stays isolated from dedicated servers.
+- **Offline Creator Tools:** [ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio) (Blockbench plugin), Unity UPM Exporter, UE5 Exporter plugin, and `.NET 10` Niagara CLI compiler (none bundled in runtime JARs).
 
 ---
 
-## 📦 Supported Versions & Loaders
+## Supported Versions (`0.4.7`)
 
-| Minecraft | Mod Loaders | Rendering Backend |
-| :---: | :---: | :--- |
-| **26.3** | NeoForge, Fabric | Dynamic Vulkan-first / Automatic OpenGL fallback |
-| **26.2** | NeoForge, Fabric | Dynamic Vulkan-first / Automatic OpenGL fallback |
-| **26.1.2** | NeoForge, Fabric | Native OpenGL (Full Feature Parity) |
-| **1.21.1** | NeoForge, Fabric | Native OpenGL (Full Feature Parity) |
-| **1.20.1** | Forge, Fabric | Native OpenGL (Full Feature Parity) |
-
----
-
-## 🛠️ For Mod Developers & Creators
-
-- **GitHub Source, Showcase Pack & Unity / UE5 Editor Plugins:** [github.com/kltyton/LumenFX](https://github.com/kltyton/LumenFX)
-- **Full Wiki, Keyframe Bridge & Java API Documentation:** [github.com/kltyton/LumenFX/wiki](https://github.com/kltyton/LumenFX/wiki)
-- **Maven Repository (Sighs Maven):** `https://maven.sighs.cc/repository/maven-public/` (`com.kltyton.lumenfx:lumenfx-<loader>-<mc_version>:0.4.1`)
+| Minecraft | Loaders | Rendering Backend | Entity PBR Shader Note |
+| :---: | :---: | :--- | :--- |
+| `26.3` | NeoForge, Fabric | Vulkan-first / OpenGL fallback | Targets Iris `1.11.x` OpenGL; Iris `1.12.3` Vulkan not yet supported |
+| `26.2` | NeoForge, Fabric | Vulkan-first / OpenGL fallback | Iris + compatible shader pack |
+| `26.1.2` | NeoForge, Fabric | `LumenGpu` DirectGL | Iris + compatible shader pack |
+| `1.21.1` | NeoForge, Fabric | `LumenGpu` DirectGL | Iris + compatible shader pack |
+| `1.20.1` | Forge, Fabric | `LumenGpu` DirectGL | Iris (Fabric) / Oculus (Forge) + compatible shader pack |
 
 ---
 
-## 📜 Licensing
+## Links & Licensing
 
-- **LumenFX Original Code & Offline Tools:** Licensed under the **MIT License** (see `LICENSE` and `NOTICE`).
-- **Third-Party Engine Shader Components:** Retain their respective original licenses (see `NOTICE` and `tools/compiler/licenses/`).
-- All previously bundled Photon / LDLib2 / KilaGraph / `expr` code and assets have been completely removed. LumenFX is an independent project with no affiliation with Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash.
+- GitHub: [github.com/kltyton/LumenFX](https://github.com/kltyton/LumenFX)
+- Wiki: [github.com/kltyton/LumenFX/wiki](https://github.com/kltyton/LumenFX/wiki)
+- Maven: `https://maven.sighs.cc/repository/maven-public/` (`com.kltyton.lumenfx:lumenfx-<loader>-<mc_version>:0.4.7`)
+- License: Original code & offline tools under **MIT**; bundled Unreal shader compatibility code under Unreal Engine EULA (see `NOTICE`). All legacy Photon, LDLib2, KilaGraph, and `expr` files have been removed.
+- Showcase credits: YSM models by [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click) (`Tu_tou` / `sheng_zi`); external LabPBR pack by [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click); Riverlight source Niagara assets by [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9) (MIT). None of these third-party models or external shader/block packs are included in LumenFX downloads.

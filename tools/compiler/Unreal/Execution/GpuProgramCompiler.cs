@@ -18,7 +18,7 @@ internal static class GpuProgramCompiler
         JObject executable = script.Properties["CachedScriptVM"] as JObject
             ?? throw new ConversionException($"Missing GPU executable data: {asset.Name}:{script.Name}");
         ScriptCompilationState.RequireCurrent(executable, asset.Name + ":" + script.Name);
-        GpuScriptTranslation translation = GpuScriptTranslation.Read(asset, script, executable, library);
+        GpuScriptTranslation translation = GpuScriptTranslation.Read(asset, script, executable, library, emitterName, shaderKeywords);
         string hlsl = translation.Hlsl;
         JArray stages = executable["SimulationStageMetaData"] as JArray
             ?? throw new ConversionException($"Missing GPU simulation stages: {asset.Name}:{script.Name}");
@@ -31,13 +31,27 @@ internal static class GpuProgramCompiler
                 : throw new ConversionException($"Missing GPU parameter metadata: {asset.Name}:{script.Name}"));
         JArray additionalDefines = translation.Defines;
         bool compressedAttributes = additionalDefines.Values<string>().Contains("CompressAttributes", StringComparer.Ordinal);
+        JArray emittedStages = (JArray)stages.DeepClone();
         JArray variants = new();
-        for (int index = 0; index < stages.Count; index++)
+        for (int index = 0; index < emittedStages.Count; index++)
         {
-            JObject stage = stages[index] as JObject
+            JObject stage = emittedStages[index] as JObject
                 ?? throw new ConversionException($"Invalid GPU simulation stage {index}: {asset.Name}:{script.Name}");
-            JObject threads = stage["GpuDispatchNumThreads"] as JObject
-                ?? throw new ConversionException($"GPU stage has no dispatch dimensions: {asset.Name}:{script.Name}:{index}");
+            JObject? threads = stage["GpuDispatchNumThreads"] as JObject;
+            if (threads is null && translation.CookedEntry is { DispatchThreads.Count: 3 } cookedThreads)
+            {
+                threads = new JObject
+                {
+                    ["X"] = cookedThreads.DispatchThreads[0],
+                    ["Y"] = cookedThreads.DispatchThreads[1],
+                    ["Z"] = cookedThreads.DispatchThreads[2]
+                };
+                stage["GpuDispatchNumThreads"] = threads;
+            }
+            if (threads is null)
+                throw new ConversionException($"GPU stage has no dispatch dimensions: {asset.Name}:{script.Name}:{index}");
+            if (stage["ElementCount"] is not JObject && translation.IsCookedStandalone)
+                stage["ElementCount"] = new JObject { ["X"] = 0, ["Y"] = 0, ["Z"] = 0 };
             int x = threads.Value<int>("X"), y = threads.Value<int>("Y"), z = threads.Value<int>("Z");
             if (x < 1 || y < 1 || z < 1) throw new ConversionException($"Invalid GPU dispatch dimensions: {asset.Name}:{script.Name}:{index}");
             int dispatch = (stage.Value<string>("GpuDispatchType") ?? "OneD").Split("::").Last() switch {
@@ -56,7 +70,20 @@ internal static class GpuProgramCompiler
             });
         }
         JArray interfaces = new();
-        JArray shaderInterfaces = parameters["DataInterfaceParamInfo"] as JArray ?? new JArray();
+        JObject emittedParameters = (JObject)parameters.DeepClone();
+        JArray shaderInterfaces = emittedParameters["DataInterfaceParamInfo"] as JArray ?? new JArray();
+        if (!shaderInterfaces.OfType<JObject>().Any()
+            && translation.CookedEntry is { DataInterfaceParameters.Count: > 0 } cookedDiEntry)
+        {
+            shaderInterfaces = new JArray(cookedDiEntry.DataInterfaceParameters.Select(di => new JObject
+            {
+                ["DataInterfaceHLSLSymbol"] = di.HlslSymbol,
+                ["DIClassName"] = di.DiClassName,
+                ["CompileName"] = di.CompileName,
+                ["Name"] = di.Name
+            }));
+            emittedParameters["DataInterfaceParamInfo"] = shaderInterfaces;
+        }
         foreach (JObject binding in resolved.OfType<JObject>())
         {
             string name = binding.Value<string>("CompileName")
@@ -252,6 +279,8 @@ internal static class GpuProgramCompiler
                         + @"\s*\([^)]*\)\s*\{\s*#if\s+([01])\s*==\s*1\b";
                     MatchCollection matches = Regex.Matches(hlsl, pattern);
                     if (matches.Count == 1) compiled["curve_use_unique_buffer"] = matches[0].Groups[1].Value == "1";
+                    else if (translation.IsCookedStandalone)
+                        compiled["curve_use_unique_buffer"] = Regex.IsMatch(hlsl, @"\bBuffer\s*<[^>]+>\s+" + Regex.Escape(symbol) + @"_CurveLUT\b");
                 }
             }
             if (interfaceClass == "NiagaraDataInterfaceVectorField")
@@ -341,6 +370,107 @@ internal static class GpuProgramCompiler
                     execution.Lwc is bool lwc ? new JValue(lwc) : null, execution.Data);
             }
         }
+        if (translation.IsCookedStandalone && translation.CookedEntry is { } cookedParamsEntry)
+        {
+            var existingParamNames = new HashSet<string>(
+                parameterBindings.OfType<JObject>().Select(p => p.Value<string>("name") ?? ""),
+                StringComparer.OrdinalIgnoreCase);
+            if (executionStore["variables"] is not JArray storeVars)
+            {
+                storeVars = new JArray();
+                executionStore["variables"] = storeVars;
+            }
+            if (executionStore["previous"] is not JArray prevPairs)
+            {
+                prevPairs = new JArray();
+                executionStore["previous"] = prevPairs;
+            }
+            bool storeInterpolated = executionStore.Value<bool?>("interpolated") ?? false;
+            int currentBytes = executionStore.Value<int>("current_bytes");
+            byte[] storeData = NumericParameterStoreSource.Bytes(executionStore["data"]);
+            var existingStoreNumeric = new HashSet<string>(
+                storeVars.OfType<JObject>()
+                    .Where(v => v.Value<string>("storage") == "numeric")
+                    .Select(v => v.Value<string>("name") ?? ""),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var ub in cookedParamsEntry.UniformBuffers.Where(u => u.FieldName == "FNiagaraExternalParameters"))
+            {
+                foreach (var ef in ub.Fields)
+                {
+                    if (existingParamNames.Contains(ef.FieldName)) continue;
+                    string srcType = ef.ByteSize switch
+                    {
+                        4 => "/Script/Niagara.NiagaraFloat",
+                        8 => "/Script/CoreUObject.Vector2f",
+                        12 => "/Script/CoreUObject.Vector3f",
+                        16 => "/Script/CoreUObject.Vector4f",
+                        _ => "/Script/Niagara.NiagaraFloat"
+                    };
+                    int endOffset = checked(ef.StoreOffset + ef.ByteSize);
+                    int requiredBytes = storeInterpolated ? Math.Max(currentBytes * 2, checked(Math.Max(currentBytes, endOffset) * 2)) : endOffset;
+                    if (requiredBytes > storeData.Length)
+                    {
+                        byte[] resized = new byte[requiredBytes];
+                        Array.Copy(storeData, resized, storeData.Length);
+                        storeData = resized;
+                    }
+                    if (!storeInterpolated && endOffset > currentBytes) currentBytes = endOffset;
+                    else if (storeInterpolated && endOffset > currentBytes) currentBytes = endOffset;
+                    JObject curDecl = new()
+                    {
+                        ["name"] = ef.FieldName,
+                        ["source_type"] = srcType,
+                        ["underlying"] = 2,
+                        ["flags"] = 0,
+                        ["lwc"] = false,
+                        ["storage"] = "numeric",
+                        ["bytes"] = ef.ByteSize,
+                        ["offset"] = ef.StoreOffset
+                    };
+                    if (existingStoreNumeric.Add(ef.FieldName))
+                    {
+                        storeVars.Add(curDecl);
+                        if (storeInterpolated)
+                        {
+                            string prevName = "PREV_" + ef.FieldName;
+                            int prevOffset = checked(currentBytes + ef.StoreOffset);
+                            if (prevOffset + ef.ByteSize > storeData.Length)
+                            {
+                                byte[] resized = new byte[prevOffset + ef.ByteSize];
+                                Array.Copy(storeData, resized, storeData.Length);
+                                storeData = resized;
+                            }
+                            JObject prevDecl = new()
+                            {
+                                ["name"] = prevName,
+                                ["source_type"] = srcType,
+                                ["underlying"] = 2,
+                                ["flags"] = 0,
+                                ["lwc"] = false,
+                                ["storage"] = "numeric",
+                                ["bytes"] = ef.ByteSize,
+                                ["offset"] = prevOffset
+                            };
+                            if (existingStoreNumeric.Add(prevName))
+                            {
+                                storeVars.Add(prevDecl);
+                                prevPairs.Add(new JObject
+                                {
+                                    ["current"] = ExecutionParameterStoreSource.Key(curDecl),
+                                    ["previous"] = ExecutionParameterStoreSource.Key(prevDecl)
+                                });
+                            }
+                        }
+                    }
+                    byte[] defaults = new byte[ef.ByteSize];
+                    Array.Copy(storeData, ef.StoreOffset, defaults, 0, ef.ByteSize);
+                    Bind(ef.FieldName, srcType, 2, 0, new JValue(false), defaults);
+                    existingParamNames.Add(ef.FieldName);
+                }
+            }
+            executionStore["data"] = Convert.ToBase64String(storeData);
+            executionStore["current_bytes"] = currentBytes;
+        }
 
         void Bind(string parameterName, string sourceType, int underlying, int flags, JToken? lwc, byte[] data)
         {
@@ -372,12 +502,12 @@ internal static class GpuProgramCompiler
         JObject emittedBindings = (JObject)runtimeBindings.DeepClone();
         emittedBindings.Remove(ScriptRuntimeSource.ExecutionStore);
         emittedBindings.Remove(ScriptRuntimeSource.RapidBindings);
-        return new JObject {
-            ["hlsl"] = GpuVectorBooleanOperations.Lower(GpuSpawnInfoUniforms.Pack(hlsl)),
-            ["entry_point"] = "SimulateMainComputeCS",
-            ["stages"] = stages.DeepClone(),
+        JObject result = new() {
+            ["hlsl"] = translation.IsCookedStandalone ? hlsl : GpuVectorBooleanOperations.Lower(GpuSpawnInfoUniforms.Pack(hlsl)),
+            ["entry_point"] = translation.CookedEntry?.DispatchEntry ?? "SimulateMainComputeCS",
+            ["stages"] = emittedStages,
             ["variants"] = variants,
-            ["parameter_metadata"] = parameters.DeepClone(),
+            ["parameter_metadata"] = emittedParameters,
             ["additional_defines"] = additionalDefines.DeepClone(),
             ["interface_compile_info"] = compileInterfaces.DeepClone(),
             ["interfaces"] = interfaces,
@@ -390,6 +520,30 @@ internal static class GpuProgramCompiler
             ["host_contexts"] = GpuHostContextCompiler.Compile(asset, system, emitterVersion, handle, allRuntimeBindings, library),
             ["attributes_written"] = executable["AttributesWritten"]?.DeepClone() ?? new JArray()
         };
+        if (translation.IsCookedStandalone && translation.CookedEntry is { } cookedEntry)
+        {
+            result["cooked_standalone_hlsl"] = true;
+            result["cooked_sm6_evidence"] = new JObject
+            {
+                ["script_object_path"] = cookedEntry.ScriptObjectPath,
+                ["base_compile_hash"] = cookedEntry.BaseCompileHash,
+                ["archive_shader_hash"] = cookedEntry.ArchiveShaderHash,
+                ["needs_view_uniform_buffer"] = cookedEntry.NeedsViewUniformBuffer,
+                ["external_uniform_buffers"] = new JArray(cookedEntry.UniformBuffers.Select(u => new JObject
+                {
+                    ["register"] = u.Register,
+                    ["field_name"] = u.FieldName,
+                    ["byte_size"] = u.ByteSize
+                })),
+                ["static_samplers"] = new JArray(cookedEntry.StaticSamplers.Select(s => new JObject
+                {
+                    ["register"] = s.Register,
+                    ["space"] = s.Space,
+                    ["field_name"] = s.FieldName
+                }))
+            };
+        }
+        return result;
     }
 
     private static JObject CollectionOwner(SourceAsset asset, JObject emitter)
@@ -409,7 +563,7 @@ internal static class GpuProgramCompiler
         }
     }
 
-    private static string ExecutionShaderAlias(string name, string emitterName)
+    internal static string ExecutionShaderAlias(string name, string emitterName)
     {
         int first = name.IndexOf('.');
         if (first < 0) return name;
@@ -427,7 +581,7 @@ internal static class GpuProgramCompiler
         return EscapeDoubleUnderscores(result.ToString());
     }
 
-    private static string ParameterShaderSymbol(string name, IReadOnlyDictionary<string, string> keywords)
+    internal static string ParameterShaderSymbol(string name, IReadOnlyDictionary<string, string> keywords)
     {
         string[] parts = name.Split('.', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         StringBuilder result = new();

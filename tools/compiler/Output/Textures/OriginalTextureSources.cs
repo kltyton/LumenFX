@@ -5,7 +5,7 @@ using LumenFx.Compiler.Unreal;
 
 namespace LumenFx.Compiler.Output;
 
-/// <summary>Locates full-size original PNGs in source package layout or an unambiguous legacy export.</summary>
+/// <summary>Locates full-size original PNGs or linear half-float surfaces in source package layout or an unambiguous legacy export.</summary>
 internal sealed class OriginalTextureSources
 {
     private readonly Dictionary<string, string[]> byName;
@@ -13,6 +13,7 @@ internal sealed class OriginalTextureSources
     public OriginalTextureSources(string directory)
     {
         byName = Directory.EnumerateFiles(directory, "*.png", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(directory, "*.rgba16f", SearchOption.AllDirectories))
             .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key!, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
     }
@@ -23,7 +24,7 @@ internal sealed class OriginalTextureSources
         string package = separator < 0 ? source : source[..separator];
         string objectName = source[(source.LastIndexOf('.') + 1)..].Split('/').Last();
         if (!byName.TryGetValue(objectName, out var candidates))
-            throw new ConversionException($"Missing original PNG for {source}");
+            throw new ConversionException($"Missing original texture for {source}");
 
         string packagePath = package.TrimStart('/');
         string prefix = package.StartsWith("/Game/", StringComparison.OrdinalIgnoreCase) ? "Game/" : "";
@@ -32,7 +33,7 @@ internal sealed class OriginalTextureSources
             matching = candidates.Where(path => Matches(path, packagePath[prefix.Length..], objectName)).ToArray();
         if (matching.Length == 0) matching = candidates;
         if (matching.Length != 1)
-            throw new ConversionException($"Ambiguous original PNG for {source}: {string.Join(", ", matching)}");
+            throw new ConversionException($"Ambiguous original texture for {source}: {string.Join(", ", matching)}");
 
         string name = objectName.ToLowerInvariant();
         if (candidates.Length > 1 || !Regex.IsMatch(name, "^[a-z0-9_]+$"))
@@ -44,6 +45,6 @@ internal sealed class OriginalTextureSources
     {
         int separator = packagePath.LastIndexOf('/');
         string folder = separator < 0 ? "" : packagePath[..(separator + 1)];
-        return candidate.Replace('\\', '/').EndsWith("/" + folder + objectName + ".png", StringComparison.OrdinalIgnoreCase);
+        return candidate.Replace('\\', '/').EndsWith("/" + folder + objectName + Path.GetExtension(candidate), StringComparison.OrdinalIgnoreCase);
     }
 }

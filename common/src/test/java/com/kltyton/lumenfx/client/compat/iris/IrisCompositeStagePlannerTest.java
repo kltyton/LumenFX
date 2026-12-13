@@ -13,6 +13,107 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 final class IrisCompositeStagePlannerTest {
+    private static final PassInput SKY = new PassInput("sky", """
+            void main() {
+                float depth = texelFetch(depthtex0, pixel, 0).r;
+                if (depth < 1.0) discard;
+                vec4 celestial = texture(colortex0, uv);
+                fragColor = celestial * cloudTransmittance;
+            }
+            """, List.of(), false, false, 1 << 10);
+    private static final PassInput SOLID = new PassInput("lighting", """
+            void main() {
+                float depth = texelFetch(depthtex0, pixel, 0).r;
+                if (depth < 1.0) {
+                    if (lit) { fragColor = shade(texture(colortex0, uv)); }
+                    else { fragColor = texture(colortex1, uv); }
+                } else {
+                    fragColor = texelFetch(colortex10, pixel, 0);
+                }
+            }
+            """, List.of(), false, false, 1 << 5);
+    private static final PassInput PRESENT = new PassInput("output", """
+            void main() { gl_FragData[0] = texture(colortex5, uv) + texture(colortex0, uv) * mask; }
+            """, List.of(), true, false, 1);
+
+    @Test
+    void delaysInitialStagesUntilSkyAndSolidsAreResolvedEvenWithoutDof() {
+        PassInput next = new PassInput("post", """
+                vec4 DepthOfField() { return texture(colortex5, uv) * radius; }
+                vec4 DoWorldBlur(vec4 c) { return c; }
+                void main() { fragColor = DoWorldBlur(texture(colortex5, uv)); }
+                """, List.of(), false, false, 1 << 5, -1, 1 << 5, new int[]{5});
+        StagePlan plan = IrisCompositeStagePlanner.plan(List.of(SKY, SOLID, next, PRESENT), 0, ColourEncoding.LINEAR, null);
+        assertEquals(2, plan.sceneReadyPassIndex());
+        assertEquals(5, plan.initialColorAttachment());
+        assertTrue(plan.sceneReadyAltSide());
+        assertFalse(plan.hasDofPass());
+        assertFalse(plan.hasAnyDeferredStage());
+        assertEquals(EnumSet.allOf(TranslucencyPass.class), plan.immediateStages());
+    }
+
+    @Test
+    void tracksReachableNestedDofAfterResolveAndUsesTheCorrectSideAtEachCutpoint() {
+        PassInput blur = new PassInput("lens", """
+                vec4 DepthOfField() { return (texture(colortex5, uv) + texture(colortex5, uv + stepSize)) * 0.5; }
+                vec4 applyLens() { return DepthOfField(); }
+                void main() { fragColor = applyLens(); }
+                """, List.of(), false, false, 1 << 5);
+        PassInput motion = new PassInput("temporal", """
+                vec4 MotionBlur() { return texture(colortex5, uv + velocity) + texture(colortex5, uv); }
+                void main() { fragColor = MotionBlur(); }
+                """, List.of(), false, false, 1 << 5, -1, 1 << 5, new int[]{5});
+        StagePlan plan = IrisCompositeStagePlanner.plan(List.of(SKY, SOLID, blur, motion, PRESENT), 0, ColourEncoding.LINEAR, null);
+        assertEquals(2, plan.sceneReadyPassIndex());
+        assertFalse(plan.sceneReadyAltSide());
+        assertEquals(EnumSet.of(TranslucencyPass.BEFORE_DOF), plan.immediateStages());
+        assertEquals(3, plan.afterDofPassIndex());
+        assertEquals(5, plan.afterDofColorAttachment());
+        assertTrue(plan.afterDofAltSide());
+        assertEquals(EnumSet.of(TranslucencyPass.AFTER_DOF), plan.afterDofStages());
+        assertEquals(4, plan.afterMotionBlurPassIndex());
+        assertFalse(plan.afterMotionBlurAltSide());
+        assertEquals(EnumSet.of(TranslucencyPass.AFTER_MOTION_BLUR), plan.afterMotionBlurStages());
+    }
+
+    @Test
+    void keepsDofBeforeTemporalHistoryWhenMotionBlurAlsoReadsAnAlbedoMask() {
+        PassInput dof = new PassInput("focus", """
+                vec4 DepthOfField() { vec4 sample0 = texelFetch(colortex5, pixel, 0); return filter(sample0); }
+                void main() { fragColor = DepthOfField(); }
+                """, List.of(), false, false, 1 << 5);
+        PassInput history = new PassInput("history", """
+                void main() { fragColor = mix(texture(colortex5, uv), texture(colortex7, prevUV), 0.8); }
+                """, List.of(), false, false, 1 << 7, -1, 1 << 5, new int[]{7});
+        PassInput motion = new PassInput("motion", """
+                void main() {
+                    vec3 color = MotionBlur(texture(colortex7, uv).rgb);
+                    fragColor = vec4(color, texelFetch(colortex0, pixel, 0).a);
+                }
+                """, List.of(), false, false, 1 << 5);
+        StagePlan plan = IrisCompositeStagePlanner.plan(List.of(SKY, SOLID, dof, history, motion, PRESENT),
+                0, ColourEncoding.LINEAR, null);
+        assertEquals(3, plan.afterDofPassIndex());
+        assertEquals(5, plan.afterDofColorAttachment());
+        assertTrue(plan.afterDofAltSide());
+        assertEquals(5, plan.afterMotionBlurPassIndex());
+        assertEquals(5, plan.afterMotionBlurColorAttachment());
+    }
+
+    @Test
+    void ignoresOverwrittenSkyOrDiscardedLightingResults() {
+        PassInput reuse = new PassInput("scratch", "void main() { fragColor = vec4(0.0); }",
+                List.of(), false, false, 1 << 10);
+        PassInput overwrite = new PassInput("reset", "void main() { fragColor = texture(colortex0, uv); }",
+                List.of(), false, false, 1 << 5);
+        for (List<PassInput> passes : List.of(List.of(SKY, reuse, SOLID, PRESENT),
+                List.of(SKY, SOLID, overwrite, PRESENT), List.of(SOLID, PRESENT))) {
+            StagePlan plan = IrisCompositeStagePlanner.plan(passes, false, ColourEncoding.LINEAR);
+            assertEquals(0, plan.sceneReadyPassIndex());
+            assertEquals(0, plan.initialColorAttachment());
+        }
+    }
+
     @Test
     void splitsBeforeAndAfterDofWhenDofWritesColortex0WithEncodingTransition() {
         List<PassInput> passes = List.of(

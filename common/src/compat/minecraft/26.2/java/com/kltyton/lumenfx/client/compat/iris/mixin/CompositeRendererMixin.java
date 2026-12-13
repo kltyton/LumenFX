@@ -12,7 +12,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import net.irisshaders.iris.gl.blending.BlendModeOverride;
@@ -57,9 +59,9 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
 
     @Unique private List<IrisCompositeStagePlanner.PassInput> lumenfx$passInputs = List.of();
     @Unique private int lumenfx$altAtEndMask;
-    @Unique private @Nullable ColourEncoding lumenfx$cachedEncoding;
     @Unique private @Nullable String lumenfx$cachedFinalSource;
-    @Unique private IrisCompositeStagePlanner.@Nullable StagePlan lumenfx$cachedPlan;
+    @Unique private final EnumMap<ColourEncoding, IrisCompositeStagePlanner.StagePlan> lumenfx$plansByEncoding =
+            new EnumMap<>(ColourEncoding.class);
     @Unique private @Nullable Object lumenfx$activeSession;
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
@@ -104,16 +106,16 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
         if (this.compositePass != CompositePass.COMPOSITE) {
             return IrisCompositeStagePlanner.StagePlan.fallbackImmediate(0, initialEncoding);
         }
-        if (this.lumenfx$cachedPlan != null
-                && this.lumenfx$cachedEncoding == initialEncoding
-                && java.util.Objects.equals(this.lumenfx$cachedFinalSource, finalFragmentSource)) {
-            return this.lumenfx$cachedPlan;
+        if (!Objects.equals(this.lumenfx$cachedFinalSource, finalFragmentSource)) {
+            this.lumenfx$plansByEncoding.clear();
+            this.lumenfx$cachedFinalSource = finalFragmentSource;
         }
-        IrisCompositeStagePlanner.StagePlan plan = IrisCompositeStagePlanner.plan(
-                this.lumenfx$passInputs, this.lumenfx$altAtEndMask, initialEncoding, finalFragmentSource);
-        this.lumenfx$cachedEncoding = initialEncoding;
-        this.lumenfx$cachedFinalSource = finalFragmentSource;
-        this.lumenfx$cachedPlan = plan;
+        IrisCompositeStagePlanner.StagePlan plan = this.lumenfx$plansByEncoding.get(initialEncoding);
+        if (plan == null) {
+            plan = IrisCompositeStagePlanner.plan(
+                    this.lumenfx$passInputs, this.lumenfx$altAtEndMask, initialEncoding, finalFragmentSource);
+            this.lumenfx$plansByEncoding.put(initialEncoding, plan);
+        }
         return plan;
     }
 

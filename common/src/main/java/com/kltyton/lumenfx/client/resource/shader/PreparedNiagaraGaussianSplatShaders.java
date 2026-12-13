@@ -53,7 +53,7 @@ public record PreparedNiagaraGaussianSplatShaders(
                 return true;
             }
         } else if (simulation instanceof com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.GpuSimulation gpu) {
-            if (storeRequiresGaussianSplat(gpu.parameterStore()) || metadataRequiresGaussianSplat(gpu.metadata())) {
+            if (storeRequiresGaussianSplat(gpu.parameterStore()) || metadataRequiresGaussianSplat(gpu.metadataView())) {
                 return true;
             }
             for (var context : gpu.hostContexts()) {

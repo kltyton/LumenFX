@@ -3,7 +3,7 @@ package com.kltyton.lumenfx.effect.simulation.unity;
 import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import com.kltyton.lumenfx.effect.unity.UnityTrigger;
-import com.lowdragmc.photon.client.collision.ColliderTarget;
+import com.kltyton.lumenfx.common.collision.OrientedCollider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -92,7 +92,7 @@ public final class UnityTriggerOverlaps {
                 };
             }
             case BOX -> {
-                var box = ColliderTarget.box(index, null, true, center.x, center.y, center.z,
+                var box = OrientedCollider.box(index, null, true, center.x, center.y, center.z,
                         new double[]{ x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z }, width, height, depth);
                 yield box == null ? null : box::overlapsSphere;
             }

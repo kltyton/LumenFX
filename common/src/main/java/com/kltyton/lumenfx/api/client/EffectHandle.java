@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.api.client;
 
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
+import com.kltyton.lumenfx.api.client.component.NiagaraComponentEvent;
 import com.kltyton.lumenfx.api.client.component.PrimitiveOwnerVisibility;
 
 import com.kltyton.lumenfx.effect.render.depth.CustomDepthStencil;
@@ -571,9 +572,24 @@ public final class EffectHandle implements AutoCloseable {
     private volatile java.util.function.@Nullable Consumer<UnityParticleCollisionEvent> unityCollisionListener;
     private volatile @Nullable Identifier effectId;
     private volatile java.util.function.@Nullable Consumer<UnityParticleCollisionEvent.ForceImpact> unityColliderForceListener;
+    private volatile java.util.function.@Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener;
 
     public @Nullable Identifier effectId() { return effectId; }
     public void setEffectId(@Nullable Identifier effectId) { this.effectId = effectId; }
+
+    /** Receives Niagara Component Renderer lifecycle and property binding updates on the client thread. */
+    public void setNiagaraComponentListener(java.util.function.@Nullable Consumer<NiagaraComponentEvent> listener) {
+        niagaraComponentListener = listener;
+    }
+
+    public java.util.function.@Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener() {
+        return niagaraComponentListener;
+    }
+
+    public void publishNiagaraComponentEvent(NiagaraComponentEvent event) {
+        var listener = niagaraComponentListener;
+        if (listener != null) listener.accept(event);
+    }
     private final AtomicBoolean niagaraPaused = new AtomicBoolean();
     private final AtomicReference<NiagaraComponentTickSettings> niagaraTickSettings =
             new AtomicReference<>(NiagaraComponentTickSettings.DEFAULT);

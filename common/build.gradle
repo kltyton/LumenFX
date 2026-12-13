@@ -57,6 +57,10 @@ if (minecraft != '26.2') {
     layers.add(new File(commonRoot, "src/compat/minecraft/${minecraft}"))
 }
 layers.add(new File(commonRoot, "src/compat/${loader}"))
+if (loader == 'fabric') {
+    def resourceApi = usesIdentifier ? 'v1' : 'v0'
+    layers.add(new File(commonRoot, "src/compat/fabric/resource/${resourceApi}"))
+}
 layers.add(new File(commonRoot, "src/compat/${loader}/${usesBlaze3dGpu ? 'blaze3d_gpu' : 'opengl_direct'}"))
 layers.add(new File(commonRoot, "src/compat/${loader}/${minecraft}"))
 layers = layers.findAll { it.isDirectory() }
@@ -242,6 +246,7 @@ tasks.named('test', Test) {
     }
 }
 
+def namespacedSodiumSources = new File(commonRoot, 'src/compat/sodium/26.3/namespaced/java')
 def commonPath = path
 def commonSourceSets = sourceSets
 rootProject.afterEvaluate {
@@ -250,6 +255,21 @@ rootProject.afterEvaluate {
     }
     def sdkRuntime = rootProject.configurations.runtimeClasspath.copyRecursive { dependency ->
         !(dependency instanceof ProjectDependency && dependency.path == commonPath)
+    }
+    if (usesRenderPearl) {
+        // Sodium 0.9.3 renamed its public writer methods. Compile the small adapter against that API.
+        def sodiumApi = rootProject.configurations.detachedConfiguration(
+                rootProject.dependencies.create('maven.modrinth:AANobbMI:tFcTKXDx'))
+        sodiumApi.transitive = false
+        def classesDir = layout.buildDirectory.dir('classes/sodium/namespaced')
+        def compileWriter = tasks.register('compileNamespacedSodiumWriter', JavaCompile) {
+            source namespacedSodiumSources
+            classpath = files(sodiumApi, sdk)
+            destinationDirectory.set(classesDir)
+        }
+        commonSourceSets.main.compileClasspath += files(classesDir) { builtBy compileWriter }
+        commonSourceSets.main.output.dir([builtBy: compileWriter], classesDir)
+        tasks.named('sourcesJar', Jar) { from namespacedSodiumSources }
     }
     commonSourceSets.main.compileClasspath += sdk
     commonSourceSets.test.compileClasspath += sdk
@@ -261,6 +281,6 @@ tasks.named('test', Test) {
 }
 ext.templeResourceDirectories = resourceDirectories
 ext.templeSourceDirectories = javaDirectories + [constants]
-ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants]
+ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants, namespacedSodiumSources]
         : (!usesIdentifier ? [files(legacyIdOutDir) { builtBy prepareLegacyIdSources }, constants] : javaSourceTrees + [constants])
 apply from: new File(templeRoot, 'gradle/target-conventions/ide-sources.gradle')

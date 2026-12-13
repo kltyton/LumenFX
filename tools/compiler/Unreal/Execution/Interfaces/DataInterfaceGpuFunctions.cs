@@ -30,7 +30,7 @@ internal sealed class DataInterfaceGpuFunctions
                 int reference = binding.Value<int>("ResolvedDataInterface");
                 if (reference == 0) continue;
                 SourceAsset owner = ScriptDataInterfaceBindings.ObjectAsset(asset, binding, library);
-                JArray functions = parameters[index]["GeneratedFunctions"] as JArray ?? new();
+                JArray functions = (parameters[index] as JObject)?["GeneratedFunctions"] as JArray ?? new();
                 slots.Add(new(owner.ObjectPath(reference), binding["ResolvedVariable"] as JObject,
                     functions.OfType<JObject>().Select(function => function.Value<string>("DefinitionName")
                         ?? throw new ConversionException("GPU function has no definition name")).ToArray()));

@@ -1,6 +1,5 @@
 package com.kltyton.lumenfx.client.graphics;
 
-import com.lowdragmc.photon.client.render.PhotonShaderSources;
 import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -326,10 +325,6 @@ public final class RenderPearlCompat {
         if (type == ShaderType.FRAGMENT && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
             String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
             if (custom != null) return custom;
-        }
-        if (PhotonShaderSources.isAdapted(id)) {
-            String adapted = PhotonShaderSources.get(id, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(type));
-            if (adapted != null) return adapted;
         }
         ShaderSource configs = activeShaderSource(manager);
         String raw = configs == null ? null : configs.getShader(id, type);

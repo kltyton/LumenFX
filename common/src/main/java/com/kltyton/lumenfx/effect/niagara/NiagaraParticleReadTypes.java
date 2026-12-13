@@ -61,6 +61,15 @@ public final class NiagaraParticleReadTypes {
         return half;
     }
 
+    /** Returns true if the emitter dataset contains an attribute matching the requested name, regardless of type. */
+    public static boolean hasAttribute(List<NiagaraDefinition.Attribute> attributes, String name) {
+        if (SourceNames.equal(name, "None")) return false;
+        for (var attribute : attributes) {
+            if (SourceNames.equal(attribute.name(), name)) return true;
+        }
+        return false;
+    }
+
     /** The GPU shader-storage binder resolves the first matching dataset FName before validating its type. */
     public static NiagaraDefinition.@Nullable Attribute gpu(List<NiagaraDefinition.Attribute> attributes, String name, String type) {
         if (SourceNames.equal(name, "None")) return null;
