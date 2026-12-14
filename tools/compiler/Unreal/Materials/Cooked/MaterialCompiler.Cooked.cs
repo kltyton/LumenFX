@@ -454,7 +454,9 @@ public sealed partial class MaterialCompiler
             shader.AppendLine("    vec2 lfx_scaled_offset = clamp(lfx_distort_offset, vec2(-0.024), vec2(0.024));");
             if (spriteCoordinates)
             {
-                shader.AppendLine("    vec2 lfx_edge_v = effectUV * 2.0 - 1.0;");
+                // Use full-quad UV (effectUV1) rather than sub-image tile UV (effectUV) so flipbook
+                // distortion sprites center the radial edge fade on the quad instead of a tile edge.
+                shader.AppendLine("    vec2 lfx_edge_v = effectUV1 * 2.0 - 1.0;");
                 shader.AppendLine("    float lfx_edge_fade = 1.0 - smoothstep(0.55, 0.96, length(lfx_edge_v));");
                 shader.AppendLine("    lfx_scaled_offset *= lfx_edge_fade;");
             }

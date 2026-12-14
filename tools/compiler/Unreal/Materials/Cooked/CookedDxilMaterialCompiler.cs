@@ -190,12 +190,15 @@ internal static partial class CookedDxilMaterialCompiler
             sampleTexRegs.Sort();
         }
 
+        var explicitSlotByReg = BuildExplicitTextureSlotMap(ps, orderedSlots);
         var boundTextures = new List<(string SamplerVar, string TextureObjectPath, MaterialTextureSamplerSource SamplerSource)>();
         var texRegToSampler = new Dictionary<int, string>();
         for (int idx = 0; idx < sampleTexRegs.Count; idx++)
         {
             int reg = sampleTexRegs[idx];
-            CookedMaterialTextureSlot? slot = idx < orderedSlots.Count ? orderedSlots[idx] : null;
+            CookedMaterialTextureSlot? slot = explicitSlotByReg.TryGetValue(reg, out var explicitSlot)
+                ? explicitSlot
+                : (idx < orderedSlots.Count ? orderedSlots[idx] : null);
             string slotName = slot?.Name ?? $"Tex_{idx}";
             int texIndex = slot?.TextureIndex ?? idx;
             string? texPath = null;
@@ -209,7 +212,7 @@ internal static partial class CookedDxilMaterialCompiler
             {
                 throw new ConversionException(
                     $"Cooked material {spec.Name} ({ps.VertexFactory}:{ps.ShaderType}) texture register t{reg} " +
-                    $"(slot {idx}, param '{slotName}', texture_index={texIndex}) has no bound Texture2D");
+                    $"(slot {slot?.Slot ?? idx}, param '{slotName}', texture_index={texIndex}) has no bound Texture2D");
             }
 
             MaterialTextureSamplerSource samplerSource = ParseCookedSamplerSource(slot?.SamplerSource);
@@ -3121,6 +3124,117 @@ internal static partial class CookedDxilMaterialCompiler
         string text = ((float)value).ToString("G9", CultureInfo.InvariantCulture);
         if (!text.Contains('.') && !text.Contains('E') && !text.Contains('e')) text += ".0";
         return text;
+    }
+
+    private static Dictionary<int, CookedMaterialTextureSlot> BuildExplicitTextureSlotMap(
+        CookedMaterialShaderEntry ps,
+        IReadOnlyList<CookedMaterialTextureSlot> orderedSlots)
+    {
+        var explicitSlotByReg = new Dictionary<int, CookedMaterialTextureSlot>();
+        if (orderedSlots.Count == 0) return explicitSlotByReg;
+
+        var slotByIndex = new Dictionary<int, CookedMaterialTextureSlot>();
+        var slotByExactName = new Dictionary<string, CookedMaterialTextureSlot>(StringComparer.Ordinal);
+        var slotByNameIgnoreCase = new Dictionary<string, CookedMaterialTextureSlot>(StringComparer.OrdinalIgnoreCase);
+        foreach (CookedMaterialTextureSlot slot in orderedSlots)
+        {
+            slotByIndex.TryAdd(slot.Slot, slot);
+            if (!string.IsNullOrWhiteSpace(slot.Name)
+                && !string.Equals(slot.Name, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                slotByExactName.TryAdd(slot.Name, slot);
+                slotByNameIgnoreCase.TryAdd(slot.Name, slot);
+            }
+        }
+
+        // (a) Explicit binding_info mappings: texture_register_slots / srv_to_material_slot.
+        foreach (string mapKey in new[] { "texture_register_slots", "srv_to_material_slot" })
+        {
+            if (ps.BindingInfo?[mapKey] is not JObject regMap) continue;
+            foreach (JProperty prop in regMap.Properties())
+            {
+                if (!TryParseTextureRegisterKey(prop.Name, out int reg)) continue;
+                CookedMaterialTextureSlot? matched = ResolveExplicitTextureSlotToken(
+                    prop.Value, slotByIndex, slotByExactName, slotByNameIgnoreCase);
+                if (matched is not null)
+                    explicitSlotByReg.TryAdd(reg, matched);
+            }
+        }
+
+        // (b) Explicit resource names on ps.Resources (Material_Texture2D_<slot> or exact spec.Textures Name).
+        foreach (JObject r in ps.Resources.OfType<JObject>())
+        {
+            string resType = r.Value<string>("type") ?? "";
+            if (!string.IsNullOrEmpty(resType)
+                && !string.Equals(resType, "texture", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(resType, "srv", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            string dim = r.Value<string>("dim") ?? "";
+            if (!string.IsNullOrEmpty(dim) && !string.Equals(dim, "2d", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string bind = r.Value<string>("bind") ?? "";
+            if (!TryParseTextureRegisterKey(bind, out int reg)) continue;
+
+            string resName = (r.Value<string>("name") ?? "").Trim();
+            if (resName.Length == 0) continue;
+
+            CookedMaterialTextureSlot? matched = null;
+            if (TryParseMaterialTexture2DSlot(resName, out int matSlot))
+                slotByIndex.TryGetValue(matSlot, out matched);
+            else if (slotByExactName.TryGetValue(resName, out var exactSlot))
+                matched = exactSlot;
+
+            if (matched is not null)
+                explicitSlotByReg.TryAdd(reg, matched);
+        }
+
+        return explicitSlotByReg;
+    }
+
+    private static CookedMaterialTextureSlot? ResolveExplicitTextureSlotToken(
+        JToken value,
+        IReadOnlyDictionary<int, CookedMaterialTextureSlot> slotByIndex,
+        IReadOnlyDictionary<string, CookedMaterialTextureSlot> slotByExactName,
+        IReadOnlyDictionary<string, CookedMaterialTextureSlot> slotByNameIgnoreCase)
+    {
+        if (value.Type == JTokenType.Integer)
+            return slotByIndex.TryGetValue(value.Value<int>(), out var byIdx) ? byIdx : null;
+
+        if (value.Type == JTokenType.String)
+        {
+            string text = (value.Value<string>() ?? "").Trim();
+            if (text.Length == 0) return null;
+            if (slotByExactName.TryGetValue(text, out var exact)) return exact;
+            if (slotByNameIgnoreCase.TryGetValue(text, out var ci)) return ci;
+            if (TryParseMaterialTexture2DSlot(text, out int matSlot) && slotByIndex.TryGetValue(matSlot, out var byMat))
+                return byMat;
+            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedIdx)
+                && slotByIndex.TryGetValue(parsedIdx, out var byStrIdx))
+                return byStrIdx;
+        }
+        return null;
+    }
+
+    private static bool TryParseTextureRegisterKey(string key, out int reg)
+    {
+        reg = -1;
+        ReadOnlySpan<char> span = key.AsSpan().Trim();
+        if (span.IsEmpty) return false;
+        if (span[0] is 't' or 'T')
+            span = span[1..];
+        return !span.IsEmpty
+            && int.TryParse(span, NumberStyles.None, CultureInfo.InvariantCulture, out reg);
+    }
+
+    private static bool TryParseMaterialTexture2DSlot(string name, out int slot)
+    {
+        slot = -1;
+        const string prefix = "Material_Texture2D_";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        return int.TryParse(name.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out slot);
     }
 
     private static int ParseRegIndex(string reg)

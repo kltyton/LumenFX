@@ -79,14 +79,30 @@ public final class ParticleShadowPipelines {
         return pipeline;
     }
 
-    private static @Nullable String vertexNormalDefine(LumenRenderPipeline base, boolean cpuRibbonBasis) {
+    public static @Nullable String vertexNormalDefine(LumenRenderPipeline base, boolean cpuRibbonBasis) {
         var shader = base.getVertexShader();
-        if (shader.equals(CPU_MESH_VERTEX) || shader.equals(GPU_MESH_VERTEX)) return "LFX_CSM_PARTICLE_MESH";
-        if (shader.equals(CPU_SPRITE_VERTEX) || shader.equals(GPU_SPRITE_VERTEX)) return "LFX_CSM_PARTICLE_SPRITE";
-        if (shader.equals(GPU_RIBBON_VERTEX) || shader.equals(CPU_RIBBON_VERTEX)
-                && (cpuRibbonBasis || "1".equals(base.getShaderDefines().values().get("LFX_MATERIAL_BASIS"))))
+        var defines = base.getShaderDefines().values();
+        if ("1".equals(defines.get("LFX_NANITE_MATERIAL"))) return null;
+        if (shader.equals(CPU_MESH_VERTEX) || shader.equals(GPU_MESH_VERTEX) || "1".equals(defines.get("LFX_KIND_MESH")))
+            return "LFX_CSM_PARTICLE_MESH";
+        if (shader.equals(CPU_SPRITE_VERTEX) || shader.equals(GPU_SPRITE_VERTEX) || "1".equals(defines.get("LFX_KIND_SPRITE")))
+            return "LFX_CSM_PARTICLE_SPRITE";
+        boolean gpuRibbon = shader.equals(GPU_RIBBON_VERTEX)
+                || "1".equals(defines.get("LFX_KIND_RIBBON"))
+                && ("1".equals(defines.get("LFX_GPU_NIAGARA")) || hasUniform(base, "NiagaraRibbonData"));
+        boolean cpuRibbon = shader.equals(CPU_RIBBON_VERTEX) || "1".equals(defines.get("LFX_KIND_RIBBON"));
+        if (gpuRibbon || cpuRibbon && (cpuRibbonBasis || "1".equals(defines.get("LFX_MATERIAL_BASIS"))))
             return "LFX_CSM_PARTICLE_RIBBON";
         return null;
+    }
+
+    private static boolean hasUniform(LumenRenderPipeline base, String uniformName) {
+        for (var layout : base.getBindGroupLayouts()) {
+            for (var uniform : layout.getUniforms()) {
+                if (uniformName.equals(uniform.name())) return true;
+            }
+        }
+        return false;
     }
 
     public void clear() { variants.clear(); }

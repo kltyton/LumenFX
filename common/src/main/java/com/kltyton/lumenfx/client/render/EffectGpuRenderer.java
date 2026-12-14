@@ -4524,7 +4524,11 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     .withShaderDefine("LFX_HAS_SAMPLER0", material.samplers().contains("Sampler0") ? 1 : 0)
                     .withShaderDefine("LFX_HAS_SAMPLER1", material.samplers().contains("Sampler1") ? 1 : 0)
                     .withShaderDefine("LFX_HAS_SAMPLER2", material.samplers().contains("Sampler2") ? 1 : 0)
-                    .withShaderDefine("LFX_HAS_SAMPLER3", material.samplers().contains("Sampler3") ? 1 : 0)
+                    .withShaderDefine("LFX_HAS_SAMPLER3", material.samplers().contains("Sampler3") ? 1 : 0);
+            for (int i = 4; i < 16; i++) {
+                if (material.samplers().contains("Sampler" + i)) builder.withShaderDefine("LFX_HAS_SAMPLER" + i, 1);
+            }
+            builder
                     .withShaderDefine("LFX_UNITY_PARTICLE_LIT", material.fragmentShader().equals(UNITY_PARTICLE_SHADER)
                             && material.vertexMaterial() != null
                             && material.vertexMaterial().vertexBasis()

@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Regression suite covering all real-client blocking findings from runtime-retest-034-7fd6502:
  * Blaze3D transient buffer double-slice prevention, modern VertexFormat column conversion,
- * all 15 official showcase-pack JSON effects + 6 standalone .lfmesh binaries, omitted materials,
+ * all 27 official showcase-pack JSON effects + 6 standalone .lfmesh binaries, omitted materials,
  * color stops / RGB, and clean-room .fx NBT archive constant & rising-curve compilation.
  */
 final class ShowcasePackAndLegacyCompatTest {
@@ -68,7 +68,7 @@ final class ShowcasePackAndLegacyCompatTest {
     }
 
     @Test
-    void allFifteenOfficialShowcasePackJsonEffectsParseCleanly() throws IOException {
+    void allOfficialShowcasePackJsonEffectsParseCleanly() throws IOException {
         Path showcaseRoot = resolveShowcaseRoot();
         Path showcaseDir = showcaseRoot.resolve("effects");
         assertTrue(Files.isDirectory(showcaseDir), "Expected showcase-pack effects directory at " + showcaseDir.toAbsolutePath());
