@@ -25,7 +25,6 @@ public final class ComponentWorlds {
         }
     }
     private static final Map<ClientLevel, World> WORLDS = new IdentityHashMap<>();
-    private ComponentWorlds() { }
     public static ComponentOwner createOwner(ClientLevel level) {
         return createOwner(level, Set::of);
     }

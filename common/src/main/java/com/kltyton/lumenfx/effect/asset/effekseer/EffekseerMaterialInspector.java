@@ -19,8 +19,6 @@ public final class EffekseerMaterialInspector {
             List<String> uniformNames
     ) { }
 
-    private EffekseerMaterialInspector() { }
-
     public static MaterialInfo inspect(byte[] bytes) {
         EffekseerBinaryReader r = new EffekseerBinaryReader(bytes);
         if (r.remaining() < 12) {

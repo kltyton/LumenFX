@@ -8,13 +8,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** Immutable preloaded compute shader and its exact device-interface contract. */
 public final class ShaderProgram {
     private final String name;
     private final byte[] vulkanSpirv;
     private final byte[] openglSpirv;
-    private final @org.jspecify.annotations.Nullable String openglGlsl;
+    private final @Nullable String openglGlsl;
     private final String vulkanEntryPoint;
     private final String openglEntryPoint;
     private final int workgroupX;
@@ -55,7 +56,7 @@ public final class ShaderProgram {
         return ByteBuffer.wrap(this.openglSpirv).asReadOnlyBuffer();
     }
 
-    public @org.jspecify.annotations.Nullable String openglGlsl() {
+    public @Nullable String openglGlsl() {
         return this.openglGlsl;
     }
 
@@ -117,7 +118,7 @@ public final class ShaderProgram {
         private final String name;
         private byte[] vulkanSpirv;
         private byte[] openglSpirv;
-        private @org.jspecify.annotations.Nullable String openglGlsl;
+        private @Nullable String openglGlsl;
         private String vulkanEntryPoint;
         private String openglEntryPoint;
         private int workgroupX = 1;

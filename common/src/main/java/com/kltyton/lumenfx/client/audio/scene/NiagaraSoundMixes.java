@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Device Sound Mix lifetimes and the class properties used by the next source parse. */
 public final class NiagaraSoundMixes {
@@ -274,7 +275,7 @@ public final class NiagaraSoundMixes {
     }
 
     private static Adjustment interpolated(Adjustment adjustment, float weight) {
-        double linear = Math.log(com.kltyton.lumenfx.compat.LumenMath.clamp(adjustment.lowPass(), MIN_CUTOFF, MAX_CUTOFF) / MIN_CUTOFF) / CUTOFF_RANGE;
+        double linear = Math.log(LumenMath.clamp(adjustment.lowPass(), MIN_CUTOFF, MAX_CUTOFF) / MIN_CUTOFF) / CUTOFF_RANGE;
         float cutoff = (float)(MIN_CUTOFF * Math.exp(CUTOFF_RANGE * interpolate((float)linear, weight)));
         return new Adjustment(adjustment.soundClass(), interpolate(adjustment.volume(), weight), interpolate(adjustment.pitch(), weight),
                 cutoff, interpolate(adjustment.centerVolume(), weight), adjustment.children());

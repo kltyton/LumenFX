@@ -21,6 +21,7 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Selects resident clusters from the same current GPU scene transforms used by mesh particles. */
 final class NaniteHierarchyCulling implements AutoCloseable {
@@ -128,9 +129,9 @@ final class NaniteHierarchyCulling implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (clusterCapacity < 1 || clusterCapacity >= (1 << 24))
             throw new IllegalArgumentException("Invalid Nanite culling output capacity");
-        int blocks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(mainCounts == null ? instances.capacity() : deferredCapacity, WORKGROUP);
+        int blocks = LumenMath.ceilDiv(mainCounts == null ? instances.capacity() : deferredCapacity, WORKGROUP);
         int x = Math.min(blocks, runtime.maxWorkGroups(0));
-        int y = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(blocks, x);
+        int y = LumenMath.ceilDiv(blocks, x);
         if (y > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite instance count exceeds dispatch capacity");
         int width = Math.multiplyExact(x, WORKGROUP);
         long alignment = Math.max(16, runtime.storageBufferAlignment());

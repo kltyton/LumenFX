@@ -12,7 +12,6 @@ import org.jspecify.annotations.Nullable;
 
 /** A draw consumes one complete parameter snapshot after the host's mapped upload has closed. */
 public final class MaterialInstanceUniforms {
-    private MaterialInstanceUniforms() { }
     public static @Nullable LumenGpuBufferSlice write(LumenCommandEncoder encoder, MaterialDefinition material) {
         var parameters = material.instanceParameters();
         var state = parameters.publication();

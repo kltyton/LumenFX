@@ -15,7 +15,6 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 public final class VirtualTextureMaterialJson {
-    private VirtualTextureMaterialJson() { }
 
     public static List<VirtualTextureRead> read(@Nullable JsonArray values) {
         if (values == null) return List.of();

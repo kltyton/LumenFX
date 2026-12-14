@@ -6,10 +6,10 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBlendOp;
 import java.util.Optional;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Affine material responses are generated only for the matched native RGB and fog equations. */
 final class NativeSurfaceResponseContract {
-    private NativeSurfaceResponseContract() { }
 
     static boolean isAffineBlend(Optional<LumenBlendFunction> blend) {
         if (blend.isEmpty()) return true;
@@ -122,7 +122,7 @@ final class NativeSurfaceResponseContract {
     private static void function(String source, String name, String expected) {
         var definitions = GlslSourceScanner.functions(source, name);
         if (definitions.size() != 1) throw new GlslSourceException("Native material fog function changed: " + name);
-        var definition = com.kltyton.lumenfx.compat.LumenCollections.first(definitions);
+        var definition = LumenCollections.first(definitions);
         int start = source.indexOf('{', definition.start()) + 1;
         int end = source.lastIndexOf('}', definition.end() - 1);
         if (!compact(source.substring(start, end)).equals(compact(expected)))

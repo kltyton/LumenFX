@@ -10,6 +10,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuView;
+import java.nio.ByteBuffer;
 
 /** Camera inputs for source mesh preparation, expressed in source axes and centimetres. */
 public record MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotionView.@Nullable Snapshot motion, float delta,
@@ -18,7 +20,7 @@ public record MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotio
         this(orientation, camera, motion, delta, null);
     }
 
-    public MeshSceneView withView(com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuView value) {
+    public MeshSceneView withView(NiagaraGpuView value) {
         return new MeshSceneView(orientation, camera, motion, delta, value);
     }
 
@@ -55,7 +57,7 @@ public record MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotio
         }
     }
 
-    private void direction(java.nio.ByteBuffer data, boolean previous, boolean up) {
+    private void direction(ByteBuffer data, boolean previous, boolean up) {
         if (nativeView != null) {
             var frame = nativeView.camera(previous);
             data.putFloat(up ? frame.upX() : frame.forwardX()).putFloat(up ? frame.upY() : frame.forwardY())
@@ -67,7 +69,7 @@ public record MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotio
         data.putFloat(value.x).putFloat(value.z).putFloat(value.y).putFloat(0);
     }
 
-    private static void worldCamera(java.nio.ByteBuffer data, Vec3 camera) {
+    private static void worldCamera(ByteBuffer data, Vec3 camera) {
         double x = camera.x * 100, y = camera.z * 100, z = camera.y * 100;
         float hx = (float)x, hy = (float)y, hz = (float)z;
         data.putFloat(hx).putFloat(hy).putFloat(hz).putFloat(0);

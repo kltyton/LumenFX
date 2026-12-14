@@ -27,8 +27,6 @@ final class ServerUnityAssets {
     private static final Map<Identifier, UnityEffectSimulation.Definition> prepared = new ConcurrentHashMap<>();
     private static final Map<ResourceManager, Map<Identifier, UnityEffectSimulation.Definition>> byGeneration = new WeakHashMap<>();
 
-    private ServerUnityAssets() { }
-
     static synchronized void register(Identifier id, JsonObject root) {
         registered.put(id, root.deepCopy());
         prepared.remove(id);

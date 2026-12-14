@@ -6,8 +6,6 @@ import java.nio.charset.StandardCharsets;
 
 /** Resolves shared surface includes for programs compiled outside Minecraft's shader loader. */
 public final class RainRunoffShader {
-    private RainRunoffShader() {
-    }
 
     public static String expand(String source) throws IOException {
         String materials = expand(source, "material_regions.glsl");

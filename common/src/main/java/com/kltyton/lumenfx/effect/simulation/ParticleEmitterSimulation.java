@@ -65,6 +65,10 @@ import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy;
+import com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.render.RibbonSettings;
 
 /** CPU particle state and scheduling shared by client presentation and authoritative world simulation. */
 public class ParticleEmitterSimulation {
@@ -600,10 +604,10 @@ public class ParticleEmitterSimulation {
                 stepBirths.sort(Comparator.comparingDouble(ScheduledBirth::time)
                         .thenComparingInt(ScheduledBirth::order)
                         .thenComparingInt(ScheduledBirth::index));
-                var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+                var budget = LumenGlobalFxBudget.INSTANCE;
                 if (budget.combinedPressure() > 0.85f && stepBirths.size() > 1) {
                     int allowed = budget.scaleSpawnCount(stepBirths.size(),
-                            com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy.Tier.FULL);
+                            LumenDynamicLodPolicy.Tier.FULL);
                     if (allowed <= 0) {
                         stepBirths.clear();
                     } else if (allowed < stepBirths.size()) {
@@ -827,7 +831,7 @@ public class ParticleEmitterSimulation {
 
     private int burstCount(EmitterDefinition.Burst burst, double age) {
         var count = burst.countCurve();
-        if (count != null) return (int) com.kltyton.lumenfx.compat.LumenMath.clamp(Math.round(count.sample(age, random.nextDouble())), 0, Integer.MAX_VALUE);
+        if (count != null) return (int) LumenMath.clamp(Math.round(count.sample(age, random.nextDouble())), 0, Integer.MAX_VALUE);
         if (burst.maximum() == Integer.MAX_VALUE && burst.minimum() == 0)
             return (int) random.nextLong((long) Integer.MAX_VALUE + 1);
         return burst.minimum() + random.nextInt(burst.maximum() - burst.minimum() + 1);
@@ -854,7 +858,7 @@ public class ParticleEmitterSimulation {
 
     private static EffectHandle.Pose interpolatePose(EffectHandle.Pose previous, double before,
                                                      EffectHandle.Pose next, double time, double now) {
-        double fraction = now == before ? 1 : com.kltyton.lumenfx.compat.LumenMath.clamp((time - before) / (now - before), 0, 1);
+        double fraction = now == before ? 1 : LumenMath.clamp((time - before) / (now - before), 0, 1);
         if (fraction == 0) return previous;
         if (fraction == 1 || previous.equals(next)) return next;
         float alpha = (float) fraction;
@@ -993,7 +997,7 @@ public class ParticleEmitterSimulation {
         if (definition.renderer() == EmitterDefinition.Renderer.RIBBON) {
             if (currentBladeSegment != null) {
                 double frac = now == previousTime ? 1.0
-                        : com.kltyton.lumenfx.compat.LumenMath.clamp((born - previousTime) / (now - previousTime), 0.0, 1.0);
+                        : LumenMath.clamp((born - previousTime) / (now - previousTime), 0.0, 1.0);
                 var prevBlade = previousBladeSegment != null ? previousBladeSegment : currentBladeSegment;
                 Vec3 bladeBase = prevBlade.base().lerp(currentBladeSegment.base(), frac);
                 Vec3 bladeTip = prevBlade.tip().lerp(currentBladeSegment.tip(), frac);
@@ -1005,7 +1009,7 @@ public class ParticleEmitterSimulation {
                     particle.setRibbonFacing(span.x * inv, span.y * inv, span.z * inv);
                 }
             } else if (definition.ribbonSettings() != null
-                    && definition.ribbonSettings().shape().facing() != com.kltyton.lumenfx.effect.render.RibbonSettings.Facing.SCREEN) {
+                    && definition.ribbonSettings().shape().facing() != RibbonSettings.Facing.SCREEN) {
                 var rShape = definition.ribbonSettings().shape();
                 if (definition.localSpace()) {
                     particle.setRibbonFacing(rShape.facingAxisX(), rShape.facingAxisY(), rShape.facingAxisZ());
@@ -1170,7 +1174,7 @@ public class ParticleEmitterSimulation {
         if (collisionSubEmitters) {
             var pose = interpolatePose(Objects.requireNonNull(updatingPose), impact.time(), updatingTime);
             publishEvent(Event.COLLISION, particle, impact.time(), pose.withPosition(impact.position()), impact.velocity(),
-                    com.kltyton.lumenfx.compat.LumenMath.clamp(particle.normalizedAge(impact.time()) + impact.lifeLost(), 0, 1));
+                    LumenMath.clamp(particle.normalizedAge(impact.time()) + impact.lifeLost(), 0, 1));
         }
     }
 

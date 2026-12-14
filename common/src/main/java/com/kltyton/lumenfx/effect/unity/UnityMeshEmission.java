@@ -14,6 +14,9 @@ import java.util.SplittableRandom;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Comparator;
 
 /** Immutable selection table for an authored mesh used as a Unity particle birth surface. */
 public final class UnityMeshEmission {
@@ -104,7 +107,7 @@ public final class UnityMeshEmission {
             }
         }
         if (table.isEmpty()) throw new IllegalArgumentException("Unity mesh emission has no usable " + placement + " samples");
-        if (placement == MeshEmissionDomain.Vertex) table.sort(java.util.Comparator.comparingInt(Primitive::a));
+        if (placement == MeshEmissionDomain.Vertex) table.sort(Comparator.comparingInt(Primitive::a));
         primitives = List.copyOf(table);
     }
 
@@ -124,7 +127,7 @@ public final class UnityMeshEmission {
 
     private static void append(ArrayList<Primitive> table, int a, int b, int c, Vec3 normal, @Nullable Color tint, double weight) {
         if (weight > 0) {
-            double previous = table.isEmpty() ? 0 : com.kltyton.lumenfx.compat.LumenCollections.last(table).limit();
+            double previous = table.isEmpty() ? 0 : LumenCollections.last(table).limit();
             table.add(new Primitive(a, b, c, normal, tint, previous + weight));
         }
     }
@@ -145,7 +148,7 @@ public final class UnityMeshEmission {
                 case BurstSpread -> throw new IllegalStateException("Invalid vertex emission mode");
             };
         }
-        double value = selection * com.kltyton.lumenfx.compat.LumenCollections.last(primitives).limit();
+        double value = selection * LumenCollections.last(primitives).limit();
         int low = 0, high = count - 1;
         while (low < high) {
             int middle = (low + high) >>> 1;
@@ -162,7 +165,7 @@ public final class UnityMeshEmission {
         if (placement == MeshEmissionDomain.Edge) {
             if (edgeTraversal != null) {
                 double start = index == 0 ? 0 : primitives.get(index - 1).limit();
-                wb = com.kltyton.lumenfx.compat.LumenMath.clamp((selection * com.kltyton.lumenfx.compat.LumenCollections.last(primitives).limit() - start) / (selected.limit() - start), 0, 1);
+                wb = LumenMath.clamp((selection * LumenCollections.last(primitives).limit() - start) / (selected.limit() - start), 0, 1);
             } else wb = random.nextDouble();
             wa -= wb;
         } else if (placement == MeshEmissionDomain.Triangle) {

@@ -16,7 +16,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 final class UnityForceFieldJson {
-    private UnityForceFieldJson() { }
 
     static @Nullable UnityExternalForces read(@Nullable JsonObject value) {
         if (value == null) return null;

@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** A directional light's cascades share one depth image, with guard pixels around each tile. */
 final class DirectionalShadowAtlas implements ShadowDepthTarget {
@@ -25,7 +26,7 @@ final class DirectionalShadowAtlas implements ShadowDepthTarget {
         this.count = count;
         columns = columns(count);
         width = columns * size;
-        height = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(count, columns) * size;
+        height = LumenMath.ceilDiv(count, columns) * size;
         var device = LumenGpu.getDevice();
         depth = device.createTexture("LumenFX directional shadow atlas", LumenGpuTexture.USAGE_RENDER_ATTACHMENT
                 | LumenGpuTexture.USAGE_TEXTURE_BINDING | LumenGpuTexture.USAGE_COPY_SRC | LumenGpuTexture.USAGE_COPY_DST,
@@ -44,7 +45,7 @@ final class DirectionalShadowAtlas implements ShadowDepthTarget {
 
     static int maximumTileSize(int count) {
         var limits = LumenGpu.getDevice().getDeviceInfo().limits();
-        int columns = columns(count), rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(count, columns);
+        int columns = columns(count), rows = LumenMath.ceilDiv(count, columns);
         int allocation = (int) Math.sqrt((double) limits.maxMemoryAllocationSize() / (columns * rows * LumenGpuFormat.D32_FLOAT.blockSize()));
         return Math.min(allocation, limits.maxTextureSize() / Math.max(columns, rows));
     }

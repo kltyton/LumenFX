@@ -18,6 +18,7 @@ import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
 import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Frozen component geometry reused by the display and particle shadow views. */
 public record StaticMeshComponentDraw(EffectDefinition effect, String fallbackMaterial, MeshRendererSettings renderer,
@@ -36,10 +37,10 @@ public record StaticMeshComponentDraw(EffectDefinition effect, String fallbackMa
         view = view.withLodPolicy(effect.materials().get(fallbackMaterial).renderSettings().meshLod());
         int lastLod = asset.lods().size() - 1;
         if (lastLod < 0) return;
-        int floor = com.kltyton.lumenfx.compat.LumenMath.clamp(Math.max(minimumLod, MeshLodSelection.minimum(asset, view)), 0, lastLod);
+        int floor = LumenMath.clamp(Math.max(minimumLod, MeshLodSelection.minimum(asset, view)), 0, lastLod);
         int selected = forcedLod > 0 ? forcedLod - 1 : MeshLodSelection.component(asset, view, depth * 10000, radius, 1);
         var resident = asset.resident();
-        var geometry = asset.residentGeometry(asset.firstResidentLod(com.kltyton.lumenfx.compat.LumenMath.clamp(selected, floor, lastLod), resident), resident);
+        var geometry = asset.residentGeometry(asset.firstResidentLod(LumenMath.clamp(selected, floor, lastLod), resident), resident);
         if (geometry == null) return;
         var extent = bounds.extent();
         var origin = bounds.origin();

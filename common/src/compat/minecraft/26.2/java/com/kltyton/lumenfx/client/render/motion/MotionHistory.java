@@ -33,6 +33,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.platform.LumenClientPlatform;
 
 /**
  * CPU motion-owner / animated-vertex history.
@@ -79,9 +80,6 @@ public final class MotionHistory {
     private boolean levelSubmissionScope;
     private boolean levelPrepareScope;
     private @Nullable Object levelStorage;
-
-    private MotionHistory() {
-    }
 
     public void beginFrame(boolean requestMotion, @Nullable Object worldIdentity) {
         boolean worldChanged = this.worldIdentity != worldIdentity;
@@ -282,7 +280,7 @@ public final class MotionHistory {
         if (owner == null) {
             return;
         }
-        com.kltyton.lumenfx.client.platform.LumenClientPlatform.setMotionOwner(state, owner);
+        LumenClientPlatform.setMotionOwner(state, owner);
         this.entityStateOwners.put(state, owner);
     }
 
@@ -290,7 +288,7 @@ public final class MotionHistory {
         if (state == null) {
             return null;
         }
-        OwnerKey owner = com.kltyton.lumenfx.client.platform.LumenClientPlatform.getMotionOwner(state);
+        OwnerKey owner = LumenClientPlatform.getMotionOwner(state);
         return owner != null ? owner : this.entityStateOwners.get(state);
     }
 

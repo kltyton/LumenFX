@@ -21,8 +21,6 @@ public final class SpotShadowCaster {
     public static final String UNIFORM = "SpotShadowCaster";
     public static final LumenBindGroupLayout LAYOUT = LumenBindGroupLayout.builder().withUniform(UNIFORM, LumenUniformType.UNIFORM_BUFFER).build();
 
-    private SpotShadowCaster() { }
-
     public static @Nullable LumenGpuBufferSlice uniform(LumenCommandEncoder encoder, ShadowRasterViews views) {
         if (!(views instanceof PointShadowMatrices matrices) || !matrices.spot()) return null;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(32,

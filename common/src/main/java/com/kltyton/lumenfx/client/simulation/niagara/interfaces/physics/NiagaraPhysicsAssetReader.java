@@ -30,6 +30,7 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Builds the source DI's current, previous and reference shape transforms before GPU simulation. */
 public final class NiagaraPhysicsAssetReader {
@@ -226,7 +227,7 @@ public final class NiagaraPhysicsAssetReader {
         String parameter = definition.parameter();
         if (!parameter.isEmpty() && !SourceNames.equal(parameter, "None")) return inputs.parameters().get(parameter);
         var actor = inputs.actors().get(definition.actor());
-        if (actor != null) return actor.isEmpty() ? null : com.kltyton.lumenfx.compat.LumenCollections.first(actor);
+        if (actor != null) return actor.isEmpty() ? null : LumenCollections.first(actor);
         for (var component : inputs.attachments()) if (component.mesh() != null) return component;
         return null;
     }

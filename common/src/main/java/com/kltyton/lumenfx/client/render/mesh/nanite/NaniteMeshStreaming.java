@@ -22,6 +22,7 @@ import java.util.function.IntConsumer;
 import org.jspecify.annotations.Nullable;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Owns requests and page residency for one registered mesh resource. */
 final class NaniteMeshStreaming implements AutoCloseable {
@@ -81,7 +82,7 @@ final class NaniteMeshStreaming implements AutoCloseable {
         var ordered = new LinkedHashSet<Integer>();
         for (int page : wanted.keySet()) ordered.addAll(dependencies(page, ordered));
         var childFirst = new ArrayList<>(ordered);
-        for (int page : com.kltyton.lumenfx.compat.LumenCollections.reversed(childFirst)) {
+        for (int page : LumenCollections.reversed(childFirst)) {
             long parentPriority = wanted.get(page) + 1;
             if (parentPriority > 0xffffffffL) throw new IllegalArgumentException("Nanite streaming dependency priority overflow");
             forEachParent(page, parent -> wanted.merge(parent, parentPriority, Math::max));
@@ -194,7 +195,7 @@ final class NaniteMeshStreaming implements AutoCloseable {
         active.add(requestedPage);
         stack.addLast(new Dependency(requestedPage, 0));
         while (!stack.isEmpty()) {
-            var item = com.kltyton.lumenfx.compat.LumenCollections.removeLast(stack);
+            var item = LumenCollections.removeLast(stack);
             var state = asset.pages().get(item.page());
             if (item.next() < state.dependencyCount()) {
                 stack.addLast(new Dependency(item.page(), item.next() + 1));

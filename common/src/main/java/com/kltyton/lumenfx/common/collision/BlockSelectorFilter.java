@@ -11,6 +11,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayList;
 
 /**
  * Block allow/deny selector matching Minecraft block IDs and {@code #tag} expressions.
@@ -37,11 +38,11 @@ public final class BlockSelectorFilter {
         if (!hasInclude && !hasExclude) return null;
 
         Set<Identifier> incIds = new HashSet<>();
-        java.util.ArrayList<TagKey<Block>> incTags = new java.util.ArrayList<>();
+        ArrayList<TagKey<Block>> incTags = new ArrayList<>();
         if (hasInclude) parseEntries(selectors, incIds, incTags);
 
         Set<Identifier> excIds = new HashSet<>();
-        java.util.ArrayList<TagKey<Block>> excTags = new java.util.ArrayList<>();
+        ArrayList<TagKey<Block>> excTags = new ArrayList<>();
         if (hasExclude) parseEntries(exclude, excIds, excTags);
 
         return new BlockSelectorFilter(Set.copyOf(incIds), List.copyOf(incTags),

@@ -9,7 +9,6 @@ import java.util.Objects;
 
 /** Null user objects retain the configured material; incompatible domains use the engine decal material. */
 public final class DecalMaterialSelection {
-    private DecalMaterialSelection() { }
     public static MaterialDefinition resolve(DecalRendererSettings settings, EffectDefinition effect,
                                              MaterialDefinition configured, EffectHandle.Input input) {
         if (settings.materialBinding() == null) return configured;

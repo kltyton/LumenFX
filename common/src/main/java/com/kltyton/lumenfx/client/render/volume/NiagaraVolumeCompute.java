@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.render.volume;
 
 import com.kltyton.lumenfx.client.VfxEngine;
-
 import com.kltyton.lumenfx.api.client.parameter.TextureParameter;
 import com.kltyton.lumenfx.client.render.compute.ComputeAccess;
 import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
@@ -40,6 +39,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Evaluates authored volume materials directly against their real 3D images. */
 final class NiagaraVolumeCompute implements AutoCloseable {
@@ -202,7 +202,7 @@ final class NiagaraVolumeCompute implements AutoCloseable {
         int separator = name.lastIndexOf('_');
         var sparse = separator < 0 ? null : prepared.sparseVolumes().get(name.substring(0, separator));
         if (sparse != null) {
-            var frame = com.kltyton.lumenfx.compat.LumenCollections.first(sparse.frames());
+            var frame = LumenCollections.first(sparse.frames());
             var images = volumes.computeIfAbsent(frame, value -> SparseVolumeImages.upload("Niagara.Material." + name, value));
             var texture = switch (name.substring(separator + 1)) {
                 case "Table" -> images.pageTable();
@@ -230,7 +230,7 @@ final class NiagaraVolumeCompute implements AutoCloseable {
     }
 
     private static LumenGpuBufferSlice sparseUniforms(LumenCommandEncoder encoder, SparseVolumeTextureAsset asset) {
-        var frame = com.kltyton.lumenfx.compat.LumenCollections.first(asset.frames());
+        var frame = LumenCollections.first(asset.frames());
         int alignment = LumenGpu.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
         try (var mapped = encoder.transientMemory().allocateGpuMapped(48, alignment, LumenGpuBuffer.USAGE_UNIFORM)) {
             var data = mapped.data().order(ByteOrder.nativeOrder());

@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.effect.curve;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Niagara curve-interface sampling, including rich-curve tangent weights and extrapolation. */
 public record NiagaraCurve(List<Key> keys, Extrapolation pre, Extrapolation post, FloatCurve.@Nullable Lookup lookup) {
@@ -26,7 +27,7 @@ public record NiagaraCurve(List<Key> keys, Extrapolation pre, Extrapolation post
     public float sample(float input) {
         if (lookup != null) return lookup.sampleNiagara(input);
         int last = keys.size() - 1;
-        Key firstKey = com.kltyton.lumenfx.compat.LumenCollections.first(keys), lastKey = keys.get(last);
+        Key firstKey = LumenCollections.first(keys), lastKey = keys.get(last);
         float time = input, offset = 0;
         if (last > 0 && (time <= firstKey.time() || time >= lastKey.time())) {
             boolean before = time <= firstKey.time();

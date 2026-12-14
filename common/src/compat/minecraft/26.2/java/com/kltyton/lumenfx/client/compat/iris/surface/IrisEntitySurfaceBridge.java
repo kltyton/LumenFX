@@ -1,10 +1,12 @@
 package com.kltyton.lumenfx.client.compat.iris.surface;
 
 import com.kltyton.lumenfx.client.surface.compositor.DynamicSurfaceAlbedoTexture;
+import com.mojang.blaze3d.textures.GpuTexture;
 import net.irisshaders.iris.pbr.loader.PBRTextureLoader;
 import net.irisshaders.iris.pbr.loader.PBRTextureLoaderRegistry;
 import net.irisshaders.iris.pbr.texture.PBRTextureManager;
 import net.minecraft.server.packs.resources.ResourceManager;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,8 +21,6 @@ import org.slf4j.LoggerFactory;
 public final class IrisEntitySurfaceBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("LumenFX/IrisSurface");
     private static volatile boolean loaderRegistered;
-
-    private IrisEntitySurfaceBridge() { }
 
     public static void ensureRegistered() {
         if (loaderRegistered) {
@@ -43,7 +43,7 @@ public final class IrisEntitySurfaceBridge {
      * {@code PBRTextureHolder} load so {@code PBRTextureManager.onNewFrame()} populates it before
      * entities draw in the current frame.
      */
-    public static void primeSlot(DynamicSurfaceAlbedoTexture albedoTexture, int albedoGlId) {
+    public static void primeSlot(DynamicSurfaceAlbedoTexture albedoTexture, @Nullable GpuTexture albedoGpu, int albedoGlId) {
         ensureRegistered();
         if (albedoGlId <= 0 || !albedoTexture.isAttached()) {
             return;
@@ -53,7 +53,7 @@ public final class IrisEntitySurfaceBridge {
         PBRTextureManager.INSTANCE.getOrLoadHolder(albedoGlId);
     }
 
-    public static void onDeleteTexture(int glId) {
+    public static void onDeleteTexture(@Nullable GpuTexture albedoGpu, int glId) {
         if (glId > 0) {
             PBRTextureManager.INSTANCE.onDeleteTexture(glId);
         }

@@ -40,8 +40,6 @@ public final class LumenPostProcessManager {
     private long nextOrder = 1L;
     private volatile Sample currentSample = Sample.IDENTITY;
 
-    private LumenPostProcessManager() { }
-
     /** Registers or updates an active post-process component and refreshes the blended sample. */
     public void upsert(PostProcessEffectComponent component) {
         Objects.requireNonNull(component, "component");

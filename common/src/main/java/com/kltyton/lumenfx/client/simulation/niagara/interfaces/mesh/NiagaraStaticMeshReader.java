@@ -38,6 +38,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Owns source selection, LOD and transform history for one mesh data-interface instance. */
 public final class NiagaraStaticMeshReader {
@@ -67,7 +68,7 @@ public final class NiagaraStaticMeshReader {
         float color(int vertex, int component) {
             if (vertexColors == null) return sampling.color(vertex, component, cpuBuffers);
             if (colorVertexCount() == 0) return 1;
-            int value = vertexColors.channel(com.kltyton.lumenfx.compat.LumenMath.clamp(vertex, 0, vertexColors.size() - 1), component);
+            int value = vertexColors.channel(LumenMath.clamp(vertex, 0, vertexColors.size() - 1), component);
             return component < 3 ? SourceColorMath.linear(value) : value / 255f;
         }
     }
@@ -261,7 +262,7 @@ public final class NiagaraStaticMeshReader {
         int firstResident = Math.max(mesh.sampling().firstAvailableLod(), source.firstResidentLod());
         int minimum = mesh.firstResidentLod(Math.max(minimumLod(source, platform), firstResident), resident);
         if (minimum < 0) return -1;
-        int selected = com.kltyton.lumenfx.compat.LumenMath.clamp(requested, minimum, count - 1);
+        int selected = LumenMath.clamp(requested, minimum, count - 1);
         if (mesh.streaming() == null || selected >= mesh.sampling().firstInlineLod()
                 || !mesh.lods().get(selected).hasRenderBuffers() || mesh.residentGeometry(selected, resident) != null)
             return selected;
@@ -282,7 +283,7 @@ public final class NiagaraStaticMeshReader {
         var key = definition.lodKey();
         if (parameters != null && key != null && parameters.numericBytes(key) == Integer.BYTES)
             requested = parameters.numericWord(parameters.numericOffset(key));
-        return com.kltyton.lumenfx.compat.LumenMath.clamp(requested < 0 ? count + requested : requested, minimum, count - 1);
+        return LumenMath.clamp(requested < 0 ? count + requested : requested, minimum, count - 1);
     }
 
     private int minimumLod(Source source, NiagaraPlatformEnvironment platform) {

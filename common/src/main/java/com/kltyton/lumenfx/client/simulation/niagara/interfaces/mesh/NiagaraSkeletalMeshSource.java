@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Resolves the authored component, LOD and region priorities before skeletal sampling. */
 final class NiagaraSkeletalMeshSource {
@@ -23,8 +24,6 @@ final class NiagaraSkeletalMeshSource {
         static final Sampling NO_RESIDENT_LOD = new Sampling(-1, List.of());
     }
     private static final String DEFAULT_COMPONENT = "/Script/Engine.SkeletalMeshComponent";
-
-    private NiagaraSkeletalMeshSource() { }
 
     static @Nullable Component component(String identity, @Nullable String sourcePath,
                                          NiagaraSkeletalMeshDefinition definition, NiagaraSkeletalMeshInputs inputs,
@@ -99,7 +98,7 @@ final class NiagaraSkeletalMeshSource {
     private static Sampling desiredSampling(String identity, SkeletalMeshAsset asset, NiagaraSkeletalMeshDefinition definition) {
         int last = asset.lods().size() - 1;
         if (definition.regions().isEmpty()) {
-            int desired = definition.wholeMeshLod() == -1 ? last : com.kltyton.lumenfx.compat.LumenMath.clamp(definition.wholeMeshLod(), 0, last);
+            int desired = definition.wholeMeshLod() == -1 ? last : LumenMath.clamp(definition.wholeMeshLod(), 0, last);
             return new Sampling(desired, List.of());
         }
         var active = new ArrayList<Region>();
@@ -109,7 +108,7 @@ final class NiagaraSkeletalMeshSource {
             for (var region : asset.regions()) if (SourceNames.equal(name, region.name())) { found = region; break; }
             if (found == null)
                 throw new InvalidSamplingRegion(identity, "source mesh does not provide region " + name);
-            int required = found.lod() == -1 ? last : com.kltyton.lumenfx.compat.LumenMath.clamp(found.lod(), 0, last);
+            int required = found.lod() == -1 ? last : LumenMath.clamp(found.lod(), 0, last);
             if (lod != -1 && lod != required)
                 throw new InvalidSamplingRegion(identity, "region " + name + " requires a different LOD");
             if (found.triangleOffsets().size() == 0)

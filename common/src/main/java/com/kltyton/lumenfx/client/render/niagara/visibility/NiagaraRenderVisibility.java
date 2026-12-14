@@ -26,6 +26,8 @@ import java.util.Optional;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Per-world component visibility feedback from the real opaque depth buffer. */
 public final class NiagaraRenderVisibility implements AutoCloseable {
@@ -108,7 +110,7 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
         var encoder = device.createCommandEncoder();
         var hzb = depth.buildFurthest(encoder, opaqueDepth);
         var output = target();
-        int batches = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(queries.size(), QUERIES_PER_BATCH);
+        int batches = LumenMath.ceilDiv(queries.size(), QUERIES_PER_BATCH);
         LumenGpuBuffer staging = acquireStaging(device, (long) batches * QUERIES_PER_BATCH);
         LumenGpuFence fence = null;
         try {
@@ -134,8 +136,8 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
     }
 
     public void poll() {
-        while (!pending.isEmpty() && com.kltyton.lumenfx.compat.LumenCollections.first(pending).ready()) {
-            Readback result = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+        while (!pending.isEmpty() && LumenCollections.first(pending).ready()) {
+            Readback result = LumenCollections.removeFirst(pending);
             LumenGpuBuffer staging = result.buffer();
             try {
                 if (staging != null) {
@@ -244,12 +246,12 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
     }
 
     /** Package-private sibling classes on the cold visibility occlusion path. */
-    public static java.util.List<Class<?>> packagePrewarmClasses() {
-        return java.util.List.of(NiagaraOcclusionBounds.class);
+    public static List<Class<?>> packagePrewarmClasses() {
+        return List.of(NiagaraOcclusionBounds.class);
     }
 
     @Override public void close() {
-        while (!pending.isEmpty()) com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending).close();
+        while (!pending.isEmpty()) LumenCollections.removeFirst(pending).close();
         clearStagingPool();
         completedTime = Double.NaN;
         try { depth.close(); }

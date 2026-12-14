@@ -16,9 +16,6 @@ import org.joml.Vector3dc;
 public final class NiagaraViewMath {
     private static final float FUDGE = 1.0e-13f;
 
-    private NiagaraViewMath() {
-    }
-
     static Matrix4f transpose(final Matrix4fc columnVector) {
         return new Matrix4f(columnVector).transpose();
     }

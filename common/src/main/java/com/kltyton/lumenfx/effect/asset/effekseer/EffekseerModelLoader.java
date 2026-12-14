@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import java.util.List;
+import java.util.Arrays;
 
 /**
  * Pure-Java parser for Effekseer {@code .efkmodel} binary meshes (versions 0–6) and procedural
@@ -14,8 +15,6 @@ public final class EffekseerModelLoader {
     public static final int LATEST_MODEL_VERSION = 6;
 
     public record ParsedModel(int version, int frameCount, StaticMeshGeometry firstFrame, List<StaticMeshGeometry> frames) { }
-
-    private EffekseerModelLoader() { }
 
     /** Parses a binary {@code .efkmodel} payload (versions 0..6) into render-ready {@link StaticMeshGeometry} frames. */
     public static ParsedModel parse(byte[] bytes) {
@@ -229,7 +228,7 @@ public final class EffekseerModelLoader {
         };
         float[] binormals = {1f, 1f, 1f, 1f, 1f, 1f};
         float[] colors = new float[6 * 4];
-        java.util.Arrays.fill(colors, 1f);
+        Arrays.fill(colors, 1f);
         float[] uvs = {0.5f, 0f, 1f, 0.5f, 0.5f, 0.5f, 0f, 0.5f, 0.5f, 0.5f, 0.5f, 1f};
         int[] ids = {0, 1, 2, 3, 4, 5};
         int[] indices = {

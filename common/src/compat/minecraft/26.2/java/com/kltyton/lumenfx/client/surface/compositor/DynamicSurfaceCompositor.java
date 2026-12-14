@@ -11,10 +11,14 @@ import com.kltyton.lumenfx.api.client.surface.SurfaceMaterialPreset;
 import com.kltyton.lumenfx.api.client.surface.UnrealSurfaceMaterial;
 import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSet;
 import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileRegistry.ResolvedProfile;
+import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import org.joml.Vector4f;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -158,6 +162,10 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
 
     public boolean beginBatch() {
         if (batchActive) {
+            return true;
+        }
+        if (!LumenGpu.getDevice().isOpenGl()) {
+            batchActive = true;
             return true;
         }
         if (!ensureInitialized()) {
@@ -342,10 +350,61 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             DynamicSurfaceSlot slot,
             ResolvedProfile resolved,
             Identifier runtimeBaseAlbedoId) {
+        if (!LumenGpu.getDevice().isOpenGl()) {
+            return copyPassthroughNative(slot, resolved, runtimeBaseAlbedoId);
+        }
         EntitySurfaceState dryState = EntitySurfaceState.dry(0.0f, 0.0f, 0.0);
         EntitySurfaceLayer.UniformSink zeroSink = new EntitySurfaceLayer.UniformSink();
         zeroSink.reset();
         return compositeSlot(slot, resolved, runtimeBaseAlbedoId, dryState, zeroSink, DropletStyle.HIGH_RES_SMOOTH);
+    }
+
+    private boolean copyPassthroughNative(
+            DynamicSurfaceSlot slot,
+            ResolvedProfile resolved,
+            Identifier runtimeBaseAlbedoId) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getTextureManager() == null) {
+            return false;
+        }
+        GpuTexture dstAlbedo = slot.albedoGpu();
+        GpuTexture dstNormal = slot.normalGpu();
+        GpuTexture dstSpec = slot.specularGpu();
+        if (dstAlbedo == null || dstNormal == null || dstSpec == null) {
+            return false;
+        }
+        TextureManager texMgr = mc.getTextureManager();
+        EntitySurfaceProfile profile = resolved.profile();
+        Identifier albedoSourceId = profile.albedoOverride() != null ? profile.albedoOverride() : runtimeBaseAlbedoId;
+        TexRef baseAlbedo = resolveGlTexture(texMgr, albedoSourceId);
+        if (baseAlbedo.gpuTexture() == null) {
+            return false;
+        }
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        copyOrClearTexture(encoder, baseAlbedo.gpuTexture(), dstAlbedo, new Vector4f(1.0f, 1.0f, 1.0f, 1.0f));
+        TexRef baseNormal = resolveGlTexture(texMgr, slot.normalSource());
+        copyOrClearTexture(encoder, baseNormal.gpuTexture(), dstNormal, new Vector4f(0.5f, 0.5f, 1.0f, 1.0f));
+        TexRef baseSpec = resolveGlTexture(texMgr, profile.specularMapFor(runtimeBaseAlbedoId));
+        copyOrClearTexture(encoder, baseSpec.gpuTexture(), dstSpec, new Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
+        return true;
+    }
+
+    private static void copyOrClearTexture(
+            CommandEncoder encoder,
+            @Nullable GpuTexture src,
+            GpuTexture dst,
+            Vector4f fallbackClear) {
+        int w = dst.getWidth(0);
+        int h = dst.getHeight(0);
+        if (src != null && !src.isClosed()
+                && src.getWidth(0) == w && src.getHeight(0) == h
+                && src.getFormat() == dst.getFormat()
+                && (src.usage() & GpuTexture.USAGE_COPY_SRC) != 0
+                && (dst.usage() & GpuTexture.USAGE_COPY_DST) != 0) {
+            encoder.copyTextureToTexture(src, dst, 0, 0, 0, 0, 0, w, h);
+        } else {
+            encoder.clearColorTexture(dst, fallbackClear);
+        }
     }
 
     public static TexRef resolveTexture(@Nullable Identifier id) {
@@ -361,6 +420,9 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             return;
         }
         batchActive = false;
+        if (!LumenGpu.getDevice().isOpenGl()) {
+            return;
+        }
 
         // Detach MRT textures before restoring previous FBO
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, 0, 0);
@@ -513,8 +575,10 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
                 return TexRef.NONE;
             }
             GpuTexture gpu = tex.getTexture();
-            if (gpu instanceof GlTexture gl && !gl.isClosed()) {
-                return new TexRef(gl.glId(), gpu.getWidth(0), gpu.getHeight(0));
+            if (gpu != null && !gpu.isClosed()) {
+                int glId = gpu instanceof GlTexture gl ? gl.glId() : 0;
+                GpuTextureView view = tex.getTextureView();
+                return new TexRef(glId, gpu, view, gpu.getWidth(0), gpu.getHeight(0));
             }
         } catch (Exception ignored) {
         }
@@ -609,7 +673,7 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
         else GL11C.glDisable(cap);
     }
 
-    public record TexRef(int glId, int width, int height) {
-        public static final TexRef NONE = new TexRef(0, 0, 0);
+    public record TexRef(int glId, @Nullable GpuTexture gpuTexture, @Nullable GpuTextureView gpuView, int width, int height) {
+        public static final TexRef NONE = new TexRef(0, null, null, 0, 0);
     }
 }

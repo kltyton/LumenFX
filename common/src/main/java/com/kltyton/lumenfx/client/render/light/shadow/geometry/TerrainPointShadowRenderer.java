@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Submits the host's section buffers to light-relative depth views without camera occlusion filtering. */
 public final class TerrainPointShadowRenderer implements AutoCloseable {
@@ -50,8 +51,8 @@ public final class TerrainPointShadowRenderer implements AutoCloseable {
         var spotCaster = SpotShadowCaster.uniform(encoder, matrices);
         boolean directional = matrices.projectionType() == LumenProjectionType.ORTHOGRAPHIC;
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
-        int faceStride = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(64, alignment), alignment);
-        int sectionStride = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(16, alignment), alignment);
+        int faceStride = Math.multiplyExact(LumenMath.ceilDiv(64, alignment), alignment);
+        int sectionStride = Math.multiplyExact(LumenMath.ceilDiv(16, alignment), alignment);
         LumenGpuBufferSlice faces, sections = null;
         try (var mapped = encoder.transientMemory().allocateGpuMapped((long) faceStride * (end - first), alignment, LumenGpuBuffer.USAGE_UNIFORM)) {
             var data = mapped.data().order(ByteOrder.nativeOrder());

@@ -9,7 +9,6 @@ import java.util.function.Supplier;
 public final class ComputeColorViews {
     private static final ThreadLocal<Boolean> SRGB_ALLOCATION = new ThreadLocal<>();
     private static final ThreadLocal<Integer> SRGB_VIEW_USAGE = new ThreadLocal<>();
-    private ComputeColorViews() { }
 
     public static <T> T withSrgbAllocation(Supplier<T> create) {
         Boolean previous = SRGB_ALLOCATION.get();

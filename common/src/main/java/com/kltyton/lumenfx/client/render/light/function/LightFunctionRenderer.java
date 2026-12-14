@@ -214,7 +214,7 @@ public final class LightFunctionRenderer implements AutoCloseable {
             pipeline.withShaderDefine("LFX_LIGHT_FUNCTION_VOLUME").withShaderDefine("LFX_TLV_DIRECTIONAL_LIGHT");
         if (key.projection() == Projection.FOG_DIRECTIONAL)
             pipeline.withShaderDefine("LFX_LIGHT_FUNCTION_FOG_DIRECTIONAL");
-        return pipeline.withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(bindings.build()).build();
+        return pipeline.withBindGroupLayout(LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(bindings.build()).build();
     }
 
     @Override public void close() { LumenGpu.assertOnRenderThread(); pipelines.clear(); }

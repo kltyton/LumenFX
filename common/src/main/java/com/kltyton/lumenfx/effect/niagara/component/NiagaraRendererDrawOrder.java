@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Builds the component-local draw order used by Niagara's translucent mesh sort. */
 public final class NiagaraRendererDrawOrder {
-    private NiagaraRendererDrawOrder() { }
 
     public static Map<String, EmitterDefinition> resolve(@Nullable NiagaraDefinition system, List<EmitterDefinition> definitions) {
         if (system == null) return Map.of();

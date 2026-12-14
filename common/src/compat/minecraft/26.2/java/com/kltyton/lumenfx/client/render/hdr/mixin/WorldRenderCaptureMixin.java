@@ -20,6 +20,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.joml.Matrix4f;
+import com.kltyton.lumenfx.client.event.ClientVfxEvents;
+import com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayRegistry;
+import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 
 /** Opens and closes the particle frame around the world render. */
 @Mixin(GameRenderer.class)
@@ -32,11 +36,11 @@ abstract class WorldRenderCaptureMixin {
         var capture = WorldHdrCapture.INSTANCE;
         VfxEngine.INSTANCE.ensureRenderResources();
         long previousBoundary = VfxEngine.INSTANCE.beginSceneFrame();
-        var previousEffects = com.kltyton.lumenfx.client.event.ClientVfxEvents.beginSceneEffects();
+        var previousEffects = ClientVfxEvents.beginSceneEffects();
         try {
-            capture.begin(com.kltyton.lumenfx.gpu.LumenGpu.wrapMcRenderTarget(mainRenderTarget),
+            capture.begin(LumenGpu.wrapMcRenderTarget(mainRenderTarget),
                     VfxEngine.INSTANCE.viewSettings(),
-                    com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(fogRenderer.getBuffer(FogRenderer.FogMode.WORLD)));
+                    Blaze3dConversions.fromNative(fogRenderer.getBuffer(FogRenderer.FogMode.WORLD)));
             var gameState = ((GameRenderer)(Object)this).gameRenderState();
             var camState = gameState.levelRenderState.cameraRenderState;
             var winState = gameState.windowRenderState;
@@ -47,7 +51,7 @@ abstract class WorldRenderCaptureMixin {
         } finally {
             try { capture.end(); }
             finally {
-                try { com.kltyton.lumenfx.client.event.ClientVfxEvents.endSceneEffects(previousEffects); }
+                try { ClientVfxEvents.endSceneEffects(previousEffects); }
                 finally { VfxEngine.INSTANCE.endSceneFrame(previousBoundary); }
             }
         }
@@ -65,6 +69,6 @@ abstract class WorldRenderCaptureMixin {
     private void lumenfx$closeTargets(CallbackInfo callback) {
         VfxEngine.INSTANCE.releaseRenderResources();
         EffectTextures.clear();
-        com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayRegistry.close();
+        MaterialSlotOverlayRegistry.close();
     }
 }

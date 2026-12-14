@@ -37,8 +37,6 @@ public final class VfxPostProcesses {
                 0);
     }
 
-    private VfxPostProcesses() { }
-
     public static Sample currentSample() {
         return LumenPostProcessManager.INSTANCE.currentSample();
     }

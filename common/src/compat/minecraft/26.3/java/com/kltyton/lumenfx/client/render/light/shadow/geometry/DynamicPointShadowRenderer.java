@@ -18,6 +18,11 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dCommandEncoder;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import com.kltyton.lumenfx.host.LumenCameraBridge;
 
 /** Native entity and block-entity feature submissions append real opaque casters to loaded depth faces on MC 26.3. */
 public final class DynamicPointShadowRenderer implements AutoCloseable {
@@ -25,27 +30,27 @@ public final class DynamicPointShadowRenderer implements AutoCloseable {
     private @Nullable StagedVertexBuffer staged;
     private @Nullable FeatureRenderDispatcher features;
 
-    public void draw(DynamicShadowScene.Frame scene, ShadowDepthTarget target, ShadowRasterViews matrices, Set<com.kltyton.lumenfx.gpu.texture.LumenGpuTexture> worldDepths) {
+    public void draw(DynamicShadowScene.Frame scene, ShadowDepthTarget target, ShadowRasterViews matrices, Set<LumenGpuTexture> worldDepths) {
         try (var view = VfxRenderViews.shadow()) { drawShadow(scene, target, matrices, worldDepths, 0, target.viewCount()); }
     }
 
     public void drawView(DynamicShadowScene.Frame scene, ShadowDepthTarget target, ShadowRasterViews matrices,
-                         Set<com.kltyton.lumenfx.gpu.texture.LumenGpuTexture> worldDepths, int view) {
+                         Set<LumenGpuTexture> worldDepths, int view) {
         try (var scope = VfxRenderViews.shadow()) { drawShadow(scene, target, matrices, worldDepths, view, view + 1); }
     }
 
     private void drawShadow(DynamicShadowScene.Frame scene, ShadowDepthTarget target, ShadowRasterViews matrices,
-                            Set<com.kltyton.lumenfx.gpu.texture.LumenGpuTexture> worldDepths, int first, int end) {
+                            Set<LumenGpuTexture> worldDepths, int first, int end) {
         RenderSystem.assertOnRenderThread();
         if (scene.entities().isEmpty() && scene.blockEntities().isEmpty()) return;
         var minecraft = Minecraft.getInstance();
         initialize(minecraft);
         var dispatcher = Objects.requireNonNull(features);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
-        var halEncoder = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dCommandEncoder(encoder);
+        var halEncoder = new Blaze3dCommandEncoder(encoder);
         var spotCaster = SpotShadowCaster.uniform(halEncoder, matrices);
         int alignment = RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
-        int stride = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(64, alignment), alignment);
+        int stride = Math.multiplyExact(LumenMath.ceilDiv(64, alignment), alignment);
         GpuBufferSlice projections;
         try (var mapped = encoder.transientMemory().allocateGpuMapped((long) stride * (end - first), alignment, GpuBuffer.USAGE_UNIFORM)) {
             var bytes = mapped.data().order(ByteOrder.nativeOrder());
@@ -58,17 +63,17 @@ public final class DynamicPointShadowRenderer implements AutoCloseable {
         modelView.pushMatrix();
         try {
             for (int face = first; face < end; face++) {
-                CameraRenderState camera = com.kltyton.lumenfx.host.LumenCameraBridge.toNative(matrices.camera(face, scene.origin()));
+                CameraRenderState camera = LumenCameraBridge.toNative(matrices.camera(face, scene.origin()));
                 modelView.set(camera.viewRotationMatrix);
                 var projection = projections.slice((long) (face - first) * stride, 64);
-                RenderSystem.setProjectionMatrix(projection, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(matrices.projectionType()));
+                RenderSystem.setProjectionMatrix(projection, Blaze3dConversions.toNative(matrices.projectionType()));
                 var submits = new SubmitNodeStorage();
                 submit(minecraft, scene, camera, submits);
                 try (var frame = dispatcher.prepareFrame(submits)) {
                     int index = face;
-                    WorldShadowPassScope.draw(target, index, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(projection), spotCaster,
+                    WorldShadowPassScope.draw(target, index, Blaze3dConversions.fromNative(projection), spotCaster,
                             DirectionalShadowCaster.uniform(halEncoder, matrices, index), worldDepths, pipelines, () -> {
-                                try (var pass = encoder.createRenderPass(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(
+                                try (var pass = encoder.createRenderPass(Blaze3dConversions.toNative(
                                         target.descriptor(index, () -> "LumenFX point shadow features")).toRenderPearl())) {
                                     frame.executeSolid(pass);
                                 }

@@ -10,7 +10,6 @@ import net.neoforged.neoforgespi.language.IModFileInfo;
 import net.neoforged.neoforgespi.language.IModInfo;
 
 final class LumenPlatformImpl {
-    private LumenPlatformImpl() { }
 
     static boolean isModLoaded(String modId) {
         return modFile(modId) != null;

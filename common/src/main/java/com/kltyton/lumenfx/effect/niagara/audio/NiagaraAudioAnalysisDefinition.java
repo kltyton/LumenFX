@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.effect.niagara.audio;
 
 import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The source submix and sampling settings of a waveform or spectrum interface. */
 public record NiagaraAudioAnalysisDefinition(boolean spectrum, String source, int resolution, float windowMilliseconds,
@@ -16,7 +17,7 @@ public record NiagaraAudioAnalysisDefinition(boolean spectrum, String source, in
         boolean spectrum = source.get("spectrum").getAsBoolean();
         int resolution = source.get("resolution").getAsInt();
         return new NiagaraAudioAnalysisDefinition(spectrum, source.get("submix").getAsString(),
-                spectrum ? com.kltyton.lumenfx.compat.LumenMath.clamp(resolution, 1, 16384) : resolution, source.get("scope_milliseconds").getAsFloat(),
+                spectrum ? LumenMath.clamp(resolution, 1, 16384) : resolution, source.get("scope_milliseconds").getAsFloat(),
                 source.get("minimum_frequency").getAsFloat(), source.get("maximum_frequency").getAsFloat(),
                 source.get("noise_floor").getAsFloat());
     }

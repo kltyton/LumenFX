@@ -23,8 +23,6 @@ public final class AtmosphereMaterialTextures {
     public static final String SKY_VIEW = "MaterialAtmosphereSkyView";
     public static final String AERIAL = "MaterialAtmosphereAerialVolume";
 
-    private AtmosphereMaterialTextures() { }
-
     public static void layout(LumenBindGroupLayout.Builder layout, int inputs) {
         if ((inputs & TRANSMITTANCE_INPUTS) != 0) layout.withSampler(TRANSMITTANCE);
         if ((inputs & MaterialDefinition.ATMOSPHERE_SKY_VIEW_INPUT) != 0) layout.withSampler(SKY_VIEW);

@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 
 /** Floating color formats in the Vulkan storage-without-format list and GL image format table. */
 public final class StorageImageFormats {
-    private StorageImageFormats() { }
 
     public static boolean floatingColor(LumenGpuFormat format) {
         return switch (format) {

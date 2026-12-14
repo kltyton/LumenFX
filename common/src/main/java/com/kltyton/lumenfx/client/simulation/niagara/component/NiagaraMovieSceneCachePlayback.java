@@ -7,10 +7,9 @@ import com.kltyton.lumenfx.effect.niagara.sequence.NiagaraMovieSceneCacheTrack.S
 import com.kltyton.lumenfx.effect.niagara.sequence.NiagaraMovieSceneCacheTrack.StretchMode;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraMovieSceneCachePlayback {
     public record Selection(boolean anyValidCache, @Nullable Section section, ReplayMode replayMode) { }
-
-    private NiagaraMovieSceneCachePlayback() { }
 
     public static Selection select(NiagaraMovieSceneCacheTrack track, NiagaraMovieSceneEvaluation context) {
         boolean anyValid = false;
@@ -38,7 +37,7 @@ public final class NiagaraMovieSceneCachePlayback {
         long roundedLength = (long)Math.floor(lengthInFrames + 0.5) + 1;
         long offsets = (long)section.startOffset() + section.endOffset();
         boolean looping = sectionLength + offsets > roundedLength;
-        double time = com.kltyton.lumenfx.compat.LumenMath.clamp(context.time(), section.startFrame(), section.endFrame() - 1);
+        double time = LumenMath.clamp(context.time(), section.startFrame(), section.endFrame() - 1);
         float playRate = Math.abs(section.playRate()) <= 1.0e-8f ? 1f : section.playRate();
         float sequenceLength = length - (float)rate.seconds(offsets);
         float age = (float)rate.seconds((time - section.startFrame()) * playRate) + (float)rate.seconds(section.firstLoopOffset());

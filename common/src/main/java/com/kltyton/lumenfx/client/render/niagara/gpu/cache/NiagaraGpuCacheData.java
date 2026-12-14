@@ -3,11 +3,11 @@ package com.kltyton.lumenfx.client.render.niagara.gpu.cache;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache.Buffer;
 import java.nio.ByteBuffer;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Encodes the frame/emitter headers and three typed streams consumed by the native cache reader shader. */
 final class NiagaraGpuCacheData {
     private static final int HEADER_WORDS = 4;
-    private NiagaraGpuCacheData() { }
 
     static long bytes(NiagaraSimulationCache source) {
         long words = header(source);
@@ -16,7 +16,7 @@ final class NiagaraGpuCacheData {
                 var layout = source.emitterLayouts().get(emitter);
                 long rows = frame.emitters().get(emitter).particles().count();
                 long full = rows * ((long)layout.floatCount() + layout.integerCount());
-                long half = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(rows * layout.halfCount(), 2);
+                long half = LumenMath.ceilDiv(rows * layout.halfCount(), 2);
                 words = Math.addExact(words, Math.addExact(full, half));
             }
         }

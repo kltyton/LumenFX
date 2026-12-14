@@ -20,8 +20,6 @@ public final class ForwardAtmosphereTransmittanceBinding {
     public static final String TRANSMITTANCE = "LfxForwardAtmosphereTransmittance";
     public static final int UNIFORM_BYTES = 3 * 16;
 
-    private ForwardAtmosphereTransmittanceBinding() { }
-
     public static boolean available(@Nullable Atmosphere atmosphere) {
         return atmosphere != null && atmosphere.atmosphereLightDirection() != null;
     }

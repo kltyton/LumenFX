@@ -20,8 +20,6 @@ public final class DirectionalShadowCaster {
     public static final String UNIFORM = "DirectionalShadowCaster";
     public static final LumenBindGroupLayout LAYOUT = LumenBindGroupLayout.builder().withUniform(UNIFORM, LumenUniformType.UNIFORM_BUFFER).build();
 
-    private DirectionalShadowCaster() { }
-
     public static @Nullable LumenGpuBufferSlice uniform(LumenCommandEncoder encoder, ShadowRasterViews views, int index) {
         if (!(views instanceof DirectionalShadowMatrices matrices)) return null;
         var cascade = matrices.cascades().get(index);

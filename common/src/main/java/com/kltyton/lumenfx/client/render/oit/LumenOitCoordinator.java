@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.render.oit;
 
 import com.kltyton.lumenfx.client.render.frame.VfxExtractedFrame;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat;
 
 /**
  * Coordinates native MC 26.3 Wavelet OIT execution with LumenFX's HDR / post-OIT composition and
@@ -75,7 +76,7 @@ public final class LumenOitCoordinator {
     /** Returns true when MC 26.3 native OIT is active and no external shaderpack or Vibrant host owns composition. */
     public synchronized boolean shouldUseNativeOit(boolean shaderpackOwnsScene) {
         return !shaderpackOwnsScene
-                && !com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat.shouldBypassVanillaOit()
+                && !ShaderpackCompat.shouldBypassVanillaOit()
                 && extractedFrame != null && extractedFrame.hasOitWork();
     }
 

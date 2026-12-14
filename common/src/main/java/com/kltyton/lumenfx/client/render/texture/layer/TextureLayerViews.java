@@ -12,8 +12,6 @@ public final class TextureLayerViews {
     public record Selection(LumenGpuTexture texture, int first, int count, boolean array) { }
     private static final ThreadLocal<Selection> SELECTION = new ThreadLocal<>();
 
-    private TextureLayerViews() { }
-
     public static @Nullable Selection creating(Object texture) {
         var selection = SELECTION.get();
         if (selection == null) return null;

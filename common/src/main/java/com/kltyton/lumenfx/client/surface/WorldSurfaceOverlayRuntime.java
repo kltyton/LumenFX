@@ -40,8 +40,6 @@ public final class WorldSurfaceOverlayRuntime {
     private static @Nullable FrameInput pendingFrame;
     private static boolean awaitingComposite;
 
-    private WorldSurfaceOverlayRuntime() { }
-
     public static synchronized void register(WorldSurfaceOverlay overlay) {
         Objects.requireNonNull(overlay, "overlay");
         if (OVERLAYS.contains(overlay)) return;

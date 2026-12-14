@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.effect.render.light.scene.VolumetricLightmap;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Linear medium inputs for emissive or scene-lit volume integration. */
 public record VolumetricFog(ExponentialHeightFog height, float startCm, float endCm, float nearFadeCm,
@@ -98,7 +99,7 @@ public record VolumetricFog(ExponentialHeightFog height, float startCm, float en
                 || !Float.isFinite(scatteringDistribution) || !Float.isFinite(inverseSquaredBiasScale)
                 || !Float.isFinite(sampleJitterMultiplier) || !Float.isFinite(lightSoftFading))
             throw new IllegalArgumentException("Invalid source volume fog parameters");
-        scatteringDistribution = com.kltyton.lumenfx.compat.LumenMath.clamp(scatteringDistribution, -.99f, .99f);
+        scatteringDistribution = LumenMath.clamp(scatteringDistribution, -.99f, .99f);
         lightSoftFading = Math.max(0, lightSoftFading);
         historyMissSamples = historyMissSamples <= 1 ? 1 : historyMissSamples <= 4 ? 4 : historyMissSamples <= 8 ? 8 : 16;
     }

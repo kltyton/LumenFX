@@ -25,6 +25,8 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
+import com.kltyton.lumenfx.gpu.LumenGpu;
 
 /** Manages cached per-target RenderTypes and frame-scoped GPU uniform uploads on MC 26.3. */
 public final class MaterialSlotOverlayRegistry {
@@ -37,8 +39,6 @@ public final class MaterialSlotOverlayRegistry {
     private static final Set<BindingKey> REGISTERED_BINDING_KEYS = new LinkedHashSet<>();
 
     private static @Nullable DynamicGpuDataStorage<OverlayUniform> uniformStorage;
-
-    private MaterialSlotOverlayRegistry() { }
 
     public static synchronized @Nullable RenderType resolveForTarget(
             Object targetKey, MaterialSlotOverlayProfile profile) {
@@ -85,11 +85,11 @@ public final class MaterialSlotOverlayRegistry {
     }
 
     public static synchronized void prewarm() {
-        if (!RenderSystem.isOnRenderThread() || com.kltyton.lumenfx.gpu.LumenGpu.tryGetDevice() == null) return;
+        if (!RenderSystem.isOnRenderThread() || LumenGpu.tryGetDevice() == null) return;
         ensureUniformStorage();
         var device = RenderSystem.getDevice();
         MaterialSlotOverlayPipelines.register(pipeline ->
-                com.kltyton.lumenfx.client.graphics.RenderPearlCompat.precompilePipeline(device, pipeline));
+                RenderPearlCompat.precompilePipeline(device, pipeline));
 
         var texturesToWarm = new LinkedHashSet<Identifier>();
         texturesToWarm.add(MaterialSlotOverlayProfile.DEFAULT_FLAT_NORMAL_MAP);

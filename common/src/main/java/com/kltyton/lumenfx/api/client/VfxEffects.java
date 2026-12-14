@@ -34,8 +34,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment;
+import com.kltyton.lumenfx.client.scene.world.MinecraftWorldEnvironmentSampler;
 public final class VfxEffects {
-    private VfxEffects() { }
 
     public static boolean hasEffect(Identifier effect) {
         return VfxEngine.INSTANCE.hasEffect(effect);
@@ -55,15 +56,15 @@ public final class VfxEffects {
     }
 
     /** Samples block/sky lighting, fluid, weather, biome temperature, and cached surface material at {@code position}. */
-    public static com.kltyton.lumenfx.client.scene.world.MinecraftWorldEnvironmentSampler.Sample sampleWorldEnvironment(
+    public static MinecraftWorldEnvironmentSampler.Sample sampleWorldEnvironment(
             ClientLevel level, Vec3 position) {
-        return com.kltyton.lumenfx.client.scene.world.MinecraftWorldEnvironmentSampler.sample(level, position);
+        return MinecraftWorldEnvironmentSampler.sample(level, position);
     }
 
     /** Creates a moving-structure attachment binding {@code handle} at {@code localOffset} inside a rigid frame. */
-    public static com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment attachToMovingStructure(
+    public static MovingStructureAttachment attachToMovingStructure(
             EffectHandle handle, Vec3 localOffset) {
-        return new com.kltyton.lumenfx.api.client.attachment.MovingStructureAttachment(handle, localOffset);
+        return new MovingStructureAttachment(handle, localOffset);
     }
 
     /** Submits the native packed Nanite page request stream to the current world's registered resources. */

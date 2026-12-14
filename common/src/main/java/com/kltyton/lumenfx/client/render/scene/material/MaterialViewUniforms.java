@@ -23,7 +23,6 @@ public final class MaterialViewUniforms {
     private static final int DISTANT_SKY_LIGHT_BYTES = 16;
     private static final int EYE_ADAPTATION_BYTES = 16;
     private static final int POST_VOLUME_BYTES = 16;
-    private MaterialViewUniforms() { }
 
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, int inputs) {
         return write(encoder, inputs, null);

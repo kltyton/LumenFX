@@ -33,6 +33,11 @@ import org.lwjgl.opengl.GL11C;
 import org.joml.Matrix4f;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.irisshaders.iris.shaderpack.loading.ProgramId;
+import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 public final class IrisCompat {
     private static final int MINIMUM_API_REVISION = 4;
     private static final Object PROFILE_LOCK = new Object();
@@ -47,9 +52,6 @@ public final class IrisCompat {
     private static volatile Throwable lastFailure;
     private static volatile boolean active;
     private static volatile String inactiveReason = "Iris bridge not initialised";
-
-    private IrisCompat() {
-    }
 
     public static synchronized boolean initialize() {
         if (active) {
@@ -78,14 +80,14 @@ public final class IrisCompat {
         return active && IrisApi.getInstance().isRenderingShadowPass();
     }
 
-    public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
+    public static LumenGpuTexture activeSceneDepth() {
         if (!active) return null;
         final WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();
         if (!(pipeline instanceof IrisRenderingPipeline irisPipeline)) return null;
         final RenderTargets targets = ((IrisRenderingPipelineAccessor) (Object) irisPipeline).lumenfx$renderTargets();
         if (targets == null) return null;
         var depth = targets.getDepthTexture();
-        return depth == null ? null : new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(depth);
+        return depth == null ? null : new Blaze3dGpuTexture(depth);
     }
 
     public static String inactiveReason() {
@@ -227,7 +229,7 @@ public final class IrisCompat {
             final Matrix4f materialProjection = new Matrix4f(Objects.requireNonNull(
                     irisState.getGbufferProjection(), "Iris gbuffer projection matrix"));
             final Matrix4f renderProjection = new Matrix4f(materialProjection);
-            if (com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()) {
+            if (RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()) {
                 renderProjection.m02(0.5F * (materialProjection.m03() - materialProjection.m02()));
                 renderProjection.m12(0.5F * (materialProjection.m13() - materialProjection.m12()));
                 renderProjection.m22(0.5F * (materialProjection.m23() - materialProjection.m22()));
@@ -245,9 +247,9 @@ public final class IrisCompat {
                     capturedHost.viewportWidth(), capturedHost.viewportHeight(), true);
             final ShaderPack pack = ((IrisRenderingPipelineAccessor) (Object) pipeline).lumenfx$pack();
             final ProgramSet programs = pack.getProgramSet(Iris.getCurrentDimension());
-            final String finalFragmentSource = programs.get(net.irisshaders.iris.shaderpack.loading.ProgramId.Final)
-                    .filter(net.irisshaders.iris.shaderpack.programs.ProgramSource::isValid)
-                    .flatMap(net.irisshaders.iris.shaderpack.programs.ProgramSource::getFragmentSource)
+            final String finalFragmentSource = programs.get(ProgramId.Final)
+                    .filter(ProgramSource::isValid)
+                    .flatMap(ProgramSource::getFragmentSource)
                     .orElse(null);
             final IrisShaderProfile initialProfile = profile(pack, programs, baseColor.getInternalFormat());
             final IrisCompositeStagePlanner.StagePlan plan = !opaque && stageHolder != null
@@ -264,8 +266,8 @@ public final class IrisCompat {
                 : plan.sceneReadyPassIndex() > 0 ? plan.sceneReadyAltSide()
                 : (pipeline.getFlippedAfterTranslucent().contains(effectiveIndex) ^ compositePreFlip);
             final int colorTexture = altSide ? color.getAltTexture() : color.getMainTexture();
-            final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth0 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture());
-            final com.kltyton.lumenfx.gpu.texture.LumenGpuTexture depth1 = new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents());
+            final LumenGpuTexture depth0 = new Blaze3dGpuTexture(targets.getDepthTexture());
+            final LumenGpuTexture depth1 = new Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents());
             final String packName = Iris.getCurrentPackName();
             final IrisShaderProfile profile = color.getInternalFormat() == baseColor.getInternalFormat()
                     ? initialProfile : profile(pack, programs, color.getInternalFormat());
@@ -452,8 +454,8 @@ public final class IrisCompat {
                 base.sourceJitterKnown(),
                 base.sourceJitterNdcX(),
                 base.sourceJitterNdcY(),
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture()),
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents()),
+                new Blaze3dGpuTexture(targets.getDepthTexture()),
+                new Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents()),
                 base.materialSurfaces(),
                 base.cameraExposure(),
                 base.temporalAAParameters(),

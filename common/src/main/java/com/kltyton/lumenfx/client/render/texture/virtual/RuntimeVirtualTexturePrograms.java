@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Runs the source compression pass over a page raster and transfers its actual storage words. */
 public final class RuntimeVirtualTexturePrograms implements AutoCloseable {
@@ -68,7 +69,7 @@ public final class RuntimeVirtualTexturePrograms implements AutoCloseable {
                 throw new IllegalArgumentException("Runtime virtual texture material raster does not match the page");
         }
         var encoder = LumenGpu.getDevice().createCommandEncoder();
-        var first = com.kltyton.lumenfx.compat.LumenCollections.first(request.layers()).format();
+        var first = LumenCollections.first(request.layers()).format();
         return switch (first) {
             case BC1, BC3, BC4, BC5 -> compress(encoder, request, targets, size);
             case BGRA8, RGB565, G16 -> {

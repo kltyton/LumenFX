@@ -23,8 +23,6 @@ final class NiagaraCacheChannelPlayback {
     private static final String POSITION = "/script/niagara.niagaraposition";
     private record Column(Variable target, ChannelColumn data) { }
 
-    private NiagaraCacheChannelPlayback() { }
-
     static void publish(@Nullable ClientLevel world, NiagaraDataChannelDefinition writer, ChannelFrame saved,
                         Transform recorded, Pose owner, Vec3 tile) {
         if (!writer.writer()) throw new IllegalArgumentException("Niagara cache channel writer is bound to a reader");

@@ -23,6 +23,12 @@ import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 final class IrisShaderProfile {
     static final IrisShaderProfile UNKNOWN = new IrisShaderProfile(
             ShaderpackKind.UNKNOWN,
@@ -461,7 +467,7 @@ final class IrisShaderProfile {
             if (map == null) {
                 return null;
             }
-            if (resolved != null && !java.util.Arrays.equals(resolved, map)) {
+            if (resolved != null && !Arrays.equals(resolved, map)) {
                 return null;
             }
             resolved = map;
@@ -733,13 +739,13 @@ final class IrisShaderProfile {
 
     private static float @Nullable [] extractGenericJitterScale(final String reachableVertex, final String jitterArrayName) {
         String compactStatements = reachableVertex.replace('\n', ' ').replace('\r', ' ');
-        java.util.Deque<JitterBlockScope> scopeStack = new java.util.ArrayDeque<>();
+        Deque<JitterBlockScope> scopeStack = new ArrayDeque<>();
         int conditionalDepth = 0;
-        java.util.Map<String, float[]> varScales = new java.util.HashMap<>();
-        java.util.Set<String> clipWVars = new java.util.HashSet<>();
-        java.util.Set<String> glPosBaseVars = new java.util.HashSet<>();
-        java.util.Set<String> glPosPreservingVars = new java.util.HashSet<>();
-        java.util.Set<String> taintedAfterJitterVars = new java.util.HashSet<>();
+        Map<String, float[]> varScales = new HashMap<>();
+        Set<String> clipWVars = new HashSet<>();
+        Set<String> glPosBaseVars = new HashSet<>();
+        Set<String> glPosPreservingVars = new HashSet<>();
+        Set<String> taintedAfterJitterVars = new HashSet<>();
         float[] glPosAppliedScale = null;
         boolean sawClearedGlPosJitter = false;
         Pattern arrayRef = Pattern.compile("\\b" + Pattern.quote(jitterArrayName) + "\\s*\\[");
@@ -1014,8 +1020,8 @@ final class IrisShaderProfile {
 
     private static boolean referencesGlPosOrVars(
             String expr,
-            java.util.Set<String> glPosPreservingVars,
-            java.util.Set<String> taintedAfterJitterVars
+            Set<String> glPosPreservingVars,
+            Set<String> taintedAfterJitterVars
     ) {
         return Pattern.compile("\\bgl_Position\\b").matcher(expr).find()
                 || referencesAny(expr, glPosPreservingVars)
@@ -1097,7 +1103,7 @@ final class IrisShaderProfile {
                 || s.startsWith("switch ") || s.startsWith("switch(");
     }
 
-    private static boolean isControlFlowOrTernaryWithJitter(String stmt, Pattern arrayRef, java.util.Set<String> vars) {
+    private static boolean isControlFlowOrTernaryWithJitter(String stmt, Pattern arrayRef, Set<String> vars) {
         boolean hasControl = stmt.startsWith("if ") || stmt.startsWith("if(")
                 || stmt.startsWith("else") || stmt.startsWith("for ") || stmt.startsWith("for(")
                 || stmt.startsWith("while ") || stmt.startsWith("while(")
@@ -1129,7 +1135,7 @@ final class IrisShaderProfile {
 
     private static final class JitterBlockScope {
         final boolean isControl;
-        final java.util.Map<String, VarStateSnapshot> shadowed = new java.util.HashMap<>();
+        final Map<String, VarStateSnapshot> shadowed = new HashMap<>();
 
         JitterBlockScope(boolean isControl) {
             this.isControl = isControl;
@@ -1139,11 +1145,11 @@ final class IrisShaderProfile {
     private static void shadowLocalVar(
             JitterBlockScope scope,
             String name,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars,
-            java.util.Set<String> glPosPreservingVars,
-            java.util.Set<String> taintedAfterJitterVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars,
+            Set<String> glPosPreservingVars,
+            Set<String> taintedAfterJitterVars
     ) {
         if (name.isEmpty() || scope.shadowed.containsKey(name)) return;
         float[] existingScale = varScales.get(name);
@@ -1158,11 +1164,11 @@ final class IrisShaderProfile {
 
     private static void clearVarState(
             String name,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars,
-            java.util.Set<String> glPosPreservingVars,
-            java.util.Set<String> taintedAfterJitterVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars,
+            Set<String> glPosPreservingVars,
+            Set<String> taintedAfterJitterVars
     ) {
         varScales.remove(name);
         clipWVars.remove(name);
@@ -1173,11 +1179,11 @@ final class IrisShaderProfile {
 
     private static void restoreShadowedScope(
             JitterBlockScope scope,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars,
-            java.util.Set<String> glPosPreservingVars,
-            java.util.Set<String> taintedAfterJitterVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars,
+            Set<String> glPosPreservingVars,
+            Set<String> taintedAfterJitterVars
     ) {
         for (var entry : scope.shadowed.entrySet()) {
             String name = entry.getKey();
@@ -1194,11 +1200,11 @@ final class IrisShaderProfile {
     private static void recordUninitializedLocalDecls(
             String stmt,
             JitterBlockScope scope,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars,
-            java.util.Set<String> glPosPreservingVars,
-            java.util.Set<String> taintedAfterJitterVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars,
+            Set<String> glPosPreservingVars,
+            Set<String> taintedAfterJitterVars
     ) {
         String s = stmt.trim();
         if (s.contains("(") || s.startsWith("return ")) return;
@@ -1327,7 +1333,7 @@ final class IrisShaderProfile {
         return null;
     }
 
-    private static boolean isGlPosBaseExpr(String token, java.util.Set<String> glPosBaseVars) {
+    private static boolean isGlPosBaseExpr(String token, Set<String> glPosBaseVars) {
         String t = unwrapParens(token);
         if (t.equals("gl_Position") || t.startsWith("gl_Position.")) return true;
         int dot = t.indexOf('.');
@@ -1335,7 +1341,7 @@ final class IrisShaderProfile {
         return glPosBaseVars.contains(base);
     }
 
-    private static boolean containsGlPosBaseTerm(String expr, java.util.Set<String> glPosBaseVars) {
+    private static boolean containsGlPosBaseTerm(String expr, Set<String> glPosBaseVars) {
         for (SignedTerm term : splitTopLevelSignedTerms(unwrapParens(expr))) {
             if (isGlPosBaseExpr(term.expr(), glPosBaseVars)
                     || Pattern.compile("\\bgl_Position\\b").matcher(term.expr()).find()) {
@@ -1348,9 +1354,9 @@ final class IrisShaderProfile {
     private static float @Nullable [] evaluateJitterSumExpr(
             String expr,
             String jitterArrayName,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars
     ) {
         Pattern arrayRef = Pattern.compile("\\b" + Pattern.quote(jitterArrayName) + "\\s*\\[");
         List<SignedTerm> terms = splitTopLevelSignedTerms(unwrapParens(expr));
@@ -1425,9 +1431,9 @@ final class IrisShaderProfile {
     private static float @Nullable [] evaluateJitterScaleExpr(
             String expr,
             String jitterArrayName,
-            java.util.Map<String, float[]> varScales,
-            java.util.Set<String> clipWVars,
-            java.util.Set<String> glPosBaseVars
+            Map<String, float[]> varScales,
+            Set<String> clipWVars,
+            Set<String> glPosBaseVars
     ) {
         List<String> factors = new ArrayList<>();
         List<Boolean> divides = new ArrayList<>();
@@ -1522,7 +1528,7 @@ final class IrisShaderProfile {
         return foundSource ? affine : null;
     }
 
-    private static boolean referencesJitterOrVars(String expr, String jitterArrayName, java.util.Map<String, float[]> varScales) {
+    private static boolean referencesJitterOrVars(String expr, String jitterArrayName, Map<String, float[]> varScales) {
         return Pattern.compile("\\b" + Pattern.quote(jitterArrayName) + "\\s*\\[").matcher(expr).find()
                 || referencesAny(expr, varScales.keySet());
     }
@@ -1544,7 +1550,7 @@ final class IrisShaderProfile {
         return -1;
     }
 
-    private static boolean referencesAny(String expr, java.util.Set<String> vars) {
+    private static boolean referencesAny(String expr, Set<String> vars) {
         for (String v : vars) {
             if (Pattern.compile("\\b" + Pattern.quote(v) + "\\b").matcher(expr).find()) return true;
         }

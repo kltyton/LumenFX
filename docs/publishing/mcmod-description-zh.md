@@ -9,13 +9,13 @@ Minecraft 1.20.1–26.3 的特效与实体动态 PBR 运行库：支持 Unity、
 
 Minecraft `1.20.1`–`26.3` 的客户端特效与实体动态 PBR 运行库。支持直接播放 Unity ParticleSystem、Unreal Engine Niagara（含 `.uasset`）、Effekseer（`.efkefc` / `.efk`）、`.fx` 与原生 JSON 特效，提供动态光源、体积雾、全屏后处理、镜头震动、自定义 GLSL 着色器，以及配 Iris 光影使用的实体动态 PBR 与跨骨骼连续反光。
 
-覆盖 **1.20.1（Forge / Fabric）** 和 **1.21.1、26.1.2、26.2、26.3（NeoForge / Fabric）** 共 10 个目标，每个目标只发一个 JAR。`26.2` / `26.3` 在环境支持时优先走 Vulkan，装了 Iris 或不支持 Vulkan 时自动切回 OpenGL。原创代码与工具用 **MIT** 开源，附带的 Unreal 着色器兼容组件按 [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE) 条款使用。
+覆盖 **1.20.1（Forge / Fabric）** 和 **1.21.1、26.1.2、26.2、26.3（NeoForge / Fabric）** 共 10 个目标，每个目标只发一个 JAR。`26.2` / `26.3` 支持 Vulkan 时默认走 Vulkan（`26.3` 下搭配 Iris `1.12+` 同样支持 Vulkan / OpenGL 双后端），其余情况自动切回 OpenGL。原创代码与工具采用 **MIT** 开源，附带的 Unreal 着色器兼容组件按 [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE) 条款使用。
 
 ---
 
-## 实体动态 PBR 与扩展接口
+## 实体动态 PBR 与配套模组
 
-LumenFX 只提供底层渲染管线与 Java 接口，本身不内置天气、雨滴或其他具体玩法。第三方客户端模组可以通过 `EntitySurfaceOverlays`、`EntitySurfaceStateProvider` 和 `WorldSurfaceOverlay` 写入实体表面状态，或在 `LumenGpu` 上绘制世界覆盖层（自动衔接 Iris 合成后顺序）。
+想要开箱即用的真实下雨、积水、淋湿水珠、玻璃挂雨和屋檐滴水，可以直接装配套附属模组 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。模组开发者也可以通过 `EntitySurfaceOverlays`、`EntitySurfaceStateProvider` 和 `WorldSurfaceOverlay` 接入自定义的实体表面状态与世界覆盖层。
 
 开启 **Iris（Forge `1.20.1` 用 Oculus）+ 支持实体材质的光影**（如 iterationRP、Photon、Complementary Reimagined、BSL）后，实体可保持原生 `GL_NEAREST` 像素边缘和透明通道，同时支持逐像素 PBR 材质响应：
 
@@ -98,7 +98,7 @@ LumenFX 只提供底层渲染管线与 Java 接口，本身不内置天气、雨
 
 | Minecraft | 加载器 | 渲染后端 | 实体动态 PBR 光影说明 |
 | :---: | :---: | :--- | :--- |
-| `26.3` | NeoForge、Fabric | Vulkan 优先 / OpenGL 回退 | 适配 Iris `1.11.x` OpenGL；Iris `1.12.3` Vulkan 尚未适配 |
+| `26.3` | NeoForge、Fabric | Vulkan 优先 / OpenGL 回退 | 适配 Iris `1.12+`（Vulkan / OpenGL 双后端）+ 兼容光影 |
 | `26.2` | NeoForge、Fabric | Vulkan 优先 / OpenGL 回退 | 需 Iris + 兼容光影 |
 | `26.1.2` | NeoForge、Fabric | `LumenGpu` DirectGL | 需 Iris + 兼容光影 |
 | `1.21.1` | NeoForge、Fabric | `LumenGpu` DirectGL | 需 Iris + 兼容光影 |

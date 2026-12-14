@@ -2,9 +2,7 @@ package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatWriter;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.physics.NiagaraPhysicsFieldState;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.distribution.NiagaraIntDistribution;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraNeighborGrid;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraRasterizationGrid;
@@ -19,12 +17,9 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.table.NiagaraDat
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.socket.NiagaraSocketReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.spline.NiagaraSpline;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.view.NiagaraSceneCapture;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.memory.NiagaraMemoryBuffer.Operation;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.mesh.dynamic.NiagaraDynamicMesh;
-
 import com.kltyton.lumenfx.effect.niagara.channel.NiagaraDataChannelDefinition;
-
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.kltyton.lumenfx.effect.niagara.VectorProgram;
 import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraPlatformSet;
@@ -55,6 +50,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.niagara.NiagaraBounds;
+import com.kltyton.lumenfx.math.HalfFloat;
+import java.util.Set;
+import java.util.concurrent.ConcurrentMap;
 
 /** Executes saved optimized instructions in instruction-major, four-lane chunk order. */
 public final class VectorMachine {
@@ -229,8 +231,8 @@ public final class VectorMachine {
 
     // Identity-keyed weak ConcurrentMap: avoids structural VectorProgram/ScriptParameterStoreDefinition/JsonObject
     // hashCode() traversals and synchronized contention while allowing GC across resource reloads.
-    private static final java.util.concurrent.ConcurrentMap<VectorProgram, CompiledProgramPlan> PROGRAM_PLANS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<VectorProgram, CompiledProgramPlan> PROGRAM_PLANS =
+            new MapMaker().weakKeys().makeMap();
 
     /** Precompiles and caches immutable native-block bytecode for {@code program} ahead of first spawn. */
     public static boolean prewarm(VectorProgram program) {
@@ -586,7 +588,7 @@ public final class VectorMachine {
         int[] outputRows = new int[count];
         Arrays.fill(outputRows, -1);
         execute(count, new VectorDataSet[]{current, parameters}, new int[2], new VectorDataSet[]{destination}, new int[1],
-                com.kltyton.lumenfx.compat.LumenCollections.first(constants), suppliedRandom, null, new SharedRows(owners, constants, outputRows));
+                LumenCollections.first(constants), suppliedRandom, null, new SharedRows(owners, constants, outputRows));
         return outputRows;
     }
 
@@ -621,7 +623,7 @@ public final class VectorMachine {
             for (int i = 0; i < constant.length; i++) Arrays.fill(constant[i], bytes.getInt(constantSlots[i] * 4));
         }
         for (int i = 0; i < outputs.length; i++) outputs[i].reserve(Math.addExact(outputOffsets[i], instances + 4));
-        VectorMachine owner = rows == null ? this : com.kltyton.lumenfx.compat.LumenCollections.first(rows.owners());
+        VectorMachine owner = rows == null ? this : LumenCollections.first(rows.owners());
         var platform = owner.interfaces == null ? NiagaraPlatforms.snapshot() : owner.interfaces.platformEnvironment();
         int maxChunk = chunkCapacity(instances, platform.vectorVmPageBytes());
         if (externalRandom != null) {
@@ -715,7 +717,7 @@ public final class VectorMachine {
                                     || opcode != Opcode.OUTPUTDATA_HALF_FROM_HALF && isBroadcastHalfInput(sourceIndex);
                             if (sConst) {
                                 int value = sWords[sOff];
-                                if (widen) value = bits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short) value));
+                                if (widen) value = bits(HalfFloat.toFloat((short) value));
                                 if (opcode == Opcode.OUTPUTDATA_HALF) value = halfBits(value);
                                 Arrays.fill(dWords, dOff, dOff + liveCount, value);
                             } else if (!widen && opcode != Opcode.OUTPUTDATA_HALF) {
@@ -729,7 +731,7 @@ public final class VectorMachine {
                             } else {
                                 for (int i = 0; i < liveCount; i++) {
                                     int value = sWords[sOff + (contiguous ? i : maskRows[i])];
-                                    if (widen) value = bits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short) value));
+                                    if (widen) value = bits(HalfFloat.toFloat((short) value));
                                     if (opcode == Opcode.OUTPUTDATA_HALF) value = halfBits(value);
                                     dWords[dOff + i] = value;
                                 }
@@ -967,8 +969,8 @@ public final class VectorMachine {
         long available = pageBytes - overhead;
         if (available <= 0) throw new IllegalArgumentException("Vector program exceeds vm.PageSizeInKB batch budget");
         long required = ((loops + 3) & ~3L) * bytesPerLoop;
-        long chunks = Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(required, available));
-        return Math.toIntExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(loops, chunks) * 4);
+        long chunks = Math.max(1, LumenMath.ceilDiv(required, available));
+        return Math.toIntExact(LumenMath.ceilDiv(loops, chunks) * 4);
     }
 
     private void random(Instruction instruction, int[] args, int padded, BatchRandom random) {
@@ -1774,7 +1776,7 @@ public final class VectorMachine {
             for (int row = 0; row < count; row++) {
                 if (registers[args[0]].get(row) == 0) continue;
                 state.fixedBounds(registers[args[1]].get(row) == 0 ? null
-                        : new com.kltyton.lumenfx.effect.niagara.NiagaraBounds(
+                        : new NiagaraBounds(
                                 floating(registers[args[2]].get(row)), floating(registers[args[3]].get(row)),
                                 floating(registers[args[4]].get(row)), floating(registers[args[5]].get(row)),
                                 floating(registers[args[6]].get(row)), floating(registers[args[7]].get(row))));
@@ -2028,7 +2030,7 @@ public final class VectorMachine {
             }
             case "QueryClosestParticlesCPU" -> {
                 int limit = count == 0 ? 0 : registers[args[2]].get(0);
-                java.util.Set<Long> closestIds = interfaces.closest(binding, limit);
+                Set<Long> closestIds = interfaces.closest(binding, limit);
                 for (int row = 0; row < count; row++) if (args[3] != 0xffff) {
                     boolean closest = !closestIds.isEmpty() && closestIds.contains(NiagaraInterfaces.id(
                             registers[args[0]].get(row), registers[args[1]].get(row)));
@@ -2721,8 +2723,8 @@ public final class VectorMachine {
                 Register ra = registers[args[0]];
                 int[] aW = ra.words;
                 int aOff = ra.offset;
-                if (ra.stride == 0) Arrays.fill(dst, dOff, dOff + padded, bits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short) aW[aOff])));
-                else for (int i = 0; i < padded; i++) dst[dOff + i] = bits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short) aW[aOff + i]));
+                if (ra.stride == 0) Arrays.fill(dst, dOff, dOff + padded, bits(HalfFloat.toFloat((short) aW[aOff])));
+                else for (int i = 0; i < padded; i++) dst[dOff + i] = bits(HalfFloat.toFloat((short) aW[aOff + i]));
                 return;
             }
             case CMPLT_SELECT -> {
@@ -2896,7 +2898,7 @@ public final class VectorMachine {
             case BIT_NOT, LOGIC_NOT -> ~a; case BIT_LSHIFT -> a << b; case BIT_RSHIFT -> a >>> b;
             case F2I -> integer(x); case I2F -> bits((float)a); case B2I -> a & 1;
             case B2F -> a & 0x3f800000; case F2B -> mask(x > 0); case I2B -> mask(a > 0);
-            case FASI, IASF -> a; case HALF_TO_FLOAT -> bits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)a));
+            case FASI, IASF -> a; case HALF_TO_FLOAT -> bits(HalfFloat.toFloat((short)a));
             case CMPLT_SELECT -> select(mask(x < y), c, d); case CMPLE_SELECT -> select(mask(x <= y), c, d);
             case CMPEQ_SELECT -> select(mask(x == y), c, d); case CMPLTI_SELECT -> select(mask(a < b), c, d);
             case CMPLEI_SELECT -> select(mask(a <= b), c, d); case CMPEQI_SELECT -> select(mask(a == b), c, d);
@@ -2948,7 +2950,7 @@ public final class VectorMachine {
     private static int halfBits(int value) {
         float number = floating(value);
         if (Float.isNaN(number)) return (value >>> 16 & 0x8000) | 0x7e00;
-        return Short.toUnsignedInt(com.kltyton.lumenfx.math.HalfFloat.fromFloat(number));
+        return Short.toUnsignedInt(HalfFloat.fromFloat(number));
     }
     private static int select(int mask, int yes, int no) { return mask & yes | ~mask & no; }
     private static int mask(boolean value) { return value ? -1 : 0; }

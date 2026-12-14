@@ -11,9 +11,6 @@ public final class ComputeUsage {
     public static final int STORAGE_IMAGE = 1 << 5;
     public static final int STORAGE_BUFFER = 1 << 10;
 
-    private ComputeUsage() {
-    }
-
     public static int storageImage(final int usage) {
         return usage | STORAGE_IMAGE;
     }

@@ -17,6 +17,10 @@ import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCulling;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSortCollector;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Resource-generation kernels; instance storage belongs to the host transient allocator. */
 public final class MeshScenePrograms implements AutoCloseable {
@@ -26,7 +30,7 @@ public final class MeshScenePrograms implements AutoCloseable {
     private final ComputeKernel cpu, gpu;
     private final LumenGpuBuffer dummy, emptyParticleUniforms;
     private final MeshSceneCompactor compactor;
-    private final com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCulling culling;
+    private final NiagaraGpuMeshCulling culling;
     private final Map<Key, Output> preparedGpu = new HashMap<>();
     private boolean closed;
 
@@ -36,7 +40,7 @@ public final class MeshScenePrograms implements AutoCloseable {
         ComputeKernel cpuCandidate = null, gpuCandidate = null;
         LumenGpuBuffer dummyCandidate = null, uniformCandidate = null;
         MeshSceneCompactor compactorCandidate = null;
-        com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCulling cullingCandidate = null;
+        NiagaraGpuMeshCulling cullingCandidate = null;
         try {
             cpuCandidate = runtime.createKernel(prepared.variants().get("cpu").shader());
             gpuCandidate = runtime.createKernel(prepared.variants().get("gpu").shader());
@@ -44,11 +48,11 @@ public final class MeshScenePrograms implements AutoCloseable {
                     ComputeUsage.storageBuffer(LumenGpuBuffer.USAGE_COPY_DST), 4);
             uniformCandidate = LumenGpu.getDevice().createBuffer(() -> "Niagara.MeshScene.UnusedParticleUniforms",
                     LumenGpuBuffer.USAGE_COPY_DST | LumenGpuBuffer.USAGE_UNIFORM,
-                    com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.MESH_BYTES);
+                    NiagaraGpuSpriteUniforms.MESH_BYTES);
             runtime.clearBuffer(dummyCandidate.slice(), 0);
             runtime.clearBuffer(uniformCandidate.slice(), 0);
             compactorCandidate = new MeshSceneCompactor(runtime, prepared.compaction());
-            cullingCandidate = new com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCulling(runtime, prepared.culling(), compactorCandidate, dummyCandidate);
+            cullingCandidate = new NiagaraGpuMeshCulling(runtime, prepared.culling(), compactorCandidate, dummyCandidate);
             cpu = cpuCandidate; gpu = gpuCandidate; dummy = dummyCandidate; emptyParticleUniforms = uniformCandidate;
             compactor = compactorCandidate;
             culling = cullingCandidate;
@@ -76,13 +80,13 @@ public final class MeshScenePrograms implements AutoCloseable {
         return compactor;
     }
 
-    public com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCulling culling() {
+    public NiagaraGpuMeshCulling culling() {
         if (closed) throw new IllegalStateException("Mesh scene programs have been released");
         return culling;
     }
 
     public Output withCompaction(LumenCommandEncoder encoder, Output prepared,
-                                 com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSortCollector.Sorted compacted) {
+                                 NiagaraGpuSortCollector.Sorted compacted) {
         int alignment = LumenGpu.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
         try (var mapped = encoder.transientMemory().allocateGpuMapped(16, alignment, LumenGpuBuffer.USAGE_UNIFORM)) {
             mapped.data().order(ByteOrder.nativeOrder()).putInt(Math.toIntExact(prepared.transforms().offset() / 16))
@@ -147,9 +151,9 @@ public final class MeshScenePrograms implements AutoCloseable {
                 emitterData = mapped.slice();
             }
         }
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(count, kernel.program().workgroupX());
-        int height = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, runtime.maxWorkGroups(0));
-        int width = height == 1 ? count : Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, height), kernel.program().workgroupX());
+        int groups = LumenMath.ceilDiv(count, kernel.program().workgroupX());
+        int height = LumenMath.ceilDiv(groups, runtime.maxWorkGroups(0));
+        int width = height == 1 ? count : Math.multiplyExact(LumenMath.ceilDiv(groups, height), kernel.program().workgroupX());
         if (height > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Mesh scene dispatch exceeds the device workgroup limit");
         var distanceCenter = geometry.sourceBounds().origin().multiply(geometry.mesh().scale());
         LumenGpuBufferSlice camera = view.write(encoder, first, count, countOffset, flags, vertexBase, extraBase, extraStride, width, distanceCenter);

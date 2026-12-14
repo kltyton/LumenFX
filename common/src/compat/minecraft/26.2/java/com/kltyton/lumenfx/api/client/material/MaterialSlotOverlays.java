@@ -18,7 +18,6 @@ import org.jspecify.annotations.Nullable;
  * OpenGL and Vulkan backends.</p>
  */
 public final class MaterialSlotOverlays {
-    private MaterialSlotOverlays() { }
 
     /**
      * Resolves an active overlay {@link RenderType} for {@code targetKey} using {@code profile}.

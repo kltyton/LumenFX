@@ -9,7 +9,6 @@ import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.Dynami
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheVolumeFrame;
 import com.kltyton.lumenfx.effect.niagara.mesh.NiagaraDynamicMeshFrame;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.Target2D;
-
 import com.kltyton.lumenfx.effect.niagara.NiagaraBounds;
 import com.kltyton.lumenfx.effect.niagara.NiagaraSystemState;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheDebugData;
@@ -36,10 +35,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 
 /** Reads the native cache export without changing raw register values or particle correspondence. */
 public final class NiagaraSimCacheLoader {
-    private NiagaraSimCacheLoader() { }
 
     public static NiagaraSimulationCache load(ResourceManager resources, Identifier id) throws IOException {
         var path = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/sim_caches/" + id.getPath() + ".lfsc");
@@ -218,11 +217,11 @@ public final class NiagaraSimCacheLoader {
         int count = count(data, 16);
         var sections = new ArrayList<NiagaraDynamicMeshFrame.Section>(count);
         var materials = new ArrayList<String>(count);
-        var indicesByMaterial = new java.util.LinkedHashMap<String, Integer>();
+        var indicesByMaterial = new LinkedHashMap<String, Integer>();
         for (int index = 0; index < count; index++) {
             int first = data.getInt(), maximum = data.getInt(), allocated = data.getInt();
             String material = text(data);
-            int slot = indicesByMaterial.computeIfAbsent(com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.canonical(material),
+            int slot = indicesByMaterial.computeIfAbsent(SourceNames.canonical(material),
                     ignored -> indicesByMaterial.size());
             sections.add(new NiagaraDynamicMeshFrame.Section(first, maximum, allocated, slot));
             materials.add(material);

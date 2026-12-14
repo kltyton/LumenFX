@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.api.client.groom;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Native HairStrands packed guides. Each point stores the two source words, including its attributes. */
 public final class NiagaraGroomGuides {
@@ -16,7 +17,7 @@ public final class NiagaraGroomGuides {
     public NiagaraGroomGuides(int[] rest, int[] initialDeformed, int[] curves, int[] pointToCurve,
                              Vec3 restOffset, Vec3 deformedOffset) {
         if (rest.length == 0 || (rest.length & 1) != 0 || rest.length != initialDeformed.length
-                || curves.length == 0 || pointToCurve.length != com.kltyton.lumenfx.compat.LumenMath.ceilDiv(rest.length / 2, 8))
+                || curves.length == 0 || pointToCurve.length != LumenMath.ceilDiv(rest.length / 2, 8))
             throw new IllegalArgumentException("Inconsistent packed Niagara groom guides");
         this.rest = rest.clone();
         this.initialDeformed = initialDeformed.clone();

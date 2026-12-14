@@ -30,6 +30,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Render-thread producer for placed RVT volumes, publishing all material layers atomically by page. */
 final class RuntimeVirtualTextureProducer implements RuntimeVirtualTextureVolume {
@@ -145,7 +147,7 @@ final class RuntimeVirtualTextureProducer implements RuntimeVirtualTextureVolume
     @Override public void request(Feedback feedback) {
         LumenGpu.assertOnRenderThread();
         if (closed || !valid(feedback) || requests.size() >= MAX_REGION_CURSORS) return;
-        int mip = com.kltyton.lumenfx.compat.LumenMath.clamp(feedback.mip(), 0, allocation.maxMip() + allocation.producerMipBias());
+        int mip = LumenMath.clamp(feedback.mip(), 0, allocation.maxMip() + allocation.producerMipBias());
         var region = new Region(mip, coordinate(feedback.minU(), layout.pagesX(), mip), coordinate(feedback.minV(), layout.pagesY(), mip),
                 coordinate(feedback.maxU(), layout.pagesX(), mip), coordinate(feedback.maxV(), layout.pagesY(), mip));
         if (regions.add(region)) requests.addLast(new Cursor(region));
@@ -194,7 +196,7 @@ final class RuntimeVirtualTextureProducer implements RuntimeVirtualTextureVolume
     }
 
     private static int coordinate(double uv, int pages, int mip) {
-        return Math.min(pages - 1, (int)(com.kltyton.lumenfx.compat.LumenMath.clamp(uv, 0, 1) * pages)) >> mip;
+        return Math.min(pages - 1, (int)(LumenMath.clamp(uv, 0, 1) * pages)) >> mip;
     }
 
     private boolean streamed(Page page) { return streaming != null && streaming.owns(page); }
@@ -268,7 +270,7 @@ final class RuntimeVirtualTextureProducer implements RuntimeVirtualTextureVolume
             return page;
         }
         for (int i = 0; i < MAX_REQUEST_INSPECTIONS && !requests.isEmpty(); i++) {
-            Cursor cursor = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(requests);
+            Cursor cursor = LumenCollections.removeFirst(requests);
             Page page = cursor.page();
             var route = adaptive == null ? null : adaptive.route(page);
             if (route != null) page = route.page();
@@ -290,7 +292,7 @@ final class RuntimeVirtualTextureProducer implements RuntimeVirtualTextureVolume
         if (!canRaster || !definition.continuous() || !requests.isEmpty()) return null;
         if (continuous.isEmpty()) continuous.addAll(residency.pages());
         while (!continuous.isEmpty()) {
-            Page page = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(continuous);
+            Page page = LumenCollections.removeFirst(continuous);
             if (!streamed(page) && residency.contains(page) && !inFlight.containsKey(page)) return page;
         }
         return null;

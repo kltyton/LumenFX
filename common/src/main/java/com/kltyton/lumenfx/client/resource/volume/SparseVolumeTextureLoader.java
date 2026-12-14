@@ -18,12 +18,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Expands the source occupancy masks and prepares the exact mip page tables off the render thread. */
 public final class SparseVolumeTextureLoader {
     private static final int TILE = 18, VOXELS = TILE * TILE * TILE, MASK_WORDS = (VOXELS + 31) / 32;
     private record Format(TextureStorageFormat storage, int pixelBytes) { }
-    private SparseVolumeTextureLoader() { }
 
     public static SparseVolumeTextureAsset load(ResourceManager resources, Identifier id) {
         var path = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/sparse_volumes/" + id.getPath() + ".lfst");
@@ -121,7 +121,7 @@ public final class SparseVolumeTextureLoader {
     private static Extent atlasTiles(int tiles) {
         int x = (int)Math.ceil(Math.cbrt(tiles));
         int y = (int)Math.ceil(Math.sqrt((double)tiles / x));
-        int z = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(tiles, x * y);
+        int z = LumenMath.ceilDiv(tiles, x * y);
         if (x > 256 || y > 256 || z > 256) throw new IllegalArgumentException("Sparse volume physical atlas coordinate overflow");
         return new Extent(x, y, z);
     }

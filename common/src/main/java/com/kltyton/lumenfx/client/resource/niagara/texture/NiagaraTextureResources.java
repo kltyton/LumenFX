@@ -10,10 +10,10 @@ import org.jspecify.annotations.Nullable;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.resources.Identifier;
+import java.util.Objects;
 
 /** Enumerates both interface object defaults and bound user-object defaults before the reload publishes resources. */
 public final class NiagaraTextureResources {
-    private NiagaraTextureResources() { }
 
     public static Set<Identifier> collect(EffectDefinition effect) {
         Set<Identifier> result = new LinkedHashSet<>();
@@ -52,21 +52,21 @@ public final class NiagaraTextureResources {
                 for (var item : metadata.getAsJsonArray("interfaces")) {
                     JsonObject binding = item.getAsJsonObject();
                     if ("NiagaraDataInterfaceTexture".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("texture_2d"), "Niagara texture object binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("texture_2d"), "Niagara texture object binding is missing"));
                     else if ("NiagaraDataInterface2DArrayTexture".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("texture_array"), "Niagara array texture object binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("texture_array"), "Niagara array texture object binding is missing"));
                     else if ("NiagaraDataInterfaceCubeTexture".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("texture_cube"), "Niagara cube texture object binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("texture_cube"), "Niagara cube texture object binding is missing"));
                     else if ("NiagaraDataInterfaceVolumeTexture".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("texture_volume"), "Niagara volume texture object binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("texture_volume"), "Niagara volume texture object binding is missing"));
                     else if ("NiagaraDataInterfaceRenderTarget2D".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("render_target_2d"), "Niagara render target object binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("render_target_2d"), "Niagara render target object binding is missing"));
                     else if ("NiagaraDataInterfaceRenderTarget2DArray".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("render_target_array"), "Niagara render target array binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("render_target_array"), "Niagara render target array binding is missing"));
                     else if ("NiagaraDataInterfaceRenderTargetVolume".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("render_target_volume"), "Niagara volume target binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("render_target_volume"), "Niagara volume target binding is missing"));
                     else if ("NiagaraDataInterfaceRenderTargetCube".equals(binding.get("class").getAsString()))
-                        add(result, java.util.Objects.requireNonNull(binding.getAsJsonObject("render_target_cube"), "Niagara cube target binding is missing"));
+                        add(result, Objects.requireNonNull(binding.getAsJsonObject("render_target_cube"), "Niagara cube target binding is missing"));
                 }
             }
             for (var handler : emitter.eventHandlers()) if (handler.program() != null) cpu(result, handler.program());
@@ -81,7 +81,7 @@ public final class NiagaraTextureResources {
                 || binding.interfaceType().equals("texture_volume")
                 || binding.interfaceType().equals("render_target_2d") || binding.interfaceType().equals("render_target_array")
                 || binding.interfaceType().equals("render_target_volume") || binding.interfaceType().equals("render_target_cube"))
-            add(output, java.util.Objects.requireNonNull(binding.interfaceData(), "Niagara texture object binding is missing"));
+            add(output, Objects.requireNonNull(binding.interfaceData(), "Niagara texture object binding is missing"));
     }
     private static void store(Set<Identifier> output, @Nullable ScriptParameterStoreDefinition definition) {
         if (definition == null) return;

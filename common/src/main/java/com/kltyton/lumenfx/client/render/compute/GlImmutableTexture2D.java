@@ -10,7 +10,6 @@ import org.lwjgl.opengl.GL42C;
 
 /** Compute-owned immutable 2D storage; required for real glTextureView mip subresources. */
 final class GlImmutableTexture2D {
-    private GlImmutableTexture2D() { }
 
     static LumenGpuTexture create(
             final LumenGpuDevice device,

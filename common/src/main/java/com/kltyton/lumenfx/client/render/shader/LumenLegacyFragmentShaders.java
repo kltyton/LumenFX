@@ -30,8 +30,6 @@ public final class LumenLegacyFragmentShaders {
 
     private static final Map<Identifier, String> CUSTOM_SHADERS = new ConcurrentHashMap<>();
 
-    private LumenLegacyFragmentShaders() { }
-
     /** Registers an inline {@code custom_glsl} fragment body or snippet and returns its virtual shader ID. */
     public static Identifier registerCustomGlsl(String body) {
         String trimmed = body == null ? "" : body.trim();

@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Set;
 
 final class NiagaraGridStages {
-    private NiagaraGridStages() { }
 
     static List<Set<String>> outputDestinations(JsonObject program) {
         return stageNames(program, "OutputDestinations");

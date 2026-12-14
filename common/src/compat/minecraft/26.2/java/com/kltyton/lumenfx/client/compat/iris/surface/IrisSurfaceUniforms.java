@@ -5,7 +5,6 @@ import com.mojang.blaze3d.opengl.GlProgram;
 import com.mojang.blaze3d.opengl.Uniform;
 
 final class IrisSurfaceUniforms {
-    private IrisSurfaceUniforms() {}
 
     static Iterable<Uniform> of(GlProgram program) {
         return ((IrisGlProgramAccessor) (Object) program).lumenfx$uniformsByName().values();

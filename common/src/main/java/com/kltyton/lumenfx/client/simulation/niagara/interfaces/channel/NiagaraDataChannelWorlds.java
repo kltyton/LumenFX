@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Current and previous data channel publications are owned by the client world. */
 public final class NiagaraDataChannelWorlds {
@@ -174,7 +175,6 @@ public final class NiagaraDataChannelWorlds {
     }
 
     private static final Map<ClientLevel, World> WORLDS = new IdentityHashMap<>();
-    private NiagaraDataChannelWorlds() { }
 
     static World world(ClientLevel level) {
         return WORLDS.computeIfAbsent(level, World::new);
@@ -309,7 +309,7 @@ public final class NiagaraDataChannelWorlds {
                         }
                         case INT -> components.add(word);
                         case BOOL -> components.add(word != 0 ? -1 : 0);
-                        case HALF -> components.add(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)word));
+                        case HALF -> components.add(HalfFloat.toFloat((short)word));
                     }
                 }
                 values.put(variable.name(), components);
@@ -336,7 +336,7 @@ public final class NiagaraDataChannelWorlds {
                     case FLOAT -> variable.type().equals("/script/niagara.niagaraposition")
                             ? Float.floatToRawIntBits((float)(value.doubleValue() - coordinate(tile, index)))
                             : Float.floatToRawIntBits(value.floatValue());
-                    case HALF -> Short.toUnsignedInt(com.kltyton.lumenfx.math.HalfFloat.fromFloat(value.floatValue()));
+                    case HALF -> Short.toUnsignedInt(HalfFloat.fromFloat(value.floatValue()));
                     case INT -> integer(value, variable.name());
                     case BOOL -> value.doubleValue() != 0 ? -1 : 0;
                 };

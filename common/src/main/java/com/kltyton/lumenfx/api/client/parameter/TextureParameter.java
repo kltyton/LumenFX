@@ -12,6 +12,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.util.Objects;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage;
 
 /** Resolves a borrowed texture on the render thread before its simulation or material consumer. */
 @FunctionalInterface
@@ -83,7 +84,7 @@ public interface TextureParameter {
                 if ((texture.usage() & LumenGpuTexture.USAGE_TEXTURE_BINDING) == 0 || cubeTexture != cube
                         || (cubeArray ? layers < 6 || layers % 6 != 0 : layers != (cube ? 6 : 1))
                         || cube && (width != height || view instanceof CubeFaceView face && face.cubeFaceLayer() >= 0)
-                        || !com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.floatingColor(texture)
+                        || !SampledTextureFormats.floatingColor(texture)
                         || width != Math.max(1, view.getWidth(0)) || height != Math.max(1, view.getHeight(0)))
                     throw new IllegalArgumentException("Niagara Texture requires a matching floating color image view");
             }
@@ -157,7 +158,7 @@ public interface TextureParameter {
     }
 
     private static boolean isCubeArray(LumenGpuTexture texture) {
-        return com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage.isCubeArray(texture);
+        return SampledTextureStorage.isCubeArray(texture);
     }
 
     static Snapshot snapshotVolume(ComputeVolume image) {

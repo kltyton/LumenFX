@@ -26,8 +26,6 @@ public final class NanitePageTranscoder {
         }
     }
 
-    private NanitePageTranscoder() { }
-
     public static ByteBuffer transcode(NaniteMeshAsset asset, int pageIndex, NanitePage page,
                                        IntFunction<ByteBuffer> resolvedDependencies) {
         var disk = page.disk();

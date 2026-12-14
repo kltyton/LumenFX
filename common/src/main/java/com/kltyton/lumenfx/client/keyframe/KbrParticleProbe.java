@@ -62,8 +62,6 @@ public final class KbrParticleProbe {
     private static volatile @Nullable ReflectionHandles cached;
     private static volatile @Nullable ClassLoader cachedLoader;
 
-    private KbrParticleProbe() { }
-
     /**
      * Checks whether KBR's {@code MolangParticleEngine} (or entity/item {@code BedrockParticleBindings})
      * recognizes {@code rawEffect} / {@code parsedMinecraftId}.

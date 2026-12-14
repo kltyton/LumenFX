@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.compat.iris.surface;
 
 import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
-
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
 import com.kltyton.lumenfx.api.client.surface.NormalMapFilter;
@@ -40,6 +39,8 @@ import org.lwjgl.opengl.GL41C;
 import org.lwjgl.opengl.GL45C;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.nio.ByteBuffer;
+import org.lwjgl.BufferUtils;
 
 /**
  * Shaderpack-agnostic Iris entity/hand fragment augmentation engine.
@@ -83,8 +84,6 @@ public final class IrisEntitySurfaceProgram {
 
     private static int activeProgramId;
     private static @Nullable ProgramHandle activeHandle;
-
-    private IrisEntitySurfaceProgram() { }
 
     public static void beginFrame(long frameIndex) {
         currentFrameId = frameIndex;
@@ -483,7 +482,7 @@ public final class IrisEntitySurfaceProgram {
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, fallbackWhiteTexId);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-            java.nio.ByteBuffer px = org.lwjgl.BufferUtils.createByteBuffer(4);
+            ByteBuffer px = BufferUtils.createByteBuffer(4);
             px.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) 255).flip();
             GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, prevTex);

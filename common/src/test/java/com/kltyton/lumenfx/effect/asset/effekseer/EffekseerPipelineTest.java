@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.effect.asset.effekseer;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.api.client.effekseer.EffekseerEmitterInfo;
 import com.kltyton.lumenfx.client.resource.EffectJson;
@@ -22,6 +20,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * End-to-end verification of pure-Java Effekseer {@code .efkefc} / {@code .efk}, {@code .efkmodel},
@@ -52,8 +53,8 @@ class EffekseerPipelineTest {
         assertTrue(matInfo.hasRefraction());
         assertEquals(1, matInfo.customData1Count());
         assertEquals(2, matInfo.customData2Count());
-        assertEquals(java.util.List.of("ColorTex"), matInfo.textureNames());
-        assertEquals(java.util.List.of("Intensity"), matInfo.uniformNames());
+        assertEquals(List.of("ColorTex"), matInfo.textureNames());
+        assertEquals(List.of("Intensity"), matInfo.uniformNames());
 
         byte[] efkefc = buildSyntheticEfkEfcV1710();
         EffekseerPackage pkg = EffekseerPackage.parse(efkefc);
@@ -176,13 +177,13 @@ class EffekseerPipelineTest {
         byte[] skfe = buildPayload(w -> {
             w.writeAscii("SKFE");
             w.writeInt32(EffekseerPackage.VERSION_17);
-            w.writeUtf16List(java.util.List.of("Texture/Spark.png")); // color textures
-            w.writeUtf16List(java.util.List.of()); // normal textures
-            w.writeUtf16List(java.util.List.of()); // distortion textures
-            w.writeUtf16List(java.util.List.of()); // sounds
-            w.writeUtf16List(java.util.List.of("Model/Blade.efkmodel")); // models
-            w.writeUtf16List(java.util.List.of("Material/Slash.efkmat")); // materials
-            w.writeUtf16List(java.util.List.of("Curve/Arc.efkcurve")); // curves (v >= 1607)
+            w.writeUtf16List(List.of("Texture/Spark.png")); // color textures
+            w.writeUtf16List(List.of()); // normal textures
+            w.writeUtf16List(List.of()); // distortion textures
+            w.writeUtf16List(List.of()); // sounds
+            w.writeUtf16List(List.of("Model/Blade.efkmodel")); // models
+            w.writeUtf16List(List.of("Material/Slash.efkmat")); // materials
+            w.writeUtf16List(List.of("Curve/Arc.efkcurve")); // curves (v >= 1607)
             w.writeInt32(0); // procedural models count
             w.writeInt32(4); // dynamic inputs
             w.writeFloat(1f); w.writeFloat(0.5f); w.writeFloat(0f); w.writeFloat(0f);
@@ -487,7 +488,7 @@ class EffekseerPipelineTest {
             writeInt32(b.length);
             writeBytes(b);
         }
-        void writeUtf16List(java.util.List<String> list) {
+        void writeUtf16List(List<String> list) {
             writeInt32(list.size());
             for (String s : list) {
                 String nul = s + "\0";

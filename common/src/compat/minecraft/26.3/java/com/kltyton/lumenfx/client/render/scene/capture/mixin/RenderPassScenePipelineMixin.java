@@ -28,6 +28,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.kltyton.lumenfx.gpu.LumenRenderPassDescriptor;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView;
 
 /** Selects private scene/shadow pipelines and uniform overrides directly on {@link FrontendRenderPass} for both OpenGL and Vulkan. */
 @Mixin(FrontendRenderPass.class)
@@ -75,11 +78,11 @@ abstract class RenderPassScenePipelineMixin implements SceneSurfacePassAccess, R
         if (source == null) return original;
         var hostAttachments = this.lumenfx$hostColorAttachments != null ? this.lumenfx$hostColorAttachments : this.colorAttachments;
         var halAttachments = hostAttachments.stream().map(a -> a == null || a.textureView() == null
-                ? null : new com.kltyton.lumenfx.gpu.LumenRenderPassDescriptor.Attachment<>(
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(a.textureView()), a.clearValue())).toList();
-        var halSource = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(source);
+                ? null : new LumenRenderPassDescriptor.Attachment<>(
+                new Blaze3dGpuTextureView(a.textureView()), a.clearValue())).toList();
+        var halSource = Blaze3dConversions.fromNative(source);
         var halShadow = WorldShadowPassScope.pipeline(halSource, halAttachments);
-        RenderPipeline adapted = halShadow == halSource ? source : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(halShadow);
+        RenderPipeline adapted = halShadow == halSource ? source : Blaze3dConversions.toNative(halShadow);
         adapted = CapturePipelineFormats.adapt(adapted, hostAttachments);
         if (this.lumenfx$pipelines != null) {
             adapted = this.lumenfx$pipelines.apply(adapted);

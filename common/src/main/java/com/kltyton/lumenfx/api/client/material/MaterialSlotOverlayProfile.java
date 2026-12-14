@@ -338,8 +338,6 @@ public final class MaterialSlotOverlayProfile {
         private float lightmapFloor = 0.0f;
         private boolean depthOffset = false;
 
-        private Builder() { }
-
         public Builder slot(int slotIndex, int layerIndex, Association association) {
             this.slotIndex = slotIndex;
             this.layerIndex = layerIndex;

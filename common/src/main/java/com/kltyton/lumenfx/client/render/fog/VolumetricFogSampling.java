@@ -5,7 +5,6 @@ import java.nio.ByteBuffer;
 
 /** Frame-family Halton offsets with the source float operation order and 1024-frame wrap. */
 final class VolumetricFogSampling {
-    private VolumetricFogSampling() { }
 
     static void writeOffsets(ByteBuffer output, long frame, VolumetricFog settings) {
         for (int sample = 0; sample < 16; sample++) {

@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.client.render.math;
 
 /** Source byte-color transfer tables and integer interpolation preserve component color bindings. */
 public final class SourceColorMath {
-    private SourceColorMath() { }
 
     private static final int[] SRGB_ENCODE = {
         0x0073000d, 0x007a000d, 0x0080000d, 0x0087000d, 0x008d000d, 0x0094000d, 0x009a000d, 0x00a1000d,

@@ -32,8 +32,6 @@ public final class TranslucentMotionLogLayout {
     public static final int FLAG_VELOCITY_ELIGIBLE = 1 << 5;
     public static final int FLAG_VELOCITY_FROM_DEPTH = 1 << 6;
 
-    private TranslucentMotionLogLayout() { }
-
     public static void addStorage(LumenBindGroupLayout.Builder layout) {
         layout.withUniform(NAME, LumenUniformType.UNIFORM_BUFFER);
     }

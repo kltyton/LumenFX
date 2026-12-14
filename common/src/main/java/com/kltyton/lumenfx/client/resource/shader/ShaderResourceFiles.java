@@ -18,7 +18,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 /** Reads one offline metadata/binary contract during resource preparation. */
 public final class ShaderResourceFiles {
-    private ShaderResourceFiles() { }
 
     public static boolean exists(ResourceManager resources, Identifier path) {
         if (resources.getResource(path).isPresent()) {

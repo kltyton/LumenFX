@@ -10,8 +10,6 @@ final class SurfaceMapSamplers {
     private static int discrete;
     private static int continuous;
 
-    private SurfaceMapSamplers() {}
-
     static int forMap(int index, NormalMapFilter normalFilter) {
         // Only the normal map follows the author setting. Flow is continuous, zones and LabPBR IDs are discrete.
         if (index < 2 || (index == 2 && normalFilter == NormalMapFilter.NEAREST)) {

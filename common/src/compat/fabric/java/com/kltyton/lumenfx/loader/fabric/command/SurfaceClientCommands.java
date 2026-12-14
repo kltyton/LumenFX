@@ -5,7 +5,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 
 public final class SurfaceClientCommands {
-    private SurfaceClientCommands() {}
 
     public static void register() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) ->

@@ -3,11 +3,9 @@ package com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel;
 import com.kltyton.lumenfx.api.client.NiagaraCacheCapture;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.ChannelFrame;
 import java.util.concurrent.CompletableFuture;
-
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.effect.niagara.NiagaraTickBehavior.ComponentTickGroup;
 import com.kltyton.lumenfx.effect.niagara.channel.NiagaraDataChannelDefinition.Address;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.Buffer;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.Destination;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.Lease;
@@ -27,6 +25,10 @@ import java.util.HashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.NiagaraDataChannels;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.math.HalfFloat;
+import net.minecraft.resources.Identifier;
 
 /** One physical channel interface's consume cursor or CPU write allocation. */
 public final class NiagaraDataChannelState {
@@ -94,16 +96,16 @@ public final class NiagaraDataChannelState {
                         ? cfg.location()
                         : NiagaraDataChannelIslands.sourcePosition(location);
                 boolean overrideSystem = cfg != null && cfg.overrideSystem();
-                var systems = overrideSystem ? cfg.systems() : List.<net.minecraft.resources.Identifier>of();
+                var systems = overrideSystem ? cfg.systems() : List.<Identifier>of();
                 String selectedSystem = overrideSystem ? cfg.selectedSystem() : "";
-                var accessContext = com.kltyton.lumenfx.api.client.NiagaraDataChannels.AccessContext.fromOwner(
+                var accessContext = NiagaraDataChannels.AccessContext.fromOwner(
                         owner,
                         resolvedSourcePos,
                         cfg != null && cfg.forceAttach(),
                         cfg != null && cfg.overrideCellSize() ? cfg.cellSizeOverride() : null,
                         cfg != null && cfg.overrideBoundsPadding() ? cfg.boundsPaddingOverride() : null,
                         cfg != null ? cfg.gameplayTag() : "",
-                        systems.isEmpty() ? null : com.kltyton.lumenfx.compat.LumenCollections.first(systems),
+                        systems.isEmpty() ? null : LumenCollections.first(systems),
                         systems,
                         overrideSystem,
                         selectedSystem);
@@ -257,10 +259,10 @@ public final class NiagaraDataChannelState {
 
     private static float magnitude(Variable variable, int[] data, int start) {
         if (variable.width() == 1) {
-            return switch (com.kltyton.lumenfx.compat.LumenCollections.first(variable.registers())) {
+            return switch (LumenCollections.first(variable.registers())) {
                 case INT, BOOL -> (float)Math.abs((long)data[start]);
                 case FLOAT -> Math.abs(Float.intBitsToFloat(data[start]));
-                case HALF -> Math.abs(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)data[start]));
+                case HALF -> Math.abs(HalfFloat.toFloat((short)data[start]));
             };
         }
         float squared = 0;
@@ -280,12 +282,12 @@ public final class NiagaraDataChannelState {
                 int a = input[from++], b = data[target++];
                 double left = switch (register) {
                     case FLOAT -> Float.intBitsToFloat(a);
-                    case HALF -> com.kltyton.lumenfx.math.HalfFloat.toFloat((short)a);
+                    case HALF -> HalfFloat.toFloat((short)a);
                     default -> a;
                 };
                 double right = switch (register) {
                     case FLOAT -> Float.intBitsToFloat(b);
-                    case HALF -> com.kltyton.lumenfx.math.HalfFloat.toFloat((short)b);
+                    case HALF -> HalfFloat.toFloat((short)b);
                     default -> b;
                 };
                 boolean match = switch (input[3]) {

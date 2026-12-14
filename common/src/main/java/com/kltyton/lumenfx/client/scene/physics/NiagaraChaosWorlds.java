@@ -14,8 +14,6 @@ public final class NiagaraChaosWorlds {
     private static final Map<ClientLevel, NiagaraChaosScene> SCENES = new ConcurrentHashMap<>();
     private static final Map<ClientLevel, Consumer<EventDemand>> PRODUCERS = new ConcurrentHashMap<>();
 
-    private NiagaraChaosWorlds() { }
-
     public static void publish(ClientLevel level, @Nullable NiagaraChaosScene scene) {
         if (scene == null) SCENES.remove(level);
         else SCENES.put(level, scene);

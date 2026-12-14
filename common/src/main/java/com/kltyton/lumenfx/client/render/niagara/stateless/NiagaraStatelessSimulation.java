@@ -23,6 +23,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Demand generation uses the native shader or its permitted analytic CPU path; it never advances the emitter clock. */
 public final class NiagaraStatelessSimulation implements AutoCloseable {
@@ -123,9 +124,9 @@ public final class NiagaraStatelessSimulation implements AutoCloseable {
         var runtime = programs.runtime();
         if (runtime.maxWorkGroups(0) < WRAP || runtime.maxWorkGroups(1) < WRAP)
             throw new IllegalStateException("Device cannot satisfy the native analytic wrapped dispatch stride");
-        long x = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(plan.active(), THREADS), y = 1, z = 1;
-        if (x > runtime.maxWorkGroups(0)) { y = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(x, WRAP); x = WRAP; }
-        if (y > runtime.maxWorkGroups(1)) { z = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(y, WRAP); y = WRAP; }
+        long x = LumenMath.ceilDiv(plan.active(), THREADS), y = 1, z = 1;
+        if (x > runtime.maxWorkGroups(0)) { y = LumenMath.ceilDiv(x, WRAP); x = WRAP; }
+        if (y > runtime.maxWorkGroups(1)) { z = LumenMath.ceilDiv(y, WRAP); y = WRAP; }
         if (z > runtime.maxWorkGroups(2)) throw new IllegalArgumentException("Analytic dispatch exceeds the device group limit");
         return new Generation(true, stage.prepareDispatch(encoder, resources, shaderParameters::value,
                 Math.toIntExact(x * THREADS), Math.toIntExact(y), Math.toIntExact(z)));

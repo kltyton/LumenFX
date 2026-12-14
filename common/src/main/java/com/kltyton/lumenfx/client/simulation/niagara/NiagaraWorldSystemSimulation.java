@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** World-owned system script batches, isolated by asset identity, host phase and tick group. */
 public final class NiagaraWorldSystemSimulation {
@@ -242,7 +243,7 @@ public final class NiagaraWorldSystemSimulation {
         void remove() {
             if (simulation == null) return;
             var list = simulation.list(state);
-            var last = com.kltyton.lumenfx.compat.LumenCollections.removeLast(list);
+            var last = LumenCollections.removeLast(list);
             if (last != this) {
                 list.set(index, last);
                 last.index = index;

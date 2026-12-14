@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.compat;
 
 /** Java 21+ clamp helpers delegating directly to JDK Math.clamp. */
 public final class LumenMath {
-    private LumenMath() { }
 
     public static int clamp(long value, int min, int max) {
         return Math.clamp(value, min, max);

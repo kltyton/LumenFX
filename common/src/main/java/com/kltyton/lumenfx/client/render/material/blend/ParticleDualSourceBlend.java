@@ -18,8 +18,6 @@ public final class ParticleDualSourceBlend {
     private static WeakReference<LumenGpuDevice> lastDevice = new WeakReference<>(null);
     private static boolean lastSupport;
 
-    private ParticleDualSourceBlend() { }
-
     public static boolean supported(LumenGpuDevice device) {
         if (lastDevice.get() != device) {
             lastSupport = query(device);

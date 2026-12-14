@@ -15,6 +15,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** World-owned GPU export readbacks are delivered after their fences signal. */
 public final class NiagaraGpuParticleExportReadbacks {
@@ -27,8 +28,6 @@ public final class NiagaraGpuParticleExportReadbacks {
 
     private static final Map<ClientLevel, ArrayDeque<Pending>> WORLDS = new IdentityHashMap<>();
     private static final int RECORD_BYTES = 7 * Float.BYTES;
-
-    private NiagaraGpuParticleExportReadbacks() { }
 
     static long size(int capacity) { return Integer.BYTES + (long)capacity * RECORD_BYTES; }
 
@@ -54,7 +53,7 @@ public final class NiagaraGpuParticleExportReadbacks {
         if (pending == null) return;
         LumenGpu.assertOnRenderThread();
         while (!pending.isEmpty() && pending.peekFirst().fence().awaitCompletion(0L)) {
-            try (var readback = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending)) {
+            try (var readback = LumenCollections.removeFirst(pending)) {
                 int count;
                 try (var header = readback.staging().slice(0, Integer.BYTES).map(true, false)) {
                     count = header.data().order(ByteOrder.nativeOrder()).getInt(0);

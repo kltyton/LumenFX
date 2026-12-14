@@ -35,8 +35,6 @@ public final class SkyReflectionBindings {
         }
     }
 
-    private SkyReflectionBindings() { }
-
     public static void layout(LumenBindGroupLayout.Builder layout, boolean preintegrated, boolean blend) {
         layout.withUniform(UNIFORM, LumenUniformType.UNIFORM_BUFFER).withSampler(CUBE);
         if (preintegrated) layout.withSampler(GF);

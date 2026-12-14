@@ -12,6 +12,7 @@ import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaterniond;
+import com.kltyton.lumenfx.client.render.math.UnrealRendererMath;
 
 /** A render view owns its projection inverses and per-decal matrix upload scratch. */
 public final class DecalProjectionView {
@@ -79,7 +80,7 @@ public final class DecalProjectionView {
         float current = radius / distance * multiplier;
         float fieldOfView = 2f / projectionScaleX / width * 600f;
         float coefficient = decal.screenSizeFade() * fieldOfView;
-        return com.kltyton.lumenfx.client.render.math.UnrealRendererMath.clamp((current - coefficient) / (coefficient * .5f), 0, 1);
+        return UnrealRendererMath.clamp((current - coefficient) / (coefficient * .5f), 0, 1);
     }
 
     public float conservativeRadiusCentimeters(ParticleDecal decal) {

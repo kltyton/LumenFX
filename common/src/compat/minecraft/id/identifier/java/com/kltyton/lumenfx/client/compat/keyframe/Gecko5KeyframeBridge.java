@@ -69,8 +69,6 @@ public final class Gecko5KeyframeBridge {
     private static Class<?> bonePositionListenerInterface;
     private static Method geoLocatorNameMethod;
 
-    private Gecko5KeyframeBridge() { }
-
     public static void recordBakedParticleEffect(@Nullable Object source, @Nullable Object baked) {
         if (source == null || baked == null) return;
         if (!ensureReflection(source.getClass().getClassLoader())) return;

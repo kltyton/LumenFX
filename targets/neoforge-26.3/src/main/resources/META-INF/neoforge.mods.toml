@@ -37,6 +37,9 @@ config="lumenfx.neoforge.graphics.mixins.json"
 config="lumenfx.material_blend.mixins.json"
 
 [[mixins]]
+config="lumenfx.material_overlay.mixins.json"
+
+[[mixins]]
 config="lumenfx.surface.mixins.json"
 
 [[mixins]]
@@ -70,7 +73,7 @@ side="BOTH"
 [[dependencies.lumenfx]]
 modId="iris"
 type="optional"
-versionRange="[1.11.7,1.12)"
+versionRange="[1.12.0,)"
 ordering="AFTER"
 side="CLIENT"
 

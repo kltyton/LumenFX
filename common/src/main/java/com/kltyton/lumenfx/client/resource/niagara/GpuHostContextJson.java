@@ -14,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Decodes GPU host parameter contexts in the same resource generation as their Combined context. */
 public final class GpuHostContextJson {
-    private GpuHostContextJson() { }
     public static List<HostExecutionContext> read(@Nullable JsonArray values) {
         return read(values, id -> { throw new JsonParseException("Vector field resolver required for " + id); });
     }

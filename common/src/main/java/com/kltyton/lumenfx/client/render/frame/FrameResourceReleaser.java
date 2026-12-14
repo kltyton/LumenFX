@@ -13,8 +13,6 @@ public final class FrameResourceReleaser {
     private static final Logger LOGGER = LoggerFactory.getLogger(FrameResourceReleaser.class);
     private static final List<AutoCloseable> PENDING = new ArrayList<>();
 
-    private FrameResourceReleaser() { }
-
     public static synchronized void closeAtFrameEnd(@Nullable AutoCloseable resource) {
         if (resource != null) {
             PENDING.add(resource);

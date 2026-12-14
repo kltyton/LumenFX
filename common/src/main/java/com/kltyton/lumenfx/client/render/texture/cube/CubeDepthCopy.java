@@ -12,7 +12,6 @@ import org.lwjgl.opengl.GL43C;
 
 /** Copies the actual six depth layers using the host device and command stream. */
 public final class CubeDepthCopy {
-    private CubeDepthCopy() { }
 
     static void copy(CubeDepthTarget source, CubeDepthTarget destination) {
         LumenGpu.assertOnRenderThread();

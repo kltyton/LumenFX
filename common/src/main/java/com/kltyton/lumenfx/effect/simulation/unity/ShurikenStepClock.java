@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.effect.simulation.unity;
 
+
+import com.kltyton.lumenfx.compat.LumenMath;
 /** Equal particle substeps use the scaled frame delta and the Unity project's Float32 clock. */
 public final class ShurikenStepClock {
     private final float maximumDelta;
@@ -57,7 +59,7 @@ public final class ShurikenStepClock {
             if (measuredInterval <= 0) return (float)(to - from);
             // Birth advance uses the remaining fraction of the source clock interval against the requested delta.
             float remainingFraction = (endAge - (float)(born - origin)) / measuredInterval;
-            return com.kltyton.lumenfx.compat.LumenMath.clamp(remainingFraction, 0f, 1f) * delta;
+            return LumenMath.clamp(remainingFraction, 0f, 1f) * delta;
         }
         return (float)(delta * (to - from) / (stepEnd - stepStart));
     }

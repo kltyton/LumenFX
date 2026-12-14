@@ -2,12 +2,11 @@ package com.kltyton.lumenfx.client.render.scene.surface;
 
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceException;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /** Separates native material tint from the vertex shader's interpolated lighting. */
 final class NativeSurfaceResponseShader {
     private static final String P = SceneSurfaceShaderAdapter.PREFIX;
-
-    private NativeSurfaceResponseShader() { }
 
     static String vertex(String source, boolean entity) {
         if (!entity) return replace(source, "sample_lightmap\\s*\\(\\s*Sampler2\\s*,\\s*UV2\\s*\\)",
@@ -29,7 +28,7 @@ final class NativeSurfaceResponseShader {
     private static String replace(String source, String expression, String replacement) {
         var match = Pattern.compile(expression).matcher(source);
         if (match.results().count() != 1) throw new GlslSourceException("Native vertex lighting expression changed: " + expression);
-        return match.reset().replaceAll(java.util.regex.Matcher.quoteReplacement(replacement));
+        return match.reset().replaceAll(Matcher.quoteReplacement(replacement));
     }
 
     static String vertexGlobals() {

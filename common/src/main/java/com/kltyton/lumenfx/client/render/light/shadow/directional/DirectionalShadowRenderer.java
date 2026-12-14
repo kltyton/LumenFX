@@ -31,6 +31,8 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Rasterizes view-dependent directional depth from the current world's real caster submissions. */
 public final class DirectionalShadowRenderer implements AutoCloseable {
@@ -76,7 +78,7 @@ public final class DirectionalShadowRenderer implements AutoCloseable {
         StaticFrame baked = platform.staticLightingAllowed() ? staticFrame(light, camera) : null;
         if (!drawCascades || light.cascades() == null) return staticOnly(baked);
         var settings = light.cascades();
-        int maximumCascades = com.kltyton.lumenfx.compat.LumenMath.clamp(integer(platform, "r.Shadow.CSM.MaxCascades"), 0, 10);
+        int maximumCascades = LumenMath.clamp(integer(platform, "r.Shadow.CSM.MaxCascades"), 0, 10);
         int nearCount = settings.count();
         float nearRadius = settings.distance();
         if (settings.unbuiltPreview()) {
@@ -84,13 +86,13 @@ public final class DirectionalShadowRenderer implements AutoCloseable {
                     ? integer(platform, "r.Shadow.UnbuiltNumWholeSceneDynamicShadowCascades") : 0;
             nearRadius = scalar(platform, "r.Shadow.UnbuiltWholeSceneDynamicShadowRadius");
         }
-        int count = com.kltyton.lumenfx.compat.LumenMath.clamp(nearCount, 0, maximumCascades);
+        int count = LumenMath.clamp(nearCount, 0, maximumCascades);
         float nearCascadeEnd = maximumCascades == 0 ? 0
-                : nearRadius * com.kltyton.lumenfx.compat.LumenMath.clamp(scalar(platform, "r.Shadow.DistanceScale"), 0, 2);
+                : nearRadius * LumenMath.clamp(scalar(platform, "r.Shadow.DistanceScale"), 0, 2);
         if (nearCascadeEnd <= nearCm) count = 0;
         boolean hasFarCascades = settings.farCount() > 0 && settings.farDistance() - settings.distance() > 100;
         int farCount = hasFarCascades
-                ? com.kltyton.lumenfx.compat.LumenMath.clamp(settings.farCount(), 0, com.kltyton.lumenfx.compat.LumenMath.clamp(integer(platform, "r.Shadow.MaxNumFarShadowCascades"), 0, 10)) : 0;
+                ? LumenMath.clamp(settings.farCount(), 0, LumenMath.clamp(integer(platform, "r.Shadow.MaxNumFarShadowCascades"), 0, 10)) : 0;
         float farOverride = scalar(platform, "r.Shadow.FarShadowDistanceOverride");
         float farEnd = farOverride > 0 ? farOverride : hasFarCascades ? settings.farDistance() : 0;
         if (farEnd <= Math.max(nearCascadeEnd, nearCm)) farCount = 0;
@@ -98,12 +100,12 @@ public final class DirectionalShadowRenderer implements AutoCloseable {
         if (renderedCount == 0) return staticOnly(baked);
         int maximum = DirectionalShadowAtlas.maximumTileSize(renderedCount);
         if (maximum < 32) throw new IllegalStateException("Device cannot allocate the minimum directional shadow atlas");
-        int size = com.kltyton.lumenfx.compat.LumenMath.clamp(integer(platform, "r.Shadow.MaxCSMResolution"), 32, maximum);
+        int size = LumenMath.clamp(integer(platform, "r.Shadow.MaxCSMResolution"), 32, maximum);
         var target = target(size, renderedCount);
-        float transition = settings.transitionFraction() * com.kltyton.lumenfx.compat.LumenMath.clamp(scalar(platform, "r.Shadow.CSM.TransitionScale"), 0, 2);
+        float transition = settings.transitionFraction() * LumenMath.clamp(scalar(platform, "r.Shadow.CSM.TransitionScale"), 0, 2);
         boolean zeroToOne = LumenGpu.getDevice().getDeviceInfo().isZZeroToOne();
         double[] splits = new double[count + farCount + 1];
-        float exponent = settings.unbuiltPreview() ? 4f : com.kltyton.lumenfx.compat.LumenMath.clamp(settings.distributionExponent(), .1f, 10f);
+        float exponent = settings.unbuiltPreview() ? 4f : LumenMath.clamp(settings.distributionExponent(), .1f, 10f);
         splits[0] = nearCm * .01;
         split(splits, 0, count, splits[0], nearCascadeEnd * .01, exponent);
         split(splits, count, farCount, nearCascadeEnd * .01, farEnd * .01, exponent);
@@ -114,14 +116,14 @@ public final class DirectionalShadowRenderer implements AutoCloseable {
                 light.lightingChannels(), light.identity(), cascadeLimit);
         var minecraft = Minecraft.getInstance();
         var renderer = minecraft.levelRenderer;
-        var sampler = com.kltyton.lumenfx.host.LumenMcCompat.chunkLayerSampler(renderer);
+        var sampler = LumenMcCompat.chunkLayerSampler(renderer);
         var blocks = LumenGpu.mcTextureView(minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS));
         Set<LumenGpuTexture> worldDepths = Collections.newSetFromMap(new IdentityHashMap<>());
         addDepth(worldDepths, scene);
         addDepth(worldDepths, LumenGpu.mainRenderTarget());
-        var itemTarget = com.kltyton.lumenfx.host.LumenMcCompat.itemEntityTarget(renderer);
+        var itemTarget = LumenMcCompat.itemEntityTarget(renderer);
         if (itemTarget != null) addDepth(worldDepths, LumenGpu.wrapMcRenderTarget(itemTarget));
-        var weatherTarget = com.kltyton.lumenfx.host.LumenMcCompat.weatherTarget(renderer);
+        var weatherTarget = LumenMcCompat.weatherTarget(renderer);
         if (weatherTarget != null) addDepth(worldDepths, LumenGpu.wrapMcRenderTarget(weatherTarget));
         target.clear();
         try {

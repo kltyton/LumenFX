@@ -13,7 +13,6 @@ import org.joml.Vector4d;
 /** Source-centimeter rays project into the exact physical depth convention of the captured receiver. */
 public final class ContactShadowView {
     public static final int BYTES = 96;
-    private ContactShadowView() { }
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, Matrix4fc projection, Matrix4fc viewToSourceWorld,
                                        boolean hostLogicalDepth, boolean zeroToOne, long stateFrameIndex) {
         var clip = new Matrix4d();

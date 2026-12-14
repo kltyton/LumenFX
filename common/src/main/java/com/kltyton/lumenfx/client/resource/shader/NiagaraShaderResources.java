@@ -19,7 +19,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 /** Loads the baked stages belonging to a single Niagara GPU emitter. */
 public final class NiagaraShaderResources {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private NiagaraShaderResources() { }
 
     public static PreparedNiagaraShaders prepare(ResourceManager resources, String namespace, String pipeline,
                                                  JsonObject program, List<NiagaraDefinition.Attribute> attributes,

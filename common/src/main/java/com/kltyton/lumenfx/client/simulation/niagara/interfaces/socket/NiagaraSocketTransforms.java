@@ -17,7 +17,6 @@ import org.joml.Vector3d;
 final class NiagaraSocketTransforms {
     static final Transform IDENTITY = new Transform(0, 0, 0, 0, 0, 0, 1, 1, 1, 1);
     static final int WORDS = 10;
-    private NiagaraSocketTransforms() { }
 
     static Transform owner(Pose pose) {
         return new Transform(pose.position().x * 100, pose.position().z * 100, pose.position().y * 100,

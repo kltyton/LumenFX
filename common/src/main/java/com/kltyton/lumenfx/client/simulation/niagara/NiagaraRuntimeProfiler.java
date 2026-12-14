@@ -42,8 +42,6 @@ public final class NiagaraRuntimeProfiler {
         }
     }
 
-    private NiagaraRuntimeProfiler() { }
-
     public static long begin() {
         return ENABLED ? System.nanoTime() : 0L;
     }

@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Owner-thread pool, scoped to the current world and the published effect definitions. */
 public final class NiagaraComponentPool {
@@ -47,7 +48,7 @@ public final class NiagaraComponentPool {
         if (!enabled) return null;
         var idle = free.get(definition);
         if (idle == null || idle.isEmpty()) return null;
-        var component = com.kltyton.lumenfx.compat.LumenCollections.removeLast(idle).component();
+        var component = LumenCollections.removeLast(idle).component();
         try {
             component.reusePooledComponent(handle, seed, worldTime);
             return component;
@@ -106,7 +107,7 @@ public final class NiagaraComponentPool {
                 int retained = allowPrime ? entry.getKey().niagara().componentPool().primedMinimum() : 0;
                 var idle = entry.getValue();
                 while (idle.size() > retained && idle.peekFirst().releasedAt() < threshold)
-                    teardown.run(com.kltyton.lumenfx.compat.LumenCollections.removeFirst(idle).component()::close);
+                    teardown.run(LumenCollections.removeFirst(idle).component()::close);
             }
         }
     }

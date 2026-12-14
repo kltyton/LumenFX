@@ -17,8 +17,6 @@ public final class EntitySurfaceRenderContext {
     private static final String[] PLAYER_NAMES = new String[MAX_DEPTH];
     private static int depth = 0;
 
-    private EntitySurfaceRenderContext() { }
-
     public static void push(EntityRenderState state, int entityId, @Nullable String playerName) {
         if (depth < MAX_DEPTH) {
             STATES[depth] = state;

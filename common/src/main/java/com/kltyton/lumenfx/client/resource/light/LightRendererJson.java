@@ -5,7 +5,6 @@ import com.kltyton.lumenfx.effect.render.light.LightRendererSettings;
 import net.minecraft.world.phys.Vec3;
 
 public final class LightRendererJson {
-    private LightRendererJson() { }
 
     public static LightRendererSettings read(JsonObject value) {
         var defaults = LightRendererSettings.DEFAULT;

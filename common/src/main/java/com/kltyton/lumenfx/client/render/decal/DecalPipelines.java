@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.TreeSet;
 
 /** Source DBuffer, emissive and AO stages retain their distinct channel masks and blending. */
 public final class DecalPipelines {
@@ -69,14 +70,14 @@ public final class DecalPipelines {
         AtmosphereMaterialTextures.layout(bindings, material.materialView());
         if (material.instanceParameters().byteSize() != 0) bindings.withUniform("MaterialInstance", LumenUniformType.UNIFORM_BUFFER);
         for (var collection : material.materialCollections()) bindings.withUniform(collection.uniform(), LumenUniformType.UNIFORM_BUFFER);
-        for (String sampler : new java.util.TreeSet<>(material.textures().keySet())) bindings.withSampler(sampler);
+        for (String sampler : new TreeSet<>(material.textures().keySet())) bindings.withSampler(sampler);
         MaterialVirtualTextureBindings.layout(bindings, material.virtualTextureReads(), material.virtualTextureFeedback());
         SpecularProfileBindings.layout(bindings, !material.specularProfiles().isEmpty());
         var builder = LumenRenderPipeline.builder().withLocation(LumenFx.id("pipeline/decal/" + NEXT.getAndIncrement()))
                 .withVertexShader(LumenFx.id("core/particle_decal")).withFragmentShader(material.fragmentShader())
                 .withShaderDefine("LFX_DECAL_STAGE", key.stage().ordinal()).withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
                 .withCull(false).withDepthStencilState(Optional.empty())
-                .withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(bindings.build());
+                .withBindGroupLayout(LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(bindings.build());
         if (key.capturedSurface()) builder.withShaderDefine("LFX_DECAL_CAPTURED_SURFACE");
         if (key.customDepth()) builder.withShaderDefine("LFX_DECAL_CUSTOM_DEPTH");
         if (key.customStencil()) builder.withShaderDefine("LFX_DECAL_CUSTOM_STENCIL");

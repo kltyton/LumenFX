@@ -64,6 +64,13 @@ import java.util.WeakHashMap;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderPassDescriptor;
+import java.util.OptionalDouble;
+import net.minecraft.client.renderer.ShaderDefines;
 
 /** O(1) bidirectional conversions and cached pipeline translation between LumenGpu HAL and MC 26.2/26.3 Blaze3D. */
 public final class Blaze3dConversions {
@@ -88,8 +95,6 @@ public final class Blaze3dConversions {
             FROM_NATIVE_FORMAT[i] = LumenGpuFormat.valueOf(nativeValues[i].name());
         }
     }
-
-    private Blaze3dConversions() { }
 
     public static GpuFormat toNative(LumenGpuFormat format) { return TO_NATIVE_FORMAT[format.ordinal()]; }
     public static LumenGpuFormat fromNative(GpuFormat format) { return FROM_NATIVE_FORMAT[format.ordinal()]; }
@@ -173,10 +178,10 @@ public final class Blaze3dConversions {
             BlendFactor.ONE, BlendFactor.SRC_COLOR, BlendFactor.ZERO, BlendFactor.ONE);
 
     public static BlendFunction toNative(LumenBlendFunction fn) {
-        if (fn == com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend.SCENE) {
+        if (fn == ParticleDualSourceBlend.SCENE) {
             return DUAL_SOURCE_SCENE;
         }
-        if (fn == com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend.SEPARATE) {
+        if (fn == ParticleDualSourceBlend.SEPARATE) {
             return DUAL_SOURCE_SEPARATE;
         }
         return new BlendFunction(toNative(fn.color()), toNative(fn.alpha()));
@@ -199,7 +204,7 @@ public final class Blaze3dConversions {
         );
     }
 
-    public static com.mojang.blaze3d.shaders.ShaderSource toNative(LumenShaderSource source) {
+    public static ShaderSource toNative(LumenShaderSource source) {
         return (id, type) -> source.get(id, fromNative(type));
     }
 
@@ -304,7 +309,7 @@ public final class Blaze3dConversions {
         });
     }
 
-    public static LumenShaderDefines fromNative(net.minecraft.client.renderer.ShaderDefines defines) {
+    public static LumenShaderDefines fromNative(ShaderDefines defines) {
         if (defines == null || (defines.values().isEmpty() && defines.flags().isEmpty())) {
             return LumenShaderDefines.EMPTY;
         }
@@ -373,8 +378,8 @@ public final class Blaze3dConversions {
         PIPELINE_CACHE.remove(pipeline);
     }
 
-    public static com.mojang.blaze3d.systems.GpuDevice toNative(com.kltyton.lumenfx.gpu.LumenGpuDevice device) {
-        return (com.mojang.blaze3d.systems.GpuDevice) device.nativeHandle();
+    public static GpuDevice toNative(LumenGpuDevice device) {
+        return (GpuDevice) device.nativeHandle();
     }
 
     public static GpuBuffer toNative(LumenGpuBuffer buffer) {
@@ -420,8 +425,8 @@ public final class Blaze3dConversions {
         return new RenderPass.RenderArea(area.x(), area.y(), area.width(), area.height());
     }
 
-    public static com.mojang.blaze3d.systems.RenderPassDescriptor toNative(LumenRenderPassDescriptor descriptor) {
-        com.mojang.blaze3d.systems.RenderPassDescriptor out = com.mojang.blaze3d.systems.RenderPassDescriptor.create(descriptor.label());
+    public static RenderPassDescriptor toNative(LumenRenderPassDescriptor descriptor) {
+        RenderPassDescriptor out = RenderPassDescriptor.create(descriptor.label());
         List<LumenRenderPassDescriptor.Attachment<Optional<Vector4fc>>> colors = descriptor.colorAttachments();
         for (int i = 0; i < colors.size(); i++) {
             LumenRenderPassDescriptor.Attachment<Optional<Vector4fc>> att = colors.get(i);
@@ -431,7 +436,7 @@ public final class Blaze3dConversions {
                 out.withColorAttachment(toNative(att.textureView()), att.clearValue());
             }
         }
-        LumenRenderPassDescriptor.Attachment<java.util.OptionalDouble> depth = descriptor.depthAttachment();
+        LumenRenderPassDescriptor.Attachment<OptionalDouble> depth = descriptor.depthAttachment();
         if (depth != null && depth.textureView() != null) {
             out.withDepthAttachment(toNative(depth.textureView()), depth.clearValue());
         }
@@ -441,7 +446,7 @@ public final class Blaze3dConversions {
         return out;
     }
 
-    public static LumenRenderPassDescriptor fromNative(com.mojang.blaze3d.systems.RenderPassDescriptor descriptor) {
+    public static LumenRenderPassDescriptor fromNative(RenderPassDescriptor descriptor) {
         LumenRenderPassDescriptor out = LumenRenderPassDescriptor.create(descriptor.label());
         for (var att : descriptor.colorAttachments()) {
             if (att == null || att.textureView() == null) {
@@ -523,8 +528,8 @@ public final class Blaze3dConversions {
         return new LumenColorTargetState(blend, fromNative(ct.format()), ct.writeMask());
     }
 
-    public static net.minecraft.client.renderer.ShaderDefines toNative(LumenShaderDefines defines) {
-        var b = net.minecraft.client.renderer.ShaderDefines.builder();
+    public static ShaderDefines toNative(LumenShaderDefines defines) {
+        var b = ShaderDefines.builder();
         for (String f : defines.flags()) b.define(f);
         for (var e : defines.values().entrySet()) {
             String raw = e.getValue();

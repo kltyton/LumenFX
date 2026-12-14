@@ -22,6 +22,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry;
+import com.kltyton.lumenfx.client.simulation.clock.VfxGameClock;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 
 /**
  * Shared client-side coordinator binding GeckoLib (4.x / 5.x) and KBR animation particle keyframes
@@ -184,8 +189,6 @@ public final class KeyframeEffectManager {
             this.eventTokenRef = eventToken != null ? new WeakReference<>(eventToken) : null;
         }
     }
-
-    private KeyframeEffectManager() { }
 
     public static void installAdapter(KeyframeEffectPlaybackAdapter playbackAdapter) {
         adapter = Objects.requireNonNull(playbackAdapter, "playbackAdapter");
@@ -610,7 +613,7 @@ public final class KeyframeEffectManager {
         synchronized (LOCK) {
             HostState state = HOSTS.get(host);
             if (state == null || state.bindings.isEmpty()) return Collections.emptySet();
-            java.util.HashSet<String> result = new java.util.HashSet<>();
+            HashSet<String> result = new HashSet<>();
             for (ActiveBinding binding : state.bindings) {
                 if (!binding.isAliveOrPending()) continue;
                 if (binding.locator != null) result.add(binding.locator);
@@ -768,7 +771,7 @@ public final class KeyframeEffectManager {
     /** Updates non-locator actor-following bindings on client tick and prunes removed/world-mismatched hosts. */
     public static void onClientTick(@Nullable ClientLevel activeLevel) {
         List<SocketPollRequest> socketPolls = null;
-        boolean hasSocketProviders = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount() > 0;
+        boolean hasSocketProviders = VfxBoneSocketRegistry.providerCount() > 0;
         synchronized (LOCK) {
             clientTickEpoch++;
             PENDING_PAIRS.clear();
@@ -835,7 +838,7 @@ public final class KeyframeEffectManager {
      */
     public static void sampleSocketsForRender(@Nullable ClientLevel activeLevel, float partialTick) {
         if (activeLevel == null
-                || com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount() == 0) {
+                || VfxBoneSocketRegistry.providerCount() == 0) {
             return;
         }
         List<SocketPollRequest> socketPolls = null;
@@ -868,7 +871,7 @@ public final class KeyframeEffectManager {
 
     private static void pollSocketProviders(List<SocketPollRequest> socketPolls, float partialTick) {
         for (SocketPollRequest poll : socketPolls) {
-            var socket = com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(
+            var socket = VfxBoneSocketRegistry.sample(
                     poll.entity, poll.locator, partialTick);
             if (socket != null) {
                 var rot = socket.worldRotation();
@@ -1018,7 +1021,7 @@ public final class KeyframeEffectManager {
     }
 
     private static @Nullable double[] computeActorVelocityCmPerSec(@Nullable Entity entity) {
-        return com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.actorVelocityCmPerSec(entity);
+        return VfxGameClock.actorVelocityCmPerSec(entity);
     }
 
     private static void notifySpawnListeners(KeyframeEffectRequest request, Object rawHandle) {
@@ -1041,9 +1044,9 @@ public final class KeyframeEffectManager {
     private static final class HostState {
         @Nullable Entity entity;
         final List<ActiveBinding> bindings = new ArrayList<>();
-        final Map<String, LocatorPose> lastLocatorPoses = new java.util.HashMap<>();
-        final java.util.LinkedHashSet<String> claimedAuthoritativeEvents = new java.util.LinkedHashSet<>();
-        final Map<String, Integer> highWaterCueIndexByEpochStream = new java.util.HashMap<>();
+        final Map<String, LocatorPose> lastLocatorPoses = new HashMap<>();
+        final LinkedHashSet<String> claimedAuthoritativeEvents = new LinkedHashSet<>();
+        final Map<String, Integer> highWaterCueIndexByEpochStream = new HashMap<>();
 
         HostState(@Nullable Entity entity) {
             this.entity = entity;

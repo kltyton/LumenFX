@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuSpawnInfo;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Spawn counts and source execution-index lookup for one emitter and reader. */
 final class NiagaraDataChannelSpawns {
@@ -49,7 +50,7 @@ final class NiagaraDataChannelSpawns {
 
     void lookup(int executionIndex, int[] output) {
         Arrays.fill(output, -1);
-        if (executionIndex < 0 || spans.isEmpty() || executionIndex >= com.kltyton.lumenfx.compat.LumenCollections.last(spans).end()) return;
+        if (executionIndex < 0 || spans.isEmpty() || executionIndex >= LumenCollections.last(spans).end()) return;
         int low = 0, high = spans.size() - 1;
         while (low < high) {
             int middle = (low + high) >>> 1;

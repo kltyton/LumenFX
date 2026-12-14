@@ -14,13 +14,12 @@ import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL31C;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 
 /** Assigns capture bindings without reusing the shaderpack's uniform or sampler slots. */
 final class IrisMotionBindings {
     // Iris 1.11.4 expands GlStateManager's texture-state array to 128 entries.
     private static final int IRIS_TRACKED_TEXTURE_UNITS = 128;
-
-    private IrisMotionBindings() { }
 
     static void attach(GlProgram program) {
         RenderSystem.assertOnRenderThread();
@@ -67,7 +66,7 @@ final class IrisMotionBindings {
         if (mapUnit >= maxUnits || atlasUnit >= maxUnits)
             throw new IllegalStateException("Iris motion shader has no free texture units for history");
         uniforms.put(MotionShaderLayout.VERTEX_MAP,
-                new Uniform.Utb(vertexMap, mapUnit, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(MotionShaderLayout.VERTEX_MAP_FORMAT)));
+                new Uniform.Utb(vertexMap, mapUnit, Blaze3dConversions.toNative(MotionShaderLayout.VERTEX_MAP_FORMAT)));
         uniforms.put(MotionShaderLayout.PREVIOUS_CLIP_ATLAS, new Uniform.Sampler(previousAtlas, atlasUnit));
     }
 }

@@ -23,6 +23,7 @@ import java.nio.ByteOrder;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
 
 /** Rasterizes hardware candidates and resolves both raster paths against the incoming opaque depth. */
 final class NaniteVisibilityTarget implements AutoCloseable {
@@ -96,7 +97,7 @@ final class NaniteVisibilityTarget implements AutoCloseable {
         var hardware = ensure(width, height, format, hardwareTarget, "LumenFX Nanite hardware visibility");
         hardwareTarget = hardware;
         if (ignoreOpaqueDepth) encoder.clearDepthTexture(hardware.depth(), 0);
-        else com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.copyDepth(encoder, opaqueDepth.texture(), hardware.depth());
+        else WorldHdrCapture.INSTANCE.copyDepth(encoder, opaqueDepth.texture(), hardware.depth());
         try (var pass = encoder.createRenderPass(LumenRenderPassDescriptor.create(() -> "LumenFX clear Nanite visibility")
                 .withColorAttachment(hardware.idView()).withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height)))) {
             pass.setPipeline(CLEAR);

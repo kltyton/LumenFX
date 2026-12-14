@@ -33,8 +33,6 @@ import org.jspecify.annotations.Nullable;
 public final class PhysicsFieldComponentJson {
     private enum Results { REFERENCE }
 
-    private PhysicsFieldComponentJson() { }
-
     public static Map<String, AuthoredPhysicsFieldComponent> read(@Nullable JsonObject root) {
         if (root == null) return Map.of();
         var components = new LinkedHashMap<String, AuthoredPhysicsFieldComponent>();

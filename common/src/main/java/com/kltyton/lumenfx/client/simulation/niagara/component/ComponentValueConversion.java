@@ -7,7 +7,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** CPU component bindings use user-facing structs after simulation-space LWC conversion. */
 final class ComponentValueConversion {
-    private ComponentValueConversion() { }
 
     static boolean widens(Kind source, Kind target) {
         return source == Kind.FLOAT && target == Kind.DOUBLE

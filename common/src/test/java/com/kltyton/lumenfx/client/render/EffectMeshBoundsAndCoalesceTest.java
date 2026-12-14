@@ -11,6 +11,7 @@ import java.util.List;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 final class EffectMeshBoundsAndCoalesceTest {
 
     private static MaterialDefinition material(String blend) {
@@ -112,7 +113,7 @@ final class EffectMeshBoundsAndCoalesceTest {
 
         // Simulate 40 separate EffectInstances (each assigned a unique monotonic unityInstanceId by EffectInstance),
         // alternating between two additive materials at overlapping screen positions.
-        var meshes = new java.util.ArrayList<EffectMesh>(80);
+        var meshes = new ArrayList<EffectMesh>(80);
         for (int i = 0; i < 40; i++) {
             var meshA = ribbonMesh(addA, i * 2L + 1L, 10.0 + i * 0.5, 0.0f, 0.0f, -10.0f - i * 0.5f);
             meshA.niagaraRenderer(false);

@@ -9,7 +9,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceProvider;
 
 public final class UnityShapeTextureLoader {
-    private UnityShapeTextureLoader() { }
 
     public static Pixels load(ResourceProvider resources, Identifier id) {
         try (var stream = resources.getResourceOrThrow(id).open()) {

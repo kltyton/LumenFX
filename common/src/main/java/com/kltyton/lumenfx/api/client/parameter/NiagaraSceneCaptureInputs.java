@@ -13,6 +13,7 @@ import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.jspecify.annotations.Nullable;
+import java.util.Collections;
 
 /** Scene Capture 2D components supplied by the client renderer or another effect host. */
 public record NiagaraSceneCaptureInputs(Map<String, Component> userParameters, @Nullable Component attached,
@@ -34,10 +35,10 @@ public record NiagaraSceneCaptureInputs(Map<String, Component> userParameters, @
     public NiagaraSceneCaptureInputs {
         var parameters = new TreeMap<String, Component>(SourceNames.ASCII_CASE_INSENSITIVE);
         userParameters.forEach((name, component) -> parameters.put(name, Objects.requireNonNull(component)));
-        userParameters = java.util.Collections.unmodifiableMap(parameters);
+        userParameters = Collections.unmodifiableMap(parameters);
         var hiddenActors = new TreeMap<String, List<String>>(SourceNames.ASCII_CASE_INSENSITIVE);
         managedHiddenActors.forEach((identity, actors) -> hiddenActors.put(identity, List.copyOf(actors)));
-        managedHiddenActors = java.util.Collections.unmodifiableMap(hiddenActors);
+        managedHiddenActors = Collections.unmodifiableMap(hiddenActors);
     }
 
     /** Hidden-list overrides use the interface identity passed to ManagedFactory.create. An empty list clears the list. */

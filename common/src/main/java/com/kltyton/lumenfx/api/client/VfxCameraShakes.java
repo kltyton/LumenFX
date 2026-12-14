@@ -41,8 +41,6 @@ public final class VfxCameraShakes {
             float maxAttenuation,
             int activeCount) { }
 
-    private VfxCameraShakes() { }
-
     public static Sample currentSample() {
         return LumenCameraShakeManager.INSTANCE.currentSample();
     }

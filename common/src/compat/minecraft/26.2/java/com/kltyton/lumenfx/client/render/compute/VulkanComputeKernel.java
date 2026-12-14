@@ -41,6 +41,7 @@ import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
+import com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats;
 
 /** Vulkan compute pipeline: host command buffer, host queue, KHR push descriptors. */
 final class VulkanComputeKernel extends ComputeKernel {
@@ -253,11 +254,11 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + "; use a compute-native binding for a one-layer 2D array"
                             );
                         }
-                        if (!com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.accepts(texture, host.view().texture())) {
+                        if (!SampledTextureFormats.accepts(texture, host.view().texture())) {
                             throw new IllegalArgumentException(
                                     "Texture format mismatch for " + texture.name() + ": shader expects "
                                             + texture.format() + ", resource is "
-                                            + com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.describe(host.view().texture())
+                                            + SampledTextureFormats.describe(host.view().texture())
                             );
                         }
                         imageView = host.view().vkImageViewHandle();
@@ -281,11 +282,11 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + "; use a compute-native binding for a one-layer 2D array"
                             );
                         }
-                        if (!com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.accepts(texture, host.view().texture())) {
+                        if (!SampledTextureFormats.accepts(texture, host.view().texture())) {
                             throw new IllegalArgumentException(
                                     "Texture format mismatch for " + texture.name() + ": shader expects "
                                             + texture.format() + ", resource is "
-                                            + com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.describe(host.view().texture())
+                                            + SampledTextureFormats.describe(host.view().texture())
                             );
                         }
                         imageView = host.view().vkImageViewHandle();
@@ -305,7 +306,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + ", view array=" + nativeTexture.arrayView()
                             );
                         }
-                        if (!com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.accepts(texture, nativeImage.texture())) {
+                        if (!SampledTextureFormats.accepts(texture, nativeImage.texture())) {
                             throw new IllegalArgumentException(
                                     "Texture format mismatch for " + texture.name() + ": shader expects "
                                             + texture.format() + ", resource is " + nativeImage.format()
@@ -328,7 +329,7 @@ final class VulkanComputeKernel extends ComputeKernel {
                                             + ", view array=" + nativeTexture.arrayView()
                             );
                         }
-                        if (!com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.accepts(texture, nativeImage.texture())) {
+                        if (!SampledTextureFormats.accepts(texture, nativeImage.texture())) {
                             throw new IllegalArgumentException(
                                     "Texture format mismatch for " + texture.name() + ": shader expects "
                                             + texture.format() + ", resource is " + nativeImage.format()

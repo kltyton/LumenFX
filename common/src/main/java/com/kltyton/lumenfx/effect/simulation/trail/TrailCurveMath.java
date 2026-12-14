@@ -4,7 +4,6 @@ package com.kltyton.lumenfx.effect.simulation.trail;
  * Cubic spline evaluators for smooth ribbon and weapon-trail subdivision.
  */
 public final class TrailCurveMath {
-    private TrailCurveMath() { }
 
     public static double hermite(double p0, double p1, double m0, double m1, double t) {
         double t2 = t * t;

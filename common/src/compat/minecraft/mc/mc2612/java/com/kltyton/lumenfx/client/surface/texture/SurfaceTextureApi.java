@@ -15,7 +15,6 @@ import net.minecraft.resources.Identifier;
 
 /** Minecraft 26.1.2 GPU-texture API adapter for runtime surface maps. */
 public final class SurfaceTextureApi {
-    private SurfaceTextureApi() { }
 
     public static AbstractTexture createAndRegister(TextureManager manager, Identifier id, String label,
             int width, int height, byte[] rgba) {

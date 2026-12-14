@@ -4,6 +4,8 @@ import java.nio.ByteBuffer;
 import static com.kltyton.lumenfx.client.render.mesh.nanite.transcode.NaniteBitStream.field;
 import static com.kltyton.lumenfx.client.render.mesh.nanite.transcode.NaniteBitStream.zigZag;
 
+import java.util.ArrayList;
+import java.util.List;
 final class NaniteVertexStreams {
     private record Uv(int uBits, int vBits, int uMinimum, int vMinimum) {
         static Uv read(ByteBuffer page, int offset, int channel) {
@@ -56,8 +58,6 @@ final class NaniteVertexStreams {
         }
     }
 
-    private NaniteVertexStreams() { }
-
     static void writeIndependent(ByteBuffer disk, ByteBuffer output, NanitePackedCluster cluster,
                                  NanitePageTranscoder.DiskCluster header, int[] vertices) {
         var streams = new DiskStreams(header, vertices.length);
@@ -65,8 +65,8 @@ final class NaniteVertexStreams {
         int[] initialPosition = {(1 << position[0]) >>> 1, (1 << position[1]) >>> 1, (1 << position[2]) >>> 1};
         var positions = streams.next(position, initialPosition);
 
-        var widths = new java.util.ArrayList<int[]>();
-        var attributes = new java.util.ArrayList<Deltas>();
+        var widths = new ArrayList<int[]>();
+        var attributes = new ArrayList<Deltas>();
         add(widths, attributes, streams, cluster.normalBits(), cluster.normalBits());
         add(widths, attributes, streams, cluster.tangentBits());
         add(widths, attributes, streams, cluster.curveRadiusBits());
@@ -90,7 +90,7 @@ final class NaniteVertexStreams {
         }
     }
 
-    private static void add(java.util.List<int[]> widths, java.util.List<Deltas> attributes, DiskStreams streams, int... bits) {
+    private static void add(List<int[]> widths, List<Deltas> attributes, DiskStreams streams, int... bits) {
         widths.add(bits);
         attributes.add(streams.next(bits, new int[bits.length]));
     }

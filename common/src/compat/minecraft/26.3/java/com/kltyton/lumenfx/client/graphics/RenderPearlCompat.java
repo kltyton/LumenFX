@@ -47,6 +47,7 @@ import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
 
 /**
  * Central MC 26.3 RenderPearl compatibility helper shared by NeoForge 26.3 and Fabric 26.3.
@@ -70,8 +71,6 @@ public final class RenderPearlCompat {
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<BackendRenderPipeline.CreateInfo, RenderPipeline> CREATE_INFO_PIPELINES =
             Collections.synchronizedMap(new WeakHashMap<>());
-
-    private RenderPearlCompat() { }
 
     public static void rememberSource(BackendRenderPipeline.CreateInfo info, RenderPipeline pipeline) {
         CREATE_INFO_PIPELINES.put(info, pipeline);
@@ -322,14 +321,14 @@ public final class RenderPearlCompat {
     }
 
     public static @Nullable String getShader(ShaderManager manager, Identifier id, ShaderType type) {
-        if (type == ShaderType.FRAGMENT && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
-            String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+        if (type == ShaderType.FRAGMENT && LumenLegacyFragmentShaders.isCustomShader(id)) {
+            String custom = LumenLegacyFragmentShaders.getCustomShader(id);
             if (custom != null) return custom;
         }
         ShaderSource configs = activeShaderSource(manager);
         String raw = configs == null ? null : configs.getShader(id, type);
         if (raw != null && type == ShaderType.FRAGMENT) {
-            return com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
+            return LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
         }
         return raw;
     }

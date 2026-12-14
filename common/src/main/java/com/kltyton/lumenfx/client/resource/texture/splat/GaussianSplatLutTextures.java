@@ -16,8 +16,6 @@ public final class GaussianSplatLutTextures {
     public static final Identifier INVERSE_FILMIC_TC = LumenFx.id("textures/lumenfx/gaussian_splat/inverse_filmic_tc.lftex.json");
     public static final Identifier INVERSE_FILMIC_TC_FULL = LumenFx.id("textures/lumenfx/gaussian_splat/inverse_filmic_tc_full.lftex.json");
 
-    private GaussianSplatLutTextures() { }
-
     public static void prepare(ResourceManager resources, Map<Identifier, PreparedTexture> textures) {
         var filmic = EffectTextureLoader.prepare(INVERSE_FILMIC_TC, resources);
         var full = EffectTextureLoader.prepare(INVERSE_FILMIC_TC_FULL, resources);

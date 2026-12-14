@@ -8,8 +8,6 @@ import org.jspecify.annotations.Nullable;
 public final class EntitySurfaceRenderContext {
     private static final ThreadLocal<Scope> CURRENT = new ThreadLocal<>();
 
-    private EntitySurfaceRenderContext() { }
-
     public static void push(Entity entity) {
         CURRENT.set(new Scope(entity, CURRENT.get()));
     }

@@ -6,6 +6,8 @@ import java.util.Objects;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Versioned spline component data in its local Unreal axes, with the source distance-to-key table. */
 public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> scales, List<RotationKey> rotations,
@@ -42,8 +44,8 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
         if (!Float.isFinite(loopKeyOffset) || loopKeyOffset < 0) throw new IllegalArgumentException("Invalid spline loop offset");
     }
 
-    public float length() { return reparameterization.isEmpty() ? 0 : com.kltyton.lumenfx.compat.LumenCollections.last(reparameterization).distance(); }
-    public float finalKeyTime() { return positions.isEmpty() ? 1 : com.kltyton.lumenfx.compat.LumenCollections.last(positions).time(); }
+    public float length() { return reparameterization.isEmpty() ? 0 : LumenCollections.last(reparameterization).distance(); }
+    public float finalKeyTime() { return positions.isEmpty() ? 1 : LumenCollections.last(positions).time(); }
 
     /** Rebuilds the component distance table from its resolved tangents and component scale. */
     public NiagaraSplineCurves withComponentDistanceTable(int stepsPerSegment, Vec3 componentScale) {
@@ -69,7 +71,7 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
     public float timeAtDistance(float distance) {
         if (reparameterization.isEmpty() || Float.isNaN(distance)) return 0;
         int index = lower(reparameterization, DistanceKey::distance, distance);
-        if (index < 0) return com.kltyton.lumenfx.compat.LumenCollections.first(reparameterization).time();
+        if (index < 0) return LumenCollections.first(reparameterization).time();
         var a = reparameterization.get(index);
         if (index == reparameterization.size() - 1) return a.time();
         var b = reparameterization.get(index + 1);
@@ -84,11 +86,11 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
     private Vec3 vector(List<VectorKey> keys, float time, boolean derivative) {
         if (keys.isEmpty() || Float.isNaN(time)) return Vec3.ZERO;
         int index = lower(keys, VectorKey::time, time);
-        if (index < 0) return derivative ? com.kltyton.lumenfx.compat.LumenCollections.first(keys).leave() : com.kltyton.lumenfx.compat.LumenCollections.first(keys).value();
+        if (index < 0) return derivative ? LumenCollections.first(keys).leave() : LumenCollections.first(keys).value();
         var a = keys.get(index);
         boolean last = index == keys.size() - 1;
         if (last && loopKeyOffset == 0) return derivative ? a.arrive() : a.value();
-        var b = last ? com.kltyton.lumenfx.compat.LumenCollections.first(keys) : keys.get(index + 1);
+        var b = last ? LumenCollections.first(keys) : keys.get(index + 1);
         float width = last ? loopKeyOffset : b.time() - a.time();
         if (last && time >= a.time() + width) return derivative ? b.arrive() : b.value();
         float alpha = (time - a.time()) / width;
@@ -111,11 +113,11 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
     public Quaterniond rotation(float time) {
         if (rotations.isEmpty() || Float.isNaN(time)) return new Quaterniond();
         int index = lower(rotations, RotationKey::time, time);
-        if (index < 0) return normalize(com.kltyton.lumenfx.compat.LumenCollections.first(rotations).value().value());
+        if (index < 0) return normalize(LumenCollections.first(rotations).value().value());
         var a = rotations.get(index);
         boolean last = index == rotations.size() - 1;
         if (last && loopKeyOffset == 0) return normalize(a.value().value());
-        var b = last ? com.kltyton.lumenfx.compat.LumenCollections.first(rotations) : rotations.get(index + 1);
+        var b = last ? LumenCollections.first(rotations) : rotations.get(index + 1);
         float width = last ? loopKeyOffset : b.time() - a.time();
         if (last && time >= a.time() + width) return normalize(b.value().value());
         double alpha = (time - a.time()) / width;
@@ -135,7 +137,7 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
     }
 
     private static Quaterniond fullPath(Quaterniond a, Quaterniond b, double alpha) {
-        double angle = Math.acos(com.kltyton.lumenfx.compat.LumenMath.clamp(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, -1, 1));
+        double angle = Math.acos(LumenMath.clamp(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, -1, 1));
         if (Math.abs(angle) < .0001) return a;
         double sine = Math.sin(angle);
         double first = Math.sin((1 - alpha) * angle) / sine, second = Math.sin(alpha * angle) / sine;
@@ -149,13 +151,13 @@ public record NiagaraSplineCurves(List<VectorKey> positions, List<VectorKey> sca
 
     public float nearestPositionTime(Vec3 point) {
         if (positions.isEmpty()) return 0;
-        if (positions.size() == 1) return com.kltyton.lumenfx.compat.LumenCollections.first(positions).time();
+        if (positions.size() == 1) return LumenCollections.first(positions).time();
         int segments = positions.size() - (loopKeyOffset > 0 ? 0 : 1);
-        float bestDistance = Float.POSITIVE_INFINITY, bestTime = com.kltyton.lumenfx.compat.LumenCollections.first(positions).time();
+        float bestDistance = Float.POSITIVE_INFINITY, bestTime = LumenCollections.first(positions).time();
         for (int index = 0; index < segments; index++) {
             var a = positions.get(index);
             boolean last = index == positions.size() - 1;
-            var b = last ? com.kltyton.lumenfx.compat.LumenCollections.first(positions) : positions.get(index + 1);
+            var b = last ? LumenCollections.first(positions) : positions.get(index + 1);
             float width = last ? loopKeyOffset : b.time() - a.time();
             var start = a.value().subtract(point);
             var end = b.value().subtract(point);

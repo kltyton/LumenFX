@@ -5,7 +5,6 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 
 /** Native pipeline hints retain primitive reception separately from DBuffer channel response. */
 final class NativeDecalReception {
-    private NativeDecalReception() { }
 
     static int packed(LumenRenderPipeline pipeline) {
         int receives = value(pipeline, "LFX_RECEIVES_DECALS", 1, 1);

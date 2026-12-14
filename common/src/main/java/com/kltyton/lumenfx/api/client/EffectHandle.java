@@ -3,7 +3,6 @@ package com.kltyton.lumenfx.api.client;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentEvent;
 import com.kltyton.lumenfx.api.client.component.PrimitiveOwnerVisibility;
-
 import com.kltyton.lumenfx.effect.render.depth.CustomDepthStencil;
 import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 import com.kltyton.lumenfx.effect.render.material.PrimitiveCustomData;
@@ -54,7 +53,6 @@ import com.kltyton.lumenfx.effect.niagara.parameter.store.NiagaraParameterLayout
 import com.kltyton.lumenfx.effect.niagara.parameter.store.NiagaraParameterLayout.Storage;
 import com.kltyton.lumenfx.effect.niagara.parameter.store.ScriptParameterStoreDefinition.ObjectValue;
 import com.kltyton.lumenfx.effect.niagara.parameter.store.ScriptParameterStoreDefinition.Reference;
-
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
@@ -71,6 +69,9 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 import com.kltyton.lumenfx.effect.render.light.PrimitiveLighting;
+import com.kltyton.lumenfx.effect.unity.UnityExternalForces;
+import com.kltyton.lumenfx.effect.unity.UnityTrigger;
+import org.joml.Vector3f;
 
 /** Numeric attachment updates can be published without accessing a world from the renderer. */
 public final class EffectHandle implements AutoCloseable {
@@ -212,7 +213,7 @@ public final class EffectHandle implements AutoCloseable {
                 return new Vec3(vx + w * tx + y * tz - z * ty, vy + w * ty + z * tx - x * tz,
                         vz + w * tz + x * ty - y * tx);
             }
-            var result = new Quaternionf(x, y, z, w).transform((float)value.x, (float)value.y, (float)value.z, new org.joml.Vector3f());
+            var result = new Quaternionf(x, y, z, w).transform((float)value.x, (float)value.y, (float)value.z, new Vector3f());
             return new Vec3(result.x, result.y, result.z).scale(scale);
         }
         public Vec3 transformPosition(Vec3 value) { return transformDirection(value).add(position); }
@@ -567,7 +568,7 @@ public final class EffectHandle implements AutoCloseable {
     private volatile UnityCollisionLayers unityCollisionLayers = UnityCollisionLayers.EMPTY;
     private volatile Map<Identifier, StaticMeshGeometry> unityEmissionGeometry = Map.of();
     private volatile Map<String, FieldState> unityForceFields = Map.of();
-    private volatile Map<String, List<com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider>> unityTriggerColliders = Map.of();
+    private volatile Map<String, List<UnityTrigger.Collider>> unityTriggerColliders = Map.of();
     private volatile java.util.function.@Nullable Consumer<UnityParticleTriggerEvent> unityTriggerListener;
     private volatile java.util.function.@Nullable Consumer<UnityParticleCollisionEvent> unityCollisionListener;
     private volatile @Nullable Identifier effectId;
@@ -1361,7 +1362,7 @@ public final class EffectHandle implements AutoCloseable {
         if (emitter.isBlank()) throw new IllegalArgumentException("Unity emitter name is empty");
         if (!isAlive() || stopping()) throw new IllegalStateException("Effect is no longer accepting particle events");
         unitySubEmitterRequests.updateAndGet(requests -> {
-            var next = new java.util.ArrayList<>(requests);
+            var next = new ArrayList<>(requests);
             next.add(emitter);
             return List.copyOf(next);
         });
@@ -1392,25 +1393,25 @@ public final class EffectHandle implements AutoCloseable {
      * saved transform. Fields omitted from the snapshot use their saved transform and enabled state.
      */
     public void setUnityForceFields(Map<String, FieldState> fields) {
-        unityForceFields = com.kltyton.lumenfx.effect.unity.UnityExternalForces.copyFieldStates(fields);
+        unityForceFields = UnityExternalForces.copyFieldStates(fields);
     }
 
     public Map<String, FieldState> unityForceFields() { return unityForceFields; }
 
     /** Publishes dynamic host-bound trigger colliders (in world space) keyed by hostKey or trigger slot name. */
-    public void setUnityTriggerColliders(Map<String, List<com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider>> colliders) {
-        var copy = new java.util.LinkedHashMap<String, List<com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider>>(colliders.size());
+    public void setUnityTriggerColliders(Map<String, List<UnityTrigger.Collider>> colliders) {
+        var copy = new LinkedHashMap<String, List<UnityTrigger.Collider>>(colliders.size());
         colliders.forEach((key, list) -> copy.put(Objects.requireNonNull(key), List.copyOf(list)));
         unityTriggerColliders = Map.copyOf(copy);
     }
 
-    public void setUnityTriggerCollider(String hostKey, com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider collider) {
-        var copy = new java.util.LinkedHashMap<>(unityTriggerColliders);
+    public void setUnityTriggerCollider(String hostKey, UnityTrigger.Collider collider) {
+        var copy = new LinkedHashMap<>(unityTriggerColliders);
         copy.put(Objects.requireNonNull(hostKey), List.of(Objects.requireNonNull(collider)));
         unityTriggerColliders = Map.copyOf(copy);
     }
 
-    public Map<String, List<com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider>> unityTriggerColliders() {
+    public Map<String, List<UnityTrigger.Collider>> unityTriggerColliders() {
         return unityTriggerColliders;
     }
 

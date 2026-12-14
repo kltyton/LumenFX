@@ -16,7 +16,6 @@ public final class NativeVectorMath {
         System.load(path);
     }
 
-    private NativeVectorMath() { }
     public static long initialize() { return LIBRARY.address(); }
 
     public static native boolean supportsAvx2();

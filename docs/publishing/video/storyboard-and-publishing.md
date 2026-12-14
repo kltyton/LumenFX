@@ -61,14 +61,16 @@
 ```text
 LumenFX 0.4.7 的实机能力展示。全程游戏内实时渲染录制，没做后期补画。
 
-LumenFX 是一个面向 Minecraft 1.20.1–26.3（Forge / NeoForge / Fabric）的开源运行库，只提供底层渲染与接口能力，不往游戏里塞额外玩法：
+LumenFX 是面向 Minecraft 1.20.1–26.3（Forge / NeoForge / Fabric）的开源特效与实体 PBR 渲染库，配套的降雨与积水附属模组为「落雨 (Luoyu)」：
 - 跨引擎粒子特效：直接跑原生 JSON、自定义 GLSL、Effekseer、Unity 和 UE5 Niagara 导出资产；自带动态光源、体积雾、方块碰撞、3D 网格与 HDR 泛光，不开光影也能正常渲染。
-- 实体动态 PBR 材质：搭配 Iris（Forge 1.20.1 用 Oculus）和支持 LabPBR 的光影，保留原画像素边缘，支持 10 类材质分区、23 种基材预设、跨骨骼连续反光、UE 材质烘焙导入，以及内置可选的「原版实体材质」包。
+- 实体动态 PBR 材质：搭配 Iris（Forge 1.20.1 用 Oculus）和支持 LabPBR 的光影，保留原画像素边缘，支持 10 类材质分区、23 种基材预设、跨骨骼连续反光、UE 材质烘焙导入，以及内置可选的「原版实体材质」包；26.3 支持 Iris 1.12+ Vulkan / OpenGL 双后端。
 - 开放接口：向其他模组开放骨骼插槽、镜头震动、全屏后处理、材质槽覆写，以及 WorldSurfaceOverlay / EntitySurfaceStateProvider 客户端表面扩展接口；26.2 / 26.3 单包自动适配 Vulkan / OpenGL。
 
 【获取与文档】
 GitHub（MIT 开源 / Wiki / 示例资源包 / Unity & UE5 导出插件）：
 https://github.com/kltyton/LumenFX
+配套降雨附属模组 落雨 (Luoyu)：
+https://github.com/kltyton/Luoyu
 CurseForge / MC百科：（发布后补充链接）
 
 【空降】
@@ -92,15 +94,15 @@ CurseForge / MC百科：（发布后补充链接）
 - **Title**: `LumenFX 0.4.7 — Open-Source Cross-Engine VFX & Entity PBR Library for Minecraft (1.20.1–26.3)`
 - **Description**:
 ```text
-Live in-game showcase of LumenFX 0.4.7 — an open-source VFX and entity PBR runtime library for Minecraft 1.20.1–26.3 (Forge, NeoForge & Fabric).
-
-LumenFX is a pure library providing rendering pipelines and open APIs without adding gameplay clutter:
+Live in-game showcase of LumenFX 0.4.7 — an open-source VFX and entity PBR rendering library for Minecraft 1.20.1–26.3 (Forge, NeoForge & Fabric), with the companion rain mod Luoyu (落雨):
 • Cross-engine VFX: Native JSON, custom GLSL, pure-Java Effekseer, Unity ParticleSystem, and UE5 Niagara — with dynamic lights, volumetric fog, world block collisions, 3D meshes, and built-in HDR bloom (no shader mod required).
-• Entity Dynamic PBR: Pairs with Iris (Oculus on Forge 1.20.1) and LabPBR shader packs while keeping native pixels crisp — 10 material zones, 23 presets, cross-bone connected reflections, UE material bake import, and an optional built-in Vanilla Entity Materials pack.
+• Entity Dynamic PBR: Pairs with Iris (including 1.12+ Vulkan & OpenGL on 26.3; Oculus on Forge 1.20.1) and LabPBR shader packs while keeping native pixels crisp — 10 material zones, 23 presets, cross-bone connected reflections, UE material bake import, and an optional built-in Vanilla Entity Materials pack.
 • Single unified JAR per target with automatic Vulkan / OpenGL selection on 26.2 & 26.3.
 
 GitHub (MIT License, Wiki, Example Packs & Editor Plugins):
 https://github.com/kltyton/LumenFX
+Companion rain mod Luoyu (落雨):
+https://github.com/kltyton/Luoyu
 
 [Chapters]
 00:00 Opening VFX (Binary Horizon, Riverlight, Ember Wings)

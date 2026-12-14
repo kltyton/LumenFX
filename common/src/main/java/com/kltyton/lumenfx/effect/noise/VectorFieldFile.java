@@ -6,7 +6,6 @@ import java.nio.ByteOrder;
 
 /** Reads the .lfvf payload independent of the host resource system. */
 public final class VectorFieldFile {
-    private VectorFieldFile() { }
 
     public static VectorFieldVolume read(byte[] bytes) throws IOException {
         ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);

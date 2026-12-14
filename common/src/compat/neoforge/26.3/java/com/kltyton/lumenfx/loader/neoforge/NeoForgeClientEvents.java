@@ -25,9 +25,10 @@ import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend;
+import net.minecraft.client.Minecraft;
 @EventBusSubscriber(modid = LumenFx.MOD_ID, value = Dist.CLIENT)
 public final class NeoForgeClientEvents {
-    private NeoForgeClientEvents() { }
 
     @SubscribeEvent
     public static void soundEngineLoaded(SoundEngineLoadEvent event) {
@@ -36,7 +37,7 @@ public final class NeoForgeClientEvents {
 
     @SubscribeEvent
     public static void registerPipelines(RegisterRenderPipelinesEvent event) {
-        com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend.ensureInstalled();
+        Blaze3dLumenGpuBackend.ensureInstalled();
     }
 
     @SubscribeEvent
@@ -106,7 +107,7 @@ public final class NeoForgeClientEvents {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         ClientVfxEvents.onClientTickPost();
-        EntitySurfaceCoordinator.onClientTick(net.minecraft.client.Minecraft.getInstance());
+        EntitySurfaceCoordinator.onClientTick(Minecraft.getInstance());
     }
 
     @SubscribeEvent

@@ -19,7 +19,6 @@ import org.lwjgl.opengl.GL40C;
 
 /** Uploads the original block layout without passing it through RGBA copy contracts. */
 public final class NativeTextureUpload {
-    private NativeTextureUpload() { }
 
     public static LumenGpuTexture upload(LumenGpuDevice device, PreparedTexture source) {
         NativeTextureStorage storage = new NativeTextureStorage(

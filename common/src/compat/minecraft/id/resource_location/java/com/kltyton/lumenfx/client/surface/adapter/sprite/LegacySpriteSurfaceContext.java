@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 /** Scoped per-sprite identity active only while the identity-separated RenderType is drawn. */
 public final class LegacySpriteSurfaceContext {
     private static final ThreadLocal<ArrayDeque<Draw>> CURRENT = new ThreadLocal<>();
-    private LegacySpriteSurfaceContext() { }
 
     public static @Nullable Draw current() {
         ArrayDeque<Draw> stack = CURRENT.get();

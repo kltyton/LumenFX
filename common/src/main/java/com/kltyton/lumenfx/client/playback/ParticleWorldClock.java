@@ -10,8 +10,6 @@ public final class ParticleWorldClock {
 
     private final AtomicInteger wipeGeneration = new AtomicInteger(1);
 
-    private ParticleWorldClock() { }
-
     public int generation() {
         return wipeGeneration.get();
     }

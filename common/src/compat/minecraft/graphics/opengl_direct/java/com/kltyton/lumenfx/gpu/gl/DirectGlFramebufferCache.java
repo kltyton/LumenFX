@@ -13,6 +13,9 @@ import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.gpu.LumenGpuBootstrap;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 
 /**
  * LRU-cached OpenGL FBO pool keyed by color & depth attachment handles, mip levels, and dimensions.
@@ -249,7 +252,7 @@ public final class DirectGlFramebufferCache {
             if (prevMag != GL11C.GL_NEAREST) GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
             if (prevCmp != GL11C.GL_NONE) GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, GL11C.GL_NONE);
 
-            org.lwjgl.opengl.GLCapabilities caps = org.lwjgl.opengl.GL.getCapabilities();
+            GLCapabilities caps = GL.getCapabilities();
             if (DirectGlDispatch.samplerObjectsRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
                 DirectGlDispatch.bindSampler(caps, 0, 0);
             }
@@ -326,7 +329,7 @@ public final class DirectGlFramebufferCache {
     }
 
     public static void blitDepth(int srcTex, int srcW, int srcH, int dstTex, int dstW, int dstH) {
-        var backend = com.kltyton.lumenfx.gpu.LumenGpuBootstrap.directBackend();
+        var backend = LumenGpuBootstrap.directBackend();
         if (backend != null) {
             backend.directDevice().framebufferCache().copyDepthViaShader(
                     srcTex, srcW, srcH, 0, 0, srcW, srcH,

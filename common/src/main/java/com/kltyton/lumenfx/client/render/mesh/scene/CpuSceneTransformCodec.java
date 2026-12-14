@@ -8,7 +8,6 @@ import org.joml.Vector3f;
 
 /** CPU instance-upload encoding; its SSE integer rounding differs from the shader writer. */
 final class CpuSceneTransformCodec {
-    private CpuSceneTransformCodec() { }
 
     static void writeRotationScale(Matrix4fc matrix, ByteBuffer data) {
         Vector3f xAxis = new Vector3f(matrix.m00(), matrix.m01(), matrix.m02());

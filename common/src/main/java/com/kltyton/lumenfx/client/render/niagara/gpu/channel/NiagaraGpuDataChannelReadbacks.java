@@ -3,7 +3,6 @@ package com.kltyton.lumenfx.client.render.niagara.gpu.channel;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelState.GpuWriter;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.Lease;
@@ -19,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Publishes completed GPU writer data to the next client world simulation frame. */
 public final class NiagaraGpuDataChannelReadbacks {
@@ -35,7 +35,6 @@ public final class NiagaraGpuDataChannelReadbacks {
         }
     }
     private static final Map<ClientLevel, ArrayDeque<Pending>> WORLDS = new IdentityHashMap<>();
-    private NiagaraGpuDataChannelReadbacks() { }
 
     static void submit(LumenCommandEncoder encoder, GpuWriter writer, NiagaraGpuDataChannelColumns source) {
         ClientLevel level = Objects.requireNonNull(writer.world());
@@ -67,7 +66,7 @@ public final class NiagaraGpuDataChannelReadbacks {
         var queue = WORLDS.get(level);
         if (queue == null) return;
         while (!queue.isEmpty() && queue.peekFirst().fence().awaitCompletion(0L)) {
-            try (var pending = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(queue)) {
+            try (var pending = LumenCollections.removeFirst(queue)) {
                 int count;
                 try (var header = pending.staging().slice(0, Integer.BYTES).map(true, false)) {
                     count = header.data().order(ByteOrder.nativeOrder()).getInt(0);

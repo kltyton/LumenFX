@@ -5,6 +5,8 @@ import com.mojang.blaze3d.vulkan.VulkanGpuTexture;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
+import org.lwjgl.vulkan.VK12;
 
 /** Supplies physical BC/sRGB storage while retaining native image allocation and barriers. */
 @Mixin(VulkanGpuTexture.class)
@@ -13,8 +15,8 @@ abstract class VulkanTextureStorageMixin {
             target = "Lorg/lwjgl/vulkan/VkImageCreateInfo;flags(I)Lorg/lwjgl/vulkan/VkImageCreateInfo;"), index = 0)
     private int lumenfx$mutableColorViews(int original) {
         int flags = NativeTextureCreation.imageFlags(original);
-        return com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.mutableSrgbAllocation()
-                ? flags | org.lwjgl.vulkan.VK12.VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : flags;
+        return ComputeColorViews.mutableSrgbAllocation()
+                ? flags | VK12.VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : flags;
     }
 
     @ModifyArg(method = "<init>", at = @At(value = "INVOKE",

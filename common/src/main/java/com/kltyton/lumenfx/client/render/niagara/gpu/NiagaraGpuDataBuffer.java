@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import java.util.Objects;
 
 /** One GPU particle dataset, with the scratch instance required by Niagara output compaction. */
 public final class NiagaraGpuDataBuffer implements AutoCloseable {
@@ -150,9 +151,9 @@ public final class NiagaraGpuDataBuffer implements AutoCloseable {
 
     void copyTo(LumenCommandEncoder encoder, NiagaraGpuDataBuffer destination) {
         if (destination.stride != stride) throw new IllegalArgumentException("Niagara dataset copies require an equal stride");
-        if (floats != null) encoder.copyToBuffer(floats.slice(), java.util.Objects.requireNonNull(destination.floats).slice());
-        if (integers != null) encoder.copyToBuffer(integers.slice(), java.util.Objects.requireNonNull(destination.integers).slice());
-        if (halves != null) encoder.copyToBuffer(halves.slice(), java.util.Objects.requireNonNull(destination.halves).slice());
+        if (floats != null) encoder.copyToBuffer(floats.slice(), Objects.requireNonNull(destination.floats).slice());
+        if (integers != null) encoder.copyToBuffer(integers.slice(), Objects.requireNonNull(destination.integers).slice());
+        if (halves != null) encoder.copyToBuffer(halves.slice(), Objects.requireNonNull(destination.halves).slice());
     }
 
     @Override public void close() {

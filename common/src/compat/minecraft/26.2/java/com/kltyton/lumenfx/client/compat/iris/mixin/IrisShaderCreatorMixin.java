@@ -30,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.mojang.logging.LogUtils;
 @Mixin(value = ShaderCreator.class, remap = false)
 abstract class IrisShaderCreatorMixin {
     @WrapMethod(method = "create")
@@ -76,7 +77,7 @@ abstract class IrisShaderCreatorMixin {
             if (!surfaceActive) {
                 throw ex;
             }
-            com.mojang.logging.LogUtils.getLogger().warn("Entity surface shader could not link for {}", name, ex);
+            LogUtils.getLogger().warn("Entity surface shader could not link for {}", name, ex);
             surfaceActive = false;
             shader = original.call(name, coverage == null ? vertex : coverage.vertex(),
                     geometry, tessControl, tessEval, baseFragment, vertexFormat, isFallback);

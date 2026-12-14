@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /**
  * Reusable client attachment host that binds fixed per-entity locator slots to a {@link VfxEffects} asset,
@@ -54,7 +55,7 @@ public final class EntityLocatorAttachments {
             active.put(host, slots);
         }
         Vec3 movement = host.getDeltaMovement();
-        double cmPerSecond = 100.0 * com.kltyton.lumenfx.host.LumenMcCompat.tickRate(host.level());
+        double cmPerSecond = 100.0 * LumenMcCompat.tickRate(host.level());
         double vx = movement.x * cmPerSecond;
         double vy = movement.z * cmPerSecond;
         double vz = movement.y * cmPerSecond;

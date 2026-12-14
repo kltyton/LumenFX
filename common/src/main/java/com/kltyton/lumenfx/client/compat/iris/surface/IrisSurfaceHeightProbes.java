@@ -26,8 +26,6 @@ final class IrisSurfaceHeightProbes {
     private record Edit(int start, int end, String value) {}
     private record Wrapper(String name, Edit definition) {}
 
-    private IrisSurfaceHeightProbes() {}
-
     static String apply(String source, String stripped) {
         if (!NORMAL.matcher(stripped).find()) return source;
         Map<String, Wrapper> wrappers = wrappers(source, stripped);

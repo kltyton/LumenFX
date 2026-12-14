@@ -7,7 +7,6 @@ import com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage
 
 /** Floating sampler inputs accept normalized and floating color formats, never integer or depth aspects. */
 public final class SampledTextureFormats {
-    private SampledTextureFormats() { }
 
     public static boolean floatingColor(LumenGpuTexture texture) {
         var storage = SampledTextureStorage.storageOf(texture);

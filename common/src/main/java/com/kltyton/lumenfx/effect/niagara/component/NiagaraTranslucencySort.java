@@ -1,11 +1,13 @@
 package com.kltyton.lumenfx.effect.niagara.component;
 
+
+import com.kltyton.lumenfx.compat.LumenMath;
 /** The source primitive's transparent draw priority and offset in Unreal centimetres. */
 public record NiagaraTranslucencySort(int priority, float distanceOffsetCentimetres) {
     public static final NiagaraTranslucencySort DEFAULT = new NiagaraTranslucencySort(0, 0);
 
     public NiagaraTranslucencySort {
-        priority = com.kltyton.lumenfx.compat.LumenMath.clamp(priority, Short.MIN_VALUE, Short.MAX_VALUE);
+        priority = LumenMath.clamp(priority, Short.MIN_VALUE, Short.MAX_VALUE);
         if (!Float.isFinite(distanceOffsetCentimetres)) {
             throw new IllegalArgumentException("Invalid Niagara translucency sort distance offset");
         }

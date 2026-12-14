@@ -38,6 +38,23 @@ import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry;
+import com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams;
+import com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer;
+import com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectPlaybackAdapter;
+import com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor;
+import com.kltyton.lumenfx.client.simulation.clock.VfxGameClock;
+import com.kltyton.lumenfx.host.LumenServerCompat;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ReadOnlyBufferException;
+import java.nio.file.Files;
+import java.util.Map;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.ChunkPos;
+import org.junit.jupiter.api.Assertions;
 final class CrossEngineFidelityAndArchitectureTest {
 
     @Test
@@ -345,22 +362,22 @@ final class CrossEngineFidelityAndArchitectureTest {
 
         // C11/C12/L48: BoneSocket SPI priority & fault isolation + U34 Viewport capabilities
         try {
-            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("low", 10,
-                    (entity, socket, pt) -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+            VfxBoneSocketRegistry.registerProvider("low", 10,
+                    (entity, socket, pt) -> new VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(1, 2, 3), new Quaternionf()));
-            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("faulty", 500,
+            VfxBoneSocketRegistry.registerProvider("faulty", 500,
                     (entity, socket, pt) -> { throw new RuntimeException("simulated optional mod failure"); });
-            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registerProvider("high", 100,
-                    (entity, socket, pt) -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+            VfxBoneSocketRegistry.registerProvider("high", 100,
+                    (entity, socket, pt) -> new VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(9, 8, 7), new Quaternionf()));
-            assertEquals(3, com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.providerCount());
-            assertEquals(java.util.List.of("faulty", "high", "low"),
-                    com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registeredProviderIds());
-            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.unregisterProvider("faulty");
-            assertEquals(java.util.List.of("high", "low"),
-                    com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.registeredProviderIds());
-            assertNull(com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.sample(null, "right_hand", 0.5f));
-            var normTransform = new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+            assertEquals(3, VfxBoneSocketRegistry.providerCount());
+            assertEquals(List.of("faulty", "high", "low"),
+                    VfxBoneSocketRegistry.registeredProviderIds());
+            VfxBoneSocketRegistry.unregisterProvider("faulty");
+            assertEquals(List.of("high", "low"),
+                    VfxBoneSocketRegistry.registeredProviderIds());
+            assertNull(VfxBoneSocketRegistry.sample(null, "right_hand", 0.5f));
+            var normTransform = new VfxBoneSocketRegistry.SocketTransform(
                     new Vec3(1, 2, 3), new Quaternionf(0, 0, 0, 2), 2.0f, 2.0f, 2.0f, null);
             assertEquals(1.0f, normTransform.rotationCopy().lengthSquared(), 1e-4f);
             assertEquals(2.0f, normTransform.uniformScale(), 1e-4f);
@@ -371,16 +388,16 @@ final class CrossEngineFidelityAndArchitectureTest {
                     "SocketTransform.worldRotation() must return a defensive copy");
             // C04: zero and non-finite quaternions must be rejected
             assertThrows(IllegalArgumentException.class,
-                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                    () -> new VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(0, 0, 0), new Quaternionf(0, 0, 0, 0)));
             assertThrows(IllegalArgumentException.class,
-                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                    () -> new VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(0, 0, 0), new Quaternionf(Float.NaN, 0, 0, 1)));
             assertThrows(IllegalArgumentException.class,
-                    () -> new com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.SocketTransform(
+                    () -> new VfxBoneSocketRegistry.SocketTransform(
                             new Vec3(Double.NaN, 0, 0), new Quaternionf()));
         } finally {
-            com.kltyton.lumenfx.api.client.attachment.VfxBoneSocketRegistry.clearProviders();
+            VfxBoneSocketRegistry.clearProviders();
         }
 
         // C03: VfxExtractedFrame freezes EffectMesh elements until release()
@@ -402,8 +419,8 @@ final class CrossEngineFidelityAndArchitectureTest {
         var builtMeshes = bFreeze.finish();
         assertFalse(builtMeshes.isEmpty());
         var rawFrame = new EffectFrame(1L, 0.2, builtMeshes);
-        var extracted = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
-                1L, rawFrame, new Vec3(0, 0, 5), new org.joml.Matrix4f(), new org.joml.Matrix4f(),
+        var extracted = VfxFrameExtractor.extract(
+                1L, rawFrame, new Vec3(0, 0, 5), new Matrix4f(), new Matrix4f(),
                 false, false, null, null);
         EffectMesh frozenMesh = extracted.postOitMeshes().get(0);
         assertTrue(frozenMesh.isFrozen(), "Extracted EffectMesh must be frozen against mutation");
@@ -414,7 +431,7 @@ final class CrossEngineFidelityAndArchitectureTest {
                 "External caller with wrong FreezeToken must not unfreeze snapshot mesh");
         var roBuf = frozenMesh.readOnlyValues();
         assertTrue(roBuf.remaining() > 0);
-        assertThrows(java.nio.ReadOnlyBufferException.class, () -> roBuf.put(0, 0.0f),
+        assertThrows(ReadOnlyBufferException.class, () -> roBuf.put(0, 0.0f),
                 "Read-only view of frozen EffectMesh must reject writes");
         extracted.release();
         assertFalse(frozenMesh.isFrozen(), "Releasing extracted frame must unfreeze pooled meshes");
@@ -467,9 +484,9 @@ final class CrossEngineFidelityAndArchitectureTest {
             pressuredBudget.recordRenderNanos(8_000_000L);
             pressuredBudget.beginFrame();
         }
-        var extractedNear = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+        var extractedNear = VfxFrameExtractor.extract(
                 2L, new EffectFrame(1L, 0.2, nearFarOriginMeshes), farCam,
-                new org.joml.Matrix4f(), new org.joml.Matrix4f(), false, false, pressuredBudget, null);
+                new Matrix4f(), new Matrix4f(), false, false, pressuredBudget, null);
         assertEquals(0, extractedNear.stats().culledMeshCount(),
                 "CPU Sprite and Ribbon near camera at (250, 64, -300) must never be culled under distance LOD");
         assertEquals(2, extractedNear.postOitMeshes().size(),
@@ -496,9 +513,9 @@ final class CrossEngineFidelityAndArchitectureTest {
         distantBuilder.add(spriteDef, farSpriteSnap);
         var distantMeshes = distantBuilder.finish();
         assertFalse(distantMeshes.isEmpty());
-        var extractedFar = com.kltyton.lumenfx.client.render.frame.VfxFrameExtractor.extract(
+        var extractedFar = VfxFrameExtractor.extract(
                 3L, new EffectFrame(1L, 0.2, distantMeshes), farCam,
-                new org.joml.Matrix4f(), new org.joml.Matrix4f(), false, false, pressuredBudget, null);
+                new Matrix4f(), new Matrix4f(), false, false, pressuredBudget, null);
         assertEquals(1, extractedFar.stats().culledMeshCount(),
                 "Mesh genuinely 200m away from camera at (250, 64, -300) must be culled");
         assertTrue(extractedFar.postOitMeshes().isEmpty());
@@ -514,18 +531,18 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertEquals(2L, singleFrameBudget.frameIndex());
         assertEquals(2.0f * 0.2f, singleFrameBudget.snapshot().smoothedRenderMs(), 1e-4f,
                 "Single-recorded 2ms render frame after initial 0ms frame must smooth to exactly 0.4ms, not double-counted 0.8ms");
-        var vfxEnginePath = java.nio.file.Path.of("src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
-        if (!java.nio.file.Files.exists(vfxEnginePath)) {
-            vfxEnginePath = java.nio.file.Path.of("common/src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
+        var vfxEnginePath = Path.of("src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
+        if (!Files.exists(vfxEnginePath)) {
+            vfxEnginePath = Path.of("common/src/main/java/com/kltyton/lumenfx/client/VfxEngine.java");
         }
         String vfxEngineSource;
         try {
-            vfxEngineSource = java.nio.file.Files.readString(vfxEnginePath);
-        } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
+            vfxEngineSource = Files.readString(vfxEnginePath);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
         int drawStart = vfxEngineSource.indexOf("public void draw(FrameInput view, Matrix4fc modelView, LumenRenderTarget target)");
-        int drawEnd = vfxEngineSource.indexOf("public com.kltyton.lumenfx.client.render.frame.VfxExtractedFrame extractFrame(", drawStart);
+        int drawEnd = vfxEngineSource.indexOf("public VfxExtractedFrame extractFrame(", drawStart);
         assertTrue(drawStart > 0 && drawEnd > drawStart, "Expected VfxEngine.draw method");
         String drawBody = vfxEngineSource.substring(drawStart, drawEnd);
         assertFalse(drawBody.contains("beginFrame("), "VfxEngine.draw must not double-call LumenGlobalFxBudget.beginFrame()");
@@ -534,22 +551,22 @@ final class CrossEngineFidelityAndArchitectureTest {
                 "VfxEngine.draw must always release VfxExtractedFrame in a finally block");
 
         // C05: VfxGameClock honors /tick rate, /tick freeze, and /tick step (incl. client overshoot/rollback -> exact 3/40 s)
-        var clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.ClockState.INITIAL;
-        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 293L, 0.0f, 40.0f, true);
+        var clk = VfxGameClock.ClockState.INITIAL;
+        clk = VfxGameClock.stepClock(clk, 293L, 0.0f, 40.0f, true);
         double frozenBeforeStep = clk.sampledSeconds();
         // Simulate client transient prediction overshoot to tick 297 + partial 0.6 during /tick step 3, then settle at 296 frozen
-        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 294L, 0.5f, 40.0f, false);
-        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 297L, 0.6f, 40.0f, false);
-        clk = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 296L, 0.0f, 40.0f, true);
+        clk = VfxGameClock.stepClock(clk, 294L, 0.5f, 40.0f, false);
+        clk = VfxGameClock.stepClock(clk, 297L, 0.6f, 40.0f, false);
+        clk = VfxGameClock.stepClock(clk, 296L, 0.0f, 40.0f, true);
         assertEquals(3.0 / 40.0, clk.sampledSeconds() - frozenBeforeStep, 1e-9,
                 "/tick step 3 at 40 TPS must advance frozen endpoints by exactly 3/40 s (75 ms) even after client overshoot/rollback");
         // Additional frozen frames at tick 296 must remain stationary
-        var clkStillFrozen = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.stepClock(clk, 296L, 0.9f, 40.0f, true);
+        var clkStillFrozen = VfxGameClock.stepClock(clk, 296L, 0.9f, 40.0f, true);
         assertEquals(clk.sampledSeconds(), clkStillFrozen.sampledSeconds(), 1e-9);
 
         // C11/C12: 3-axis non-uniform & negative signed scale preservation through Blaze3dKeyframeAdapter
         var signedHandle = new EffectHandle(Vec3.ZERO);
-        var boundSigned = new com.kltyton.lumenfx.client.keyframe.KeyframeEffectPlaybackAdapter.BoundHandle() {
+        var boundSigned = new KeyframeEffectPlaybackAdapter.BoundHandle() {
             @Override public Object rawHandle() { return signedHandle; }
             @Override public boolean isAlive() { return signedHandle.isAlive(); }
             @Override public void updatePose(double x, double y, double z, float qx, float qy, float qz, float qw,
@@ -569,23 +586,23 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertEquals(3.0f, signedHandle.input().pose().scaleZ(), 1e-5f);
 
         // C13/C14: Typed MoLang parameters + long-scene (>600 cues) authoritative event ID idempotency
-        var typedParams = com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams.fromTypedParameters(
-                java.util.Map.of("variable.scale", 2.5f, "v.follow", 0, "variable.custom_power", 42),
+        var typedParams = KeyframeEffectParams.fromTypedParameters(
+                Map.of("variable.scale", 2.5f, "v.follow", 0, "variable.custom_power", 42),
                 true, true, null);
         assertEquals(2.5f, typedParams.scale(), 1e-4f);
         assertFalse(typedParams.follow(), "Numeric 0 must evaluate to false per MoLang boolean rules");
         assertEquals(42, typedParams.extraParameters().get("custom_power"));
 
-        var prevAdapter = com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.adapter();
+        var prevAdapter = KeyframeEffectManager.adapter();
         try {
             int[] spawnCount = { 0 };
-            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.installAdapter(
-                    new com.kltyton.lumenfx.client.keyframe.KeyframeEffectPlaybackAdapter() {
+            KeyframeEffectManager.installAdapter(
+                    new KeyframeEffectPlaybackAdapter() {
                         @Override public boolean hasEffect(String canonicalId) { return true; }
                         @Override public boolean requiresLevel() { return false; }
-                        @Override public BoundHandle spawn(net.minecraft.client.multiplayer.ClientLevel level, String canonicalId,
+                        @Override public BoundHandle spawn(ClientLevel level, String canonicalId,
                                                            double x, double y, double z, long seed,
-                                                           com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams params,
+                                                           KeyframeEffectParams params,
                                                            boolean trackRenderSamples) {
                             spawnCount[0]++;
                             return boundSigned;
@@ -593,20 +610,20 @@ final class CrossEngineFidelityAndArchitectureTest {
                     });
             Object fakeHost = new Object();
             for (int i = 0; i < 600; i++) {
-                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+                KeyframeEffectManager.handleAuthoritativeKeyframe(
                         null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
                         "follow=false", false, 0, 0, 0, false, null,
                         "animcue:sess-long:0:PARTICLE:" + i + ":" + (i * 50), null);
             }
             assertEquals(600, spawnCount[0]);
             // Re-sending cue #0 after >512 cues in the same epoch MUST stay deduplicated!
-            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+            KeyframeEffectManager.handleAuthoritativeKeyframe(
                     null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
                     "follow=false", false, 0, 0, 0, false, null,
                     "animcue:sess-long:0:PARTICLE:0:0", null);
             assertEquals(600, spawnCount[0], "Long-scene cue #0 in same epoch must never re-fire after LRU eviction");
             // Same cue #0 in next epoch (epoch 1) at the EXACT same timestamp MUST fire cleanly
-            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.handleAuthoritativeKeyframe(
+            KeyframeEffectManager.handleAuthoritativeKeyframe(
                     null, fakeHost, null, null, "animcue", "lumenfx:test/hit", null,
                     "follow=false", false, 0, 0, 0, false, null,
                     "animcue:sess-long:1:PARTICLE:0:0", null);
@@ -614,16 +631,16 @@ final class CrossEngineFidelityAndArchitectureTest {
             // Authoritative epoch reader prioritizes Frame.epoch() > ClientScene.epoch() > ledger().epoch() > null
             record FakeFrame(int epoch) {}
             record FakeScene(int epoch) {}
-            assertEquals(7, com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+            assertEquals(7, AnimCueKeyframeBridge
                     .resolveAuthoritativeSceneEpoch(new FakeScene(3), new FakeFrame(7), null));
-            assertEquals(3, com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+            assertEquals(3, AnimCueKeyframeBridge
                     .resolveAuthoritativeSceneEpoch(new FakeScene(3), new Object(), null));
-            assertNull(com.kltyton.lumenfx.client.keyframe.AnimCueKeyframeBridge
+            assertNull(AnimCueKeyframeBridge
                     .resolveAuthoritativeSceneEpoch(new Object(), new Object(), null));
-            com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.stopForHost(fakeHost);
+            KeyframeEffectManager.stopForHost(fakeHost);
         } finally {
             if (prevAdapter != null) {
-                com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.installAdapter(prevAdapter);
+                KeyframeEffectManager.installAdapter(prevAdapter);
             }
         }
 
@@ -641,10 +658,10 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertEquals(1L, HdrPostProcessCoordinator.metrics().gpuEncodePasses());
 
         // U34: VfxViewportRenderer isolated preview lifecycle, handle invalidation on close, and frozen preview frames
-        var viewportCaps = com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer.queryCapabilities();
+        var viewportCaps = VfxViewportRenderer.queryCapabilities();
         assertFalse(viewportCaps.gpuAvailable(), "Headless test environment has no active GPU device");
         EffectHandle previewHandleRef;
-        try (var viewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer()) {
+        try (var viewport = new VfxViewportRenderer()) {
             assertNull(viewport.activeHandle());
             previewHandleRef = viewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 99L);
             assertNotNull(previewHandleRef);
@@ -658,18 +675,18 @@ final class CrossEngineFidelityAndArchitectureTest {
             assertNotNull(frame2);
             assertEquals(frame1Instances, frame1.meshes().get(0).instanceCount(),
                     "Subsequent stepPreview must never overwrite previously returned preview frame meshes");
-            org.junit.jupiter.api.Assertions.assertNotSame(frame1.meshes().get(0), frame2.meshes().get(0));
+            Assertions.assertNotSame(frame1.meshes().get(0), frame2.meshes().get(0));
             assertEquals(0.2, viewport.previewClockSeconds(), 1e-5);
         }
         assertFalse(previewHandleRef.isAlive(), "Closing VfxViewportRenderer must immediately invalidate its preview handle");
-        var closedViewport = new com.kltyton.lumenfx.api.client.viewport.VfxViewportRenderer();
+        var closedViewport = new VfxViewportRenderer();
         closedViewport.close();
         assertTrue(closedViewport.isClosed());
         assertThrows(IllegalStateException.class, () -> closedViewport.spawnIsolatedPreview(spriteDef, Vec3.ZERO, 1L));
 
         // C09: LumenServerCompat must be dedicated-server-safe (zero client imports/references)
-        assertEquals(3, com.kltyton.lumenfx.host.LumenServerCompat.chunkX(new net.minecraft.world.level.ChunkPos(3, -5)));
-        assertEquals(-5, com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(new net.minecraft.world.level.ChunkPos(3, -5)));
-        assertNotNull(com.kltyton.lumenfx.host.LumenServerCompat.nearestDirection(new Vec3(0, 1, 0)));
+        assertEquals(3, LumenServerCompat.chunkX(new ChunkPos(3, -5)));
+        assertEquals(-5, LumenServerCompat.chunkZ(new ChunkPos(3, -5)));
+        assertNotNull(LumenServerCompat.nearestDirection(new Vec3(0, 1, 0)));
     }
 }

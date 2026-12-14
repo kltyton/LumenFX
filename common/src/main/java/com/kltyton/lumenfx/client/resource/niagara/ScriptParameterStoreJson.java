@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Reads a complete execution declaration list without interpreting object references as numeric defaults. */
 public final class ScriptParameterStoreJson {
-    private ScriptParameterStoreJson() { }
     public static ScriptParameterStoreDefinition read(JsonObject value) {
         return read(value, id -> { throw new JsonParseException("Vector field resolver required for " + id); });
     }

@@ -13,8 +13,6 @@ public final class DynamicShadowScene {
         public static final Frame EMPTY = new Frame(Vec3.ZERO, List.of(), List.of());
     }
 
-    private DynamicShadowScene() { }
-
     public static Frame collect(Minecraft minecraft, LevelRenderer renderer, ScenePointLight light) {
         return Frame.EMPTY;
     }

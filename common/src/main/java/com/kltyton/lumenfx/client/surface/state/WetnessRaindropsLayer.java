@@ -14,8 +14,6 @@ public final class WetnessRaindropsLayer implements EntitySurfaceLayer {
     public static final Identifier ID = LumenFx.id("wetness_raindrops");
     public static final WetnessRaindropsLayer INSTANCE = new WetnessRaindropsLayer();
 
-    private WetnessRaindropsLayer() { }
-
     @Override
     public Identifier id() {
         return ID;

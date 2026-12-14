@@ -18,8 +18,6 @@ import net.minecraft.world.entity.player.Player;
 public final class DeferredModelMaterial {
     private static final Map<Entity, Layers> OWNERS = new WeakHashMap<>();
 
-    private DeferredModelMaterial() { }
-
     public static RenderType route(Entity owner, RenderType type) {
         RenderType base = type;
         while (base instanceof WrappableRenderType wrapped) {

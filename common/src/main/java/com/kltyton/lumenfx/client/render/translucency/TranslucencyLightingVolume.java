@@ -45,6 +45,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Produces the two compressed SH cascades consumed by translucent particle materials. */
 public final class TranslucencyLightingVolume implements AutoCloseable {
@@ -61,7 +62,7 @@ public final class TranslucencyLightingVolume implements AutoCloseable {
                     number(environment, ".InnerDistance"), number(environment, ".OuterDistance"),
                     bits(environment, ".AdaptToPerspective") > 0, number(environment, ".MinFOV"),
                     number(environment, ".FOVSnapFactor"), bits(environment, ".Blur") != 0, bits(environment, ".AccurateRectLights") != 0,
-                    bits(environment, ".Temporal") != 0, com.kltyton.lumenfx.compat.LumenMath.clamp(number(environment, ".Temporal.HistoryWeight"), 0f, 1f),
+                    bits(environment, ".Temporal") != 0, LumenMath.clamp(number(environment, ".Temporal.HistoryWeight"), 0f, 1f),
                     Math.max(0f, number(environment, ".PositionOffsetRadius")));
         }
 

@@ -19,8 +19,6 @@ final class GlSampledMipView {
             GL33C.GL_TEXTURE_SWIZZLE_R, GL33C.GL_TEXTURE_SWIZZLE_G, GL33C.GL_TEXTURE_SWIZZLE_B, GL33C.GL_TEXTURE_SWIZZLE_A
     };
 
-    private GlSampledMipView() { }
-
     static void bind(GlComputeState state, LumenGpuTextureView view, int target) {
         int source = view.glHandle();
         int baseMip = view.glFboMipLevel();

@@ -15,6 +15,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Original instance compaction passes preserve the completed particle sort, including equal-key order. */
 public final class MeshSceneCompactor implements AutoCloseable {
@@ -51,10 +52,10 @@ public final class MeshSceneCompactor implements AutoCloseable {
         if (closed) throw new IllegalStateException("Mesh scene compaction has been released");
         if (instances <= 0 || instances > 0x00ffffff)
             throw new IllegalArgumentException("Instance compaction count exceeds its packed source field");
-        int blocks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(instances, BLOCK_SIZE);
+        int blocks = LumenMath.ceilDiv(instances, BLOCK_SIZE);
         if (rawIndices.length() < (long)instances * Integer.BYTES || blockCounts.length() < (long)blocks * Integer.BYTES)
             throw new IllegalArgumentException("Instance compaction inputs do not cover the declared draw");
-        long indexBytes = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv((long)instances, 4), 16);
+        long indexBytes = Math.multiplyExact(LumenMath.ceilDiv((long)instances, 4), 16);
         if (indexBytes > runtime.maxStorageBufferBytes() || indexBytes > runtime.maxTexelBufferElements() * 16)
             throw new IllegalArgumentException("Compacted instance IDs exceed the device binding limit");
         long alignment = Math.max(16, runtime.storageBufferAlignment());
@@ -74,7 +75,7 @@ public final class MeshSceneCompactor implements AutoCloseable {
         int groupsX = blocks, groupsY = 1;
         if (groupsX > runtime.maxWorkGroups(0)) {
             groupsX = 128;
-            groupsY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(blocks, groupsX);
+            groupsY = LumenMath.ceilDiv(blocks, groupsX);
         }
         if (groupsX > runtime.maxWorkGroups(0) || groupsY > runtime.maxWorkGroups(1))
             throw new IllegalArgumentException("Instance compaction exceeds the device dispatch limits");

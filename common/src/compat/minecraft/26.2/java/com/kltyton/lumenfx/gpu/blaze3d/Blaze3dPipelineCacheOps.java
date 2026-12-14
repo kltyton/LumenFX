@@ -30,7 +30,6 @@ import org.lwjgl.opengl.GL41C;
 
 /** MC 26.2 Blaze3D version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
-    private Blaze3dPipelineCacheOps() { }
 
     static void realizeCompiledOpenGlProgram(@Nullable CompiledRenderPipeline compiled) {
         if (!(compiled instanceof GlRenderPipeline gl) || !gl.isValid()) return;

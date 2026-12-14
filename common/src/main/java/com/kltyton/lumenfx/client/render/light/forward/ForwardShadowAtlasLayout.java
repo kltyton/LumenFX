@@ -16,8 +16,6 @@ final class ForwardShadowAtlasLayout {
     record Placement(int x, int y) { }
     record Layout(int width, int height, List<Placement> placements) { }
 
-    private ForwardShadowAtlasLayout() { }
-
     static Layout pack(List<Rectangle> rectangles, int maximum) {
         if (maximum <= 0) throw new IllegalStateException("Forward shadow atlas needs the active device texture limit");
         if (rectangles.isEmpty()) return new Layout(1, 1, List.of());

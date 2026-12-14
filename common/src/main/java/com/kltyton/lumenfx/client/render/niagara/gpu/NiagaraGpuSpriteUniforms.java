@@ -16,11 +16,12 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms;
 
 /** Shared GPU particle descriptors and host values, with sprite and mesh vertex inputs. */
 public final class NiagaraGpuSpriteUniforms {
     private static final int BYTES = 29 * 4 * Integer.BYTES
-            + com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms.BYTES;
+            + NiagaraComponentUniforms.BYTES;
     public static final int MESH_BYTES = BYTES + 176;
     private static final int MISSING = -1;
     private static final String[] DYNAMIC_MATERIAL_SEMANTICS = { "DynamicMaterial1", "DynamicMaterial2", "DynamicMaterial3" };
@@ -45,8 +46,6 @@ public final class NiagaraGpuSpriteUniforms {
         final float[] hostUV = new float[2];
         final float[] hostDynamic = new float[4];
     }
-
-    private NiagaraGpuSpriteUniforms() { }
 
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, NiagaraDefinition.Emitter emitter,
                                        NiagaraDefinition.Renderer renderer, NiagaraGpuDataBuffer particles,
@@ -281,7 +280,7 @@ public final class NiagaraGpuSpriteUniforms {
             floats(data, inverseRange, min * min * inverseRange, 0, 0);
             floats(data, pose.scaleX(), pose.scaleY(), pose.scaleZ(), 0);
             floats(data, previousPose.scaleX(), previousPose.scaleY(), previousPose.scaleZ(), 0);
-            com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms.write(data, pose, previousPose, originX, originY, originZ, camera);
+            NiagaraComponentUniforms.write(data, pose, previousPose, originX, originY, originZ, camera);
             if (mesh) {
                 ints(data, descriptor(attributes, renderer, "Scale", 3, emitterSource),
                         descriptor(attributes, renderer, "MeshOrientation", 4, emitterSource), 0, 0);

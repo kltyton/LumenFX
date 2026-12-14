@@ -3,10 +3,10 @@ package com.kltyton.lumenfx.client.transform;
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source-axis component SRT and the engine's safe inverse contract. */
 public final class NiagaraComponentMatrices {
-    private NiagaraComponentMatrices() { }
 
     public static Matrix4d source(EffectHandle.Pose pose, double originX, double originY, double originZ,
                                   boolean includeScale, Matrix4d output) {
@@ -53,7 +53,7 @@ public final class NiagaraComponentMatrices {
         double tx = absolute.m30() - x, ty = absolute.m31() - y, tz = absolute.m32() - z;
         if (previous) {
             double maximum = (1 << 23) * .25 - 1;
-            tx = com.kltyton.lumenfx.compat.LumenMath.clamp(tx, -maximum, maximum); ty = com.kltyton.lumenfx.compat.LumenMath.clamp(ty, -maximum, maximum); tz = com.kltyton.lumenfx.compat.LumenMath.clamp(tz, -maximum, maximum);
+            tx = LumenMath.clamp(tx, -maximum, maximum); ty = LumenMath.clamp(ty, -maximum, maximum); tz = LumenMath.clamp(tz, -maximum, maximum);
         }
         return output.set(absolute).m30(tx).m31(ty).m32(tz);
     }

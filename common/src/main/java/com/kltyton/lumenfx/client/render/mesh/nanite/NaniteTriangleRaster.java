@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.joml.Matrix4fc;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Prepares the hardware vertex stream and the software depth/identity result from the same triangle bins. */
 final class NaniteTriangleRaster implements AutoCloseable {
@@ -60,9 +61,9 @@ final class NaniteTriangleRaster implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (materialFlags.length() < (long)NaniteRasterBins.MATERIAL_SLOTS * Integer.BYTES)
             throw new IllegalArgumentException("Nanite raster requires a flag word for each material slot");
-        int blocks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(bins.triangleCapacity(), WORKGROUP);
+        int blocks = LumenMath.ceilDiv(bins.triangleCapacity(), WORKGROUP);
         int columns = Math.min(blocks, runtime.maxWorkGroups(0));
-        int rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(blocks, columns);
+        int rows = LumenMath.ceilDiv(blocks, columns);
         if (rows > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite raster dispatch exceeds the device limits");
         int width = Math.multiplyExact(columns, WORKGROUP);
 

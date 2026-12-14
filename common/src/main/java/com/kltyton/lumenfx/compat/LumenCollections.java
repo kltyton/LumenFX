@@ -9,7 +9,6 @@ import java.util.RandomAccess;
 
 /** Zero-overhead Java 17+ list/deque helpers replacing JDK 21 SequencedCollection convenience methods. */
 public final class LumenCollections {
-    private LumenCollections() { }
 
     public static <T> T first(List<T> list) {
         if (list.isEmpty()) throw new NoSuchElementException();

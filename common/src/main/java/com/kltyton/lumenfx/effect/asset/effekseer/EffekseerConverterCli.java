@@ -18,7 +18,6 @@ import java.util.stream.Stream;
  * {@code java -cp <lumenfx.jar> com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli <input.efkefc|dir> <output.json|dir>}</p>
  */
 public final class EffekseerConverterCli {
-    private EffekseerConverterCli() { }
 
     public record ConversionResult(Path sourceFile, Path outputJson, int emitterCount, List<String> warnings) { }
 

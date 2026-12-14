@@ -11,8 +11,6 @@ public final class OpaqueParticleDepthPass {
         void draw(List<B> batches, boolean secondary, boolean last);
     }
 
-    private OpaqueParticleDepthPass() { }
-
     public static <B> void draw(List<B> batches, boolean partialDepthRequested,
                                 Predicate<B> readsPartialDepth, boolean secondaryMeshes,
                                 Draw<B> draw, Runnable preserveDepth) {

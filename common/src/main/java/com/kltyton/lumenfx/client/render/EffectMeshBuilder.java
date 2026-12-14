@@ -10,7 +10,6 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.splat.NiagaraCpuSplatCollec
 import com.kltyton.lumenfx.client.render.volume.NiagaraVolumeInstance;
 import com.kltyton.lumenfx.client.render.unity.UnityBillboardInstances;
 import com.kltyton.lumenfx.client.render.unity.UnityMeshInstances;
-
 import com.kltyton.lumenfx.client.simulation.EmitterInstance;
 import com.kltyton.lumenfx.effect.simulation.ParticleState;
 import com.kltyton.lumenfx.effect.EffectDefinition;
@@ -58,6 +57,20 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.EffectHandle;
+import com.kltyton.lumenfx.client.render.niagara.NiagaraComponentGeometry;
+import com.kltyton.lumenfx.client.render.niagara.SpriteMotionData;
+import com.kltyton.lumenfx.client.render.ribbon.RibbonMotionBuilder;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentBounds;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.render.decal.ParticleDecal;
+import com.kltyton.lumenfx.effect.render.light.LightRendererSettings;
+import com.kltyton.lumenfx.effect.render.light.ParticleLight;
+import org.joml.Matrix4d;
+import org.joml.Vector3d;
 
 /** One worker owns its scratch arrays and streams for the complete update/pack/upload batch. */
 public final class EffectMeshBuilder {
@@ -91,8 +104,8 @@ public final class EffectMeshBuilder {
     private int uniquePoolUsed;
     private final Map<RibbonSettings.Shape, RibbonShapeGeometry> ribbonShapes = new HashMap<>();
     private final List<EffectMesh> output = new ArrayList<>();
-    private final List<com.kltyton.lumenfx.effect.render.light.ParticleLight> lights = new ArrayList<>();
-    private final List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals = new ArrayList<>();
+    private final List<ParticleLight> lights = new ArrayList<>();
+    private final List<ParticleDecal> decals = new ArrayList<>();
     private final List<NiagaraVolumeInstance> volumes = new ArrayList<>();
     private final List<NiagaraCpuSplatCollector.Source> splats = new ArrayList<>();
     private final Points raw = new Points(), dense = new Points();
@@ -106,10 +119,10 @@ public final class EffectMeshBuilder {
     private boolean computeSortingAvailable;
     private boolean particleMotionActive = true;
     private final MeshInstanceBuilder meshInstances = new MeshInstanceBuilder();
-    private final com.kltyton.lumenfx.client.render.niagara.NiagaraComponentGeometry spriteComponent =
-            new com.kltyton.lumenfx.client.render.niagara.NiagaraComponentGeometry();
-    private final com.kltyton.lumenfx.client.render.ribbon.RibbonMotionBuilder ribbonMotion =
-            new com.kltyton.lumenfx.client.render.ribbon.RibbonMotionBuilder();
+    private final NiagaraComponentGeometry spriteComponent =
+            new NiagaraComponentGeometry();
+    private final RibbonMotionBuilder ribbonMotion =
+            new RibbonMotionBuilder();
     private final ShurikenRibbonJoins shurikenRibbonJoins = new ShurikenRibbonJoins();
     private final NiagaraCpuRibbonBuilder nativeRibbons = new NiagaraCpuRibbonBuilder();
     private MeshView meshView;
@@ -120,8 +133,8 @@ public final class EffectMeshBuilder {
     private final double[] position = new double[3];
     private final Vector4f atlasUv = new Vector4f();
     private final Vector3f tmpAxisX = new Vector3f(), tmpAxisY = new Vector3f(), tmpAxisZ = new Vector3f();
-    private final org.joml.Vector3d tmpLocalCamera = new org.joml.Vector3d();
-    private final org.joml.Matrix4d tmpOwnerMatrix = new org.joml.Matrix4d();
+    private final Vector3d tmpLocalCamera = new Vector3d();
+    private final Matrix4d tmpOwnerMatrix = new Matrix4d();
     private final double[] sampledVelocity = new double[3];
     private final float[] ribbonVelocity = new float[3];
     private int[] order = new int[256];
@@ -255,8 +268,8 @@ public final class EffectMeshBuilder {
     public void particleMotionActive(boolean active) { particleMotionActive = active; }
     public List<NiagaraCpuSpriteCompute.Source> computeSprites() { return computeSprites; }
     public List<CpuMeshSceneInput> sceneMeshes() { return sceneMeshes; }
-    public List<com.kltyton.lumenfx.effect.render.light.ParticleLight> lights() { return lights; }
-    public List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals() { return decals; }
+    public List<ParticleLight> lights() { return lights; }
+    public List<ParticleDecal> decals() { return decals; }
     public List<NiagaraVolumeInstance> volumes() { return volumes; }
     public List<NiagaraCpuSplatCollector.Source> splats() { return splats; }
 
@@ -397,7 +410,7 @@ public final class EffectMeshBuilder {
                     ribbonStream.firstPerson(snapshot.input().firstPerson());
                     if (snapshot.nativeParticles() != null && settings != null) {
                         ribbonStream.directionalRibbonBasis(directionalBasis);
-                        ribbonStream.depth(com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.depth(snapshot.input().pose(),
+                        ribbonStream.depth(MeshDrawSelection.depth(snapshot.input().pose(),
                                 snapshot.nativeParticles().componentBounds(), cameraPosition, meshView));
                         if (shadowView) nativeRibbons.appendPointShadow(ribbonStream, snapshot, cameraPosition, ribbonLodDistanceFactor,
                                 Objects.requireNonNull(geometry), sourceViewDirection, sourceFrameDelta);
@@ -443,7 +456,7 @@ public final class EffectMeshBuilder {
         if (particles.isEmpty()) return;
         var settings = definition.lightSettings() != null
                 ? definition.lightSettings()
-                : com.kltyton.lumenfx.effect.render.light.LightRendererSettings.DEFAULT;
+                : LightRendererSettings.DEFAULT;
         var input = snapshot.input();
         var colorOverLife = definition.colorOverLife();
         double now = snapshot.time();
@@ -475,7 +488,7 @@ public final class EffectMeshBuilder {
                     Math.max(0.0, g + settings.colorAdd().y),
                     Math.max(0.0, b + settings.colorAdd().z));
             if (color.lengthSqr() <= 1e-8) continue;
-            lights.add(new com.kltyton.lumenfx.effect.render.light.ParticleLight(
+            lights.add(new ParticleLight(
                     primitive, i + 1, new Vec3(position[0], position[1], position[2]), radiusCm, color,
                     settings.inverseSquaredFalloff() ? 0.0f : settings.defaultExponent(),
                     settings.exposureBlend(), settings.affectsTranslucency(),
@@ -660,7 +673,7 @@ public final class EffectMeshBuilder {
                              double depth, int run) {
         var definition = snapshot.definition();
         var asset = Objects.requireNonNull(entry.asset());
-        var geometry = Objects.requireNonNull(com.kltyton.lumenfx.compat.LumenCollections.first(asset.lods()).geometry());
+        var geometry = Objects.requireNonNull(LumenCollections.first(asset.lods()).geometry());
         int sections = geometry.sections().size();
         if (unityMeshSections.length < sections) unityMeshSections = new EffectMesh[sections];
         int count = 0;
@@ -691,11 +704,11 @@ public final class EffectMeshBuilder {
         return count;
     }
 
-    private static com.kltyton.lumenfx.client.render.scene.material.@org.jspecify.annotations.Nullable MaterialPrimitiveFrame primitiveFrame(
+    private static com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitiveFrame(
             EmitterInstance.Snapshot snapshot, MaterialDefinition material) {
         var particles = snapshot.nativeParticles();
         var previous = particles == null ? snapshot.input().pose() : particles.previousOwnerPose();
-        return com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame.forMaterial(material, snapshot.input(), previous,
+        return MaterialPrimitiveFrame.forMaterial(material, snapshot.input(), previous,
                 particles == null ? null : particles::componentBounds);
     }
 
@@ -865,9 +878,9 @@ public final class EffectMeshBuilder {
                 double fx = particles.ribbonFacing(row, 0), fy = particles.ribbonFacing(row, 2), fz = particles.ribbonFacing(row, 1);
                 if (local) {
                     var pose = input.pose();
-                    fx *= pose.scaleX() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 0, false);
-                    fy *= pose.scaleY() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 1, false);
-                    fz *= pose.scaleZ() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 2, false);
+                    fx *= pose.scaleX() * NiagaraComponentMatrices.inverseAxisScale(pose, 0, false);
+                    fy *= pose.scaleY() * NiagaraComponentMatrices.inverseAxisScale(pose, 1, false);
+                    fz *= pose.scaleZ() * NiagaraComponentMatrices.inverseAxisScale(pose, 2, false);
                     double tx = 2 * (pose.y() * fz - pose.z() * fy), ty = 2 * (pose.z() * fx - pose.x() * fz), tz = 2 * (pose.x() * fy - pose.y() * fx);
                     double nextX = fx + pose.w() * tx + pose.y() * tz - pose.z() * ty;
                     double nextY = fy + pose.w() * ty + pose.z() * tx - pose.x() * tz;
@@ -945,7 +958,7 @@ public final class EffectMeshBuilder {
         if (nativeParticles != null && nativeParticles.count() != 0) spriteComponent.prepare(nativeParticles, cameraPosition);
         int count = samples(snapshot);
         if (nativeParticles == null) setUnityDepth(mesh, snapshot, binding, count);
-        else mesh.depth(com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.depth(snapshot.input().pose(),
+        else mesh.depth(MeshDrawSelection.depth(snapshot.input().pose(),
                 nativeParticles.componentBounds(), cameraPosition, meshView));
         var definition = snapshot.definition();
         sortByViewDepth = definition.sortMode() == EmitterDefinition.SortMode.VIEW_DEPTH;
@@ -966,8 +979,8 @@ public final class EffectMeshBuilder {
             if (!custom) {
                 var localCamera = tmpLocalCamera.set(cameraX, cameraY, cameraZ);
                 if (definition.localSpace()) {
-                    var owner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.minecraft(snapshot.input().pose(), true, tmpOwnerMatrix);
-                    com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(owner, owner).transformPosition(localCamera);
+                    var owner = NiagaraComponentMatrices.minecraft(snapshot.input().pose(), true, tmpOwnerMatrix);
+                    NiagaraComponentMatrices.inverse(owner, owner).transformPosition(localCamera);
                 }
                 for (int i = 0; i < count; i++) {
                     int row = order[i];
@@ -1068,7 +1081,7 @@ public final class EffectMeshBuilder {
                 data[start + 47] = image;
                 if (mesh.key().particleMotion()) {
                     int extraOffset = start / mesh.kind().floatsPerInstance() * mesh.extraFloatsPerInstance();
-                    com.kltyton.lumenfx.client.render.niagara.SpriteMotionData.write(mesh.extraValues(), extraOffset + 12,
+                    SpriteMotionData.write(mesh.extraValues(), extraOffset + 12,
                             particles, row, definition.localSpace(), spriteComponent);
                 }
             }
@@ -1096,24 +1109,24 @@ public final class EffectMeshBuilder {
     }
 
     private static void spriteVector(float[] target, int offset, float sx, float sy, float sz,
-                                     boolean local, com.kltyton.lumenfx.api.client.EffectHandle.Pose pose) {
+                                     boolean local, EffectHandle.Pose pose) {
         spriteVector(target, offset, sx, sy, sz, local, pose, false);
     }
 
     private static void spriteVector(float[] target, int offset, float sx, float sy, float sz,
-                                      boolean local, com.kltyton.lumenfx.api.client.EffectHandle.Pose pose, boolean includeScale) {
+                                      boolean local, EffectHandle.Pose pose, boolean includeScale) {
         spriteVector(target, offset, sx, sy, sz, local, pose, includeScale, true);
     }
 
     private static void spriteVector(float[] target, int offset, float sx, float sy, float sz,
-                                      boolean local, com.kltyton.lumenfx.api.client.EffectHandle.Pose pose,
+                                      boolean local, EffectHandle.Pose pose,
                                       boolean includeScale, boolean componentScale) {
         double x = sx, y = sz, z = sy;
         if (local) {
             if (componentScale) {
-                x *= pose.scaleX() * (includeScale ? 1 : com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 0, false));
-                y *= pose.scaleY() * (includeScale ? 1 : com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 1, false));
-                z *= pose.scaleZ() * (includeScale ? 1 : com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 2, false));
+                x *= pose.scaleX() * (includeScale ? 1 : NiagaraComponentMatrices.inverseAxisScale(pose, 0, false));
+                y *= pose.scaleY() * (includeScale ? 1 : NiagaraComponentMatrices.inverseAxisScale(pose, 1, false));
+                z *= pose.scaleZ() * (includeScale ? 1 : NiagaraComponentMatrices.inverseAxisScale(pose, 2, false));
             }
             double tx = 2 * (pose.y() * z - pose.z() * y), ty = 2 * (pose.z() * x - pose.x() * z), tz = 2 * (pose.x() * y - pose.y() * x);
             double resultX = x + pose.w() * tx + pose.y() * tz - pose.z() * ty;
@@ -1127,7 +1140,7 @@ public final class EffectMeshBuilder {
     private void ribbon(EffectMesh mesh, EmitterInstance.Snapshot snapshot) {
         int count = samples(snapshot);
         if (snapshot.nativeParticles() == null) setDepth(mesh, count);
-        else mesh.depth(com.kltyton.lumenfx.client.render.mesh.MeshDrawSelection.depth(snapshot.input().pose(),
+        else mesh.depth(MeshDrawSelection.depth(snapshot.input().pose(),
                 snapshot.nativeParticles().componentBounds(), cameraPosition, meshView));
         if (mesh.key().particleMotion()) ribbonMotion.begin(snapshot, cameraX, cameraY, cameraZ);
         IntArrays.quickSort(order, 0, count, birthOrder);
@@ -1199,7 +1212,7 @@ public final class EffectMeshBuilder {
             double dy = sourceStrips.isEmpty() ? 0 : Math.max(0, Math.max(minY - cameraY, cameraY - maxY));
             double dz = sourceStrips.isEmpty() ? 0 : Math.max(0, Math.max(minZ - cameraZ, cameraZ - maxZ));
             double viewDistance = snapshot.nativeParticles() == null ? Math.sqrt(dx * dx + dy * dy + dz * dz)
-                    : Math.sqrt(com.kltyton.lumenfx.client.transform.NiagaraComponentBounds.distanceSquared(snapshot.input().pose(),
+                    : Math.sqrt(NiagaraComponentBounds.distanceSquared(snapshot.input().pose(),
                     snapshot.nativeParticles().componentBounds(), cameraPosition)) * .01;
             var settings = snapshot.definition().ribbonSettings();
             int subdivisions = meshView != null && meshView.shadowPass()
@@ -1253,7 +1266,7 @@ public final class EffectMeshBuilder {
                         double covered = 0;
                         for (int k = 0; k < vertices; k++) {
                             if (k > 0) covered += distance(raw.values, order[k - 1] * STRIDE, order[k] * STRIDE);
-                            double along = total > 0 ? com.kltyton.lumenfx.compat.LumenMath.clamp(covered / total, 0, 1) : 0;
+                            double along = total > 0 ? LumenMath.clamp(covered / total, 0, 1) : 0;
                             int vp = order[k] * STRIDE;
                             raw.values[vp + WIDTH] = Math.max(0, raw.values[vp + WIDTH] * trail.widthOverTrail().sample(along, strandRandom));
                             raw.values[vp + COLOR] *= trail.colorOverTrail().sampleChannel(0, along, strandRandom, strandRandom);
@@ -1348,7 +1361,7 @@ public final class EffectMeshBuilder {
         if (!snapshot.emitting()) return;
         raw.reserve(2); raw.count = 2; order[0] = 0; order[1] = 1;
         var definition = snapshot.definition(); var input = snapshot.input();
-        double age = com.kltyton.lumenfx.compat.LumenMath.clamp(snapshot.emitterAge() / definition.duration(), 0, 1);
+        double age = LumenMath.clamp(snapshot.emitterAge() / definition.duration(), 0, 1);
         for (int i = 0; i < 2; i++) {
             int p = i * STRIDE;
             var point = i == 0 ? input.pose().position() : input.beamEnd();

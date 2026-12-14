@@ -22,6 +22,12 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.client.render.decal.DecalBuffers;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
+import java.util.Set;
+import net.irisshaders.iris.shadows.ShadowRenderingState;
+import net.irisshaders.iris.targets.RenderTargets;
 
 /** Adds private MRT attachments to the real Iris draw without replaying its shader or callbacks. */
 public final class IrisMaterialCapture {
@@ -34,8 +40,6 @@ public final class IrisMaterialCapture {
     private static DrawState drawState;
     private static boolean active, written, lightingWritten, captureDiffuse, diffuseWritten;
     private static String specularSource;
-
-    private IrisMaterialCapture() { }
 
     public static void begin(IrisRenderingPipeline pipeline) {
         RenderSystem.assertOnRenderThread();
@@ -67,7 +71,7 @@ public final class IrisMaterialCapture {
     }
 
     public static void beforeDraw(GlProgram program, RenderPipeline pipeline) {
-        if (!active || net.irisshaders.iris.shadows.ShadowRenderingState.areShadowsCurrentlyBeingRendered()
+        if (!active || ShadowRenderingState.areShadowsCurrentlyBeingRendered()
                 || !(program instanceof ExtendedShader shader)) return;
         var layout = IrisMaterialPrograms.layout(program.getProgramId());
         var depth = pipeline.getDepthStencilState();
@@ -153,10 +157,10 @@ public final class IrisMaterialCapture {
 
     public static void finish() { restoreDrawState(); active = false; }
 
-    public static void resolveProjectedDecalMaterials(net.irisshaders.iris.targets.RenderTargets targets,
-            java.util.Set<Integer> flipped, ShaderpackMaterialSurfaces surfaces,
-            com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView depth,
-            com.kltyton.lumenfx.client.render.decal.DecalBuffers.Frame decals) {
+    public static void resolveProjectedDecalMaterials(RenderTargets targets,
+            Set<Integer> flipped, ShaderpackMaterialSurfaces surfaces,
+            LumenGpuTextureView depth,
+            DecalBuffers.Frame decals) {
         DECAL_RECEIVERS.resolve(targets, flipped, surfaces, depth, decals);
     }
 
@@ -168,12 +172,12 @@ public final class IrisMaterialCapture {
                                                                @Nullable Matrix4fc materialProjection) {
         if (!written || baseDepth == null) return null;
         return new ShaderpackMaterialSurfaces(
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(baseDepth.getColorTextureView()),
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(geometry.getColorTextureView()),
-                new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(material.getColorTextureView()),
-                lightingWritten ? new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(lightingParameters.getColorTextureView()) : null,
+                new Blaze3dGpuTextureView(baseDepth.getColorTextureView()),
+                new Blaze3dGpuTextureView(geometry.getColorTextureView()),
+                new Blaze3dGpuTextureView(material.getColorTextureView()),
+                lightingWritten ? new Blaze3dGpuTextureView(lightingParameters.getColorTextureView()) : null,
                 encoding, baseDepth.width, baseDepth.height, materialProjection, specularSource, null,
-                diffuseWritten ? new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTextureView(diffuseResponse.getColorTextureView()) : null);
+                diffuseWritten ? new Blaze3dGpuTextureView(diffuseResponse.getColorTextureView()) : null);
     }
 
     public static void release(IrisRenderingPipeline pipeline) { if (owner == pipeline) close(); }

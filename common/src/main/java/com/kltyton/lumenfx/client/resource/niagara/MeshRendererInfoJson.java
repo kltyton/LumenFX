@@ -5,7 +5,6 @@ import com.google.gson.JsonParseException;
 import com.kltyton.lumenfx.effect.render.mesh.MeshRendererInformation;
 
 public final class MeshRendererInfoJson {
-    private MeshRendererInfoJson() { }
 
     public static MeshRendererInformation read(JsonObject source) {
         if (!source.has("mesh_count") || !source.has("sub_image_blend") || !source.has("sub_image_size")

@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 /** Per-submit buffer access used while 26.1.2 emits a block part's individual atlas quads. */
 public final class NativeBlockSpriteRenderContext {
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
-    private NativeBlockSpriteRenderContext() { }
 
     public static void push(SubmitNodeStorage.BlockModelSubmit submit,
             MultiBufferSource.BufferSource buffers, OutlineBufferSource outlines) {

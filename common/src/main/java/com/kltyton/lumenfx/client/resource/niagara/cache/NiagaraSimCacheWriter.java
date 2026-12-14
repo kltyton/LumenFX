@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.TreeMap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import java.util.TreeSet;
 
 /** Writes the little-endian cache interchange including capture identities for appending. */
 public final class NiagaraSimCacheWriter {
@@ -38,7 +39,7 @@ public final class NiagaraSimCacheWriter {
         integer((cache.interpolation() ? 1 : 0) | (cache.extrapolation() ? 2 : 0)
                 | cache.captureMode().ordinal() << 2 | (cache.debugData() != null ? 16 : 0));
         integer(cache.emitterLayouts().size()); integer(cache.frames().size());
-        var materials = new java.util.TreeSet<String>();
+        var materials = new TreeSet<String>();
         for (var storage : cache.interfaces()) if (storage.frames() instanceof NiagaraCacheInterfaceData.DynamicMeshes meshes)
             for (var pair : meshes.values()) {
                 if (pair.cpu() != null) materials.addAll(pair.cpu().materials());

@@ -24,9 +24,6 @@ public final class GraphicsBackendPolicy {
         }
     }
 
-    private GraphicsBackendPolicy() {
-    }
-
     public static Decision resolveForDefault() {
         final String openGlOnlyMod = detectOpenGlOnlyRenderMod();
         if (openGlOnlyMod != null) {

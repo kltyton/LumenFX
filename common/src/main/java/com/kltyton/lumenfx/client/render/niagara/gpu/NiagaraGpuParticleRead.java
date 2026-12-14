@@ -20,10 +20,12 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 
 /** Source emitter buffers and reflected attribute offsets for one GPU particle reader. */
 public final class NiagaraGpuParticleRead {
-    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<String> REPORTED_MISSING_ATTRIBUTES = ConcurrentHashMap.newKeySet();
     private static final Set<String> REPORTED_INCOMPATIBLE_ATTRIBUTES = ConcurrentHashMap.newKeySet();
     public record Source(NiagaraDefinition.Emitter emitter, @Nullable NiagaraGpuParticleBuffers particles, boolean hasGpuContext) {

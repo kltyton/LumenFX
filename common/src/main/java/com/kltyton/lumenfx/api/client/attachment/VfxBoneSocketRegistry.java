@@ -88,8 +88,6 @@ public final class VfxBoneSocketRegistry {
     private static final Object PROVIDERS_LOCK = new Object();
     private static volatile List<Entry> PROVIDERS = List.of();
 
-    private VfxBoneSocketRegistry() { }
-
     /** Atomically registers or replaces a named socket provider; higher {@code priority} takes precedence. */
     public static void registerProvider(String id, int priority, BoneSocketProvider provider) {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("Provider id must not be blank");

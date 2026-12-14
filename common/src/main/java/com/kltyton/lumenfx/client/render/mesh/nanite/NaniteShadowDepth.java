@@ -35,8 +35,6 @@ final class NaniteShadowDepth {
             .withBindGroupLayout(LumenBindGroupLayout.builder().withSampler("NaniteVisibleDepth")
                     .withUniform("NaniteShadowProjection", LumenUniformType.UNIFORM_BUFFER).build()).build();
 
-    private NaniteShadowDepth() { }
-
     static void resolve(LumenCommandEncoder encoder, ShadowDepthTarget target, ShadowRasterViews matrices,
                         int face, LumenGpuTextureView source) {
         var descriptor = target.descriptor(face, () -> "LumenFX Nanite shadow depth");

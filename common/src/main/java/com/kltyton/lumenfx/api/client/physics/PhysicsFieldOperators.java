@@ -14,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Typed composition and postfix packing for the native Chaos sum, conversion and culling nodes. */
 public final class PhysicsFieldOperators {
-    private PhysicsFieldOperators() { }
 
     public enum Operation {
         MULTIPLY, DIVIDE, ADD, SUBTRACT;

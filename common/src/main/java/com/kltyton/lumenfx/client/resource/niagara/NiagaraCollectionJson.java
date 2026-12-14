@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Collection descriptors are decoded independently of script execution and module parameter preparation. */
 public final class NiagaraCollectionJson {
-    private NiagaraCollectionJson() { }
 
     public static @Nullable NiagaraCollectionBinding read(JsonObject value) {
         if (!value.has("collection")) return null;

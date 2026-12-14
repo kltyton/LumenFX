@@ -4,6 +4,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import net.minecraft.world.phys.Vec3;
 
+import com.kltyton.lumenfx.compat.LumenMath;
+import org.jspecify.annotations.Nullable;
 public final class NiagaraGaussianSplatAsset {
     private static final int MAGIC = 0x5347464c;
     private static final int HEADER_BYTES = 44;
@@ -17,11 +19,11 @@ public final class NiagaraGaussianSplatAsset {
     private final int coordinateSpace;
     private final Vec3 boundsMin;
     private final Vec3 boundsMax;
-    private final byte @org.jspecify.annotations.Nullable [] quantization;
+    private final byte @Nullable [] quantization;
     private final ByteBuffer rows;
 
     private NiagaraGaussianSplatAsset(int count, int degree, int coordinateSpace, Vec3 boundsMin, Vec3 boundsMax,
-                                      byte @org.jspecify.annotations.Nullable [] quantization, ByteBuffer rows) {
+                                      byte @Nullable [] quantization, ByteBuffer rows) {
         this.count = count;
         this.degree = degree;
         this.coordinateSpace = coordinateSpace;
@@ -62,14 +64,14 @@ public final class NiagaraGaussianSplatAsset {
     public int coordinateSpace() { return coordinateSpace; }
     public Vec3 boundsMin() { return boundsMin; }
     public Vec3 boundsMax() { return boundsMax; }
-    public @org.jspecify.annotations.Nullable ByteBuffer quantization() {
+    public @Nullable ByteBuffer quantization() {
         return quantization == null ? null : ByteBuffer.wrap(quantization).asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
     }
     public int stride() { return stride(degree); }
     public ByteBuffer rows() { return rows.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN); }
 
     public int clampedOffset(int index) {
-        return com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, Math.max(count - 1, 0)) * stride();
+        return LumenMath.clamp(index, 0, Math.max(count - 1, 0)) * stride();
     }
 
     public int word(int byteOffset) { return rows.getInt(byteOffset); }

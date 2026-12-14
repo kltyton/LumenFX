@@ -23,8 +23,6 @@ public final class PhysicsFieldGraph {
     private final FloatArrayList parameters = new FloatArrayList();
     private final IntArrayList offsets = new IntArrayList();
 
-    private PhysicsFieldGraph() { }
-
     /** Publishes analytic GPU field sampling with a disabled clipmap. */
     public static NiagaraPhysicsField analytic(float time, Clipmap geometry, List<Command> commands) {
         return publication(time, geometry, new AuthoredPhysicsFieldComponent.Dispatch(commands, commands), 2, 4, false);

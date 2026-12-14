@@ -10,7 +10,6 @@ import net.minecraftforge.forgespi.language.IModFileInfo;
 import net.minecraftforge.forgespi.language.IModInfo;
 
 final class LumenPlatformImpl {
-    private LumenPlatformImpl() { }
 
     static boolean isModLoaded(String modId) {
         return modFile(modId) != null;

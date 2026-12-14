@@ -16,8 +16,6 @@ public final class CollisionRaycaster {
 
     final AabbList scratchBoxes = new AabbList();
 
-    private CollisionRaycaster() { }
-
     public static CollisionRaycaster get() {
         return LOCAL.get();
     }

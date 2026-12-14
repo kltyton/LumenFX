@@ -15,13 +15,15 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.Collections;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import java.util.concurrent.ConcurrentMap;
 
 /** Each emitter owns its required runtime slots and the separately bound compiled defaults. */
 public final class NiagaraRendererParameterStores implements AutoCloseable {
-    private static final java.util.concurrent.ConcurrentMap<RendererParameterDefaults, NiagaraParameterLayout> FALLBACK_COMPILED_LAYOUTS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
-    private static final java.util.concurrent.ConcurrentMap<RendererParameterDefaults, List<NiagaraParameterLayout.Variable>> COMPILED_SLOTS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<RendererParameterDefaults, NiagaraParameterLayout> FALLBACK_COMPILED_LAYOUTS =
+            new MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<RendererParameterDefaults, List<NiagaraParameterLayout.Variable>> COMPILED_SLOTS =
+            new MapMaker().weakKeys().makeMap();
 
     private final NiagaraParameterStore compiled;
     private final NiagaraParameterStore renderer;

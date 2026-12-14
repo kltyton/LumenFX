@@ -11,7 +11,6 @@ public final class NiagaraPlatforms {
     }
     private static final AtomicReference<Publication> CURRENT = new AtomicReference<>(
             new Publication(NiagaraPlatformEnvironment.WINDOWS_DEFAULT, 0));
-    private NiagaraPlatforms() { }
     public static NiagaraPlatformEnvironment snapshot() { return CURRENT.get().environment(); }
     public static Publication publication() { return CURRENT.get(); }
     /** Advances the source console-variable sink, including publications with unchanged values. */

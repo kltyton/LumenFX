@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Fixed Niagara histogram, recursive prefix scan, and bitonic scatter passes. */
 final class NiagaraGpuNeighborQuerySort implements AutoCloseable {
@@ -28,7 +29,7 @@ final class NiagaraGpuNeighborQuerySort implements AutoCloseable {
 
     void histogram(LumenCommandEncoder encoder, LumenGpuBufferSlice keys, LumenGpuBufferSlice counts, int slots) {
         if (slots == 0) return;
-        dispatch(encoder, "histogram", com.kltyton.lumenfx.compat.LumenMath.ceilDiv(slots, SLOT_THREADS), SLOT_THREADS,
+        dispatch(encoder, "histogram", LumenMath.ceilDiv(slots, SLOT_THREADS), SLOT_THREADS,
                 Map.of("CellIdBuffer", keys, "CellCountBuffer", counts), Map.of("NumSlots", slots));
     }
 
@@ -36,7 +37,7 @@ final class NiagaraGpuNeighborQuerySort implements AutoCloseable {
                  LumenGpuBufferSlice particles, LumenGpuBufferSlice tags, LumenGpuBufferSlice sortedTags,
                  int slots, int slotsPerParticle, boolean persistent) {
         if (slots == 0) return;
-        dispatch(encoder, "scatter", com.kltyton.lumenfx.compat.LumenMath.ceilDiv(slots, SLOT_THREADS), SLOT_THREADS, Map.of(
+        dispatch(encoder, "scatter", LumenMath.ceilDiv(slots, SLOT_THREADS), SLOT_THREADS, Map.of(
                 "CellIdBuffer", keys, "ParticleIdIndexBuffer", particleIds, "CellOffsetBuffer", offsets,
                 "ParticleListBuffer", particles, "AcquireTagBuffer", tags, "AcquireTagListBuffer", sortedTags),
                 Map.of("NumSlots", slots, "MaxCellsPerParticle", slotsPerParticle, "bHasPersistentIDBuffers", persistent ? 1 : 0));
@@ -47,7 +48,7 @@ final class NiagaraGpuNeighborQuerySort implements AutoCloseable {
     }
 
     private void scan(LumenCommandEncoder encoder, LumenGpuBufferSlice input, LumenGpuBufferSlice output, int count, int level) {
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(count, SCAN_TILE);
+        int groups = LumenMath.ceilDiv(count, SCAN_TILE);
         var blocks = scratch(level, groups);
         var sizes = Map.of("NumElements", count, "NumGroups", groups);
         dispatch(encoder, "scan", groups, SCAN_THREADS,
@@ -77,8 +78,8 @@ final class NiagaraGpuNeighborQuerySort implements AutoCloseable {
                           Map<String, Integer> values) {
         var stage = programs.neighborQuery(pass);
         int maxX = Math.min(65535, programs.runtime().maxWorkGroups(0));
-        int x = groups <= maxX ? groups : Math.min(maxX, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, (int)Math.ceil(Math.sqrt(groups))));
-        int y = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, x);
+        int x = groups <= maxX ? groups : Math.min(maxX, LumenMath.ceilDiv(groups, (int)Math.ceil(Math.sqrt(groups))));
+        int y = LumenMath.ceilDiv(groups, x);
         if (y > programs.runtime().maxWorkGroups(1))
             throw new IllegalArgumentException("Niagara Neighbor Query dispatch exceeds GPU group limits");
         var builder = ComputeBindings.builder();

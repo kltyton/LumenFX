@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.LinkedHashSet;
 
 /**
  * Pure soft-compatibility runtime bridge for AnimCue ({@code interactive_animation}, 0.1.2+).
@@ -41,7 +42,7 @@ public final class AnimCueKeyframeBridge {
         int localEpoch;
         int nextParticleIndex;
         double lastSeconds = Double.NEGATIVE_INFINITY;
-        final java.util.Set<String> claimedEventIds = new java.util.LinkedHashSet<>();
+        final Set<String> claimedEventIds = new LinkedHashSet<>();
         final Map<String, Object> previewRoleHosts = new HashMap<>();
 
         Object previewHost(String roleKey) {
@@ -128,8 +129,6 @@ public final class AnimCueKeyframeBridge {
     private static @Nullable Class<?> gecko5Animatable;
     private static @Nullable Class<?> gecko41211Animatable;
     private static @Nullable Class<?> gecko41201Animatable;
-
-    private AnimCueKeyframeBridge() { }
 
     /** Pushes active {@code SceneEffectDispatcher.dispatch} context so downstream spawn calls receive handle/role/locator. */
     public static void enterDispatcher(@Nullable Object dispatcher, @Nullable Object handle, @Nullable Object definition) {

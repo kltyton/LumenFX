@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Groups resident triangles by the native material slot and raster path selected for their cluster. */
 final class NaniteRasterBins implements AutoCloseable {
@@ -58,7 +59,7 @@ final class NaniteRasterBins implements AutoCloseable {
                 || visible.clusterCapacity() > Integer.MAX_VALUE / TRIANGLES_PER_CLUSTER)
             throw new IllegalArgumentException("Invalid Nanite raster triangle capacity");
         int columns = Math.min(visible.clusterCapacity(), runtime.maxWorkGroups(0));
-        int rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(visible.clusterCapacity(), columns);
+        int rows = LumenMath.ceilDiv(visible.clusterCapacity(), columns);
         if (rows > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite cluster count exceeds raster dispatch capacity");
 
         var counts = buffer(encoder, BIN_COUNT * Integer.BYTES, LumenGpuBuffer.USAGE_COPY_DST);

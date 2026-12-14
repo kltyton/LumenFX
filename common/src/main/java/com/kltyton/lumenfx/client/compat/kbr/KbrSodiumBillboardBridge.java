@@ -25,9 +25,6 @@ public final class KbrSodiumBillboardBridge {
 
     private static final Binding DEFAULT = resolveDefault();
 
-    private KbrSodiumBillboardBridge() {
-    }
-
     public static boolean isAvailable() {
         return DEFAULT.available();
     }

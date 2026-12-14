@@ -33,6 +33,7 @@ import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget;
 
 /** Draws a loaded world from a private view without invoking the primary level renderer recursively. */
 final class CaptureWorldRenderer implements AutoCloseable {
@@ -95,7 +96,7 @@ final class CaptureWorldRenderer implements AutoCloseable {
             var clear = new Vector4f(fogData.color);
             clear.w = 0f;
             encoder.clearColorAndDepthTextures(scratch.getColorTexture(), clear, scratch.getDepthTexture(), 0);
-            if (captureSurfaces) surfaces.begin(new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dRenderTarget(scratch));
+            if (captureSurfaces) surfaces.begin(new Blaze3dRenderTarget(scratch));
             try {
                 pipelineFormats.draw(scratch.getColorTextureView(),
                         () -> renderScene(minecraft, level, camera, auxiliary, settings, attachment));

@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.effect.curve.NiagaraSplineCurves;
 import java.nio.ByteBuffer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Uniform-distance spline samples shared by the CPU LUT path and GPU source buffers. */
 public final class NiagaraSplineLut {
@@ -55,8 +56,8 @@ public final class NiagaraSplineLut {
     private record Interval(int previous, int next, float alpha) { }
     private Interval interval(float distance) {
         float key = distance * inverseStep;
-        int previous = com.kltyton.lumenfx.compat.LumenMath.clamp((int)Math.floor(key), 0, maxIndex());
-        int next = com.kltyton.lumenfx.compat.LumenMath.clamp((int)Math.ceil(key), 0, maxIndex());
+        int previous = LumenMath.clamp((int)Math.floor(key), 0, maxIndex());
+        int next = LumenMath.clamp((int)Math.ceil(key), 0, maxIndex());
         return new Interval(previous, next, key - (int)key);
     }
 

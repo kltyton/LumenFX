@@ -9,7 +9,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 /** Iris 1.8 PBR loader bridge for dynamically composed entity LabPBR textures. */
 public final class IrisEntitySurfaceBridge {
     private static boolean registered;
-    private IrisEntitySurfaceBridge() { }
 
     public static void ensureRegistered() {
         if (registered) return;

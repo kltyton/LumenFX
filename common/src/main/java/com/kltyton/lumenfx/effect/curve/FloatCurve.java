@@ -3,6 +3,8 @@ package com.kltyton.lumenfx.effect.curve;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Piecewise curves retain the derivative units of their source keys. */
 public final class FloatCurve {
@@ -32,9 +34,9 @@ public final class FloatCurve {
         }
 
         public float sample(float time) {
-            if (values.size() == 1) return com.kltyton.lumenfx.compat.LumenCollections.first(values) + 0f;
+            if (values.size() == 1) return LumenCollections.first(values) + 0f;
             float last = values.size() - 1;
-            float coordinate = com.kltyton.lumenfx.compat.LumenMath.clamp((time - minimumTime) * inverseTimeRange * last, 0, last);
+            float coordinate = LumenMath.clamp((time - minimumTime) * inverseTimeRange * last, 0, last);
             return interpolate(coordinate);
         }
 
@@ -98,7 +100,7 @@ public final class FloatCurve {
             }
         }
         weighted = segments;
-        periodArea = pre == Wrap.CLAMP && post == Wrap.CLAMP ? 0 : integralWithin(com.kltyton.lumenfx.compat.LumenCollections.first(keys).time(), com.kltyton.lumenfx.compat.LumenCollections.last(keys).time());
+        periodArea = pre == Wrap.CLAMP && post == Wrap.CLAMP ? 0 : integralWithin(LumenCollections.first(keys).time(), LumenCollections.last(keys).time());
     }
 
     private static boolean validWeight(Double value) { return value == null || value >= 0 && value <= 1; }
@@ -126,10 +128,10 @@ public final class FloatCurve {
 
     public double sample(double time) {
         if (lookup != null) return lookup.sample((float)time);
-        double first = com.kltyton.lumenfx.compat.LumenCollections.first(keys).time(), last = com.kltyton.lumenfx.compat.LumenCollections.last(keys).time();
+        double first = LumenCollections.first(keys).time(), last = LumenCollections.last(keys).time();
         if (last > first && time < first && pre != Wrap.CLAMP) time = wrap(time, first, last, pre);
         else if (last > first && time > last && post != Wrap.CLAMP) time = wrap(time, first, last, post);
-        if (time <= com.kltyton.lumenfx.compat.LumenCollections.first(keys).time()) return com.kltyton.lumenfx.compat.LumenCollections.first(keys).value();
+        if (time <= LumenCollections.first(keys).time()) return LumenCollections.first(keys).value();
         int end = keys.size() - 1;
         if (time >= keys.get(end).time()) return keys.get(end).value();
         int low = 0, high = end;
@@ -154,7 +156,7 @@ public final class FloatCurve {
 
     public double integral(double from, double to) {
         if (to < from) return -integral(to, from);
-        double first = com.kltyton.lumenfx.compat.LumenCollections.first(keys).time(), last = com.kltyton.lumenfx.compat.LumenCollections.last(keys).time();
+        double first = LumenCollections.first(keys).time(), last = LumenCollections.last(keys).time();
         if (last == first || pre == Wrap.CLAMP && post == Wrap.CLAMP) return integralWithin(from, to);
         return extendedPrimitive(to, first, last) - extendedPrimitive(from, first, last);
     }
@@ -162,8 +164,8 @@ public final class FloatCurve {
     private double extendedPrimitive(double time, double first, double last) {
         if (time >= first && time <= last) return integralWithin(first, time);
         Wrap mode = time < first ? pre : post;
-        if (mode == Wrap.CLAMP) return time < first ? (time - first) * com.kltyton.lumenfx.compat.LumenCollections.first(keys).value()
-                : periodArea + (time - last) * com.kltyton.lumenfx.compat.LumenCollections.last(keys).value();
+        if (mode == Wrap.CLAMP) return time < first ? (time - first) * LumenCollections.first(keys).value()
+                : periodArea + (time - last) * LumenCollections.last(keys).value();
         double span = last - first;
         double period = mode == Wrap.PING_PONG ? 2 * span : span;
         double cycles = Math.floor((time - first) / period);
@@ -186,7 +188,7 @@ public final class FloatCurve {
 
     private double integralWithin(double from, double to) {
         double sum = 0;
-        Key first = com.kltyton.lumenfx.compat.LumenCollections.first(keys), last = com.kltyton.lumenfx.compat.LumenCollections.last(keys);
+        Key first = LumenCollections.first(keys), last = LumenCollections.last(keys);
         if (from < first.time()) {
             double end = Math.min(to, first.time());
             sum += (end - from) * first.value();

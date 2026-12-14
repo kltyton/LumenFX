@@ -11,6 +11,9 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.ArrayList;
+import java.util.Collections;
 
 /** Native mesh distance bricks sampled in the same normalized volume space as the scene compositor. */
 final class NiagaraMeshDistanceVolume {
@@ -31,9 +34,9 @@ final class NiagaraMeshDistanceVolume {
             int brick = mip.brickIndex((iz * mip.y() + iy) * mip.x() + ix);
             if (brick == -1) return maximum();
 
-            float px = com.kltyton.lumenfx.compat.LumenMath.clamp((u - ix) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
-            float py = com.kltyton.lumenfx.compat.LumenMath.clamp((v - iy) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
-            float pz = com.kltyton.lumenfx.compat.LumenMath.clamp((w - iz) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
+            float px = LumenMath.clamp((u - ix) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
+            float py = LumenMath.clamp((v - iy) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
+            float pz = LumenMath.clamp((w - iz) * UNIQUE_TEXELS, 0, UNIQUE_TEXELS);
             int x0 = (int)px, y0 = (int)py, z0 = (int)pz;
             int x1 = Math.min(x0 + 1, UNIQUE_TEXELS), y1 = Math.min(y0 + 1, UNIQUE_TEXELS);
             int z1 = Math.min(z0 + 1, UNIQUE_TEXELS), offset = brick * StaticMeshDistanceField.BRICK_BYTES;
@@ -88,8 +91,8 @@ final class NiagaraMeshDistanceVolume {
         double hz = Math.abs(volumeToWorld.m02()) * x + Math.abs(volumeToWorld.m12()) * y + Math.abs(volumeToWorld.m22()) * z;
         bounds = new AABB(centerX - hx, centerY - hy, centerZ - hz, centerX + hx, centerY + hy, centerZ + hz);
         relativeWorldToVolume = volumeToWorld.invert();
-        var list = new java.util.ArrayList<>(field.mips().stream().map(Level::new).toList());
-        java.util.Collections.reverse(list);
+        var list = new ArrayList<>(field.mips().stream().map(Level::new).toList());
+        Collections.reverse(list);
         levels = List.copyOf(list);
     }
 
@@ -107,9 +110,9 @@ final class NiagaraMeshDistanceVolume {
         float outside = length(Math.max(boxX, 0), Math.max(boxY, 0), Math.max(boxZ, 0));
         float boxDistance = outside + Math.min(0, Math.max(boxX, Math.max(boxY, boxZ)));
         if (boxDistance >= maximum) return maximum;
-        x = com.kltyton.lumenfx.compat.LumenMath.clamp(x, -extentX, extentX);
-        y = com.kltyton.lumenfx.compat.LumenMath.clamp(y, -extentY, extentY);
-        z = com.kltyton.lumenfx.compat.LumenMath.clamp(z, -extentZ, extentZ);
+        x = LumenMath.clamp(x, -extentX, extentX);
+        y = LumenMath.clamp(y, -extentY, extentY);
+        z = LumenMath.clamp(z, -extentZ, extentZ);
         float distance = 0;
         for (Level level : levels) {
             distance = level.distance(x, y, z);

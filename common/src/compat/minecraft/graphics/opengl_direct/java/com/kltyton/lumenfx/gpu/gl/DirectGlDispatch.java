@@ -32,8 +32,6 @@ public final class DirectGlDispatch {
         FALLBACK
     }
 
-    private DirectGlDispatch() { }
-
     public static Route instancedArraysRoute(GLCapabilities caps) {
         if (caps.OpenGL33) return Route.CORE;
         if (caps.GL_ARB_instanced_arrays) return Route.ARB;

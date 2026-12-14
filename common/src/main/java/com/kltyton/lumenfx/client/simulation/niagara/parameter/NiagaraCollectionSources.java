@@ -20,7 +20,6 @@ public final class NiagaraCollectionSources {
     public record Sources(List<NiagaraCollectionBinding> bindings, List<MaterialCollectionDefinition> materials) { }
     private final Map<String, MaterialCollectionDefinition> materials = new TreeMap<>(SourceNames.ASCII_CASE_INSENSITIVE);
     private final List<NiagaraCollectionBinding> bindings = new ArrayList<>();
-    private NiagaraCollectionSources() { }
 
     public static List<MaterialCollectionDefinition> materials(NiagaraDefinition definition) {
         return collect(definition).materials();

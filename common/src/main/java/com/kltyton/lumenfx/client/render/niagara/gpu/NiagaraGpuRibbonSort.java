@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Ribbon ID and link-order sorting over the live GPU particle dataset. */
 public final class NiagaraGpuRibbonSort implements AutoCloseable {
@@ -32,7 +33,7 @@ public final class NiagaraGpuRibbonSort implements AutoCloseable {
         if (closed || executableInstances < 2 || executableInstances >= particles.current().stride())
             throw new IllegalArgumentException("Invalid Niagara GPU ribbon sort capacity");
         ensureCapacity(executableInstances);
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(executableInstances, 32);
+        int groups = LumenMath.ceilDiv(executableInstances, 32);
         if (groups > programs.runtime().maxWorkGroups(0))
             throw new IllegalArgumentException("Niagara ribbon sort dispatch exceeds device limit");
         int passes = groups <= 1 ? 0 : 32 - Integer.numberOfLeadingZeros(groups - 1);

@@ -9,7 +9,6 @@ import net.irisshaders.iris.api.v0.IrisApi;
 
 /** Direct optional-Iris API surface bridge, loaded only after loader mod-presence checks. */
 public final class IrisSurfaceCompat {
-    private IrisSurfaceCompat() { }
 
     public static boolean isIrisPresent() {
         return LumenPlatform.isModLoaded("iris") || LumenPlatform.isModLoaded("oculus");

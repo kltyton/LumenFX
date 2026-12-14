@@ -16,7 +16,6 @@ import java.util.stream.Stream;
  * {@code java -cp <lumenfx.jar> com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>}</p>
  */
 public final class UAssetConverterCli {
-    private UAssetConverterCli() { }
 
     public record ConversionResult(Path sourceUasset, Path outputJson, int emitterCount, List<String> warnings) { }
 

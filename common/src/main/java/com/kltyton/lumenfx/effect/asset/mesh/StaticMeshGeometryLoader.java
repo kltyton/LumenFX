@@ -12,10 +12,10 @@ import java.util.List;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceProvider;
+import java.util.Arrays;
 
 /** Decodes mesh resources during reload preparation without opening files on render workers. */
 public final class StaticMeshGeometryLoader {
-    private StaticMeshGeometryLoader() { }
 
     public static StaticMeshGeometry load(ResourceProvider resources, Identifier path) {
         try {
@@ -61,7 +61,7 @@ public final class StaticMeshGeometryLoader {
                     uvWidths[channel] = width;
                 }
             } else {
-                java.util.Arrays.fill(uvWidths, 2);
+                Arrays.fill(uvWidths, 2);
             }
             long uvFloats = 0L;
             for (int width : uvWidths) uvFloats += width;

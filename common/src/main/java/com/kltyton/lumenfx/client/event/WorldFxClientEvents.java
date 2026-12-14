@@ -8,17 +8,19 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 
+import com.kltyton.lumenfx.client.component.camera.LumenCameraShakeManager;
+import com.kltyton.lumenfx.client.component.postprocess.LumenPostProcessManager;
+import com.kltyton.lumenfx.client.keyframe.Blaze3dKeyframeAdapter;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 public final class WorldFxClientEvents {
     static {
         VoxelWorldIndex.clientOwnerCheck(() -> Minecraft.getInstance().isSameThread());
-        com.kltyton.lumenfx.client.keyframe.Blaze3dKeyframeAdapter.install();
-    }
-
-    private WorldFxClientEvents() {
+        Blaze3dKeyframeAdapter.install();
     }
 
     public static void ensureInitialized() {
-        com.kltyton.lumenfx.client.keyframe.Blaze3dKeyframeAdapter.install();
+        Blaze3dKeyframeAdapter.install();
     }
 
     public static void onFrameStart() {
@@ -32,8 +34,8 @@ public final class WorldFxClientEvents {
 
     public static void onChunkChanged(ClientLevel level, ChunkPos position) {
         VoxelWorldIndex.chunkChanged(level,
-                com.kltyton.lumenfx.host.LumenMcCompat.chunkX(position),
-                com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(position));
+                LumenMcCompat.chunkX(position),
+                LumenMcCompat.chunkZ(position));
     }
 
     public static void onClientTagsUpdated() {
@@ -41,9 +43,9 @@ public final class WorldFxClientEvents {
     }
 
     public static void onLevelUnload(ClientLevel level) {
-        com.kltyton.lumenfx.client.component.camera.LumenCameraShakeManager.INSTANCE.clearAll();
-        com.kltyton.lumenfx.client.component.postprocess.LumenPostProcessManager.INSTANCE.clearAll();
-        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onLevelUnload();
+        LumenCameraShakeManager.INSTANCE.clearAll();
+        LumenPostProcessManager.INSTANCE.clearAll();
+        KeyframeEffectManager.onLevelUnload();
         VoxelWorldIndex.levelUnloaded(level);
         SceneDepthSnapshot.release();
     }

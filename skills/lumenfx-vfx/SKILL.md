@@ -25,7 +25,7 @@ For glass, folding props or rain on a moving surface, use [Contact, shade and an
 
 ## 0. Pre-Flight Decisions (Lock Before Writing Any File)
 
-For an entity skin, material, or garment, start with [Entity surface authoring](references/entity-surfaces.md) and the [texture-targeted profile](examples/entity_surface.json). These use the entity profile loader and its own JSON format. Dynamic environmental surface states or custom world overlays are supplied by client mods implementing `EntitySurfaceStateProvider` or `WorldSurfaceOverlay`; the library itself ships no weather controller. Use the particle workflow below for emitted effects.
+For an entity skin, material, or garment, start with [Entity surface authoring](references/entity-surfaces.md) and the [texture-targeted profile](examples/entity_surface.json). These use the entity profile loader and its own JSON format. Dynamic environmental surface states or custom world overlays are supplied via `EntitySurfaceStateProvider` or `WorldSurfaceOverlay` (for example by the companion mod Luoyu). Use the particle workflow below for emitted effects.
 
 1. **Choose the Authoring Route**:
    - **Hand-authored / AI-authored Native JSON + Custom GLSL**: Fast, lightweight, version-control friendly. Put JSON at `assets/<ns>/lumenfx/effects/<path>.json` and custom shaders at `assets/<ns>/shaders/vfx/<name>.fsh`.

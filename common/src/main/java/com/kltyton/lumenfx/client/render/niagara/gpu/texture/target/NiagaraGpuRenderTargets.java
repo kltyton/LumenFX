@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
 
 /** One system owns each physical DI image; emitter bindings borrow it by source object identity. */
 public final class NiagaraGpuRenderTargets implements AutoCloseable {
@@ -88,7 +89,6 @@ public final class NiagaraGpuRenderTargets implements AutoCloseable {
     /** A completed host step retains the exact allocations selected before its GPU work. */
     public static final class Step implements AutoCloseable {
         private final Map<String, Entry> targets = new LinkedHashMap<>();
-        private Step() { }
 
         @Override public void close() {
             LumenGpu.assertOnRenderThread();
@@ -288,7 +288,7 @@ public final class NiagaraGpuRenderTargets implements AutoCloseable {
                     || input.name().startsWith(symbol + "_Texture_"))) {
                 var view = !write && image != null ? image.sampledView() : Objects.requireNonNull(programs).blackTexture();
                 var sampler = entry.allocation == null
-                        ? LumenGpu.getSamplerCache().getClampToEdge(com.kltyton.lumenfx.gpu.texture.LumenFilterMode.NEAREST) : entry.allocation.sampler;
+                        ? LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST) : entry.allocation.sampler;
                 if (input.form() == ShaderBinding.DescriptorForm.SAMPLED_IMAGE) bindings.sampledImage(input.name(), view);
                 else bindings.texture(input.name(), view, sampler);
                 if (!write && image != null) entry.read = true;

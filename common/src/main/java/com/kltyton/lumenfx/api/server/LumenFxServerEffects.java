@@ -19,13 +19,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.effect.unity.UnityExternalForces;
 
 /**
  * Public server entry point for registering authored collider-force contracts and authorizing active effect
  * instances so particle-entity pushes are validated and computed authoritatively on the server.
  */
 public final class LumenFxServerEffects {
-    private LumenFxServerEffects() { }
 
     /**
      * Immutable host inputs for the server's particle step. Velocity is in blocks per second.
@@ -58,7 +58,7 @@ public final class LumenFxServerEffects {
             triggerColliders.forEach((name, colliders) -> snapshot.put(name, List.copyOf(colliders)));
             triggerColliders = Map.copyOf(snapshot);
             manualRequests = Map.copyOf(manualRequests);
-            forceFields = com.kltyton.lumenfx.effect.unity.UnityExternalForces.copyFieldStates(forceFields);
+            forceFields = UnityExternalForces.copyFieldStates(forceFields);
         }
     }
 

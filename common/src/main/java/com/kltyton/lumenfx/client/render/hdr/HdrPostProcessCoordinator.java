@@ -41,8 +41,6 @@ public final class HdrPostProcessCoordinator {
     private static volatile int lastNativeEncodeMode = -1;
     private static volatile int lastExternalTransferMode = -1;
 
-    private HdrPostProcessCoordinator() { }
-
     public static void setUserBloomScale(float scale) {
         userBloomScale = Float.isFinite(scale) ? Math.max(0.0f, Math.min(4.0f, scale)) : 1.0f;
     }

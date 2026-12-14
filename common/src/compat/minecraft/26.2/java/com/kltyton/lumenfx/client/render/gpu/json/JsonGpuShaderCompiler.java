@@ -10,7 +10,6 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 /** MC 26.2+ dual Vulkan 1.2 + OpenGL 4.5 SPIR-V compiler via LWJGL Shaderc with persistent cache. */
 final class JsonGpuShaderCompiler {
-    private JsonGpuShaderCompiler() { }
 
     static ShaderProgram buildProgram(String name, String body, int workgroupX, List<ShaderBinding> bindings) {
         String vkSrc = "#version 450\n#define LFX_BINDING(b) set = 0, binding = b\n" + body;

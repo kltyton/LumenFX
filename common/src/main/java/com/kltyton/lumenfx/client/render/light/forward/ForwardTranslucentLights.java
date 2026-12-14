@@ -42,6 +42,9 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.client.render.light.shadow.PointShadowMatrices;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** One view's local-light list and screen/depth grid for transparent forward materials. */
 public final class ForwardTranslucentLights implements AutoCloseable {
@@ -351,7 +354,7 @@ public final class ForwardTranslucentLights implements AutoCloseable {
         }
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         var channels = new LumenGpuBufferSlice[8];
-        int stride = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(16, alignment) * alignment;
+        int stride = LumenMath.ceilDiv(16, alignment) * alignment;
         try (var memory = encoder.transientMemory().allocateGpuMapped(8L * stride, alignment, LumenGpuBuffer.USAGE_UNIFORM)) {
             var data = memory.data().order(ByteOrder.nativeOrder());
             for (int mask = 0; mask < channels.length; mask++) {
@@ -365,7 +368,7 @@ public final class ForwardTranslucentLights implements AutoCloseable {
             var data = memory.data().order(ByteOrder.nativeOrder());
             grid.write(data, glViewport, view);
             float distance = Float.intBitsToFloat(Objects.requireNonNull(platform.console("r.SSS.SubSurfaceColorAsTansmittanceAtDistance")).bits());
-            data.position(96).putFloat(com.kltyton.lumenfx.compat.LumenMath.clamp(distance, .05f, 1f)).putFloat(directionalFunction).putFloat(0).putFloat(0);
+            data.position(96).putFloat(LumenMath.clamp(distance, .05f, 1f)).putFloat(directionalFunction).putFloat(0).putFloat(0);
             writeDirectional(data, SceneDirectionalLight.selectForward(directional), atmosphere);
             return new Sample(memory.slice(), headerData, indexData, lightData, channels, functionData,
                     functionSlots.isEmpty() ? fallback : Objects.requireNonNull(atlas).texture(), profiles.texture(),
@@ -439,7 +442,7 @@ public final class ForwardTranslucentLights implements AutoCloseable {
             return;
         }
         var matrices = slot.shadow().matrices();
-        var projection = ByteBuffer.allocate(com.kltyton.lumenfx.client.render.light.shadow.PointShadowMatrices.BYTES).order(data.order());
+        var projection = ByteBuffer.allocate(PointShadowMatrices.BYTES).order(data.order());
         matrices.writeSampling(projection);
         projection.flip();
         projection.limit(64);
@@ -485,12 +488,12 @@ public final class ForwardTranslucentLights implements AutoCloseable {
     }
 
     private static float half(float value) {
-        return com.kltyton.lumenfx.math.HalfFloat.toFloat(com.kltyton.lumenfx.math.HalfFloat.fromFloat(value));
+        return HalfFloat.toFloat(HalfFloat.fromFloat(value));
     }
 
     private static float forwardScale(float scale) {
         float encoded = scale > 1f ? Math.max(1f / scale, 1f / 1023f) : scale;
-        float decoded = (int)com.kltyton.lumenfx.compat.LumenMath.clamp(encoded * 1023f, 0f, 1023f) / 1023f;
+        float decoded = (int)LumenMath.clamp(encoded * 1023f, 0f, 1023f) / 1023f;
         return scale > 1f ? 1f / decoded : decoded;
     }
 

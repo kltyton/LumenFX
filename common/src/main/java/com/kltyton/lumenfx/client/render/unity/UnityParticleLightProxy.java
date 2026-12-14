@@ -18,7 +18,6 @@ import org.joml.Vector3d;
 
 /** Adapts Shuriken particle light poses and units to the shared scene light submissions. */
 public final class UnityParticleLightProxy {
-    private UnityParticleLightProxy() { }
 
     public static ScenePointLight prepare(EffectDefinition effect, long identity, UnityParticleLights.Profile profile,
                                           Vec3 position, float radius, Vec3 tint, Vec3 euler, Quaterniondc owner) {

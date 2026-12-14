@@ -15,6 +15,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
+import java.util.Arrays;
 
 /**
  * Per-level cached chunk-section collision index implementing {@link WorldBoxQuery}.
@@ -210,9 +211,9 @@ public final class VoxelWorldIndex implements WorldBoxQuery {
                         int idx = countHolder[0]++;
                         if (idx >= keysRef[0].length) {
                             int next = keysRef[0].length << 1;
-                            boundsRef[0] = java.util.Arrays.copyOf(boundsRef[0], next * 6);
-                            keysRef[0] = java.util.Arrays.copyOf(keysRef[0], next);
-                            statesRef[0] = java.util.Arrays.copyOf(statesRef[0], next);
+                            boundsRef[0] = Arrays.copyOf(boundsRef[0], next * 6);
+                            keysRef[0] = Arrays.copyOf(keysRef[0], next);
+                            statesRef[0] = Arrays.copyOf(statesRef[0], next);
                         }
                         int base = idx * 6;
                         boundsRef[0][base] = wx + x0;
@@ -234,9 +235,9 @@ public final class VoxelWorldIndex implements WorldBoxQuery {
         int count = countHolder[0];
         if (count == 0) return SectionSnapshot.EMPTY;
         return new SectionSnapshot(
-                java.util.Arrays.copyOf(bounds, count * 6),
-                java.util.Arrays.copyOf(posKeys, count),
-                java.util.Arrays.copyOf(states, count),
+                Arrays.copyOf(bounds, count * 6),
+                Arrays.copyOf(posKeys, count),
+                Arrays.copyOf(states, count),
                 count);
     }
 }

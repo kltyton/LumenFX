@@ -18,8 +18,6 @@ public final class VfxSchemaVersion {
     public static final int CURRENT_VERSION = 2;
     private static final Logger LOGGER = LoggerFactory.getLogger(VfxSchemaVersion.class);
 
-    private VfxSchemaVersion() { }
-
     /** Detects the declared integer schema version (defaults to {@link #LEGACY_V1} when omitted). */
     public static int detect(JsonObject root) {
         if (root == null) return LEGACY_V1;

@@ -30,6 +30,13 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.compat.shaderpack.FrameListener;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator;
+import com.kltyton.lumenfx.client.resource.EffectLoadFailureNotifier;
+import com.kltyton.lumenfx.client.simulation.clock.VfxGameClock;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.host.LumenCameraBridge;
 public final class ClientVfxEvents {
     private static LevelFrame levelFrame;
     private static long frameSequence;
@@ -46,8 +53,6 @@ public final class ClientVfxEvents {
                              Matrix4fc projection, int width, int height) { }
     public record SceneEffects(VfxEngine.FrameInput input, VfxEngine.PreparedFrame effects) { }
 
-    private ClientVfxEvents() { }
-
     public static void onSoundEngineLoaded() { NiagaraAudioBusAnalysis.clear(); }
 
     public static void onChunkChanged(ChunkAccess chunk) {
@@ -59,7 +64,7 @@ public final class ClientVfxEvents {
         if (irisBridgeWired) return;
         if (ShaderpackCompat.initializeIrisBridge()) {
             if (!ShaderpackCompat.installHostFrameContextProvider(ClientVfxEvents::hostFrameContext)
-                    || !ShaderpackCompat.installFrameListener(new com.kltyton.lumenfx.client.compat.shaderpack.FrameListener() {
+                    || !ShaderpackCompat.installFrameListener(new FrameListener() {
                         @Override public void onFrame(ShaderpackFrame frame) {
                             drawShaderpackFrame(frame, EnumSet.allOf(TranslucencyPass.class), false);
                         }
@@ -102,13 +107,13 @@ public final class ClientVfxEvents {
         LevelFrame current = levelFrame;
         if (current == null || WorldHdrCapture.INSTANCE.externalSceneOwner()) return;
         VfxEngine.INSTANCE.dispatchNativeGpuStage(current.input(), current.modelView(),
-                com.kltyton.lumenfx.gpu.LumenGpu.mainRenderTarget(), stage);
+                LumenGpu.mainRenderTarget(), stage);
     }
 
     public static void endLevelFrame(LevelFrame previous) {
         LevelFrame current = levelFrame;
         levelFrame = previous;
-        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.endFrame();
+        LumenOitCoordinator.INSTANCE.endFrame();
         if (current != null) VfxEngine.INSTANCE.endNativeGpuFrame(current.input());
     }
 
@@ -279,7 +284,7 @@ public final class ClientVfxEvents {
         var previousType = LumenGpu.getProjectionType();
         if (previousProjection == null) throw new IllegalStateException("The shaderpack callback has no host projection buffer");
         var device = LumenGpu.getDevice();
-        com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice capturedProjection;
+        LumenGpuBufferSlice capturedProjection;
         try (var projection = device.createCommandEncoder().transientMemory().allocateGpuMapped(
                 64, device.getDeviceInfo().limits().minUniformOffsetAlignment(), LumenGpuBuffer.USAGE_UNIFORM)) {
             Matrix4f sourceProjection = new Matrix4f();
@@ -296,13 +301,13 @@ public final class ClientVfxEvents {
     }
 
     public static void onExtractLevelRenderState(ClientLevel level, LevelRenderState state, DeltaTracker deltaTracker) {
-        float partialTick = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(
+        float partialTick = VfxGameClock.effectivePartialTick(
                 level, deltaTracker.getGameTimeDeltaPartialTick(false));
-        double time = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+        double time = VfxGameClock.sampleGameTimeSeconds(
                 level, state.gameTime, partialTick);
-        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.sampleSocketsForRender(level, partialTick);
+        KeyframeEffectManager.sampleSocketsForRender(level, partialTick);
         LumenClientPlatform.setFrameInput(state, VfxEngine.INSTANCE.capture(level,
-                com.kltyton.lumenfx.host.LumenCameraBridge.fromNative(state.cameraRenderState), time));
+                LumenCameraBridge.fromNative(state.cameraRenderState), time));
     }
 
     public static void onAfterLevel(LevelRenderState state, Matrix4fc modelView) {
@@ -318,7 +323,7 @@ public final class ClientVfxEvents {
         SceneEffects prepared = sceneEffects;
         if (frame != null && prepared == null && capture.composing()) capture.prepareFogView(modelView, frame.camera(), frame.level(),
                 Minecraft.getInstance().gameRenderer.mainCamera().entity());
-        var target = capture.composing() ? capture.linearTarget() : com.kltyton.lumenfx.gpu.LumenGpu.mainRenderTarget();
+        var target = capture.composing() ? capture.linearTarget() : LumenGpu.mainRenderTarget();
         if (frame != null) WorldSurfaceOverlayRuntime.draw(frame, modelView, target);
         if (prepared != null) {
             if (prepared.input() != frame) throw new IllegalStateException("Native effects belong to a different level frame");
@@ -339,10 +344,10 @@ public final class ClientVfxEvents {
     }
 
     public static void onClientTickPost() {
-        com.kltyton.lumenfx.client.resource.EffectLoadFailureNotifier.flushPending();
+        EffectLoadFailureNotifier.flushPending();
         var level = Minecraft.getInstance().level;
         EntityLocatorAttachments.tickAll(level);
-        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.onClientTick(level);
+        KeyframeEffectManager.onClientTick(level);
         if (level == null) {
             VfxEngine.INSTANCE.disconnected();
         } else {

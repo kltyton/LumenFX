@@ -11,5 +11,4 @@ final class BackendPrewarmClasses {
             DirectGlLumenGpuBackend.class
     );
 
-    private BackendPrewarmClasses() { }
 }

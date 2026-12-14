@@ -5,8 +5,6 @@ public final class WindowsSourceRandom {
     private static final ThreadLocal<WindowsSourceRandom> STREAM = ThreadLocal.withInitial(WindowsSourceRandom::new);
     private int state = 1;
 
-    private WindowsSourceRandom() { }
-
     public static WindowsSourceRandom current() { return STREAM.get(); }
 
     public float unit() {

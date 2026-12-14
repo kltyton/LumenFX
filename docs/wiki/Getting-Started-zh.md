@@ -11,9 +11,9 @@
 3. 使用 Fabric 时，安装与 Minecraft 版本匹配的 Fabric API。`1.20.1`、`1.21.1`、`26.1.2`、`26.2` 与 `26.3` 的最低 Fabric API 版本依次为 `0.92.11`、`0.116.15`、`0.155.3`、`0.161.0` 与 `0.164.0`。
 4. 启动游戏。Iris / Oculus、Sodium、GeckoLib、KBR、PAL 与合拍（AnimCue）均为可选软兼容模组。
 
-如需体验 `0.4.7` 的**实体动态 PBR 与表面水效能力**：
-- **实体材质**：安装 **Iris（Forge `1.20.1` 使用 Oculus）** 与支持实体材质的兼容光影（如 iterationRP、Photon、Complementary Reimagined、BSL），在资源包菜单按需启用内置的 **「LumenFX · 原版实体材质」** 或独立 **「原版方块基础材质」**。通用湿态默认关闭，可在 `config/lumenfx/entity-surfaces.json` 中调整并按 `F3+T` 热重载。
-- **客户端表面扩展接口**：LumenFX 只提供底层渲染管线，不内置天气或玩法；外部模组可通过 `EntitySurfaceOverlays.registerStateProvider(...)` 与 `WorldSurfaceOverlay` 注入实体动态状态或在 `LumenGpu` 上绘制世界覆盖层。详见 [实体动态 PBR 指南](Entity-Dynamic-PBR-Surface-zh.md)。
+如需体验**实体动态 PBR 与表面水效**：
+- **实体材质**：安装 **Iris（Forge `1.20.1` 使用 Oculus）** 与支持实体材质的光影（如 iterationRP、Photon、Complementary Reimagined、BSL），在资源包菜单启用内置的 **「LumenFX · 原版实体材质」** 或独立 **「原版方块基础材质」**。通用湿态默认关闭，可在 `config/lumenfx/entity-surfaces.json` 中调整并按 `F3+T` 热重载。
+- **下雨积水与客户端扩展**：想要开箱即用的真实降雨、地面积水、淋湿水珠和屋檐滴水，可以直接装配套附属模组 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。其他模组也可以通过 `EntitySurfaceOverlays` 与 `WorldSurfaceOverlay` 接入自定义表面状态或世界覆盖层，详见 [实体动态 PBR 指南](Entity-Dynamic-PBR-Surface-zh.md)。
 
 > 在 **Minecraft 26.2 与 26.3** 上，没有“Vulkan 版”与“OpenGL 版”之分。单一统一 JAR 会在环境支持时自动使用 Vulkan，在需要时自动回退至 OpenGL。
 

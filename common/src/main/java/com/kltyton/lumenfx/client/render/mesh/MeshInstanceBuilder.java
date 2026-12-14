@@ -12,6 +12,11 @@ import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
 import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import java.util.Objects;
+import org.joml.Matrix4d;
+import org.joml.Vector3d;
 
 /** Packs completed CPU Niagara datasets without touching simulation or device state. */
 public final class MeshInstanceBuilder {
@@ -26,8 +31,8 @@ public final class MeshInstanceBuilder {
         if (meshView == null) throw new IllegalStateException("Mesh rendering requires a captured projection view");
         var definition = snapshot.definition();
         meshView = meshView.withLodPolicy(effect.materials().get(definition.material()).renderSettings().meshLod());
-        var particles = java.util.Objects.requireNonNull(snapshot.nativeParticles());
-        var settings = java.util.Objects.requireNonNull(definition.meshSettings());
+        var particles = Objects.requireNonNull(snapshot.nativeParticles());
+        var settings = Objects.requireNonNull(definition.meshSettings());
         boolean rendererTranslucent = MeshDrawSelection.translucent(effect, definition, snapshot.input());
         var input = snapshot.input();
         var pose = input.pose();
@@ -46,8 +51,8 @@ public final class MeshInstanceBuilder {
             int firstDrawIndex = nextDrawIndex;
             nextDrawIndex += perParticleLod ? lodRange.drawCount() : 1;
             if (!MeshDrawSelection.selectsDraw(hostMeshIndex, firstDrawIndex)) continue;
-            com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData emitterScene = null;
-            if (com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData.applies(settings, particles.emitterSource())) {
+            MeshEmitterSceneData emitterScene = null;
+            if (MeshEmitterSceneData.applies(settings, particles.emitterSource())) {
                 float[] currentPosition = new float[3], previousPosition = new float[3], currentScale = new float[3], previousScale = new float[3];
                 float[] currentRotation = new float[4], previousRotation = new float[4];
                 for (int axis = 0; axis < 3; axis++) {
@@ -58,7 +63,7 @@ public final class MeshInstanceBuilder {
                 for (int axis = 0; axis < 4; axis++) {
                     currentRotation[axis] = particles.meshOrientation(0, axis); previousRotation[axis] = particles.previousOrientation(0, axis);
                 }
-                emitterScene = com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData.prepare(entry, definition.localSpace(),
+                emitterScene = MeshEmitterSceneData.prepare(entry, definition.localSpace(),
                         particles.motion().precise(), currentPosition, currentRotation, currentScale, previousPosition, previousRotation, previousScale,
                         particles.meshSimulationOrigin(), pose, particles.previousOwnerPose(), camera);
             }
@@ -146,10 +151,10 @@ public final class MeshInstanceBuilder {
         boolean sortByViewDepth = mode == EmitterDefinition.SortMode.VIEW_DEPTH;
         boolean custom = mode == EmitterDefinition.SortMode.CUSTOM_ASCENDING || mode == EmitterDefinition.SortMode.CUSTOM_DESCENDING;
         var pose = snapshot.input().pose();
-        var localCamera = new org.joml.Vector3d(camera.x, camera.y, camera.z);
+        var localCamera = new Vector3d(camera.x, camera.y, camera.z);
         if (snapshot.definition().localSpace()) {
-            var owner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.minecraft(pose, true, new org.joml.Matrix4d());
-            com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(owner, owner).transformPosition(localCamera);
+            var owner = NiagaraComponentMatrices.minecraft(pose, true, new Matrix4d());
+            NiagaraComponentMatrices.inverse(owner, owner).transformPosition(localCamera);
         }
         for (int index = 0; index < count; index++) {
             int row = order[index];

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGpuGrid2DCollections implements AutoCloseable {
     private static final float[] ZERO = new float[4];
     private static final float[] TARGET_CLEAR = {0.5f, 0, 0, 0};
@@ -71,7 +72,7 @@ public final class NiagaraGpuGrid2DCollections implements AutoCloseable {
                 int maximum = runtime.maxTexture2D();
                 int tilesX = Math.min(maximum / state.x(), state.layers());
                 if (tilesX <= 0) return;
-                int tilesY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(state.layers(), tilesX);
+                int tilesY = LumenMath.ceilDiv(state.layers(), tilesX);
                 if (tilesY > maximum / state.y()) return;
                 texture.configureStorage(runtime, targetDefinition(tilesX * state.x(), tilesY * state.y(), TARGET_CLEAR, true));
                 var image = Objects.requireNonNull(texture.storageImage());

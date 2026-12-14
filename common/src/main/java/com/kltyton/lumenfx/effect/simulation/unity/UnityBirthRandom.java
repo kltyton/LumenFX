@@ -22,8 +22,6 @@ public final class UnityBirthRandom {
         private int rotation;
         private int color;
 
-        private Lane() { }
-
         private void reset(int seed) {
             x = seed;
             y = initializeWord(x);

@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import java.util.function.UnaryOperator;
 
 /** Source attribute selection and compact component layout used by runtime cache capture. */
 final class NiagaraCacheAttributeSelection {
@@ -146,7 +147,7 @@ final class NiagaraCacheAttributeSelection {
             return new Projection(source, output, List.copyOf(retained));
         }
 
-        static Projection compact(Layout source, List<Field> selected, java.util.function.UnaryOperator<Field> flags, boolean extrapolate) {
+        static Projection compact(Layout source, List<Field> selected, UnaryOperator<Field> flags, boolean extrapolate) {
             var fields = new ArrayList<Field>(selected.size());
             int floats = 0, integers = 0, halves = 0, velocity = -1;
             for (var original : selected) {

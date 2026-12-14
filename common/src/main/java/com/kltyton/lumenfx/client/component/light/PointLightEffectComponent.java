@@ -29,10 +29,13 @@ import net.minecraft.resources.Identifier;
 import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.effect.render.scene.ScenePrimitiveIds;
+import java.util.Objects;
 
 /** Point and spot components share lightweight color updates and deferred scene-proxy recreation. */
 public final class PointLightEffectComponent extends SceneEffectComponent {
-    private final long identity = com.kltyton.lumenfx.effect.render.scene.ScenePrimitiveIds.next();
+    private final long identity = ScenePrimitiveIds.next();
     public record Frame(PointLightShaderParameters shader, float radius, float volumetricScattering, float indirectLighting,
                         boolean castDynamicShadow, boolean castStaticShadow, boolean allowMegaLights, LightFunctionSettings lightFunction,
                         @Nullable Matrix4dc sourceWorldToLight, PointShadowLightSettings shadowSettings,
@@ -45,7 +48,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
             return sourceWorldToLight == null ? null : new Matrix4d(sourceWorldToLight);
         }
         @Override public Matrix4d worldToLight(Matrix4d destination) {
-            return destination.set(java.util.Objects.requireNonNull(sourceWorldToLight, "Point light projection needs its frozen source transform"));
+            return destination.set(Objects.requireNonNull(sourceWorldToLight, "Point light projection needs its frozen source transform"));
         }
         public Frame(PointLightShaderParameters shader, float radius, float volumetricScattering, float indirectLighting,
                      boolean castDynamicShadow, boolean castStaticShadow, boolean allowMegaLights, LightFunctionSettings lightFunction,
@@ -138,7 +141,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
 
     private static Initial initial(JsonObject template, SourceColorSpace working, PointLightPhotometry.@Nullable IesBrightness ies,
                                    @Nullable PointLightResources resources, Type type) {
-        java.util.Objects.requireNonNull(working);
+        Objects.requireNonNull(working);
         if (template.has("IESTexture") && !template.get("IESTexture").isJsonNull()
                 && !template.get("IESTexture").getAsString().equals("None") && ies == null)
             throw new IllegalArgumentException("Point light template requires its prepared IES brightness data");
@@ -292,9 +295,9 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
             boolean first = requested.number(0) != 0, second = bool(defaults, "bChannel1", false), third = bool(defaults, "bChannel2", false);
             if (flag("LightingChannels.bChannel0") == first && flag("LightingChannels.bChannel1") == second
                     && flag("LightingChannels.bChannel2") == third) return;
-            java.util.Objects.requireNonNull(property("LightingChannels.bChannel0")).set(ComponentValue.bool(first));
-            java.util.Objects.requireNonNull(property("LightingChannels.bChannel1")).set(ComponentValue.bool(second));
-            java.util.Objects.requireNonNull(property("LightingChannels.bChannel2")).set(ComponentValue.bool(third));
+            Objects.requireNonNull(property("LightingChannels.bChannel0")).set(ComponentValue.bool(first));
+            Objects.requireNonNull(property("LightingChannels.bChannel1")).set(ComponentValue.bool(second));
+            Objects.requireNonNull(property("LightingChannels.bChannel2")).set(ComponentValue.bool(third));
             recreate();
         });
         setter("SetLightFColor", Kind.BYTE_COLOR, (value, defaults) -> { if (dynamic(false)) apply("LightColor", value); });
@@ -310,7 +313,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
     }
 
     public void onColorAndBrightness(Consumer<PointLightEffectComponent> listener) {
-        requireAlive(); colorListeners.add(java.util.Objects.requireNonNull(listener));
+        requireAlive(); colorListeners.add(Objects.requireNonNull(listener));
     }
 
     public @Nullable Identifier iesTexture() { return resources == null || resources.ies() == null ? null : resources.ies().texture(); }
@@ -336,7 +339,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
     }
 
     private void rebuild() {
-        if (proxy != null) com.kltyton.lumenfx.client.VfxEngine.INSTANCE.invalidatePointLight(identity);
+        if (proxy != null) VfxEngine.INSTANCE.invalidatePointLight(identity);
         renderStateDirty = false; proxy = null;
         if (!visible() || !flag("bAffectsWorld") || !validIntensity()) return;
         Proxy next = new Proxy();
@@ -383,7 +386,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
         float brightness = switch (type) {
             case POINT -> PointLightPhotometry.brightness(intensity, unit, inverseSquared, radius, length, ies, useIes, iesScale);
             case SPOT -> PointLightPhotometry.brightness(intensity, unit, inverseSquared, radius, length, ies, useIes, iesScale,
-                    java.util.Objects.requireNonNull(cone).cosineOuter());
+                    Objects.requireNonNull(cone).cosineOuter());
             case RECT -> PointLightPhotometry.rectBrightness(intensity, unit, floating("SourceWidth"), floating("SourceHeight"),
                     legacyRectEv, ies, useIes, iesScale);
         };
@@ -442,7 +445,7 @@ public final class PointLightEffectComponent extends SceneEffectComponent {
     private static String string(JsonObject template, String field, String fallback) { return template.has(field) ? template.get(field).getAsString() : fallback; }
     @Override public void close() {
         super.close();
-        if (proxy != null) com.kltyton.lumenfx.client.VfxEngine.INSTANCE.invalidatePointLight(identity);
+        if (proxy != null) VfxEngine.INSTANCE.invalidatePointLight(identity);
         proxy = null; colorListeners.clear();
     }
 }

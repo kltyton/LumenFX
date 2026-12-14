@@ -34,8 +34,6 @@ public final class RuntimeVirtualTextureWriterLayout {
     private static final int BASE = 1, NORMAL = 2, ROUGHNESS = 4, SPECULAR = 8, MASK = 16;
     private static final double TILE_SIZE_CM = 2097152.0;
 
-    private RuntimeVirtualTextureWriterLayout() { }
-
     public static int rasterLayers(Material material) {
         return switch (material) {
             case Mask4, BaseColor_Normal_Roughness -> 2;

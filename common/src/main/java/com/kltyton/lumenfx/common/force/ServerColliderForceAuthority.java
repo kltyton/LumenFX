@@ -42,8 +42,6 @@ public final class ServerColliderForceAuthority {
 
     private static final Map<ServerLevel, LevelState> LEVELS = Collections.synchronizedMap(new WeakHashMap<>());
 
-    private ServerColliderForceAuthority() { }
-
     public static Runnable authorize(ServerLevel level, Identifier effectId, long seed, Vec3 origin,
                                      double maxRange, int durationTicks) {
         var input = new CollisionInput(Pose.at(origin), null);

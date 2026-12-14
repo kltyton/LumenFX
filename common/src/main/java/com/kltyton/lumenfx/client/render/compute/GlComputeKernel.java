@@ -33,6 +33,7 @@ import org.lwjgl.opengl.GL46C;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats;
 
 /** GL compute program, exact state restoration and explicit dispatch barrier. */
 public final class GlComputeKernel extends ComputeKernel {
@@ -324,7 +325,7 @@ public final class GlComputeKernel extends ComputeKernel {
             if (!binding.volume() || volume.volume().isClosed() || !volume.volume().accepts(binding))
                 throw new IllegalArgumentException("Invalid sampled volume for " + binding.name());
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.glBinding());
-            GL11C.glBindTexture(org.lwjgl.opengl.GL12C.GL_TEXTURE_3D, volume.volume().glTexture());
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, volume.volume().glTexture());
             int sampler = binding.form() == ShaderBinding.DescriptorForm.SAMPLED_IMAGE ? 0
                     : volume.sampler() == null ? volume.volume().glSampler(volume.tilingAxes()) : volume.sampler().glHandle();
             GL33C.glBindSampler(binding.glBinding(), sampler);
@@ -410,11 +411,11 @@ public final class GlComputeKernel extends ComputeKernel {
             textureId = nativeView.glTextureId();
         }
 
-        if (!com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.accepts(binding,
+        if (!SampledTextureFormats.accepts(binding,
                 hostView != null ? hostView.texture() : nativeTexture.texture())) {
             throw new IllegalArgumentException(
                     "Texture format mismatch for " + binding.name() + ": shader expects " + binding.format()
-                            + ", resource is " + (hostView == null ? format : com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.describe(hostView.texture()))
+                            + ", resource is " + (hostView == null ? format : SampledTextureFormats.describe(hostView.texture()))
             );
         }
         if (binding.form() != ShaderBinding.DescriptorForm.SAMPLED_IMAGE && sampler == null) {

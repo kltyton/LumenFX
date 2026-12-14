@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import com.kltyton.lumenfx.client.compat.iris.motion.IrisShaderSources;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL20C;
 
 /** Auxiliary outputs are appended to the live shader; original outputs and shader side effects execute once. */
 public final class IrisMaterialPrograms {
@@ -16,8 +18,6 @@ public final class IrisMaterialPrograms {
     private static final Map<Integer, Layout> OUTPUTS = new HashMap<>();
     private static final Map<Integer, String> SPECULAR = new HashMap<>();
     private static boolean sourceCreation;
-
-    private IrisMaterialPrograms() { }
 
     public static boolean enterSourceCreation(boolean capture) {
         RenderSystem.assertOnRenderThread();
@@ -39,7 +39,7 @@ public final class IrisMaterialPrograms {
             first = Math.max(first, Integer.parseInt(location.group(1)) + 1);
         }
         if (first == 0) return null;
-        int maximum = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL20C.GL_MAX_DRAW_BUFFERS);
+        int maximum = GL11C.glGetInteger(GL20C.GL_MAX_DRAW_BUFFERS);
         if (first + 3 > maximum) return new Prepared(fragment, first, 0);
         int auxiliary = first + 5 <= maximum && inputs.hasDiffuseResponse() ? 5 : first + 4 <= maximum ? 4 : 3;
         return new Prepared(inputs.appendOutputs(first, auxiliary), first, auxiliary);

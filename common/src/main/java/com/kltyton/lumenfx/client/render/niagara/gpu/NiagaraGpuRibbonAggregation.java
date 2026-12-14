@@ -10,6 +10,8 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.function.Function;
 
 /** Builds the ribbon segment, tangent, per-ribbon and tessellation data on the GPU. */
 public final class NiagaraGpuRibbonAggregation implements AutoCloseable {
@@ -43,7 +45,7 @@ public final class NiagaraGpuRibbonAggregation implements AutoCloseable {
         if (closed || input.executableInstances() < 2 || input.executableInstances() >= input.particles().current().stride())
             throw new IllegalArgumentException("Invalid Niagara ribbon aggregation capacity");
         ensureCapacity(input.executableInstances());
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(input.executableInstances(), THREADS);
+        int groups = LumenMath.ceilDiv(input.executableInstances(), THREADS);
         if (groups > programs.runtime().maxWorkGroups(0))
             throw new IllegalArgumentException("Niagara ribbon aggregation exceeds device dispatch limit");
         String variant = switch (input.idType()) {
@@ -93,7 +95,7 @@ public final class NiagaraGpuRibbonAggregation implements AutoCloseable {
             };
             bindings.storage(storage.name(), buffer, storage.access());
         }
-        java.util.function.Function<String, byte[]> values = qualified -> {
+        Function<String, byte[]> values = qualified -> {
             String field = qualified.substring(qualified.lastIndexOf('.') + 1);
             if (field.startsWith("UV0Settings_")) return uvValue(input.uv0(), field.substring(12));
             if (field.startsWith("UV1Settings_")) return uvValue(input.uv1(), field.substring(12));

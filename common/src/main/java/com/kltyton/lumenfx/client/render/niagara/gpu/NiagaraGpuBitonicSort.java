@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Unreal's GPU bitonic local-sort and merge sequence for particle keys and indices. */
 public final class NiagaraGpuBitonicSort implements AutoCloseable {
@@ -88,7 +89,7 @@ public final class NiagaraGpuBitonicSort implements AutoCloseable {
                     current ^= 1;
                     break;
                 }
-                int groups = Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(padded / 2, THREADS));
+                int groups = Math.max(1, LumenMath.ceilDiv(padded / 2, THREADS));
                 global(encoder, current, stageSize, stepSize, groups);
             }
         }

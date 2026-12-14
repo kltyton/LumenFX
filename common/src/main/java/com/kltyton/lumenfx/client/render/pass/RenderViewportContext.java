@@ -15,8 +15,6 @@ public final class RenderViewportContext {
 
     private static final ThreadLocal<@Nullable Scope> ACTIVE = new ThreadLocal<>();
 
-    private RenderViewportContext() { }
-
     public static @Nullable Scope current() {
         return ACTIVE.get();
     }

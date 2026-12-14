@@ -16,8 +16,6 @@ import org.jspecify.annotations.Nullable;
 public final class LumenGpuBootstrap {
     private static volatile @Nullable DirectGlLumenGpuBackend instance;
 
-    private LumenGpuBootstrap() { }
-
     public static void ensureInstalled() {
         if (LumenGpu.isInstalled()) return;
         DirectGlLumenGpuBackend created = new DirectGlLumenGpuBackend(new DirectGlLumenGpuBackend.HostHooks() {

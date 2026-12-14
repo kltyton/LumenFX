@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Shared scalar, vector, and resource field semantics for effect JSON readers. */
 public final class EffectJsonFields {
-    private EffectJsonFields() { }
 
     public static @Nullable JsonObject jsonObject(@Nullable JsonObject parent, String key) {
         if (parent == null) return null;

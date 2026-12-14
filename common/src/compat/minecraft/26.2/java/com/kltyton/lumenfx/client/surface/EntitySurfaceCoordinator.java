@@ -11,6 +11,7 @@ import com.kltyton.lumenfx.client.surface.policy.EntitySurfacePolicy;
 import com.kltyton.lumenfx.client.surface.compositor.DynamicSurfaceCompositor;
 import com.kltyton.lumenfx.client.surface.compositor.DynamicSurfaceSlot;
 import com.kltyton.lumenfx.client.surface.flow.RuntimeFlowMapRegistry;
+import com.kltyton.lumenfx.client.surface.merge.EntityConnectedSurfaceBaker;
 import com.kltyton.lumenfx.client.surface.merge.NativeModelSurfaceNormals;
 import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileRegistry;
 import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileRegistry.ResolvedProfile;
@@ -24,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -67,6 +69,7 @@ public final class EntitySurfaceCoordinator {
     private static final Map<ObservationKey, DynamicSurfaceRenderBinding> SPRITE_RENDER_BINDINGS = new HashMap<>();
     private static final List<ObservedEntity> SORTED_OBSERVED = new ArrayList<>(64);
     private static final Int2ObjectOpenHashMap<DynamicSurfaceRenderBinding> RENDER_BINDINGS = new Int2ObjectOpenHashMap<>();
+    private static final IdentityHashMap<Object, DynamicSurfaceRenderBinding> GPU_RENDER_BINDINGS = new IdentityHashMap<>();
     private static final EntitySurfaceLayer.UniformSink REUSABLE_SINK = new EntitySurfaceLayer.UniformSink();
     private static long frameCounter = 0L;
     private static int lastCompositeCount = 0;
@@ -75,14 +78,11 @@ public final class EntitySurfaceCoordinator {
         SurfaceApiRuntime.registerLayer(WetnessRaindropsLayer.INSTANCE);
         SurfaceApiRuntime.installBackend(new SurfaceApiRuntime.Backend() {
             @Override public boolean isActive() { return EntitySurfaceCoordinator.isEnabled(); }
-            @Override public void registerBakedNormal(Identifier mapId,
-                    com.kltyton.lumenfx.client.surface.merge.EntityConnectedSurfaceBaker.BakedNormalMap baked) {
+            @Override public void registerBakedNormal(Identifier mapId, EntityConnectedSurfaceBaker.BakedNormalMap baked) {
                 RuntimeFlowMapRegistry.registerApiBakedNormal(mapId, baked);
             }
         });
     }
-
-    private EntitySurfaceCoordinator() { }
 
     public static void registerLayer(EntitySurfaceLayer layer) {
         SurfaceApiRuntime.registerLayer(Objects.requireNonNull(layer, "layer"));
@@ -121,11 +121,15 @@ public final class EntitySurfaceCoordinator {
     }
 
     public static boolean hasRenderBindings() {
-        return !RENDER_BINDINGS.isEmpty() || !SPRITE_RENDER_BINDINGS.isEmpty();
+        return !RENDER_BINDINGS.isEmpty() || !GPU_RENDER_BINDINGS.isEmpty() || !SPRITE_RENDER_BINDINGS.isEmpty();
     }
 
     public static @Nullable DynamicSurfaceRenderBinding lookupRenderBinding(int albedoGlId) {
         return albedoGlId > 0 ? RENDER_BINDINGS.get(albedoGlId) : null;
+    }
+
+    public static @Nullable DynamicSurfaceRenderBinding lookupRenderBinding(@Nullable Object albedoGpuTexture) {
+        return albedoGpuTexture != null ? GPU_RENDER_BINDINGS.get(albedoGpuTexture) : null;
     }
 
     public static @Nullable DynamicSurfaceRenderBinding lookupSpriteRenderBinding(int entityId, Identifier baseTexture) {
@@ -153,6 +157,7 @@ public final class EntitySurfaceCoordinator {
         NativeModelSurfaceNormals.beginFrame(frameCounter);
         lastCompositeCount = 0;
         RENDER_BINDINGS.clear();
+        GPU_RENDER_BINDINGS.clear();
         SPRITE_RENDER_BINDINGS.clear();
         long revision = EntitySurfacePolicy.instance().revision();
         if (revision != lastPolicyRevision) {
@@ -297,11 +302,11 @@ public final class EntitySurfaceCoordinator {
                         DynamicSurfaceCompositor.TexRef baseRef = DynamicSurfaceCompositor.resolveTexture(albedoSrc);
                         int nativeW = baseRef.width() > 0 ? baseRef.width() : 64;
                         int nativeH = baseRef.height() > 0 ? baseRef.height() : 64;
-                        int zonesGl = DynamicSurfaceCompositor.resolveTexture(profile.surfaceZonesMap()).glId();
-                        int specGl = DynamicSurfaceCompositor.resolveTexture(profile.specularMapFor(obs.baseTexture)).glId();
-                        int normGl = DynamicSurfaceCompositor.resolveTexture(slot.normalSource()).glId();
-                        int flowGl = DynamicSurfaceCompositor.resolveTexture(profile.flowMap()).glId();
-                        slot.cacheResolvedMaps(nativeW, nativeH, zonesGl, specGl, normGl, flowGl);
+                        DynamicSurfaceCompositor.TexRef zonesRef = DynamicSurfaceCompositor.resolveTexture(profile.surfaceZonesMap());
+                        DynamicSurfaceCompositor.TexRef specRef = DynamicSurfaceCompositor.resolveTexture(profile.specularMapFor(obs.baseTexture));
+                        DynamicSurfaceCompositor.TexRef normRef = DynamicSurfaceCompositor.resolveTexture(slot.normalSource());
+                        DynamicSurfaceCompositor.TexRef flowRef = DynamicSurfaceCompositor.resolveTexture(profile.flowMap());
+                        slot.cacheResolvedMaps(nativeW, nativeH, zonesRef, specRef, normRef, flowRef);
                     }
                     boolean snapCrisp = profile.crispPixelAlbedo();
                     if (obs.directSource) {
@@ -324,7 +329,8 @@ public final class EntitySurfaceCoordinator {
                     }
 
                     int slotAlbedoGl = obs.directSource && slot.hasRenderedContent() ? slot.albedoGlId() : 0;
-                    if (slotAlbedoGl > 0 || obs.spriteSource) {
+                    Object slotAlbedoGpu = obs.directSource && slot.hasRenderedContent() ? slot.albedoGpu() : null;
+                    if (slotAlbedoGl > 0 || slotAlbedoGpu != null || obs.spriteSource) {
                         // Reuse slot-owned binding object (ZERO per-frame allocation!)
                         DynamicSurfaceRenderBinding binding = slot.reusableBinding();
                         boolean bindBounds = useDedicated;
@@ -337,6 +343,8 @@ public final class EntitySurfaceCoordinator {
                                 : 0.0f;
                         float yawRad = yawDeg * (float) (Math.PI / 180.0);
                         int autoNormalGl = slot.generatedNormalGl(generatedNormal);
+                        Object autoNormalView = slot.generatedNormalView(generatedNormal);
+                        boolean hasGeneratedNormal = autoNormalGl > 0 || autoNormalView != null;
                         binding.update(
                                 entityId, slotAlbedoGl, profile,
                                 REUSABLE_SINK.wetness, REUSABLE_SINK.rainExposure, REUSABLE_SINK.submersion,
@@ -347,8 +355,15 @@ public final class EntitySurfaceCoordinator {
                                 position.x, position.y, position.z, bbH, yawRad, bindBounds,
                                 effectiveMerge.enabled(), effectiveMerge.continuousDropletsAndWeave(),
                                 effectiveMerge.smoothConnectedNormals(), effectiveMerge.worldSurfaceScale(),
-                                profile.supportsNativeDryPassthrough(obs.baseTexture), autoNormalGl > 0);
+                                profile.supportsNativeDryPassthrough(obs.baseTexture), hasGeneratedNormal);
+                        binding.setGpuViews(
+                                slotAlbedoGpu,
+                                slot.cachedZonesView(),
+                                slot.cachedSpecView(),
+                                autoNormalView != null ? autoNormalView : slot.cachedNormView(),
+                                slot.cachedFlowView());
                         if (slotAlbedoGl > 0) RENDER_BINDINGS.put(slotAlbedoGl, binding);
+                        if (slotAlbedoGpu != null) GPU_RENDER_BINDINGS.put(slotAlbedoGpu, binding);
                         if (obs.spriteSource) SPRITE_RENDER_BINDINGS.put(observationKey, binding);
                     }
                     continue;
@@ -629,6 +644,7 @@ public final class EntitySurfaceCoordinator {
         OBSERVED.clear();
         SORTED_OBSERVED.clear();
         RENDER_BINDINGS.clear();
+        GPU_RENDER_BINDINGS.clear();
         SPRITE_RENDER_BINDINGS.clear();
         WorldSurfaceOverlayRuntime.clearWorld();
         if (RenderSystem.isOnRenderThread()) {
@@ -647,6 +663,7 @@ public final class EntitySurfaceCoordinator {
         OBSERVED.clear();
         SORTED_OBSERVED.clear();
         RENDER_BINDINGS.clear();
+        GPU_RENDER_BINDINGS.clear();
         SPRITE_RENDER_BINDINGS.clear();
         ENTITY_SLOTS.clear();
         BUCKET_SLOTS.clear();

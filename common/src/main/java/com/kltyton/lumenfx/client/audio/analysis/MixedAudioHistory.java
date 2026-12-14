@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.audio.analysis;
 
 import com.kltyton.lumenfx.api.client.NiagaraAudioBuses.PcmWindow;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** A frame-aligned ring for a host's final mixed callback blocks, guarded by the bus registry. */
 public final class MixedAudioHistory {
@@ -17,7 +18,7 @@ public final class MixedAudioHistory {
         if (sampleRate <= 0 || channels <= 0) throw new IllegalArgumentException("Invalid mixed audio format");
         this.sampleRate = sampleRate;
         this.channels = channels;
-        int frames = Math.max(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(SPECTRUM_SAMPLES, channels), scopeFrames(sampleRate, 400));
+        int frames = Math.max(LumenMath.ceilDiv(SPECTRUM_SAMPLES, channels), scopeFrames(sampleRate, 400));
         ring = new float[Math.multiplyExact(frames, channels)];
     }
 

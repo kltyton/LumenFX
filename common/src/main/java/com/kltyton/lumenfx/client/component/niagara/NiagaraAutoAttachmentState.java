@@ -17,6 +17,7 @@ import org.joml.Matrix4d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import net.minecraft.world.phys.Vec3;
 
 /** Owns NiagaraComponent's saved relative transform and activation-only parent attachment. */
 public final class NiagaraAutoAttachmentState {
@@ -33,8 +34,8 @@ public final class NiagaraAutoAttachmentState {
     private Parts savedRelative;
     private Parts currentRelative;
     private @Nullable Pose registrationPose;
-    private Pose lastRequestedPose = Pose.at(net.minecraft.world.phys.Vec3.ZERO);
-    private Pose lastWorldPose = Pose.at(net.minecraft.world.phys.Vec3.ZERO);
+    private Pose lastRequestedPose = Pose.at(Vec3.ZERO);
+    private Pose lastWorldPose = Pose.at(Vec3.ZERO);
 
     public NiagaraAutoAttachmentState(NiagaraComponentAttachment authored, Pose registrationPose) {
         this.authored = authored;
@@ -368,7 +369,7 @@ public final class NiagaraAutoAttachmentState {
     }
 
     private static Pose pose(Parts parts) {
-        return new Pose(new net.minecraft.world.phys.Vec3(parts.x() * .01, parts.z() * .01, parts.y() * .01),
+        return new Pose(new Vec3(parts.x() * .01, parts.z() * .01, parts.y() * .01),
                 (float)-parts.qx(), (float)-parts.qz(), (float)-parts.qy(), (float)parts.qw(),
                 (float)parts.sx(), (float)parts.sz(), (float)parts.sy());
     }

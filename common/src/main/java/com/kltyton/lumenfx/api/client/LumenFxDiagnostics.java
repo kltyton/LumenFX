@@ -41,8 +41,6 @@ public final class LumenFxDiagnostics {
             Set<String> capabilities
     ) { }
 
-    private LumenFxDiagnostics() { }
-
     /** Returns the set of active LumenFX runtime capability identifiers (C16). */
     public static Set<String> capabilities() {
         Set<String> caps = new LinkedHashSet<>();

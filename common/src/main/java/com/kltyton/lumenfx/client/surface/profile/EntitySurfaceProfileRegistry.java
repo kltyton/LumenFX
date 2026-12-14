@@ -39,8 +39,6 @@ public final class EntitySurfaceProfileRegistry {
     private static volatile RegistrySnapshot snapshot = new RegistrySnapshot(List.of(), List.of(), Map.of(),
             universalProfile(Map.of()), 0, new AuthoredMatches());
 
-    private EntitySurfaceProfileRegistry() { }
-
     private record RegistrySnapshot(
             List<ResolvedProfile> all,
             List<ResolvedProfile> unscopedCandidates,

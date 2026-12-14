@@ -38,6 +38,9 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.host.LumenMcCompat;
+import java.util.function.Function;
 
 /** Supplies Shuriken collision geometry to LumenFX's contact integrator. */
 public final class UnityParticleContacts {
@@ -249,7 +252,7 @@ public final class UnityParticleContacts {
     /** Overload allowing offline tests without an FML registry environment to customize block filter construction. */
     public void prepareSources(@Nullable WorldBoxQuery rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
                                Pose currentPose, double previousTime, double now, UnityCollisionLayers layers,
-                               java.util.function.Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
+                               Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
         var world = Objects.requireNonNull(settings.world());
         worldSpaceContacts = true;
         if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, filterResolver);
@@ -423,7 +426,7 @@ public final class UnityParticleContacts {
     }
 
     private void prepareLayers(int mask, UnityCollisionLayers inputs,
-                               java.util.function.Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
+                               Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
         int generation = BlockSelectorFilter.tagGeneration();
         if (inputs == layerInputs && generation == layerTagGeneration && mask == layerMask) return;
         voxelCache.clear();
@@ -484,7 +487,7 @@ public final class UnityParticleContacts {
     private EntityCollider[] entityTargets(Level level, AABB bounds, int maximum, double now,
                                            double hostSecondsPerSimulationSecond) {
         var found = level.getEntities((Entity) null, bounds.inflate(CollisionContext.MAX_TARGET_MOTION), entity ->
-                entity.isAlive() && !entity.isSpectator() && (entity.isPickable() || com.kltyton.lumenfx.host.LumenMcCompat.canBeCollidedWith(entity))
+                entity.isAlive() && !entity.isSpectator() && (entity.isPickable() || LumenMcCompat.canBeCollidedWith(entity))
                         && entityLayerSelected(entity));
         if (found.isEmpty()) return CollisionContext.NO_ENTITIES;
         if (found.size() > maximum) {
@@ -493,7 +496,7 @@ public final class UnityParticleContacts {
                     .thenComparingInt(Entity::getId));
         }
         var targets = new EntityCollider[Math.min(maximum, found.size())];
-        double partial = com.kltyton.lumenfx.compat.LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0, 1);
+        double partial = LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0, 1);
         double tickMotionScale = TICKS_PER_SECOND * hostSecondsPerSimulationSecond;
         for (int index = 0; index < targets.length; index++) {
             var entity = found.get(index);
@@ -587,9 +590,9 @@ public final class UnityParticleContacts {
         body.previousAxes = 0;
         body.previousTarget = -1;
         body.bounces = body.impacts = 0;
-        response.dampen = com.kltyton.lumenfx.compat.LumenMath.clamp(settings.dampen().sample(age, random), 0, 1);
+        response.dampen = LumenMath.clamp(settings.dampen().sample(age, random), 0, 1);
         response.bounceRate = Math.max(0, settings.bounce().sample(age, random));
-        response.lifetimeLoss = com.kltyton.lumenfx.compat.LumenMath.clamp(settings.lifetimeLoss().sample(age, random), 0, 1);
+        response.lifetimeLoss = LumenMath.clamp(settings.lifetimeLoss().sample(age, random), 0, 1);
         response.remainingLife = remainingLife / startLifetime;
         response.lifeConsumedPerTime = 1 / startLifetime;
         response.holdAtLifetimeEnd = holdAtLifetimeEnd;
@@ -733,7 +736,7 @@ public final class UnityParticleContacts {
     }
 
     private double frameFraction(double time) {
-        return frameEnd <= frameStart ? 1 : com.kltyton.lumenfx.compat.LumenMath.clamp((time - frameStart) / (frameEnd - frameStart), 0, 1);
+        return frameEnd <= frameStart ? 1 : LumenMath.clamp((time - frameStart) / (frameEnd - frameStart), 0, 1);
     }
 
     private static double lerp(double from, double to, double fraction) {

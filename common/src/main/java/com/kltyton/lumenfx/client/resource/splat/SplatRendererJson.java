@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.effect.render.splat.SplatRendererSettings;
 
 public final class SplatRendererJson {
-    private SplatRendererJson() { }
 
     public static SplatRendererSettings read(JsonObject source) {
         float splatScale = source.has("splat_scale") ? source.get("splat_scale").getAsFloat() : 1.0f;

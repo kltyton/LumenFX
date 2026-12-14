@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Scalar and linear-color MPC values belong to a world and preserve the source collection's typed lookup. */
 public final class MaterialParameterCollections {
-    private MaterialParameterCollections() { }
 
     public static boolean setScalar(ClientLevel world, MaterialCollectionDefinition definition, String name, float value) {
         return MaterialCollectionWorlds.instance(world, definition).setScalar(name, value);

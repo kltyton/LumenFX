@@ -5,6 +5,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Projects the same component bounds used by the view relevance pass. */
 record NiagaraOcclusionBounds(float minX, float minY, float maxX, float maxY, float nearestDepth, boolean nearPlane) {
@@ -36,7 +37,7 @@ record NiagaraOcclusionBounds(float minX, float minY, float maxX, float maxY, fl
         }
         if (outside != 0) return null;
         if (near) return new NiagaraOcclusionBounds(0, 0, 1, 1, 1, true);
-        return new NiagaraOcclusionBounds(com.kltyton.lumenfx.compat.LumenMath.clamp(minX, 0, 1), com.kltyton.lumenfx.compat.LumenMath.clamp(minY, 0, 1),
-                com.kltyton.lumenfx.compat.LumenMath.clamp(maxX, 0, 1), com.kltyton.lumenfx.compat.LumenMath.clamp(maxY, 0, 1), com.kltyton.lumenfx.compat.LumenMath.clamp(nearestDepth, 0, 1), false);
+        return new NiagaraOcclusionBounds(LumenMath.clamp(minX, 0, 1), LumenMath.clamp(minY, 0, 1),
+                LumenMath.clamp(maxX, 0, 1), LumenMath.clamp(maxY, 0, 1), LumenMath.clamp(nearestDepth, 0, 1), false);
     }
 }

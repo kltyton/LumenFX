@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.effect.render.RibbonSettings;
 import com.kltyton.lumenfx.effect.render.RibbonShapeGeometry;
 import com.kltyton.lumenfx.effect.simulation.trail.TrailCurveMath;
 import java.util.Arrays;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
 
 /** Previous ribbon geometry reuses the current frame's particle order, tangents and distances. */
 public final class RibbonMotionBuilder {
@@ -125,9 +126,9 @@ public final class RibbonMotionBuilder {
 
     private static void direction(double[] target, int offset, double x, double y, double z, EffectHandle.Pose pose,
                                   boolean previousRibbon) {
-        x *= pose.scaleX() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 0, previousRibbon);
-        y *= pose.scaleY() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 1, previousRibbon);
-        z *= pose.scaleZ() * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverseAxisScale(pose, 2, previousRibbon);
+        x *= pose.scaleX() * NiagaraComponentMatrices.inverseAxisScale(pose, 0, previousRibbon);
+        y *= pose.scaleY() * NiagaraComponentMatrices.inverseAxisScale(pose, 1, previousRibbon);
+        z *= pose.scaleZ() * NiagaraComponentMatrices.inverseAxisScale(pose, 2, previousRibbon);
         rotate(target, offset, x, y, z, pose);
     }
     private static void rotate(double[] target, int offset, double x, double y, double z, EffectHandle.Pose pose) {

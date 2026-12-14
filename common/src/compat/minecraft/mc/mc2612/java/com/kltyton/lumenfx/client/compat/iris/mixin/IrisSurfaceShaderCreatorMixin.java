@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.irisshaders.iris.pipeline.programs.PartialShader;
 import net.irisshaders.iris.pipeline.programs.ShaderCreator;
 import org.spongepowered.asm.mixin.Mixin;
+import com.mojang.logging.LogUtils;
 
 /** Patches the completed Iris GLSL input at Iris 1.11's link boundary. */
 @Mixin(value = ShaderCreator.class, remap = false)
@@ -25,7 +26,7 @@ abstract class IrisSurfaceShaderCreatorMixin {
                     patched ? surface.fragment() : fragment, format, isFallback);
         } catch (RuntimeException ex) {
             if (!patched) throw ex;
-            com.mojang.logging.LogUtils.getLogger().warn("Entity surface shader failed to link for {}", name, ex);
+            LogUtils.getLogger().warn("Entity surface shader failed to link for {}", name, ex);
             shader = original.call(name, vertex, geometry, tessControl, tessEval, fragment, format, isFallback);
             patched = false;
         }

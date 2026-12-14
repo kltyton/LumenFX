@@ -10,7 +10,6 @@ import net.minecraftforge.event.AddPackFindersEvent;
 import net.minecraftforge.fml.ModList;
 
 public final class VanillaSurfacePack {
-    private VanillaSurfacePack() {}
 
     public static void register(AddPackFindersEvent event) {
         if (event.getPackType() != PackType.CLIENT_RESOURCES) return;

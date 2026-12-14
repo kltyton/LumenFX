@@ -9,13 +9,13 @@ Cross-engine VFX and entity PBR library for Minecraft 1.20.1–26.3. Runs Unity,
 
 A client-side VFX and dynamic entity PBR library for Minecraft `1.20.1`–`26.3`. Plays Unity ParticleSystem, Unreal Engine Niagara (including `.uasset`), Effekseer (`.efkefc` / `.efk`), `.fx`, and native JSON effects, with dynamic lights, volumetric fog, post-processing, camera shakes, custom GLSL shaders, and shader-ready entity PBR.
 
-Covers **1.20.1 (Forge / Fabric)** and **1.21.1, 26.1.2, 26.2, 26.3 (NeoForge / Fabric)** with one unified JAR per target. `26.2` / `26.3` use Vulkan when available and fall back to OpenGL automatically (including when Iris is installed). Original code and offline tools are **MIT-licensed**; bundled Unreal shader compatibility components remain under the terms in [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE).
+Covers **1.20.1 (Forge / Fabric)** and **1.21.1, 26.1.2, 26.2, 26.3 (NeoForge / Fabric)** with one unified JAR per target. `26.2` / `26.3` default to Vulkan when available (including Iris `1.12+` on `26.3`) and fall back to OpenGL automatically. Original code and offline tools are **MIT-licensed**; bundled Unreal shader compatibility components remain under the terms in [NOTICE](https://github.com/kltyton/LumenFX/blob/main/NOTICE).
 
 ---
 
-## Entity Dynamic PBR & Client Extension APIs
+## Entity Dynamic PBR & Companion Mod
 
-LumenFX is strictly a runtime library—it includes no gameplay features or built-in weather controller. Other mods can feed per-entity surface state via `EntitySurfaceOverlays` / `EntitySurfaceStateProvider` or draw custom world overlays on `LumenGpu` (with automatic Iris post-composite ordering) via `WorldSurfaceOverlay`.
+For out-of-the-box rainfall, puddles, wet-entity droplets, window raindrops, and roof drips, install the companion mod **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**. Mod developers can also hook into `EntitySurfaceOverlays`, `EntitySurfaceStateProvider`, and `WorldSurfaceOverlay` to drive custom surface states or world overlays.
 
 With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack (iterationRP, Photon, Complementary Reimagined, BSL), entities keep crisp `GL_NEAREST` pixels and original alpha while gaining per-fragment PBR shading:
 
@@ -98,7 +98,7 @@ All 10 captures run on LumenFX's native renderer with no shader pack. Source pac
 
 | Minecraft | Loaders | Rendering Backend | Entity PBR Shader Note |
 | :---: | :---: | :--- | :--- |
-| `26.3` | NeoForge, Fabric | Vulkan-first / OpenGL fallback | Targets Iris `1.11.x` OpenGL; Iris `1.12.3` Vulkan not yet supported |
+| `26.3` | NeoForge, Fabric | Vulkan-first / OpenGL fallback | Iris `1.12+` (Vulkan & OpenGL) + compatible shader pack |
 | `26.2` | NeoForge, Fabric | Vulkan-first / OpenGL fallback | Iris + compatible shader pack |
 | `26.1.2` | NeoForge, Fabric | `LumenGpu` DirectGL | Iris + compatible shader pack |
 | `1.21.1` | NeoForge, Fabric | `LumenGpu` DirectGL | Iris + compatible shader pack |

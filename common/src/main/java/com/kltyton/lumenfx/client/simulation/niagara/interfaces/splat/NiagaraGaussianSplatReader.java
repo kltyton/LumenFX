@@ -6,13 +6,14 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGaussianSplatReader {
     public static final String TYPE = "NiagaraDataInterfaceGaussianSplatReader";
     public enum Function { GetNumSplats, GetBounds, GetBaseData, GetSHDegree, GetSHCoefficient, CalculateColor }
 
     public record Definition(@Nullable Identifier asset, int maxShDegree) {
         public Definition {
-            maxShDegree = com.kltyton.lumenfx.compat.LumenMath.clamp(maxShDegree, 0, NiagaraGaussianSplatAsset.MAX_SH_DEGREE);
+            maxShDegree = LumenMath.clamp(maxShDegree, 0, NiagaraGaussianSplatAsset.MAX_SH_DEGREE);
         }
 
         public static Definition read(JsonObject source) {

@@ -12,6 +12,5 @@ public final class NativeAudio {
         System.load(path);
     }
 
-    private NativeAudio() { }
     public static long initialize() { return LIBRARY.address(); }
 }

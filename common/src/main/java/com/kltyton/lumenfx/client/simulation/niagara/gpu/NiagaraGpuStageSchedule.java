@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Builds the per-tick stage sequence from Niagara's saved stage and loop metadata. */
 public final class NiagaraGpuStageSchedule {
@@ -185,7 +186,7 @@ public final class NiagaraGpuStageSchedule {
         Integer value = isNone(name) ? null : parameters.integer(name);
         return value == null ? fallback : value;
     }
-    private static int clamp(int value) { return com.kltyton.lumenfx.compat.LumenMath.clamp(value, 0, 0xffff); }
+    private static int clamp(int value) { return LumenMath.clamp(value, 0, 0xffff); }
     private static boolean isNone(String value) { return value == null || value.isEmpty() || SourceNames.equal(value, "None"); }
     private static String suffix(String value) { int index = value.lastIndexOf("::"); return index < 0 ? value : value.substring(index + 2); }
     private static String stageEnum(JsonObject stage, String field, String... names) {

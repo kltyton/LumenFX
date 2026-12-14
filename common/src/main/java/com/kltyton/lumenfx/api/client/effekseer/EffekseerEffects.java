@@ -14,7 +14,6 @@ import net.minecraft.world.phys.Vec3;
  * ergonomics without requiring native OpenGL-only libraries.
  */
 public final class EffekseerEffects {
-    private EffekseerEffects() { }
 
     public static boolean hasEffect(Identifier effectId) {
         return VfxEffects.hasEffect(effectId);

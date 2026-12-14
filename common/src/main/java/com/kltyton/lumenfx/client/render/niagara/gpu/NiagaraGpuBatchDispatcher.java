@@ -20,6 +20,9 @@ import java.util.Objects;
 import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.concurrent.ConcurrentMap;
 
 /** Consumes a system's queued stateful GPU simulation steps without creating renderer resources. */
 public final class NiagaraGpuBatchDispatcher {
@@ -56,19 +59,19 @@ public final class NiagaraGpuBatchDispatcher {
             ViewRequirements viewRequirements,
             int debugDrawOverride) { }
 
-    private static final java.util.concurrent.ConcurrentMap<PreparedNiagaraShaders, java.util.concurrent.ConcurrentMap<JsonObject, StaticBinding>> STATIC_BINDINGS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<PreparedNiagaraShaders, ConcurrentMap<JsonObject, StaticBinding>> STATIC_BINDINGS =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-computes immutable shader/metadata binding requirements ahead of first GPU dispatch. */
     public static boolean prewarmStaticBinding(PreparedNiagaraShaders shaders, JsonObject metadata) {
         if (shaders == null || metadata == null) return false;
-        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new com.google.common.collect.MapMaker().weakKeys().makeMap());
+        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new MapMaker().weakKeys().makeMap());
         if (perMeta.containsKey(metadata)) return false;
         return perMeta.putIfAbsent(metadata, compileStaticBinding(shaders, metadata)) == null;
     }
 
     private static StaticBinding staticBinding(PreparedNiagaraShaders shaders, JsonObject metadata) {
-        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new com.google.common.collect.MapMaker().weakKeys().makeMap());
+        var perMeta = STATIC_BINDINGS.computeIfAbsent(shaders, ignored -> new MapMaker().weakKeys().makeMap());
         StaticBinding existing = perMeta.get(metadata);
         if (existing != null) return existing;
         StaticBinding created = compileStaticBinding(shaders, metadata);
@@ -106,7 +109,7 @@ public final class NiagaraGpuBatchDispatcher {
                         ? null : sourceProperties.getAsJsonObject();
                 long override = properties == null || !properties.has("OverrideMaxLineInstances") ? 0
                         : properties.get("OverrideMaxLineInstances").getAsLong();
-                drawOverride = Math.max(drawOverride, (int) com.kltyton.lumenfx.compat.LumenMath.clamp(override, 0, Integer.MAX_VALUE));
+                drawOverride = Math.max(drawOverride, (int) LumenMath.clamp(override, 0, Integer.MAX_VALUE));
             }
         }
         return new StaticBinding(unsupportedViewless, viewRequirements(shaders, metadata),

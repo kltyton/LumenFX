@@ -29,8 +29,6 @@ import org.slf4j.LoggerFactory;
 public final class UnrealMaterialProfileBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("LumenFX/UE5MaterialBridge");
 
-    private UnrealMaterialProfileBridge() { }
-
     public static UnrealSurfaceMaterial parseAndApply(
             @Nullable ResourceManager resourceManager,
             @Nullable JsonObject ueObj,

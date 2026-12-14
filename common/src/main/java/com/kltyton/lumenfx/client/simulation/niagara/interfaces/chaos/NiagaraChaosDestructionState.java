@@ -47,6 +47,8 @@ import static com.kltyton.lumenfx.client.simulation.niagara.interfaces.chaos.Cha
 import static com.kltyton.lumenfx.client.simulation.niagara.interfaces.chaos.ChaosDestructionFrame.Column.VELOCITY_SECOND;
 import static com.kltyton.lumenfx.client.simulation.niagara.interfaces.chaos.ChaosDestructionFrame.Column.VOLUME;
 
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraChaosDestructionState {
     public enum Function {
         GetPosition(POSITION), GetNormal(NORMAL), GetVelocity(VELOCITY), GetAngularVelocity(ANGULAR_FIRST),
@@ -100,7 +102,7 @@ public final class NiagaraChaosDestructionState {
     public void step(NiagaraChaosScene scene) {
         List<Solver> solvers = solvers(scene);
         updateEvents(solvers);
-        if (!solvers.isEmpty()) time = com.kltyton.lumenfx.compat.LumenCollections.first(solvers).time();
+        if (!solvers.isEmpty()) time = LumenCollections.first(solvers).time();
         boolean shouldSpawn = time != lastTime && time - lastTime >= 1.0 / definition.frequency();
         if (shouldSpawn) {
             lastTime = time;
@@ -237,7 +239,7 @@ public final class NiagaraChaosDestructionState {
         if (definition.maxLatency() < 0) return;
         var multiplier = definition.multiplier();
         int attempts = random.range((int) multiplier.min(), (int) Math.max(multiplier.min(), multiplier.max()));
-        float chance = com.kltyton.lumenfx.compat.LumenMath.clamp(definition.chance(), 0, 1);
+        float chance = LumenMath.clamp(definition.chance(), 0, 1);
         boolean collision = definition.source() == Source.COLLISION;
         boolean breaking = definition.source() == Source.BREAKING;
         Vec3 inherited = event.first().velocity().subtract(event.second().velocity());

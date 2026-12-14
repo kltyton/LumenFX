@@ -15,8 +15,6 @@ final class RuntimeVirtualTextureStorage {
     private static final int VK_FORMAT_R5G6B5_UNORM_PACK16 = 4;
     private static final int VK_FORMAT_B5G5R5A1_UNORM_PACK16 = 7;
 
-    private RuntimeVirtualTextureStorage() { }
-
     static List<Layer> layers(RuntimeVirtualTextureDefinition definition) {
         boolean compressed = definition.compress();
         Format four = compressed ? Format.BC3 : Format.BGRA8;

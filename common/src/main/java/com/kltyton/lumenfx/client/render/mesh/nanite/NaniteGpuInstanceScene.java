@@ -27,6 +27,7 @@ import org.joml.Vector3fc;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** NiagaraNanite particle data written to the per-view native instance scene. */
 final class NaniteGpuInstanceScene implements AutoCloseable {
@@ -133,9 +134,9 @@ final class NaniteGpuInstanceScene implements AutoCloseable {
         var data = particles.current();
         int capacity = emitterSource ? 1 : Math.min(data.stride(), particles.estimate().current());
         if (capacity == 0) return null;
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(capacity, THREADS);
+        int groups = LumenMath.ceilDiv(capacity, THREADS);
         int columns = Math.min(groups, runtime.maxWorkGroups(0));
-        int rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, columns);
+        int rows = LumenMath.ceilDiv(groups, columns);
         if (rows > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite instance scene dispatch exceeds the device limits");
         int width = Math.multiplyExact(columns, THREADS);
         int countOffset = particles.currentCountOffset();

@@ -4,7 +4,6 @@ package com.kltyton.lumenfx.effect.simulation.shape;
  * Area- and volume-preserving inverse-CDF sampling utilities for geometric emission shapes.
  */
 public final class ShapeSampling {
-    private ShapeSampling() { }
 
     /** Uniform volume sample inside a spherical shell {@code [inner, outer]}. */
     public static double shellRadius(double inner, double outer, double u) {

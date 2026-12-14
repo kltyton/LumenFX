@@ -12,8 +12,6 @@ import java.util.Objects;
 public final class SpecularProfileBindings {
     private static final String SAMPLER = "LfxSpecularProfiles";
 
-    private SpecularProfileBindings() { }
-
     public static void layout(LumenBindGroupLayout.Builder layout, boolean required) {
         if (required) layout.withSampler(SAMPLER);
     }

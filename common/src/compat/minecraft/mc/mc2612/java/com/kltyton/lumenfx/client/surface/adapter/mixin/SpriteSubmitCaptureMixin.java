@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Matrix4fc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import net.minecraft.client.renderer.rendertype.RenderType;
 
 /** Binds the live entity identity to 26.1.2's immutable deferred submit records. */
 @Mixin(SubmitNodeCollection.class)
@@ -32,7 +33,7 @@ abstract class SpriteSubmitCaptureMixin {
     @WrapOperation(method = "submitBlockModel", at = @At(value = "NEW",
             target = "Lnet/minecraft/client/renderer/SubmitNodeStorage$BlockModelSubmit;"))
     private SubmitNodeStorage.BlockModelSubmit lumenfx$captureBlockModel(PoseStack.Pose pose,
-            net.minecraft.client.renderer.rendertype.RenderType type, List<BlockStateModelPart> parts,
+            RenderType type, List<BlockStateModelPart> parts,
             int[] tints, int light, int overlay, int outline,
             Operation<SubmitNodeStorage.BlockModelSubmit> original) {
         SubmitNodeStorage.BlockModelSubmit submit = original.call(pose, type, parts, tints, light, overlay, outline);

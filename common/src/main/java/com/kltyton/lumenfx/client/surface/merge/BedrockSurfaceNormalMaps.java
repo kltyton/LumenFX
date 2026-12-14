@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Decodes a resource pack's material IDs for both reload-time and API-requested bakes. */
 public final class BedrockSurfaceNormalMaps {
-    private BedrockSurfaceNormalMaps() { }
 
     public static @Nullable BakedNormalMap bake(ResourceManager resources, String geometry,
             SurfaceBlockMergeConfig config, @Nullable Identifier zones, int maxDimension) throws IOException {

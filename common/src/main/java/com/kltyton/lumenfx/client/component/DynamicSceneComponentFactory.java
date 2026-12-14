@@ -9,7 +9,6 @@ import java.util.Map;
 
 /** Deferred factory for custom/Blueprint component classes: prefers late host registration, falls back to DynamicSceneEffectComponent. */
 public final class DynamicSceneComponentFactory {
-    private DynamicSceneComponentFactory() { }
 
     public static ComponentFactory.Prepared prepareDeferred(ComponentRendererSettings settings) {
         String sourceClass = settings.sourceClass();

@@ -12,7 +12,6 @@ import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 
 public final class RendererObjectsJson {
-    private RendererObjectsJson() { }
 
     public static Map<String, RendererParameter> read(JsonObject root, Map<String, MaterialDefinition> materials,
                                                      Function<Identifier, StaticMeshAsset> meshes) {

@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.effect.render.RibbonSettings;
-
 import com.kltyton.lumenfx.client.render.niagara.gpu.mesh.dynamic.NiagaraDynamicMeshRenderSource.Resolver;
 import com.kltyton.lumenfx.client.render.niagara.gpu.splat.NiagaraCpuSplatCollector;
 import com.kltyton.lumenfx.client.render.volume.NiagaraVolumeInstance;
@@ -13,7 +12,6 @@ import com.kltyton.lumenfx.effect.render.splat.SplatRendererSettings;
 import com.kltyton.lumenfx.effect.EffectDefinition;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import net.minecraft.world.phys.Vec3;
-
 import com.kltyton.lumenfx.effect.niagara.NiagaraComponentDefaults;
 import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
 import com.kltyton.lumenfx.effect.niagara.NiagaraParticleReadTypes;
@@ -25,10 +23,29 @@ import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.simulation.niagara.render.NaniteInstanceFloatBindings.FloatComponent;
 import java.util.List;
 import java.util.Map;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.client.render.decal.DecalMaterialSelection;
+import com.kltyton.lumenfx.client.simulation.niagara.decal.NiagaraDecalParticles;
+import com.kltyton.lumenfx.client.simulation.niagara.light.NiagaraLightParticles;
+import com.kltyton.lumenfx.client.simulation.niagara.material.NiagaraMaterialInstances;
+import com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererFields;
+import com.kltyton.lumenfx.effect.MaterialDefinition;
+import com.kltyton.lumenfx.effect.render.ParticleMotionSettings;
+import com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings;
+import com.kltyton.lumenfx.effect.render.decal.ParticleDecal;
+import com.kltyton.lumenfx.effect.render.light.LightRendererSettings;
+import com.kltyton.lumenfx.effect.render.light.ParticleLight;
+import com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters;
+import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentMap;
+import java.util.function.Supplier;
 
 /** Current frame's typed particle output, consumed after its emitter worker has completed. */
 public final class NiagaraParticles {
-    private final com.kltyton.lumenfx.client.simulation.niagara.material.NiagaraMaterialInstances materialInstances;
+    private final NiagaraMaterialInstances materialInstances;
     private final NiagaraDefinition.Emitter emitterDefinition;
     private final NiagaraDefinition.Renderer rendererDefinition;
     private @Nullable RibbonSettings ribbonSettings;
@@ -59,8 +76,8 @@ public final class NiagaraParticles {
         }
     }
     // Identity-keyed weak ConcurrentMap: avoids structural Renderer record hashCode() on every spawn.
-    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Renderer, ResolvedLayout> LAYOUT_CACHE =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<NiagaraDefinition.Renderer, ResolvedLayout> LAYOUT_CACHE =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-resolves and caches the immutable attribute layout for a renderer definition ahead of first spawn. */
     public static boolean prewarm(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer,
@@ -82,9 +99,9 @@ public final class NiagaraParticles {
         cacheHitOut[0] = false;
         boolean emitterSource = !ribbon && renderer.sourceMode().equals("Emitter");
         Map<String, NiagaraDefinition.RendererAttributeBinding> rendererBindings = renderer.attributeBindings();
-        Map<String, NiagaraDefinition.Attribute> attrByName = new java.util.HashMap<>(Math.max(16, attributes.size() * 2));
+        Map<String, NiagaraDefinition.Attribute> attrByName = new HashMap<>(Math.max(16, attributes.size() * 2));
         for (var attr : attributes) {
-            attrByName.putIfAbsent(unqualifiedParticle(attr.name()).toLowerCase(java.util.Locale.ROOT), attr);
+            attrByName.putIfAbsent(unqualifiedParticle(attr.name()).toLowerCase(Locale.ROOT), attr);
         }
         FloatBinding meshScale = boundParticle(attrByName, rendererBindings, emitterSource, "Scale", 3);
         FloatBinding meshOrientation = boundParticle(attrByName, rendererBindings, emitterSource, "MeshOrientation", 4);
@@ -209,7 +226,7 @@ public final class NiagaraParticles {
     private final FloatBinding previousPosition, previousMeshScale, previousMeshOrientation, previousVelocity, previousCameraOffset;
     private final FloatBinding previousSpriteSize, previousSpriteRotation, previousSpriteFacing, previousSpriteAlignment;
     private final FloatBinding previousRibbonWidth, previousRibbonFacing, previousRibbonTwist;
-    private final com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion;
+    private final ParticleMotionSettings motion;
     private EffectHandle.Pose previousOwnerPose;
     private @Nullable Resolver dynamicMeshes;
     private @Nullable NiagaraVolumeInstances volumeInstances;
@@ -278,13 +295,13 @@ public final class NiagaraParticles {
     private VectorDataSet system;
     private Map<String, NiagaraDefinition.Variable> variables;
     private @Nullable NiagaraParameterStore rendererStore;
-    private java.util.function.Supplier<com.kltyton.lumenfx.effect.niagara.NiagaraBounds> componentBounds;
+    private Supplier<NiagaraBounds> componentBounds;
     private double originX, originY, originZ;
     private double updateWorldSeconds = Double.NaN;
-    private final com.kltyton.lumenfx.effect.render.light.LightRendererSettings lightSettings;
-    private final com.kltyton.lumenfx.client.simulation.niagara.light.NiagaraLightParticles lights;
-    private final com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings decalSettings;
-    private final com.kltyton.lumenfx.client.simulation.niagara.decal.NiagaraDecalParticles decals;
+    private final LightRendererSettings lightSettings;
+    private final NiagaraLightParticles lights;
+    private final DecalRendererSettings decalSettings;
+    private final NiagaraDecalParticles decals;
     private final @Nullable SplatRendererSettings splatSettings;
     private final @Nullable NiagaraSplatParticles splats;
     private long sourcePrimitive;
@@ -298,36 +315,36 @@ public final class NiagaraParticles {
     }
 
     NiagaraParticles(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer, boolean ribbon, boolean localSpace, boolean mesh,
-                     com.kltyton.lumenfx.effect.render.light.LightRendererSettings lightSettings) {
+                     LightRendererSettings lightSettings) {
         this(source, renderer, ribbon, localSpace, mesh, lightSettings, null);
     }
 
     NiagaraParticles(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer, boolean ribbon, boolean localSpace, boolean mesh,
-                     com.kltyton.lumenfx.effect.render.light.LightRendererSettings lightSettings,
-                     com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings decalSettings) {
+                     LightRendererSettings lightSettings,
+                     DecalRendererSettings decalSettings) {
         this(source, renderer, ribbon, localSpace, mesh, lightSettings, decalSettings, null);
     }
 
     public NiagaraParticles(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer, boolean ribbon, boolean localSpace, boolean mesh,
-                     com.kltyton.lumenfx.effect.render.light.LightRendererSettings lightSettings,
-                     com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings decalSettings,
-                     com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.@Nullable TextureValues exposedTextures) {
+                     LightRendererSettings lightSettings,
+                     DecalRendererSettings decalSettings,
+                     MaterialInstanceParameters.@Nullable TextureValues exposedTextures) {
         this(source, renderer, ribbon, localSpace, mesh, lightSettings, decalSettings, null, exposedTextures);
     }
 
     public NiagaraParticles(NiagaraDefinition.Emitter source, NiagaraDefinition.Renderer renderer, boolean ribbon, boolean localSpace, boolean mesh,
-                     com.kltyton.lumenfx.effect.render.light.LightRendererSettings lightSettings,
-                     com.kltyton.lumenfx.effect.render.decal.DecalRendererSettings decalSettings,
+                     LightRendererSettings lightSettings,
+                     DecalRendererSettings decalSettings,
                      @Nullable SplatRendererSettings splatSettings,
-                     com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.@Nullable TextureValues exposedTextures) {
+                     MaterialInstanceParameters.@Nullable TextureValues exposedTextures) {
         long profileStart = NiagaraRuntimeProfiler.begin();
-        materialInstances = new com.kltyton.lumenfx.client.simulation.niagara.material.NiagaraMaterialInstances(null, exposedTextures);
+        materialInstances = new NiagaraMaterialInstances(null, exposedTextures);
         emitterDefinition = source;
         rendererDefinition = renderer;
         this.decalSettings = decalSettings;
-        decals = decalSettings == null ? null : new com.kltyton.lumenfx.client.simulation.niagara.decal.NiagaraDecalParticles(source, renderer);
+        decals = decalSettings == null ? null : new NiagaraDecalParticles(source, renderer);
         this.lightSettings = lightSettings;
-        lights = lightSettings == null ? null : new com.kltyton.lumenfx.client.simulation.niagara.light.NiagaraLightParticles(source, renderer);
+        lights = lightSettings == null ? null : new NiagaraLightParticles(source, renderer);
         this.splatSettings = splatSettings;
         splats = splatSettings == null ? null : new NiagaraSplatParticles(source, renderer);
         this.ribbon = ribbon;
@@ -428,19 +445,19 @@ public final class NiagaraParticles {
               @Nullable NiagaraParameterStore rendererStore) {
         this.data = data; this.input = input; this.originX = originX; this.originY = originY; this.originZ = originZ;
         this.system = system; this.variables = variables; this.rendererStore = rendererStore;
-        java.util.Arrays.fill(hostPosition, 0);
+        Arrays.fill(hostPosition, 0);
         if (!localSpace) {
             var owner = input.pose().position();
             hostPosition[0] = (float)(owner.x * 100 - originX);
             hostPosition[1] = (float)(owner.z * 100 - originY);
             hostPosition[2] = (float)(owner.y * 100 - originZ);
         }
-        java.util.Arrays.fill(hostColor, 1);
-        java.util.Arrays.fill(hostSize, 50);
+        Arrays.fill(hostColor, 1);
+        Arrays.fill(hostSize, 50);
         hostRotation[0] = hostNormalizedAge[0] = hostRandom[0] = 0;
-        java.util.Arrays.fill(hostVelocity, 0);
-        java.util.Arrays.fill(hostFacing, 0); hostFacing[0] = 1;
-        java.util.Arrays.fill(hostAlignment, 0); hostAlignment[0] = 1;
+        Arrays.fill(hostVelocity, 0);
+        Arrays.fill(hostFacing, 0); hostFacing[0] = 1;
+        Arrays.fill(hostAlignment, 0); hostAlignment[0] = 1;
         hostCameraOffset[0] = 0; hostPivot[0] = pivotX; hostPivot[1] = pivotY;
         hasHostPosition = host("Position", system, variables, input, hostPosition);
         host("Color", system, variables, input, hostColor);
@@ -453,8 +470,8 @@ public final class NiagaraParticles {
         boolean hasHostAlignment = host("SpriteAlignment", system, variables, input, hostAlignment);
         host("CameraOffset", system, variables, input, hostCameraOffset);
         host("PivotOffset", system, variables, input, hostPivot);
-        java.util.Arrays.fill(hostMeshScale, 1);
-        java.util.Arrays.fill(hostMeshOrientation, 0); hostMeshOrientation[3] = 1;
+        Arrays.fill(hostMeshScale, 1);
+        Arrays.fill(hostMeshOrientation, 0); hostMeshOrientation[3] = 1;
         host("Scale", system, variables, input, hostMeshScale);
         host("MeshOrientation", system, variables, input, hostMeshOrientation);
         System.arraycopy(hostPosition, 0, hostPreviousPosition, 0, 3);
@@ -504,7 +521,7 @@ public final class NiagaraParticles {
             default -> throw new IllegalArgumentException("Unknown Niagara sprite alignment");
         };
         for (int i = 0; i < extraBindings.length; i++) {
-            java.util.Arrays.fill(hostExtra[i], 0);
+            Arrays.fill(hostExtra[i], 0);
             var binding = extraBindings[i];
             hasHostExtra[i] = !binding.particle()
                     && NiagaraRendererParameters.floating(binding.name(), system, variables, input, rendererStore, hostExtra[i]);
@@ -530,7 +547,7 @@ public final class NiagaraParticles {
             hostUvScaleX = resolvedUvScale[0];
             hostUvScaleY = resolvedUvScale[1];
         }
-        java.util.Arrays.fill(hostDynamic, 0);
+        Arrays.fill(hostDynamic, 0);
         hasHostDynamic = !dynamicParticleBinding && dynamicBinding != null
                 && NiagaraRendererParameters.floating(dynamicBinding, system, variables, input, rendererStore, hostDynamic);
     }
@@ -539,22 +556,22 @@ public final class NiagaraParticles {
     void dynamicMeshes(Resolver value) { dynamicMeshes = value; }
     public @Nullable Resolver dynamicMeshes() { return dynamicMeshes; }
     void prepareMaterialFrame(double worldOriginX, double worldOriginY, double worldOriginZ,
-                              com.kltyton.lumenfx.client.simulation.niagara.material.NiagaraMaterialInstances.EngineValues engine) {
+                              NiagaraMaterialInstances.EngineValues engine) {
         materialInstances.beginFrame(system, variables, input, worldOriginX, worldOriginY, worldOriginZ, engine);
     }
-    public com.kltyton.lumenfx.effect.MaterialDefinition material(com.kltyton.lumenfx.effect.MaterialDefinition source) {
+    public MaterialDefinition material(MaterialDefinition source) {
         return materialInstances.material(source, rendererDefinition.surfaceMaterialBinding());
     }
     public NiagaraCpuRenderData renderData() {
         return new NiagaraCpuRenderData(sourcePrimitive, emitterDefinition, rendererDefinition, data, system, variables,
                 originX, originY, originZ, rendererStore);
     }
-    public void appendVolumes(EffectDefinition effect, EmitterDefinition definition, java.util.List<NiagaraVolumeInstance> output) {
+    public void appendVolumes(EffectDefinition effect, EmitterDefinition definition, List<NiagaraVolumeInstance> output) {
         if (volumeInstances == null) volumeInstances = new NiagaraVolumeInstances(emitterDefinition, rendererDefinition);
         volumeInstances.append(output, effect, definition, new Inputs(system, variables, input, rendererStore), data, componentBounds(),
                 new Vec3(originX, originY, originZ), this::material);
     }
-    public void appendLights(java.util.List<com.kltyton.lumenfx.effect.render.light.ParticleLight> output) {
+    public void appendLights(List<ParticleLight> output) {
         if (lights == null || lightSettings == null) throw new IllegalStateException("Renderer has no light data accessors");
         lights.append(lightSettings, data, system, variables, input, rendererStore, sourcePrimitive, originX, originY, originZ,
                 lightSettings.defaultInverseExposureBlend(), output);
@@ -564,18 +581,18 @@ public final class NiagaraParticles {
     }
     public void updateWorldSeconds(double updateWorldSeconds) { this.updateWorldSeconds = updateWorldSeconds; }
 
-    public void appendDecals(com.kltyton.lumenfx.effect.MaterialDefinition material,
-                             java.util.List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> output) {
+    public void appendDecals(MaterialDefinition material,
+                             List<ParticleDecal> output) {
         if (decals == null || decalSettings == null) throw new IllegalStateException("Renderer has no decal data accessors");
         decals.append(decalSettings, material, data,
-                new com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererFields.Inputs(system, variables, input, rendererStore),
+                new NiagaraRendererFields.Inputs(system, variables, input, rendererStore),
                 sourcePrimitive, new Vec3(originX, originY, originZ), updateWorldSeconds, output);
     }
-    public void appendDecals(com.kltyton.lumenfx.effect.EffectDefinition effect,
-                             com.kltyton.lumenfx.effect.MaterialDefinition material,
-                             java.util.List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> output) {
+    public void appendDecals(EffectDefinition effect,
+                             MaterialDefinition material,
+                             List<ParticleDecal> output) {
         if (decalSettings == null) throw new IllegalStateException("Renderer has no decal settings");
-        appendDecals(material(com.kltyton.lumenfx.client.render.decal.DecalMaterialSelection.resolve(decalSettings, effect, material, input)), output);
+        appendDecals(material(DecalMaterialSelection.resolve(decalSettings, effect, material, input)), output);
     }
     public @Nullable NiagaraBounds decalBounds(VectorDataSet particles) { return decals == null ? null : decals.bounds(particles); }
     public @Nullable NiagaraBounds splatBounds(VectorDataSet particles) { return splats == null ? null : splats.bounds(particles); }
@@ -587,8 +604,8 @@ public final class NiagaraParticles {
                 originX, originY, originZ, splats.emitterSource() ? null : splats.bounds(data));
     }
     public boolean emitterSource() { return emitterSource; }
-    public net.minecraft.world.phys.Vec3 meshSimulationOrigin() {
-        return new net.minecraft.world.phys.Vec3(originX, originY, originZ);
+    public Vec3 meshSimulationOrigin() {
+        return new Vec3(originX, originY, originZ);
     }
     public float meshDefaultPosition(boolean previous, int axis) {
         if (previous && hasHostPreviousPosition) return hostPreviousPosition[axis];
@@ -648,7 +665,7 @@ public final class NiagaraParticles {
     public float velocity(int row, int axis) { return floating(velocity, row, axis, hostVelocity[axis]); }
     public float meshScale(int row, int axis) { return floating(meshScale, row, axis, hostMeshScale[axis]); }
     public float meshOrientation(int row, int axis) { return floating(meshOrientation, row, axis, hostMeshOrientation[axis]); }
-    public com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion() { return motion; }
+    public ParticleMotionSettings motion() { return motion; }
     void previousOwnerPose(EffectHandle.Pose pose) { previousOwnerPose = pose; }
     void componentVelocity(boolean enabled) { componentVelocity = enabled; }
     public boolean componentVelocity() { return componentVelocity; }
@@ -701,14 +718,14 @@ public final class NiagaraParticles {
         var binding = naniteInstanceFloats.get(component);
         return row < data.count() ? binding.value(data, row) : binding.hostValue();
     }
-    public int meshInteger(com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings.IntegerBinding binding) {
+    public int meshInteger(MeshRendererSettings.IntegerBinding binding) {
         Integer value = NiagaraRendererParameters.integer(binding.name(), false, system, variables, input, rendererStore);
         return value == null ? binding.value() : value;
     }
-    void componentBounds(java.util.function.Supplier<com.kltyton.lumenfx.effect.niagara.NiagaraBounds> supplier) {
+    void componentBounds(Supplier<NiagaraBounds> supplier) {
         componentBounds = supplier;
     }
-    public com.kltyton.lumenfx.effect.niagara.NiagaraBounds componentBounds() {
+    public NiagaraBounds componentBounds() {
         if (componentBounds == null) throw new IllegalStateException("Mesh renderer has no system bounds source");
         return componentBounds.get();
     }
@@ -849,7 +866,7 @@ public final class NiagaraParticles {
 
     private static NiagaraDefinition.Attribute optionalAttribute(Map<String, NiagaraDefinition.Attribute> attributes, String name) {
         if (name == null) return null;
-        return attributes.get(unqualifiedParticle(name).toLowerCase(java.util.Locale.ROOT));
+        return attributes.get(unqualifiedParticle(name).toLowerCase(Locale.ROOT));
     }
 
     private static String unqualifiedParticle(String name) {

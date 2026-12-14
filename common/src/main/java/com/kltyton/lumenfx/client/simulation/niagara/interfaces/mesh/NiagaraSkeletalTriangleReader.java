@@ -8,10 +8,10 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Reads reference and deformed skeletal triangle attributes from the captured frame. */
 final class NiagaraSkeletalTriangleReader {
-    private NiagaraSkeletalTriangleReader() { }
 
     static void read(Frame frame, String name, int[] input, int[] output) {
         var sampling = frame.sampling();
@@ -19,13 +19,13 @@ final class NiagaraSkeletalTriangleReader {
         boolean skinningVertexData = name.startsWith("GetSkinnedTriangleVertexData");
         var geometry = lod == null || !skinningVertexData && !sampling.accessible() ? null : lod.geometry();
         int count = skinningVertexData ? geometry == null ? 0 : geometry.indexCount() / 3 : sampling.triangles();
-        int index = count == 0 || input.length == 0 ? -1 : com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, count - 1) * 3;
+        int index = count == 0 || input.length == 0 ? -1 : LumenMath.clamp(input[0], 0, count - 1) * 3;
         switch (name) {
             case "GetTriangleCount" -> output[0] = count;
             case "GetFilteredTriangleCount" -> output[0] = sampling.count(true);
             case "IsValidTriCoord" -> output[0] = sampling.accessible() && count * 3 > input[0] * 3 + 2 ? -1 : 0;
             case "GetFilteredTriangle" -> {
-                output[0] = count == 0 ? -1 : com.kltyton.lumenfx.compat.LumenMath.clamp(sampling.element(input[0], true), 0, count - 1);
+                output[0] = count == 0 ? -1 : LumenMath.clamp(sampling.element(input[0], true), 0, count - 1);
                 System.arraycopy(input, 1, output, 1, 3);
             }
             case "GetTriangleCoordAtUV", "GetTriangleCoordInAabb" -> sampling.findUv(name.equals("GetTriangleCoordAtUV"), input, output);
@@ -35,7 +35,7 @@ final class NiagaraSkeletalTriangleReader {
             case "GetTriColor" -> {
                 var colorGeometry = lod == null || !lod.cpuColors() ? null : lod.geometry();
                 int colorTriangles = colorGeometry == null ? 0 : colorGeometry.indexCount() / 3;
-                int colorIndex = colorTriangles == 0 ? -1 : com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, colorTriangles - 1) * 3;
+                int colorIndex = colorTriangles == 0 ? -1 : LumenMath.clamp(input[0], 0, colorTriangles - 1) * 3;
                 attribute(true, colorGeometry, colorIndex, input, output);
             }
             case "GetTriUV" -> attribute(false, geometry, index, input, output);
@@ -61,7 +61,7 @@ final class NiagaraSkeletalTriangleReader {
             Arrays.fill(output, color ? Float.floatToRawIntBits(1f) : 0);
             return;
         }
-        int uv = color ? 0 : com.kltyton.lumenfx.compat.LumenMath.clamp(input[4], 0, geometry.textureCoordinateCount() - 1);
+        int uv = color ? 0 : LumenMath.clamp(input[4], 0, geometry.textureCoordinateCount() - 1);
         int a = geometry.index(index), b = geometry.index(index + 1), c = geometry.index(index + 2);
         float wa = Float.intBitsToFloat(input[1]), wb = Float.intBitsToFloat(input[2]), wc = Float.intBitsToFloat(input[3]);
         for (int channel = 0; channel < output.length; channel++) {

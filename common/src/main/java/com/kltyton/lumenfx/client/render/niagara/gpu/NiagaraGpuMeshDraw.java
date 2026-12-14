@@ -10,6 +10,9 @@ import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData;
+import java.util.ArrayList;
+import java.util.List;
 public final class NiagaraGpuMeshDraw implements AutoCloseable {
     private record Key(int mesh, int lod, int section) { }
     private final String name;
@@ -32,7 +35,7 @@ public final class NiagaraGpuMeshDraw implements AutoCloseable {
 
     public NiagaraGpuMeshFrame prepare(LumenCommandEncoder encoder, NiagaraGpuMeshCollector.Task task,
                                         NiagaraGpuSortCollector.@Nullable Sorted sorted) {
-        var emitterScene = com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData.applies(task.geometry().renderer(), task.renderer().sourceMode().equals("Emitter"))
+        var emitterScene = MeshEmitterSceneData.applies(task.geometry().renderer(), task.renderer().sourceMode().equals("Emitter"))
                 ? NiagaraMeshEmitterScene.prepare(task) : null;
         return prepare(encoder, task, sorted, emitterScene);
     }
@@ -64,7 +67,7 @@ public final class NiagaraGpuMeshDraw implements AutoCloseable {
     public static final class Commands implements AutoCloseable {
         private final String name;
         private final NiagaraGpuPrograms programs;
-        private final java.util.List<NiagaraGpuIndirectDraw> draws = new java.util.ArrayList<>();
+        private final List<NiagaraGpuIndirectDraw> draws = new ArrayList<>();
         private int next;
         private Commands(String name, NiagaraGpuPrograms programs) { this.name = name; this.programs = programs; }
         private void beginFrame() { next = 0; }

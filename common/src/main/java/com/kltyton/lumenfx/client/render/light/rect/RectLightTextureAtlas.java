@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Prefiltered emitter radiance with isolated, mip-aligned slots for forward Rect lights. */
 public final class RectLightTextureAtlas implements AutoCloseable {
@@ -73,7 +75,7 @@ public final class RectLightTextureAtlas implements AutoCloseable {
         var references = new IdentityHashMap<ScenePointLight, Source>();
         var sources = new LinkedHashMap<Source, RectLightAtlasLayout.Extent>();
         var renderTargets = new HashSet<Source>();
-        int ratio = com.kltyton.lumenfx.compat.LumenMath.clamp(setting(platform, "r.RectLightAtlas.MaxTextureRatio"), 1, 16);
+        int ratio = LumenMath.clamp(setting(platform, "r.RectLightAtlas.MaxTextureRatio"), 1, 16);
         for (var light : visible) {
             var shader = light.data().shader();
             var rect = shader.rect();
@@ -98,7 +100,7 @@ public final class RectLightTextureAtlas implements AutoCloseable {
                 device.getDeviceInfo().limits().maxTextureSizeForFormat(format));
         var layout = RectLightAtlasLayout.create(sources, maximum);
         var output = storage(layout.size(), format);
-        int quality = com.kltyton.lumenfx.compat.LumenMath.clamp(setting(platform, "r.RectLightAtlas.FilterQuality"), 0, 1);
+        int quality = LumenMath.clamp(setting(platform, "r.RectLightAtlas.FilterQuality"), 0, 1);
         var previous = uploaded;
         boolean refresh = quality != uploadedQuality || layout.sourceMip() != previous.sourceMip()
                 || setting(platform, "r.RectLightAtlas.ForceUpdate") > 0
@@ -111,7 +113,7 @@ public final class RectLightTextureAtlas implements AutoCloseable {
             var source = entry.getKey();
             if (!refresh && !renderTargets.contains(source) && slot.equals(previous.slots().get(source))) continue;
             int mip = Math.min(layout.sourceMip(), source.view().mipLevels() - 1);
-            draw(encoder, shaders.upload(), com.kltyton.lumenfx.compat.LumenCollections.first(output.mips()), source.view(), slot, 0, source, mip);
+            draw(encoder, shaders.upload(), LumenCollections.first(output.mips()), source.view(), slot, 0, source, mip);
             for (int level = 1; level <= slot.extent().maxMip(); level++)
                 draw(encoder, quality == 0 ? shaders.box() : shaders.gaussian(), output.mips().get(level),
                         output.mips().get(level - 1), slot, level, source, 0);

@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.math;
 
 /** Scalar operations preserve the fixed Windows source's operand order and integer conversion rules. */
 public final class SourceFloatMath {
-    private SourceFloatMath() { }
     public static float min(float a, float b) { return a < b ? a : b; }
     public static float max(float a, float b) { return b < a ? a : b; }
     public static float clamp(float value, float minimum, float maximum) {

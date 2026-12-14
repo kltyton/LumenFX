@@ -34,8 +34,6 @@ public final class SurfaceApiRuntime {
     private static volatile @Nullable Backend backend;
     private static volatile List<EntitySurfaceLayer> layerSnapshot = List.of();
 
-    private SurfaceApiRuntime() { }
-
     public interface Backend {
         boolean isActive();
         void registerBakedNormal(Identifier mapId, BakedNormalMap baked);

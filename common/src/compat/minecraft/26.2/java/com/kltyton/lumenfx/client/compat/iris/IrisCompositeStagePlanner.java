@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /** Computes Iris composite pass cutpoints and per-stage color buffer state from preprocessed sources. */
 public final class IrisCompositeStagePlanner {
@@ -67,9 +69,6 @@ public final class IrisCompositeStagePlanner {
             "(?:layout\\s*\\(([^)]*)\\)\\s*)?(?:(?:flat|smooth|noperspective|centroid|sample|highp|mediump|lowp)\\s+)*out\\s+(?:highp|mediump|lowp\\s+)?vec[234]\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;");
     private static final Pattern LAYOUT_LOCATION = Pattern.compile("\\blocation\\s*=\\s*(\\d+)\\b");
     private static final Pattern RETURN_EXPR_STMT = Pattern.compile("\\breturn(?=\\s+[^;])");
-
-    private IrisCompositeStagePlanner() {
-    }
 
     private static final Pattern FINAL_COLOR_SAMPLE = Pattern.compile(
             "\\b(?:texture(?:2D|2DLod|Lod)?|texelFetch)\\s*\\(\\s*(colortex(1[0-5]|[0-9])|gcolor|gaux([1-4]))\\b");
@@ -1862,7 +1861,7 @@ public final class IrisCompositeStagePlanner {
         int start = 0;
         int blockDepth = 0;
         int conditionalDepth = 0;
-        java.util.Deque<Boolean> controlBraceStack = new java.util.ArrayDeque<>();
+        Deque<Boolean> controlBraceStack = new ArrayDeque<>();
         int[] nextSymId = { 1 };
         ScopeNode scope = new ScopeNode(null, null, null, 0);
         for (int i = 0; i < source.length(); i++) {
@@ -2428,7 +2427,7 @@ public final class IrisCompositeStagePlanner {
     }
 
     private static List<PowMatch> scanPowCalls(String cleaned) {
-        List<PowMatch> matches = new java.util.ArrayList<>();
+        List<PowMatch> matches = new ArrayList<>();
         Matcher pow = POW_CALL.matcher(cleaned);
         while (pow.find()) {
             int openParen = pow.end() - 1;

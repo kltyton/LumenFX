@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.effect.render.light.scene;
 
 import com.kltyton.lumenfx.math.SourceFloatMath;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The source proxy clamps authored degrees before building cone and projection parameters. */
 public record SpotLightCone(float cosineOuter, float sineOuter, float inverseCosineDifference, float tangentOuter) {
@@ -16,8 +17,8 @@ public record SpotLightCone(float cosineOuter, float sineOuter, float inverseCos
 
     /** Unity stores full cone widths and clamps the cosine interval in its realtime light shader. */
     public static SpotLightCone fromUnityAngles(float inner, float outer) {
-        double outerRadians = Math.toRadians(com.kltyton.lumenfx.compat.LumenMath.clamp(outer, 1f, 179f) * .5);
-        double innerRadians = Math.toRadians(com.kltyton.lumenfx.compat.LumenMath.clamp(inner, 0f, com.kltyton.lumenfx.compat.LumenMath.clamp(outer, 1f, 179f)) * .5);
+        double outerRadians = Math.toRadians(LumenMath.clamp(outer, 1f, 179f) * .5);
+        double innerRadians = Math.toRadians(LumenMath.clamp(inner, 0f, LumenMath.clamp(outer, 1f, 179f)) * .5);
         float cosineOuter = (float)Math.cos(outerRadians);
         return new SpotLightCone(cosineOuter, (float)Math.sin(outerRadians),
                 1f / Math.max(.001f, (float)Math.cos(innerRadians) - cosineOuter), (float)Math.tan(outerRadians));

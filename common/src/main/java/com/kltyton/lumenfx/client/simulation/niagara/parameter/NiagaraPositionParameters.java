@@ -7,7 +7,6 @@ import java.nio.ByteOrder;
 /** Public world positions retain doubles until the source simulation tile is known. */
 public final class NiagaraPositionParameters {
     public static final double TILE_SIZE = 2097152;
-    private NiagaraPositionParameters() { }
     public static double tile(double sourceCentimeters) { return (float)Math.floor(sourceCentimeters / TILE_SIZE + .5); }
     public static double origin(double sourceCentimeters) { return tile(sourceCentimeters) * TILE_SIZE; }
     public static float component(long worldBits, double origin) { return (float)(Double.longBitsToDouble(worldBits) - origin); }

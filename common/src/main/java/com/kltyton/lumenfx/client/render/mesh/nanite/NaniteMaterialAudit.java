@@ -19,8 +19,6 @@ final class NaniteMaterialAudit {
         Result { slots = List.copyOf(slots); }
     }
 
-    private NaniteMaterialAudit() { }
-
     static Result audit(NaniteInstanceCollector.Prepared instance, boolean allowMasked, boolean worldAllowsMasked,
                         boolean forceMasked, boolean allowTranslucency) {
         var slots = new ArrayList<Slot>();

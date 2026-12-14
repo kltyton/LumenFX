@@ -21,6 +21,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenServerCompat;
 
 /**
  * Chunk-section-indexed world collision and surface material cache for CPU particle simulation (L37/L38/L40/L41).
@@ -188,8 +189,8 @@ public final class MinecraftWorldGeometryCache {
         if (level == null || chunkPos == null) return;
         Map<Long, SectionData> sections = perLevel.get(level);
         if (sections == null || sections.isEmpty()) return;
-        int cx = com.kltyton.lumenfx.host.LumenServerCompat.chunkX(chunkPos);
-        int cz = com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(chunkPos);
+        int cx = LumenServerCompat.chunkX(chunkPos);
+        int cz = LumenServerCompat.chunkZ(chunkPos);
         var it = sections.keySet().iterator();
         while (it.hasNext()) {
             long key = it.next();

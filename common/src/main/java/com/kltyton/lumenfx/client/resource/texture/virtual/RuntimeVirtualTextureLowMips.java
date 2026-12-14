@@ -17,6 +17,7 @@ import java.util.concurrent.Semaphore;
 import java.util.function.BooleanSupplier;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Routes the immutable coarse levels of a placed RVT to its cooked uploading producer. */
 final class RuntimeVirtualTextureLowMips {
@@ -67,7 +68,7 @@ final class RuntimeVirtualTextureLowMips {
             return CompletableFuture.supplyAsync(() -> {
                 try { return read(sourcePage(page), cancelled); }
                 finally { budget.release(); }
-            }, com.kltyton.lumenfx.host.LumenMcCompat.backgroundExecutor("LumenFX RVT streaming tile I/O"));
+            }, LumenMcCompat.backgroundExecutor("LumenFX RVT streaming tile I/O"));
         } catch (RuntimeException | Error failure) {
             budget.release();
             throw failure;

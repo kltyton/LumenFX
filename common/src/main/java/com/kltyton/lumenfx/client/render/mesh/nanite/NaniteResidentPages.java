@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import java.util.Set;
 
 /** A complete page installation prepared from one requested residency set. */
 final class NaniteResidentPages {
@@ -42,7 +44,7 @@ final class NaniteResidentPages {
             this.pages = Map.copyOf(pages);
         }
 
-        java.util.Set<Integer> sourcePages() { return pages.keySet(); }
+        Set<Integer> sourcePages() { return pages.keySet(); }
 
         NaniteResidentPages install(Map<Integer, Integer> slots) {
             if (!slots.keySet().equals(pages.keySet()))
@@ -133,7 +135,7 @@ final class NaniteResidentPages {
             var active = new BitSet(asset.pages().size());
             push(stack, active, requested);
             while (!stack.isEmpty()) {
-                var item = com.kltyton.lumenfx.compat.LumenCollections.removeLast(stack);
+                var item = LumenCollections.removeLast(stack);
                 var state = asset.pages().get(item.page());
                 if (item.nextDependency() < state.dependencyCount()) {
                     stack.addLast(new Decode(item.page(), item.nextDependency() + 1));

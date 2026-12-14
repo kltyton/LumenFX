@@ -10,8 +10,6 @@ import org.joml.Vector4f;
 public final class ParticleMacroUV {
     private static final double WORLD_MAX_CM = 8796093022208.0;
 
-    private ParticleMacroUV() { }
-
     public static float[] calculate(Vec3 actor, Vec3 camera, double radiusCm, Matrix4fc modelView, Matrix4fc projection,
                                     boolean lowerLeftOrigin) {
         if (radiusCm <= 0) return new float[] {0, 0, 1, 1};

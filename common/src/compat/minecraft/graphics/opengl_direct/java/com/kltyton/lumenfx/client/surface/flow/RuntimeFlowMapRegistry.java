@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 /** Uploads runtime baked flow and connected-normal maps through the legacy OpenGL texture manager. */
 public final class RuntimeFlowMapRegistry {
@@ -21,8 +22,6 @@ public final class RuntimeFlowMapRegistry {
     private static final Map<Identifier, FlowMapImage> API_BAKED = new ConcurrentHashMap<>();
     private record Uploaded(FlowMapImage image, AbstractTexture texture) { }
     private static final Map<Identifier, Uploaded> UPLOADED = new LinkedHashMap<>();
-
-    private RuntimeFlowMapRegistry() { }
 
     public static Identifier autoFlowIdForProfile(Identifier profileId) {
         return LumenFx.id("auto_flow/" + safePath(profileId));
@@ -39,7 +38,7 @@ public final class RuntimeFlowMapRegistry {
 
     public static void registerApiBaked(Identifier textureId, FlowMapImage image) {
         API_BAKED.put(textureId, image);
-        if (com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) syncGpuTextures();
+        if (RenderSystem.isOnRenderThread()) syncGpuTextures();
     }
 
     public static void registerApiBakedNormal(Identifier textureId, BakedNormalMap normalMap) {
@@ -48,7 +47,7 @@ public final class RuntimeFlowMapRegistry {
 
     public static void unregisterApiBaked(Identifier textureId) {
         API_BAKED.remove(textureId);
-        if (com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) syncGpuTextures();
+        if (RenderSystem.isOnRenderThread()) syncGpuTextures();
     }
 
     public static void syncGpuTextures() {

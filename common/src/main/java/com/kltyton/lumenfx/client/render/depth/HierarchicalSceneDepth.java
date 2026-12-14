@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Furthest device-depth hierarchy for the current native view. */
 public final class HierarchicalSceneDepth implements AutoCloseable {
@@ -85,7 +86,7 @@ public final class HierarchicalSceneDepth implements AutoCloseable {
         int baseHeight = height == 1 ? 1 : Integer.highestOneBit(height - 1) << 1;
         int levels = Math.max(1, Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(baseWidth, baseHeight)));
         var output = storage(baseWidth, baseHeight, levels);
-        var base = com.kltyton.lumenfx.compat.LumenCollections.first(output.mips());
+        var base = LumenCollections.first(output.mips());
         writeBase.accept(base);
         reduce(encoder, output, base, 1);
         return new View(output.full(), (float)width / baseWidth, (float)height / baseHeight);

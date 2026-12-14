@@ -106,6 +106,17 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader;
+import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources;
+import com.kltyton.lumenfx.client.resource.shader.ShaderResourceFiles;
+import com.kltyton.lumenfx.effect.EmitterDefinition;
+import com.kltyton.lumenfx.effect.asset.EffectJsonFields;
+import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
+import java.util.stream.Stream;
 public final class EffectResources extends SimplePreparableReloadListener<EffectResources.Prepared> {
     private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
     private static final FileToIdConverter EFFECT_FILES = FileToIdConverter.json("lumenfx/effects");
@@ -122,15 +133,15 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
     private record EffectEntry(Identifier file, Identifier effectId, Resource resource, EffectSourceKind kind) { }
 
     public static @Nullable JsonObject jsonObject(@Nullable JsonObject parent, String key) {
-        return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonObject(parent, key);
+        return EffectJsonFields.jsonObject(parent, key);
     }
 
     public static @Nullable JsonArray jsonArray(@Nullable JsonObject parent, String key) {
-        return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonArray(parent, key);
+        return EffectJsonFields.jsonArray(parent, key);
     }
 
     public static @Nullable String jsonString(@Nullable JsonObject parent, String key) {
-        return com.kltyton.lumenfx.effect.asset.EffectJsonFields.jsonString(parent, key);
+        return EffectJsonFields.jsonString(parent, key);
     }
 
     protected record Prepared(Map<Identifier, EffectDefinition> definitions,
@@ -171,7 +182,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         Map<Identifier, NiagaraGaussianSplatAsset> gaussianSplats = new HashMap<>();
         Map<Identifier, PreparedVolumeMaterial> volumeMaterials = new HashMap<>();
         Map<Identifier, PreparedNaniteVertexMaterial> naniteVertexMaterials = new HashMap<>();
-        Map<Identifier, com.kltyton.lumenfx.client.render.compute.ShaderProgram> naniteRasterMaterials = new HashMap<>();
+        Map<Identifier, ShaderProgram> naniteRasterMaterials = new HashMap<>();
         Map<Identifier, StaticMeshGeometry> meshGeometry = new HashMap<>();
         var meshStreaming = new StaticMeshStreaming();
         var skeletalMeshStreaming = new SkeletalMeshStreaming();
@@ -296,7 +307,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 if (definition.niagara() != null) NativeCurveSampler.prepare(definition.niagara());
                 Map<Identifier, PreparedVolumeMaterial> effectVolumeMaterials = new HashMap<>();
                 Map<Identifier, PreparedNaniteVertexMaterial> effectNaniteVertexMaterials = new HashMap<>();
-                Map<Identifier, com.kltyton.lumenfx.client.render.compute.ShaderProgram> effectNaniteRasterMaterials = new HashMap<>();
+                Map<Identifier, ShaderProgram> effectNaniteRasterMaterials = new HashMap<>();
                 for (var material : definition.materials().values()) {
                     for (Identifier texture : material.textures().values()) {
                         if (!PerlinNoiseTextures.contains(texture) && resources.getResource(texture).isEmpty())
@@ -307,12 +318,12 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     var materialId = material.fragmentShader();
                     Identifier volumeShader = Identifier.fromNamespaceAndPath(materialId.getNamespace(),
                             "shaders/" + materialId.getPath() + ".volume.json");
-                    if (com.kltyton.lumenfx.client.resource.shader.ShaderResourceFiles.exists(resources, volumeShader)) {
+                    if (ShaderResourceFiles.exists(resources, volumeShader)) {
                         if (!volumeMaterials.containsKey(materialId) && !effectVolumeMaterials.containsKey(materialId))
                             effectVolumeMaterials.put(materialId, PreparedVolumeMaterial.prepare(
                                     resources, materialId, key -> sparseVolumes.computeIfAbsent(key,
                                             id -> SparseVolumeTextureLoader.load(resources, id))));
-                    } else if (!com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(materialId)
+                    } else if (!LumenLegacyFragmentShaders.isCustomShader(materialId)
                             && resources.getResource(shader).isEmpty())
                         throw new IllegalArgumentException("Missing effect fragment shader " + shader);
                     if (material.vertexMaterial() != null) {
@@ -385,7 +396,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
             }
         }
         for (EffectDefinition definition : result.values())
-            interfaceTextures.addAll(com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources.collect(definition));
+            interfaceTextures.addAll(NiagaraTextureResources.collect(definition));
         textureIds.addAll(interfaceTextures);
         textureIds.addAll(fontTextures);
         Map<Identifier, PreparedTexture> textures = new LinkedHashMap<>(reflectionCaptureArrays);
@@ -450,9 +461,9 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
             try { shadingEnergy.put(entry.getKey(), ShadingEnergyTable.prepare(entry.getKey(), entry.getValue())); }
             catch (IOException failure) { throw new UncheckedIOException("Cannot read shading energy table " + entry.getKey(), failure); }
         }
-        var profiles = result.values().stream().flatMap(effect -> java.util.stream.Stream.concat(
-                java.util.stream.Stream.of(effect.renderSettings()),
-                effect.materials().values().stream().map(com.kltyton.lumenfx.effect.MaterialDefinition::renderSettings))).toList();
+        var profiles = result.values().stream().flatMap(effect -> Stream.concat(
+                Stream.of(effect.renderSettings()),
+                effect.materials().values().stream().map(MaterialDefinition::renderSettings))).toList();
         boolean needsVolume = profiles.stream().anyMatch(profile -> profile.fog() instanceof VolumetricFog);
         Map<Identifier, PreparedNiagaraShaders> niagaraShaders = new LinkedHashMap<>();
         boolean cpuRibbon = false, needsGpuRibbon = false, needsStateless = false, needsGpuStateless = false, needsNeighborQuery = false;
@@ -476,7 +487,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     }
                     for (var renderer : emitter.renderers()) {
                         if (!definition.emitters().stream().anyMatch(value -> value.name().equals(renderer.name())
-                                && value.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.RIBBON)) continue;
+                                && value.renderer() == EmitterDefinition.Renderer.RIBBON)) continue;
                         if (gpu) effectGpuRibbon = true;
                         else if (!(simulation instanceof NiagaraDefinition.DisabledSimulation)) effectCpuRibbon = true;
                     }
@@ -512,7 +523,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         }
         boolean needsMeshScene = result.values().stream().flatMap(effect -> effect.emitters().stream())
                 .anyMatch(emitter -> emitter.meshSettings() != null && emitter.meshSettings().sceneTransforms()
-                        != com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings.SceneTransforms.LEGACY);
+                        != MeshRendererSettings.SceneTransforms.LEGACY);
         boolean needsNanite = result.values().stream().flatMap(effect -> effect.emitters().stream())
                 .anyMatch(emitter -> emitter.meshSettings() != null && emitter.meshSettings().nanite() != null);
         boolean needsSplat = PreparedNiagaraGaussianSplatShaders.isRequired(result.values());
@@ -581,7 +592,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
             if (material.textures().containsValue(texture)) return true;
             if (material.instanceParameters().parentFontPages().containsValue(texture)) return true;
         }
-        return com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources.collect(definition).contains(texture);
+        return NiagaraTextureResources.collect(definition).contains(texture);
     }
 
     @Override
@@ -624,8 +635,8 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     .forEach(textureManager::getTexture);
             // Warm default MaterialSlotOverlay fallback textures during resource reload to prevent cold first-draw uploads.
             for (Identifier overlayDefault : List.of(
-                    com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile.DEFAULT_FLAT_NORMAL_MAP,
-                    com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile.DEFAULT_WHITE_TEXTURE)) {
+                    MaterialSlotOverlayProfile.DEFAULT_FLAT_NORMAL_MAP,
+                    MaterialSlotOverlayProfile.DEFAULT_WHITE_TEXTURE)) {
                 if (resources.getResource(overlayDefault).isPresent()) {
                     textureManager.getTexture(overlayDefault);
                 }
@@ -663,10 +674,10 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
             var resOpt = resources.getResource(setId);
             if (resOpt.isEmpty()) continue;
             try (var reader = resOpt.get().openAsReader()) {
-                var parsed = com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader.parse(
+                var parsed = VibrantTextureSetLoader.parse(
                         JsonParser.parseReader(reader).getAsJsonObject());
                 materials.add(entry.getKey(),
-                        com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge.applyToMaterialJson(mat, parsed, setId));
+                        VibrantMaterialBridge.applyToMaterialJson(mat, parsed, setId));
             } catch (Exception ex) {
                 LOGGER.warn("Failed to resolve Vibrant texture_set {} for material {}: {}", setId, entry.getKey(), ex.getMessage());
             }

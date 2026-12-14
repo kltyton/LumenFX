@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.render.translucency;
 import java.nio.ByteBuffer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** World-aligned translucency lighting cascades in a slice atlas. */
 record TranslucencyVolumeGrid(int dimension, int columns, int rows, Cascade inner, Cascade outer) {
@@ -16,7 +17,7 @@ record TranslucencyVolumeGrid(int dimension, int columns, int rows, Cascade inne
                                           int requestedDimension, int maximumAtlasExtent, double innerDistance,
                                           double outerDistance, boolean adaptToPerspective,
                                           float minimumFovDegrees, float snapFovDegrees) {
-        int dimension = com.kltyton.lumenfx.compat.LumenMath.clamp(requestedDimension, 4, 2048);
+        int dimension = LumenMath.clamp(requestedDimension, 4, 2048);
         int maximumTiles = maximumAtlasExtent / dimension;
         int columns = (int)Math.ceil(Math.sqrt(dimension));
         int rows = (dimension + columns - 1) / columns;

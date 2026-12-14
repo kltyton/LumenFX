@@ -25,6 +25,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
+import com.kltyton.lumenfx.client.simulation.niagara.scalability.NiagaraPlatformSetProxies;
+import com.kltyton.lumenfx.gpu.LumenTransientMemory;
+import java.nio.ByteBuffer;
+import net.minecraft.resources.Identifier;
 final class NiagaraGpuBufferPoolTest {
     private static final class FakeBuffer implements LumenGpuBuffer {
         final long bytes;
@@ -244,23 +251,23 @@ final class NiagaraGpuBufferPoolTest {
 
     @Test
     void gpuInterfacesDemandDrivenInstantiationSkipsUnusedBindingClasses() throws Exception {
-        var program = new com.google.gson.JsonObject();
-        var interfaces = new com.google.gson.JsonArray();
-        var curve = new com.google.gson.JsonObject();
+        var program = new JsonObject();
+        var interfaces = new JsonArray();
+        var curve = new JsonObject();
         curve.addProperty("class", "NiagaraDataInterfaceCurve");
         interfaces.add(curve);
-        var collision = new com.google.gson.JsonObject();
+        var collision = new JsonObject();
         collision.addProperty("class", "NiagaraDataInterfaceCollisionQuery");
         collision.addProperty("shader_symbol", "CollisionQuery_0");
         interfaces.add(collision);
         program.add("interfaces", interfaces);
 
         var gpuIfaces = new NiagaraGpuInterfaces(
-                net.minecraft.resources.Identifier.fromNamespaceAndPath("test", "ne_smoke"),
+                Identifier.fromNamespaceAndPath("test", "ne_smoke"),
                 null, null, program, null, null, "NE_Smoke",
                 null, name -> null, name -> null, null,
-                new com.kltyton.lumenfx.client.simulation.niagara.scalability.NiagaraPlatformSetProxies(
-                        com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms.publication()),
+                new NiagaraPlatformSetProxies(
+                        NiagaraPlatforms.publication()),
                 null, null, null);
         // None of the 41 optional binding fields should have been allocated for Curve + CollisionQuery.
         int nonNullOptionalBindings = 0;
@@ -282,15 +289,15 @@ final class NiagaraGpuBufferPoolTest {
         gpuIfaces.close();
 
         // When an optional interface IS declared (e.g. NiagaraDataInterfaceIntRenderTarget2D), only that binding is created.
-        var rtProgram = new com.google.gson.JsonObject();
-        var rtIfaces = new com.google.gson.JsonArray();
-        var intRt = new com.google.gson.JsonObject();
+        var rtProgram = new JsonObject();
+        var rtIfaces = new JsonArray();
+        var intRt = new JsonObject();
         intRt.addProperty("class", "NiagaraDataInterfaceIntRenderTarget2D");
         intRt.addProperty("interface_id", "int_rt_1");
         intRt.addProperty("shader_symbol", "IntRT_0");
         intRt.addProperty("parameter_name", "IntRT");
         intRt.addProperty("compile_name", "IntRT");
-        var intRtDesc = new com.google.gson.JsonObject();
+        var intRtDesc = new JsonObject();
         intRtDesc.addProperty("size_x", 4);
         intRtDesc.addProperty("size_y", 4);
         intRt.add("int_render_target_2d", intRtDesc);
@@ -298,11 +305,11 @@ final class NiagaraGpuBufferPoolTest {
         rtProgram.add("interfaces", rtIfaces);
 
         var gpuWithIntRt = new NiagaraGpuInterfaces(
-                net.minecraft.resources.Identifier.fromNamespaceAndPath("test", "int_rt"),
+                Identifier.fromNamespaceAndPath("test", "int_rt"),
                 null, null, rtProgram, null, null, "IntRtEmitter",
                 null, name -> null, name -> null, null,
-                new com.kltyton.lumenfx.client.simulation.niagara.scalability.NiagaraPlatformSetProxies(
-                        com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms.publication()),
+                new NiagaraPlatformSetProxies(
+                        NiagaraPlatforms.publication()),
                 null, null, null);
         var intRtField = NiagaraGpuInterfaces.class.getDeclaredField("intRenderTargets");
         intRtField.setAccessible(true);
@@ -390,9 +397,9 @@ final class NiagaraGpuBufferPoolTest {
     @Test
     void transientMemoryDefaultsPassNonZeroMinSizeAndUnitGranularity() {
         long[] captured = new long[2];
-        var memory = new com.kltyton.lumenfx.gpu.LumenTransientMemory() {
-            @Override public java.nio.ByteBuffer allocateCpu(long size, long alignment, long minSize, long granularity) {
-                captured[0] = minSize; captured[1] = granularity; return java.nio.ByteBuffer.allocate(0);
+        var memory = new LumenTransientMemory() {
+            @Override public ByteBuffer allocateCpu(long size, long alignment, long minSize, long granularity) {
+                captured[0] = minSize; captured[1] = granularity; return ByteBuffer.allocate(0);
             }
             @Override public LumenGpuBufferSlice.MappedView allocateStaging(long size, long alignment, int usage, long minSize, long granularity) {
                 captured[0] = minSize; captured[1] = granularity; return null;
@@ -403,16 +410,16 @@ final class NiagaraGpuBufferPoolTest {
             @Override public LumenGpuBufferSlice.MappedView allocateGpuMapped(long size, long alignment, int usage, long minSize, long granularity) {
                 captured[0] = minSize; captured[1] = granularity; return null;
             }
-            @Override public LumenGpuBufferSlice uploadStaging(List<java.nio.ByteBuffer> buffers, long alignment, int usage, long minSize, long granularity) {
+            @Override public LumenGpuBufferSlice uploadStaging(List<ByteBuffer> buffers, long alignment, int usage, long minSize, long granularity) {
                 captured[0] = minSize; captured[1] = granularity; return null;
             }
-            @Override public LumenGpuBufferSlice uploadGpu(List<java.nio.ByteBuffer> buffers, long alignment, int usage, long minSize, long granularity) {
+            @Override public LumenGpuBufferSlice uploadGpu(List<ByteBuffer> buffers, long alignment, int usage, long minSize, long granularity) {
                 captured[0] = minSize; captured[1] = granularity; return null;
             }
-            @Override public List<LumenGpuBufferSlice> multiUploadStaging(List<java.nio.ByteBuffer> buffers, long alignment, int usage) {
+            @Override public List<LumenGpuBufferSlice> multiUploadStaging(List<ByteBuffer> buffers, long alignment, int usage) {
                 return List.of();
             }
-            @Override public List<LumenGpuBufferSlice> multiUploadGpu(List<java.nio.ByteBuffer> buffers, long alignment, int usage) {
+            @Override public List<LumenGpuBufferSlice> multiUploadGpu(List<ByteBuffer> buffers, long alignment, int usage) {
                 return List.of();
             }
         };
@@ -422,7 +429,7 @@ final class NiagaraGpuBufferPoolTest {
         memory.allocateGpu(128L, 16L, LumenGpuBuffer.USAGE_STORAGE);
         assertEquals(128L, captured[0]);
         assertEquals(1L, captured[1]);
-        memory.uploadGpu(List.of(java.nio.ByteBuffer.allocate(16), java.nio.ByteBuffer.allocate(24)), 16L, LumenGpuBuffer.USAGE_STORAGE);
+        memory.uploadGpu(List.of(ByteBuffer.allocate(16), ByteBuffer.allocate(24)), 16L, LumenGpuBuffer.USAGE_STORAGE);
         assertEquals(40L, captured[0]);
         assertEquals(1L, captured[1]);
     }

@@ -4,18 +4,18 @@
 
 # 实体动态 PBR 与多材质表面分层指南
 
-> **纯运行库说明**：**LumenFX `0.4.7`** 在 Minecraft `1.20.1`、`1.21.1`、`26.1.2`、`26.2` 与 `26.3` 上提供实体动态 PBR 渲染管线与客户端扩展接口（`EntitySurfaceOverlays` / `EntitySurfaceStateProvider` / `WorldSurfaceOverlay`），不含具体天气或玩法代码。需要自动降雨、环境湿度或世界表面覆盖层的模组可直接实现这些接口。
+本页介绍 LumenFX 在 `1.20.1`、`1.21.1`、`26.1.2`、`26.2`、`26.3` 上的实体动态 PBR 贴图配置、跨骨骼连续反光与客户端扩展接口。想要开箱即用的降雨、积水、实体淋湿与屋檐滴水效果，可以直接搭配配套附属模组 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。
 
 ## 运行前提与主流光影配置
 
-- **实体表面材质与衣物滴落**：需要安装 **Iris（Forge `1.20.1` 使用 Oculus）** 及支持实体材质的兼容光影；单独安装 LumenFX 时默认仅启用资源包或模组显式声明的作者配置，玩家可按需启用内置原版实体包或调整 `config/lumenfx/entity-surfaces.json`。
+- **实体表面材质与衣物滴落**：需要安装 **Iris（Forge `1.20.1` 使用 Oculus）** 及支持实体材质的光影；单独安装 LumenFX 时默认只启用资源包或模组声明的材质配置，也可以在资源包里启用内置「原版实体材质」或在 `config/lumenfx/entity-surfaces.json` 里调整范围。
 - **主流光影推荐设置**（修改后重载光影生效）：
   - **Complementary Reimagined**：在资源包支持中选择 **labPBR**（`RP_MODE=3`）；
   - **Photon**：同时开启 **Normal Mapping** 与 **Specular Mapping**；
   - **BSL**：开启 **Advanced Materials** 并选择 **labPBR 1.3**（`MATERIAL_FORMAT=1`）；
   - **iterationRP**：开启实体法线/镜面 PBR 支持即可直接生效。
 - **实体自发光饰件**：发光部件（如 YSM 的 `ysmGlow` 组）仍由原模型渲染器直接提交至光影的发光通道，LumenFX 保留其原始自发光路由，光晕强度与色调由当前光影决定（参考 [YSM 模型制作](https://ysm.cfpa.team/wiki/tph2yetr/) · [Iris PBR 规范](https://shaders.properties/current/how-to/pbr_standards/)）。
-- **Minecraft `26.3` 光影提示**：当前实体材质光影适配面向 **Iris `1.11.x`** 的 OpenGL 路径；Iris `1.12.3` 重写后的 Vulkan 渲染后端尚需另行适配（详见 [Iris 1.12.3 版本说明](https://modrinth.com/mod/iris/version/fvZhQOqk) 与 [NeoForge 渲染接口变更](https://github.com/neoforged/NeoForge/pull/3619)）。
+- **Minecraft `26.3` 光影支持**：已适配 **Iris `1.12+`** 的 Vulkan 与 OpenGL 双后端，通过 RenderPearl `PBRTextureManager` 和 `LumenFxEntitySurface` std140 UBO 直接驱动逐片元实体 PBR。
 
 ---
 
@@ -39,8 +39,8 @@
 ## 表面状态、出水点与客户端扩展接口
 
 ### 1. 表面状态分层与材质覆写
-- **状态由调用方或扩展模组提供**：LumenFX 默认以干态基准（全部状态为 `0`）求值，按顺序叠加：`WorldSurfaceOverlay.sampleBaseEntityState(...)`（可选环境基准）→ 客户端调试覆写（`/lumenfx surface debug`）→ `MaterialSlotParameters` 标量覆写（`SurfaceWetness`、`SurfaceRainExposure`、`SurfaceDropletActivity`、`SurfaceSheenBoost`、`SurfaceFrost`）→ 注册的 `EntitySurfaceStateProvider`。
-- 静态场景里只调湿润度不会凭空触发外部水滴或降雨；完整的物理天气、降雨追踪、屋檐滴水等行为由接入接口的客户端模组自行实现。
+- 默认以干态基准（各项状态为 `0`）求值，按顺序叠加：`WorldSurfaceOverlay.sampleBaseEntityState(...)`（例如配套模组 [落雨 (Luoyu)](https://github.com/kltyton/Luoyu) 提供的环境湿度）→ 客户端调试覆写（`/lumenfx_surface wetness`）→ `MaterialSlotParameters` 标量覆写（`SurfaceWetness`、`SurfaceRainExposure`、`SurfaceDropletActivity`、`SurfaceSheenBoost`、`SurfaceFrost`）→ 注册的 `EntitySurfaceStateProvider`。
+- 静态场景里只调湿润度不会凭空生成雨滴；完整的降雨追踪、积水与屋檐滴水由 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)** 或其他接入该接口的模组提供。
 
 ### 2. 衣物出水点配置（`wetness.runoff_outlets`）
 在材质配置的 `wetness` 对象中，作者最多可声明 4 个自定义出水点，供支持离体水滴的客户端扩展精确锚定袖口、裙摆或配饰最低垂缘：
@@ -251,8 +251,8 @@ var config = SurfaceBlockMergeConfig.builder()
         .enabled(true)
         .respectMaterialZones(true)
         .addSurfaceGroup(
-                java.util.List.of("right_boot_shaft", "right_ankle", "right_foot"),
-                java.util.List.of(188, 182))
+                List.of("right_boot_shaft", "right_ankle", "right_foot"),
+                List.of(188, 182))
         .build();
 
 var normalId = EntitySurfaceOverlays.bakeMergedBedrockNormalMap(mapId, geoJson, config, zonesId, 512);

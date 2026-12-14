@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines;
 
 /** Reuses the original draw state and fragment discard/depth code for each packed attachment group. */
 public final class AdaptiveParticleReplayPipelines {
@@ -55,7 +56,7 @@ public final class AdaptiveParticleReplayPipelines {
         return pipeline;
     }
 
-    private static String replaySource(String original, com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines defines, Key key) {
+    private static String replaySource(String original, LumenShaderDefines defines, Key key) {
         var parsed = GlslSourceScanner.scan(original, defines);
         int insertion = parsed.header().insertionIndex();
         StringBuilder text = new StringBuilder(original.substring(0, insertion)).append("\n#define main lfxAdaptiveCoverageMain\n");

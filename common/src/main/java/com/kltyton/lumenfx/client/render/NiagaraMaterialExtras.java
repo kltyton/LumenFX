@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /**
  * Fenced per-frame texel buffers for Niagara material and ribbon particle attributes.
@@ -66,7 +68,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
             if (targetCapacity > 0L) {
                 Slot prewarmed = new Slot();
                 prewarmed.buffer = LumenGpu.getDevice().createBuffer(() -> "Niagara dynamic material data",
-                        com.kltyton.lumenfx.client.render.compute.ComputeUsage.storageBuffer(
+                        ComputeUsage.storageBuffer(
                                 LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | LumenGpuBuffer.USAGE_COPY_DST),
                         targetCapacity);
                 prewarmed.capacity = targetCapacity;
@@ -179,7 +181,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
         for (int w = 0; w < totalChunks; w++) {
             var pw = pendingWrites.get(w);
             if (!merged.isEmpty()) {
-                var prev = com.kltyton.lumenfx.compat.LumenCollections.last(merged);
+                var prev = LumenCollections.last(merged);
                 if (prev.batch == pw.batch
                         && prev.batch.key.kind() != EffectMesh.Kind.MESH
                         && prev.slotIndex == pw.slotIndex
@@ -224,7 +226,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
                 && (batch.key.kind() == EffectMesh.Kind.MESH || batch.key.particleMotion()
                 || (batch.key.material().dynamicSlots() & 14) != 0
                 || batch.key.kind() == EffectMesh.Kind.RIBBON && (batch.key.material().ribbonParticleData()
-                || !batch.parts.isEmpty() && com.kltyton.lumenfx.compat.LumenCollections.first(batch.parts).needsMaterialBasis()));
+                || !batch.parts.isEmpty() && LumenCollections.first(batch.parts).needsMaterialBasis()));
     }
 
     private ByteBuffer ensureStaging(int byteLength) {
@@ -246,7 +248,7 @@ final class NiagaraMaterialExtras implements AutoCloseable {
         if (slot.buffer == null || slot.capacity < bytes) {
             long targetCapacity = Math.min(maximumBytes, Math.max(bytes, Math.max(MIN_SLOT_BYTES, slot.capacity * 2L)));
             LumenGpuBuffer replacement = LumenGpu.getDevice().createBuffer(() -> "Niagara dynamic material data",
-                    com.kltyton.lumenfx.client.render.compute.ComputeUsage.storageBuffer(
+                    ComputeUsage.storageBuffer(
                             LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | LumenGpuBuffer.USAGE_COPY_DST), targetCapacity);
             if (slot.buffer != null) slot.buffer.close();
             slot.buffer = replacement;

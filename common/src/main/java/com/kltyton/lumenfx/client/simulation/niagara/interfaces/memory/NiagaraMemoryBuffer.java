@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.IntBinaryOperator;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** One physical DI owns four-byte words and the four source guard words beyond its logical end. */
 public final class NiagaraMemoryBuffer {
@@ -92,7 +93,7 @@ public final class NiagaraMemoryBuffer {
     private void resize(int lanes, IntBinaryOperator input) {
         boolean changed = false;
         for (int lane = 0; lane < lanes; lane++) {
-            int next = com.kltyton.lumenfx.compat.LumenMath.clamp(input.applyAsInt(0, lane), 0, maximum);
+            int next = LumenMath.clamp(input.applyAsInt(0, lane), 0, maximum);
             changed |= next != elements;
             elements = next;
         }
@@ -103,7 +104,7 @@ public final class NiagaraMemoryBuffer {
     private void load(int width, int lanes, IntBinaryOperator input, Output output) {
         for (int lane = 0; lane < lanes; lane++) {
             int offset = input.applyAsInt(0, lane);
-            int clamped = com.kltyton.lumenfx.compat.LumenMath.clamp(offset, 0, elements);
+            int clamped = LumenMath.clamp(offset, 0, elements);
             output.set(0, lane, offset >= 0 && offset <= elements - width ? -1 : 0);
             for (int component = 0; component < width; component++)
                 output.set(component + 1, lane, (int)WORDS.getVolatile(words, clamped + component));
@@ -137,7 +138,7 @@ public final class NiagaraMemoryBuffer {
         for (int lane = 0; lane < lanes; lane++) {
             int old = 0, current = 0;
             if (input.applyAsInt(0, lane) != 0) {
-                int offset = com.kltyton.lumenfx.compat.LumenMath.clamp(input.applyAsInt(1, lane), 0, elements);
+                int offset = LumenMath.clamp(input.applyAsInt(1, lane), 0, elements);
                 int value = input.applyAsInt(2, lane);
                 int compare = operation == Operation.AtomicCompareAndExchange ? input.applyAsInt(3, lane) : 0;
                 int observed = (int)WORDS.getVolatile(words, offset);

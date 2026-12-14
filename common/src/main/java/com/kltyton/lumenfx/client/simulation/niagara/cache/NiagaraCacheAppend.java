@@ -11,13 +11,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Appends to an immutable cache, keeping the source layout and replacing the overlapping frame suffix. */
 final class NiagaraCacheAppend {
-    private NiagaraCacheAppend() { }
 
     static NiagaraSimulationCache merge(NiagaraSimulationCache previous, NiagaraSimulationCache captured) {
-        Frame first = com.kltyton.lumenfx.compat.LumenCollections.first(captured.frames());
+        Frame first = LumenCollections.first(captured.frames());
         int retained = retainedFrames(previous, captured.start(), first.tick());
         var currentInterfaces = new HashMap<Key, Frames>();
         captured.interfaces().forEach(data -> currentInterfaces.put(data.key(), data.frames()));
@@ -31,7 +31,7 @@ final class NiagaraCacheAppend {
         var frames = new ArrayList<Frame>(retained + captured.frames().size());
         frames.addAll(previous.frames().subList(0, retained));
         if (retained > 0 && previous.interpolation()) {
-            var boundary = com.kltyton.lumenfx.compat.LumenCollections.last(frames);
+            var boundary = LumenCollections.last(frames);
             var particles = new ArrayList<EmitterFrame>(boundary.emitters().size());
             for (int index = 0; index < boundary.emitters().size(); index++) {
                 var left = boundary.emitters().get(index);

@@ -9,6 +9,7 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import java.util.Objects;
 
 /** Current and previous view values consumed by Niagara GPU data interfaces. */
 public final class NiagaraGpuView {
@@ -70,7 +71,7 @@ public final class NiagaraGpuView {
 
     public NiagaraGpuView(Frame current, @Nullable Frame previous, boolean zZeroToOne, NiagaraSceneInputs sceneInputs,
                           long renderFrameSequence) {
-        this.sceneInputs = java.util.Objects.requireNonNull(sceneInputs);
+        this.sceneInputs = Objects.requireNonNull(sceneInputs);
         this.renderFrameSequence = renderFrameSequence;
         this.current = current; this.previous = previous == null ? current : previous;
         temporalSamples = current.temporalAA();
@@ -121,7 +122,7 @@ public final class NiagaraGpuView {
     public NiagaraSceneInputs sceneInputs() { return sceneInputs; }
     long renderFrameSequence() { return renderFrameSequence; }
 
-    public void writeWorldCamera(java.nio.ByteBuffer target, boolean previousFrame) {
+    public void writeWorldCamera(ByteBuffer target, boolean previousFrame) {
         double[] source = previousFrame ? previousOrigin : origin;
         target.put(high(source, 1)).putFloat(0).put(low(source, 1)).putFloat(0);
     }

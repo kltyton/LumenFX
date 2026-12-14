@@ -11,6 +11,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.util.Objects;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** A streamed UTexture-style page publication for the Virtual Texture Sample interface. */
 public interface NiagaraStreamingVirtualTexture {
@@ -33,7 +34,7 @@ public interface NiagaraStreamingVirtualTexture {
             Objects.requireNonNull(table1);
             Objects.requireNonNull(sampler);
             layers = List.copyOf(layers);
-            if (layers.isEmpty() || layers.size() > 8 || !com.kltyton.lumenfx.compat.LumenCollections.first(layers).equals(layer)
+            if (layers.isEmpty() || layers.size() > 8 || !LumenCollections.first(layers).equals(layer)
                     || addressU < 0 || addressU > 2 || addressV < 0 || addressV > 2)
                 throw new IllegalArgumentException("Invalid streamed Niagara VT layer or address layout");
             if (secondTable != null && (secondTable.isClosed() || secondTable.texture().isClosed()

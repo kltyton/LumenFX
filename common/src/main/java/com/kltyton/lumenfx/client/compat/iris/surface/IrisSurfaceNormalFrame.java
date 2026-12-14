@@ -20,8 +20,6 @@ final class IrisSurfaceNormalFrame {
     private static final Pattern CONDITIONAL_BASIS = Pattern.compile(
             "#\\s*(?:if|ifdef)\\b[^\\n]*(?:CUSTOM_PBR|GENERATED_NORMALS)[^\\n]*\\R\\s*mat3\\s+tbnMatrix\\b");
 
-    private IrisSurfaceNormalFrame() {}
-
     static boolean recognizes(String stripped) {
         return (stripped.contains("v_texCoord") && NORMAL_PAIR.matcher(stripped).find())
                 || (stripped.contains("tbn") && PHOTON_SUPPORT.matcher(stripped).find())

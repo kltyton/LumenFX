@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.math;
 
 /** Pure Java 17 IEEE-754 binary16 (half-precision float) conversion helpers. */
 public final class HalfFloat {
-    private HalfFloat() { }
 
     public static float toFloat(short half) {
         int h = half & 0xFFFF;

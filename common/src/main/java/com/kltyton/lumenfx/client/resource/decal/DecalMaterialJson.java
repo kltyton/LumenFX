@@ -6,7 +6,6 @@ import com.kltyton.lumenfx.effect.render.decal.DecalMaterialSettings;
 import java.util.Locale;
 
 public final class DecalMaterialJson {
-    private DecalMaterialJson() { }
 
     public static DecalMaterialSettings read(JsonObject value) {
         if (!value.has("outputs")) throw new JsonParseException("Decal material requires its output channel mask");

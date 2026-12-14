@@ -10,6 +10,7 @@ import org.lwjgl.openal.AL;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.EXTFloat32;
 import org.lwjgl.openal.EXTMCFormats;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Streams filtered float PCM from the real device callback or from the host's queued audio buffers. */
 public final class NiagaraWavePlayback implements AudioStream {
@@ -55,7 +56,7 @@ public final class NiagaraWavePlayback implements AudioStream {
         int buffer = AL10.alGenBuffers();
         requireNoError("allocate callback buffer");
         try {
-            if (!com.kltyton.lumenfx.host.LumenMcCompat.attachSoftCallbackBuffer(
+            if (!LumenMcCompat.attachSoftCallbackBuffer(
                     buffer, audioFormat, (int)format.getSampleRate(), NativeWavePlayback.callback(), handle)) {
                 AL10.alDeleteBuffers(buffer);
                 return false;

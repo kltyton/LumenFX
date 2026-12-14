@@ -21,13 +21,18 @@ import org.lwjgl.opengl.GL43C;
 import org.lwjgl.opengl.GL44C;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
+import com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
 
 /** OpenGL compute runtime. All work stays on the host render thread and host command stream. */
 final class GlComputeRuntime extends ComputeRuntime {
     private final LumenGpuDevice device;
     private final int maxTexture2D;
     private final int maxTextureArrayLayers;
-    private final java.util.Map<LumenGpuFormat, Boolean> colorImageStores = new java.util.EnumMap<>(LumenGpuFormat.class);
+    private final Map<LumenGpuFormat, Boolean> colorImageStores = new EnumMap<>(LumenGpuFormat.class);
 
     GlComputeRuntime(final LumenGpuDevice device) {
         this.device = device;
@@ -37,7 +42,7 @@ final class GlComputeRuntime extends ComputeRuntime {
 
     @Override public boolean supportsColorImageStores(LumenGpuFormat format) {
         LumenGpu.assertOnRenderThread();
-        if (!com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(format)) return false;
+        if (!StorageImageFormats.floatingColor(format)) return false;
         return colorImageStores.computeIfAbsent(format, value -> {
             int internal = value.glInternalFormat();
             return internal != 0 && GL43C.glGetInternalformati(GL11C.GL_TEXTURE_2D, internal, GL43C.GL_SHADER_IMAGE_STORE) != 0;
@@ -168,7 +173,7 @@ final class GlComputeRuntime extends ComputeRuntime {
         }
 
         if (!array) {
-            final boolean srgb = com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.mutableSrgbAllocation();
+            final boolean srgb = ComputeColorViews.mutableSrgbAllocation();
             final LumenGpuTexture texture = GlImmutableTexture2D.create(
                     this.device, label, format, width, height, mips, renderAttachment
             );
@@ -210,7 +215,7 @@ final class GlComputeRuntime extends ComputeRuntime {
                 this.device, label, format, width, height, layers, mips, renderAttachment, storageWritable,
                 this.maxTexture2D, this.maxTextureArrayLayers
         );
-        final boolean srgb = com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.mutableSrgbAllocation();
+        final boolean srgb = ComputeColorViews.mutableSrgbAllocation();
         final int sampled;
         try {
             sampled = srgb ? createSampledView(texture, format, 0, 0, layers, true, true, mips).glTextureId() : 0;
@@ -420,7 +425,7 @@ final class GlComputeRuntime extends ComputeRuntime {
 
     @Override public int maxWorkGroups(int axis) {
         LumenGpu.assertOnRenderThread();
-        return GL30C.glGetIntegeri(GL43C.GL_MAX_COMPUTE_WORK_GROUP_COUNT, java.util.Objects.checkIndex(axis, 3));
+        return GL30C.glGetIntegeri(GL43C.GL_MAX_COMPUTE_WORK_GROUP_COUNT, Objects.checkIndex(axis, 3));
     }
 
     @Override public long storageBufferAlignment() {

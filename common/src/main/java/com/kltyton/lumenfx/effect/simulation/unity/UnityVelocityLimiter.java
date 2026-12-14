@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.unity.UnityVelocityLimit;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Applies authored limits in the requested axis frame to the combined particle velocity. */
 public final class UnityVelocityLimiter {
@@ -78,7 +79,7 @@ public final class UnityVelocityLimiter {
             }
         } else {
             speed = velocity.length();
-            if (speed > 0) velocity.mul(damp(speed, com.kltyton.lumenfx.compat.LumenCollections.first(settings.limits()).sample(age, random), dampen) / speed);
+            if (speed > 0) velocity.mul(damp(speed, LumenCollections.first(settings.limits()).sample(age, random), dampen) / speed);
         }
         return velocity;
     }

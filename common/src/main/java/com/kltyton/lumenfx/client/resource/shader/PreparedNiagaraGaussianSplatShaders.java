@@ -6,6 +6,9 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.server.packs.resources.ResourceManager;
+import com.google.gson.JsonObject;
+import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import org.jspecify.annotations.Nullable;
 
 /** Resource-prepared UE5.9 Niagara Gaussian Splatting compute and utility programs. */
 public record PreparedNiagaraGaussianSplatShaders(
@@ -46,13 +49,13 @@ public record PreparedNiagaraGaussianSplatShaders(
         return false;
     }
 
-    private static boolean emitterRequiresGaussianSplat(com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter) {
+    private static boolean emitterRequiresGaussianSplat(NiagaraDefinition.Emitter emitter) {
         var simulation = emitter.simulation();
-        if (simulation instanceof com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.CpuSimulation cpu) {
+        if (simulation instanceof NiagaraDefinition.CpuSimulation cpu) {
             if (programRequiresGaussianSplat(cpu.spawn()) || programRequiresGaussianSplat(cpu.update())) {
                 return true;
             }
-        } else if (simulation instanceof com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.GpuSimulation gpu) {
+        } else if (simulation instanceof NiagaraDefinition.GpuSimulation gpu) {
             if (storeRequiresGaussianSplat(gpu.parameterStore()) || metadataRequiresGaussianSplat(gpu.metadataView())) {
                 return true;
             }
@@ -71,7 +74,7 @@ public record PreparedNiagaraGaussianSplatShaders(
     }
 
     private static boolean programRequiresGaussianSplat(
-            com.kltyton.lumenfx.effect.niagara.@org.jspecify.annotations.Nullable VectorProgram program) {
+            com.kltyton.lumenfx.effect.niagara.@Nullable VectorProgram program) {
         if (program == null) {
             return false;
         }
@@ -88,7 +91,7 @@ public record PreparedNiagaraGaussianSplatShaders(
     }
 
     private static boolean storeRequiresGaussianSplat(
-            com.kltyton.lumenfx.effect.niagara.parameter.store.@org.jspecify.annotations.Nullable ScriptParameterStoreDefinition store) {
+            com.kltyton.lumenfx.effect.niagara.parameter.store.@Nullable ScriptParameterStoreDefinition store) {
         if (store == null) {
             return false;
         }
@@ -131,7 +134,7 @@ public record PreparedNiagaraGaussianSplatShaders(
         return false;
     }
 
-    private static boolean metadataRequiresGaussianSplat(com.google.gson.@org.jspecify.annotations.Nullable JsonObject metadata) {
+    private static boolean metadataRequiresGaussianSplat(com.google.gson.@Nullable JsonObject metadata) {
         if (metadata == null) {
             return false;
         }
@@ -165,7 +168,7 @@ public record PreparedNiagaraGaussianSplatShaders(
         return false;
     }
 
-    private static boolean storeJsonRequiresGaussianSplat(com.google.gson.@org.jspecify.annotations.Nullable JsonObject store) {
+    private static boolean storeJsonRequiresGaussianSplat(com.google.gson.@Nullable JsonObject store) {
         if (store == null) {
             return false;
         }
@@ -201,7 +204,7 @@ public record PreparedNiagaraGaussianSplatShaders(
                 || sourceArrayRequiresGaussianSplat(store.get("instance_sources"));
     }
 
-    private static boolean sourceArrayRequiresGaussianSplat(com.google.gson.@org.jspecify.annotations.Nullable JsonElement element) {
+    private static boolean sourceArrayRequiresGaussianSplat(com.google.gson.@Nullable JsonElement element) {
         if (element == null || !element.isJsonArray()) {
             return false;
         }
@@ -218,7 +221,7 @@ public record PreparedNiagaraGaussianSplatShaders(
         return false;
     }
 
-    private static boolean arrayHasGaussianSplatJson(com.google.gson.@org.jspecify.annotations.Nullable JsonElement element) {
+    private static boolean arrayHasGaussianSplatJson(com.google.gson.@Nullable JsonElement element) {
         if (element == null || !element.isJsonArray()) {
             return false;
         }
@@ -230,7 +233,7 @@ public record PreparedNiagaraGaussianSplatShaders(
         return false;
     }
 
-    private static boolean jsonRequiresGaussianSplat(com.google.gson.@org.jspecify.annotations.Nullable JsonObject json) {
+    private static boolean jsonRequiresGaussianSplat(com.google.gson.@Nullable JsonObject json) {
         if (json == null) {
             return false;
         }
@@ -243,18 +246,18 @@ public record PreparedNiagaraGaussianSplatShaders(
         return data != null && (data.has("gaussian_splat_writer") || data.has("gaussian_splat_reader"));
     }
 
-    private static boolean isGaussianSplatType(@org.jspecify.annotations.Nullable String type) {
+    private static boolean isGaussianSplatType(@Nullable String type) {
         return type != null
                 && (type.contains("NiagaraDataInterfaceGaussianSplatWriter")
                         || type.contains("NiagaraDataInterfaceGaussianSplatReader"));
     }
 
-    private static com.google.gson.@org.jspecify.annotations.Nullable JsonObject objectOrNull(
-            com.google.gson.@org.jspecify.annotations.Nullable JsonElement element) {
+    private static com.google.gson.@Nullable JsonObject objectOrNull(
+            com.google.gson.@Nullable JsonElement element) {
         return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
     }
 
-    private static @org.jspecify.annotations.Nullable String stringOrNull(com.google.gson.JsonObject object, String member) {
+    private static @Nullable String stringOrNull(JsonObject object, String member) {
         var value = object.get(member);
         return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
     }

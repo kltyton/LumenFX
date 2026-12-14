@@ -12,8 +12,6 @@ import java.util.Objects;
 public final class ToonProfileBindings {
     private static final String SAMPLER = "LfxToonProfiles";
 
-    private ToonProfileBindings() { }
-
     public static void define(LumenRenderPipeline.Builder pipeline, List<String> profiles) {
         for (int slot = 0; slot < profiles.size(); slot++)
             pipeline.withShaderDefine("LFX_TOON_PROFILE_ID_" + slot, VfxEngine.INSTANCE.toonProfileIndex(profiles.get(slot)));

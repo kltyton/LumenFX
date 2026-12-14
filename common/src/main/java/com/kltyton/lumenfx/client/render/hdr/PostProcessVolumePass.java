@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 
 /**
  * Fullscreen screen-space post-process pass applying active Unreal-style PostProcessComponent
@@ -141,7 +142,7 @@ final class PostProcessVolumePass implements AutoCloseable {
         return prewarmPipeline(device, encodeMode, outputFormat);
     }
 
-    private int prewarmPipeline(com.kltyton.lumenfx.gpu.LumenGpuDevice device, int encodeMode, LumenGpuFormat outputFormat) {
+    private int prewarmPipeline(LumenGpuDevice device, int encodeMode, LumenGpuFormat outputFormat) {
         var key = new PipelineKey(encodeMode, outputFormat);
         boolean existed = pipelines.containsKey(key);
         device.precompilePipeline(pipelines.computeIfAbsent(key, PostProcessVolumePass::createPipeline));

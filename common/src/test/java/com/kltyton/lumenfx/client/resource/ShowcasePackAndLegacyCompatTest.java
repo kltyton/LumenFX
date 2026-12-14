@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.client.resource;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kltyton.lumenfx.effect.EffectDefinition;
@@ -34,6 +32,12 @@ import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
+import java.lang.reflect.Proxy;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Regression suite covering all real-client blocking findings from runtime-retest-034-7fd6502:
@@ -202,7 +206,7 @@ final class ShowcasePackAndLegacyCompatTest {
     @Test
     void blaze3dTransientBufferSliceNeverCallsTransientBufferSlice() {
         // 1. Verify LumenGpuBufferSlice preserves nativeHandle across exact and sub-slices without calling buffer.slice()
-        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer throwingLumenBuf = new com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer() {
+        LumenGpuBuffer throwingLumenBuf = new LumenGpuBuffer() {
             @Override public long size() { return 4096L; }
             @Override public int usage() { return USAGE_UNIFORM; }
             @Override public boolean isClosed() { return false; }
@@ -224,7 +228,7 @@ final class ShowcasePackAndLegacyCompatTest {
 
         // 2. On MC 26.3 (RenderPearl), GpuBuffer is an interface: verify real Blaze3dConversions.fromNative/toNative round-trip
         if (GpuBuffer.class.isInterface()) {
-            GpuBuffer transientLike = (GpuBuffer) java.lang.reflect.Proxy.newProxyInstance(
+            GpuBuffer transientLike = (GpuBuffer) Proxy.newProxyInstance(
                     GpuBuffer.class.getClassLoader(),
                     new Class<?>[]{GpuBuffer.class},
                     (proxy, method, args) -> switch (method.getName()) {
@@ -325,7 +329,7 @@ final class ShowcasePackAndLegacyCompatTest {
                 .addAttribute("Color", LumenGpuFormat.RGBA8_UNORM)
                 .addAttribute("UV0", LumenGpuFormat.RG32_FLOAT)
                 .build();
-        var depthless = com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.builder()
+        var depthless = LumenRenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("lumenfx", "pipeline/test_depthless"))
                 .withVertexShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath("lumenfx", "core/fullscreen"))
@@ -367,8 +371,8 @@ final class ShowcasePackAndLegacyCompatTest {
         assertTrue(hdrMat.sceneDepth());
         assertTrue(hdrMat.depthProjection());
         assertTrue(hdrMat.renderSettings().hdr());
-        assertTrue(com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(hdrMat.fragmentShader()));
-        String wrappedCustom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(hdrMat.fragmentShader());
+        assertTrue(LumenLegacyFragmentShaders.isCustomShader(hdrMat.fragmentShader()));
+        String wrappedCustom = LumenLegacyFragmentShaders.getCustomShader(hdrMat.fragmentShader());
         assertNotNull(wrappedCustom);
         assertTrue(wrappedCustom.contains("#version 330"));
         assertTrue(wrappedCustom.contains("lfx_soft_particle_alpha"));
@@ -389,7 +393,7 @@ final class ShowcasePackAndLegacyCompatTest {
         try (Stream<Path> walk = Files.walk(showcaseShaders)) {
             for (Path fsh : walk.filter(p -> p.getFileName().toString().endsWith(".fsh")).toList()) {
                 String raw = Files.readString(fsh, StandardCharsets.UTF_8);
-                String wrapped = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, raw);
+                String wrapped = LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, raw);
                 assertTrue(wrapped.contains("#version "), "Expected #version header in wrapped " + fsh.getFileName());
                 assertTrue(wrapped.contains("fragColor"), "Expected fragColor output in wrapped " + fsh.getFileName());
                 checkedShaders++;
@@ -399,7 +403,7 @@ final class ShowcasePackAndLegacyCompatTest {
 
         // Complete modern shader must pass through wrapIfLegacySnippet untouched
         String modernComplete = "#version 330\nin vec2 texCoord0;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n";
-        assertEquals(modernComplete, com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, modernComplete));
+        assertEquals(modernComplete, LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, modernComplete));
 
         // Blocker #6: Standalone gaussian_splats & composite legacy scene JSON (grooms, volumes, decals, lights)
         JsonObject legacyScene = JsonParser.parseString("""

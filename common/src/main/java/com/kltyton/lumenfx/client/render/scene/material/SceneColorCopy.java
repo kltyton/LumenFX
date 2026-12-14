@@ -18,6 +18,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 
 /** Encoded scene snapshot shared by material lookups throughout the transparency passes. */
 public final class SceneColorCopy implements AutoCloseable {
@@ -27,18 +28,18 @@ public final class SceneColorCopy implements AutoCloseable {
 
     public void capture(LumenCommandEncoder encoder, LumenRenderTarget source, boolean srgb) {
         LumenGpu.assertOnRenderThread();
-        long capProfStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
+        long capProfStart = NiagaraRuntimeProfiler.begin();
         boolean allocated = false;
         if (target == null || width != source.width || height != source.height) {
-            long allocStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
+            long allocStart = NiagaraRuntimeProfiler.begin();
             var next = new NativeColorTarget("LumenFX material scene color", source.width, source.height, false);
             if (target != null) target.close();
             target = next;
             width = source.width;
             height = source.height;
             allocated = true;
-            if (com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.ENABLED) {
-                com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.recordEvent(
+            if (NiagaraRuntimeProfiler.ENABLED) {
+                NiagaraRuntimeProfiler.recordEvent(
                         "SceneColorCopy.targetAlloc", "scene_color",
                         source.width + "x" + source.height,
                         System.nanoTime() - allocStart, false);
@@ -50,7 +51,7 @@ public final class SceneColorCopy implements AutoCloseable {
             pass.bindTexture("SceneSampler", source.getColorTextureView(), LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST));
             pass.draw(3, 1, 0, 0);
         }
-        com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.record(
+        NiagaraRuntimeProfiler.record(
                 "SceneColorCopy.capture", "scene_color", source.width + "x" + source.height, capProfStart, !allocated);
     }
 

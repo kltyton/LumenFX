@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Mesh-specific sphere, LOD, mesh-index and visibility inputs for the shared key generator. */
 public final class NiagaraGpuMeshSorting {
-    private NiagaraGpuMeshSorting() { }
 
     public static boolean hasCpuMeshWork(Collection<EffectDefinition> effects) {
         for (var effect : effects) {

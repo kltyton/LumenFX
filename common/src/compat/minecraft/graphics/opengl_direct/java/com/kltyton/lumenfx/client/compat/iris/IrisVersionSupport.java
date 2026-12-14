@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.client.compat.iris;
 
 /** Parses the numeric prefix used by Iris and Oculus mod versions. */
 final class IrisVersionSupport {
-    private IrisVersionSupport() { }
 
     static boolean isAtLeast(String value, int major, int minor, int patch) {
         if (value == null || value.isBlank()) return false;

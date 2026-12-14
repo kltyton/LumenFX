@@ -6,6 +6,7 @@ import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.lwjgl.vulkan.VK12;
 
 /** Supplies source mip, three-axis address and bounded LOD-bias settings during effect sampler creation. */
 @Mixin(VulkanGpuSampler.class)
@@ -34,10 +35,10 @@ abstract class VulkanSamplerSettingsMixin {
         var creation = EffectSamplerFactory.activeCreation();
         if (creation == null) return original;
         int mode = switch (creation.addressZ()) {
-            case WRAP -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_REPEAT;
-            case CLAMP -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-            case MIRROR -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
-            case MIRROR_ONCE -> org.lwjgl.vulkan.VK12.VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+            case WRAP -> VK12.VK_SAMPLER_ADDRESS_MODE_REPEAT;
+            case CLAMP -> VK12.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            case MIRROR -> VK12.VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case MIRROR_ONCE -> VK12.VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
         };
         return original.addressModeW(mode);
     }

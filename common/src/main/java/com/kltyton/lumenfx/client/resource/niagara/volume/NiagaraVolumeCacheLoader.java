@@ -11,7 +11,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 public final class NiagaraVolumeCacheLoader {
-    private NiagaraVolumeCacheLoader() { }
 
     public static NiagaraVolumeCacheAsset load(ResourceManager resources, Identifier id) {
         Identifier path = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/volume_caches/" + id.getPath() + ".lfvc");

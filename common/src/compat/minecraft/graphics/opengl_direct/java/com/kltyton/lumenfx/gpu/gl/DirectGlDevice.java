@@ -30,6 +30,10 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GLCapabilities;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderType;
+import org.lwjgl.opengl.GL13C;
+import org.lwjgl.opengl.GL21C;
 
 /** Direct LWJGL OpenGL 3.3–4.6 implementation of {@link LumenGpuDevice} for MC 1.20.1 / 1.21.1 / 26.1.2. */
 public final class DirectGlDevice implements LumenGpuDevice {
@@ -153,9 +157,9 @@ public final class DirectGlDevice implements LumenGpuDevice {
             DirectGlDispatch.textureView(
                     caps,
                     id,
-                    cube ? org.lwjgl.opengl.GL13C.GL_TEXTURE_CUBE_MAP : GL11C.GL_TEXTURE_2D,
+                    cube ? GL13C.GL_TEXTURE_CUBE_MAP : GL11C.GL_TEXTURE_2D,
                     glTex.glHandle(),
-                    org.lwjgl.opengl.GL21C.GL_SRGB8_ALPHA8,
+                    GL21C.GL_SRGB8_ALPHA8,
                     baseMipLevel,
                     mipLevels,
                     0,
@@ -237,14 +241,14 @@ public final class DirectGlDevice implements LumenGpuDevice {
             return existing;
         }
         LumenShaderSource adapted = (id, type) -> {
-            if (type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT
-                    && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
-                String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+            if (type == LumenShaderType.FRAGMENT
+                    && LumenLegacyFragmentShaders.isCustomShader(id)) {
+                String custom = LumenLegacyFragmentShaders.getCustomShader(id);
                 if (custom != null) return custom;
             }
             String src = shaderSource.get(id, type);
-            if (src != null && type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.FRAGMENT) {
-                return com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, src);
+            if (src != null && type == LumenShaderType.FRAGMENT) {
+                return LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, src);
             }
             return src;
         };

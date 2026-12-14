@@ -25,6 +25,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /**
  * Records exact hardware depth-passing coverage for external Photon {@code .fx} opaque draws that write depth,
@@ -90,10 +91,10 @@ public final class PhotonOpaqueMaskCapture implements AutoCloseable {
         PhotonOpaqueMaskCapture capture = active;
         if (capture == null || capture.mask == null || descriptor.depthAttachment == null
                 || descriptor.depthAttachment.textureView() == null
-                || descriptor.colorAttachments.size() != 1 || com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments) == null) {
+                || descriptor.colorAttachments.size() != 1 || LumenCollections.first(descriptor.colorAttachments) == null) {
             return null;
         }
-        var color = com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments);
+        var color = LumenCollections.first(descriptor.colorAttachments);
         if (color.textureView() == null) return null;
         var colorTex = color.textureView().texture();
         boolean sameDepth = matchesDepthTarget(descriptor.depthAttachment.textureView().texture(), capture.depthTarget);
@@ -129,7 +130,7 @@ public final class PhotonOpaqueMaskCapture implements AutoCloseable {
         if (parsed.outputs().size() != 1) {
             throw new GlslSourceException("Photon opaque mask capture requires a single color output");
         }
-        var output = com.kltyton.lumenfx.compat.LumenCollections.first(parsed.outputs());
+        var output = LumenCollections.first(parsed.outputs());
         if (output.array() || output.declarators() != 1 || output.conditionalDepth() != 0) {
             throw new GlslSourceException("Photon opaque mask capture color output declaration is unsupported");
         }

@@ -9,7 +9,6 @@ import net.minecraft.util.Util;
 
 /** Loads source sparse volume data from the active resource snapshot. */
 public final class NiagaraSparseVolumes {
-    private NiagaraSparseVolumes() { }
     public static CompletableFuture<SparseVolumeTextureAsset> load(Identifier id) {
         var resources = Minecraft.getInstance().getResourceManager();
         return CompletableFuture.supplyAsync(() -> SparseVolumeTextureLoader.load(resources, id), Util.backgroundExecutor());

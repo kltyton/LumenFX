@@ -6,8 +6,6 @@ import java.util.List;
 public final class MotionHistory {
     public static final MotionHistory INSTANCE = new MotionHistory();
 
-    private MotionHistory() { }
-
     public boolean isEnabled() { return false; }
     public List<Object> preparedDraws() { return List.of(); }
     public void holdFrame() { }

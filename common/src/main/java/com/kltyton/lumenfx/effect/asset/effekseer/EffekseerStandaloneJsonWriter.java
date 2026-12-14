@@ -34,8 +34,6 @@ final class EffekseerStandaloneJsonWriter {
 
     record StandaloneOutput(String prettyJson, int emitterCount, List<String> warnings) { }
 
-    private EffekseerStandaloneJsonWriter() { }
-
     static StandaloneOutput convert(EffekseerPackage pkg, String effectName, @Nullable Path baseDir) {
         List<String> warnings = new ArrayList<>(pkg.parseWarnings());
         Map<String, Object> materials = new LinkedHashMap<>();

@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.platform.LumenClientPlatform;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Retargets host color pipelines only for the private Niagara capture attachment. */
 public final class CapturePipelineFormats {
@@ -37,12 +39,12 @@ public final class CapturePipelineFormats {
             List<RenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> attachments) {
         var capture = active;
         if (capture == null || attachments.isEmpty()) return pipeline;
-        var attachment = com.kltyton.lumenfx.compat.LumenCollections.first(attachments);
+        var attachment = LumenCollections.first(attachments);
         if (attachment == null || attachment.textureView() != capture.colorView) return pipeline;
         var color = pipeline.getColorTargetState();
         var format = attachment.textureView().texture().getFormat();
         if (color == null || color.format() == format) return pipeline;
-        return capture.variants.computeIfAbsent(new Variant(pipeline, format), key -> com.kltyton.lumenfx.client.platform.LumenClientPlatform.toBuilder(pipeline)
+        return capture.variants.computeIfAbsent(new Variant(pipeline, format), key -> LumenClientPlatform.toBuilder(pipeline)
                 .withColorTargetState(0, new ColorTargetState(color.blendFunction(), format, color.writeMask()))
                 .build());
     }

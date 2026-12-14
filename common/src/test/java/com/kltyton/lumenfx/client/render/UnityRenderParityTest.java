@@ -20,6 +20,20 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 final class UnityRenderParityTest {
     private static final float EPS = 1e-4f;
 
@@ -490,8 +504,8 @@ final class UnityRenderParityTest {
         var binding = def.unityRenderers().get("uv1_mesh");
         assertEquals(2, binding.uvChannelMask());
 
-        String meshShader = java.nio.file.Files.readString(
-                java.nio.file.Path.of("common/src/main/resources/assets/lumenfx/shaders/include/niagara_mesh_main.glsl"));
+        String meshShader = Files.readString(
+                Path.of("common/src/main/resources/assets/lumenfx/shaders/include/niagara_mesh_main.glsl"));
         assertTrue(meshShader.contains("int subImageUvMask = (subImageFlags >> 1) == 0 ? 1 : (subImageFlags >> 1);"));
         assertTrue(meshShader.contains("(subImageUvMask & 4) != 0"));
     }
@@ -499,7 +513,7 @@ final class UnityRenderParityTest {
     @Test
     void decodesWideVec4UvStaticMeshV3AndTiltsBillboardWithStartRotationXY() throws Exception {
         // Version 3 .lfmesh with 1 vertex, 1 triangle (0,0,0), 2 UV channels of widths [2, 4].
-        var buf = java.nio.ByteBuffer.allocate(2048).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        var buf = ByteBuffer.allocate(2048).order(ByteOrder.LITTLE_ENDIAN);
         buf.putInt(0x484d464c); // "LFMH"
         buf.putInt(3);          // version 3
         buf.putInt(0);          // SOURCE_VERTEX_INSTANCE
@@ -518,7 +532,7 @@ final class UnityRenderParityTest {
         buf.putFloat(0.25f).putFloat(0.75f);     // uv0 (2D)
         buf.putFloat(0.1f).putFloat(0.2f).putFloat(0.3f).putFloat(0.4f); // uv1 (4D)
         buf.putInt(0).putInt(0).putInt(0);       // triangle indices
-        byte[] slotBytes = "mat".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] slotBytes = "mat".getBytes(StandardCharsets.UTF_8);
         buf.putInt(0);                           // polygonGroup
         buf.putInt(slotBytes.length);
         buf.put(slotBytes);
@@ -528,13 +542,13 @@ final class UnityRenderParityTest {
         buf.flip();
         buf.get(payloadBytes);
 
-        var resource = new net.minecraft.server.packs.resources.Resource(
-                null, () -> new java.io.ByteArrayInputStream(payloadBytes));
-        var rm = (net.minecraft.server.packs.resources.ResourceManager) java.lang.reflect.Proxy.newProxyInstance(
+        var resource = new Resource(
+                null, () -> new ByteArrayInputStream(payloadBytes));
+        var rm = (ResourceManager) Proxy.newProxyInstance(
                 UnityRenderParityTest.class.getClassLoader(),
-                new Class<?>[] { net.minecraft.server.packs.resources.ResourceManager.class },
+                new Class<?>[] { ResourceManager.class },
                 (proxy, method, args) -> "getResourceOrThrow".equals(method.getName()) ? resource : null);
-        var mesh = com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader.load(
+        var mesh = StaticMeshGeometryLoader.load(
                 rm, Identifier.fromNamespaceAndPath("lumenfx", "test_v3.lfmesh"));
         assertTrue(mesh.wideTextureCoordinates());
         assertEquals(2, mesh.textureCoordinateWidth(0));
@@ -833,13 +847,13 @@ final class UnityRenderParityTest {
         for (String[] entry : methods) {
             try (var in = UnityRenderParityTest.class.getClassLoader().getResourceAsStream(entry[0])) {
                 assertTrue(in != null, "Missing class bytecode for " + entry[0]);
-                var reader = new org.objectweb.asm.ClassReader(in.readAllBytes());
+                var reader = new ClassReader(in.readAllBytes());
                 boolean[] verified = { false };
-                reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                reader.accept(new ClassVisitor(Opcodes.ASM9) {
                     @Override
-                    public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                    public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
                         if (!name.equals(entry[1])) return null;
-                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9) {
                             private int step;
                             private int allocStep = -1;
                             private int closeStep = -1;

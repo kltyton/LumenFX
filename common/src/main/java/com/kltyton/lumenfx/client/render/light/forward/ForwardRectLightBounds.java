@@ -8,12 +8,11 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The emitter plane and the four native barn-door bounds, in positive-depth view space. */
 final class ForwardRectLightBounds {
     private static final double MAX_BARN_COSINE = Math.cos(Math.toRadians(88));
-
-    private ForwardRectLightBounds() { }
 
     static List<ForwardLightGrid.Plane> planes(PointLightData light, RectLightShape rect, Matrix4fc view,
                                               Vec3 sourceCamera, Vec3 center) {
@@ -39,7 +38,7 @@ final class ForwardRectLightBounds {
     private static Barn barn(double halfSize, double length, double angle, double radius) {
         double size = halfSize * 2;
         double opposite = Math.sqrt(size * size + length * length - 2 * size * length * Math.cos(angle + Math.PI * .5));
-        double auxiliary = Math.asin(com.kltyton.lumenfx.compat.LumenMath.clamp(length * Math.sin(angle + Math.PI * .5) / opposite, -1, 1));
+        double auxiliary = Math.asin(LumenMath.clamp(length * Math.sin(angle + Math.PI * .5) / opposite, -1, 1));
         double m = Math.tan(auxiliary), k = m * halfSize;
         double a = m * m + 1, b = 2 * m * k, c = k * k - radius * radius;
         double discriminant = b * b - 4 * a * c;

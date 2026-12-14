@@ -31,6 +31,9 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraObjectPro
 import java.util.Collections;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.math.HalfFloat;
+import java.util.concurrent.ConcurrentMap;
 
 /** Per-emitter external constants and their previous-frame values. */
 public final class NiagaraGpuParameterValues implements AutoCloseable {
@@ -73,10 +76,10 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
             List<ObjectReaderBinding> objectReaders,
             @Nullable List<String> shaderInterfaceClasses) { }
 
-    private static final java.util.concurrent.ConcurrentMap<JsonObject, CompiledPlan> COMBINED_PLANS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
-    private static final java.util.concurrent.ConcurrentMap<JsonObject, CompiledPlan> DIRECT_PLANS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<JsonObject, CompiledPlan> COMBINED_PLANS =
+            new MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<JsonObject, CompiledPlan> DIRECT_PLANS =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-parses immutable GPU parameter metadata (interfaces, bindings, Base64 defaults) for a shader metadata view. */
     public static boolean prewarm(JsonObject program, boolean hasCombined) {
@@ -420,7 +423,7 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
         ByteBuffer result = ByteBuffer.allocate(Math.multiplyExact(count, Integer.BYTES)).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < count; i++) {
             int word = data.component(storage, start + i)[0];
-            result.putInt(storage == 2 ? Float.floatToRawIntBits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)word)) : word);
+            result.putInt(storage == 2 ? Float.floatToRawIntBits(HalfFloat.toFloat((short)word)) : word);
         }
         return result.array();
     }
@@ -435,7 +438,7 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
             return result.array();
         }
         for (long word : value.words())
-            result.putInt(storage == 3 ? Float.floatToRawIntBits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)word))
+            result.putInt(storage == 3 ? Float.floatToRawIntBits(HalfFloat.toFloat((short)word))
                     : storage == 2 ? word == 0 ? 0 : -1 : (int)word);
         return result.array();
     }
@@ -445,7 +448,7 @@ public final class NiagaraGpuParameterValues implements AutoCloseable {
         if ((source.length & 1) != 0) throw new IllegalArgumentException("Invalid Niagara GPU half parameter");
         ByteBuffer input = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer output = ByteBuffer.allocate(Math.multiplyExact(source.length / 2, Integer.BYTES)).order(ByteOrder.LITTLE_ENDIAN);
-        while (input.hasRemaining()) output.putFloat(com.kltyton.lumenfx.math.HalfFloat.toFloat(input.getShort()));
+        while (input.hasRemaining()) output.putFloat(HalfFloat.toFloat(input.getShort()));
         return output.array();
     }
 

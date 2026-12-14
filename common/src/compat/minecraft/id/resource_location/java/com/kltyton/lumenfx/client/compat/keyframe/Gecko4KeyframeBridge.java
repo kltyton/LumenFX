@@ -94,8 +94,6 @@ public final class Gecko4KeyframeBridge {
     private static volatile @Nullable Method kbrKeyframeBindToActorMethod;
     private static volatile boolean kbrKeyframeBindChecked;
 
-    private Gecko4KeyframeBridge() { }
-
     public static void onControllerReset(@Nullable Object controller) {
         if (controller == null) return;
         KeyframeEffectManager.stopForControllerKey(controller);

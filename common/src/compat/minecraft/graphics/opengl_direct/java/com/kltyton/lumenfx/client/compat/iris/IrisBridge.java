@@ -36,8 +36,6 @@ public final class IrisBridge {
     private static volatile int cachedDepthWidth = -1;
     private static volatile int cachedDepthHeight = -1;
 
-    private IrisBridge() { }
-
     public static boolean initialize() {
         if (initialized) return irisApi != null;
         initialized = true;

@@ -15,7 +15,6 @@ import java.util.function.Predicate;
  * and opaque velocity / zero-clear replay (Issues 26–31).
  */
 public final class ParticleMotionPassPlan {
-    private ParticleMotionPassPlan() { }
 
     /**
      * Strict irreflexive opaque depth compares ({@code D op D == false}) cannot rely on post-color EQUAL matching

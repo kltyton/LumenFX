@@ -5,6 +5,8 @@ import com.kltyton.lumenfx.client.compat.iris.surface.IrisEntitySurfaceBridge;
 import com.kltyton.lumenfx.client.compat.iris.surface.IrisEntitySurfaceProgram;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat;
 import com.kltyton.lumenfx.client.surface.compositor.DynamicSurfaceAlbedoTexture;
+import com.mojang.blaze3d.textures.GpuTexture;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +17,6 @@ import org.slf4j.LoggerFactory;
 public final class IrisSurfaceCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("LumenFX/SurfaceCompat");
     private static volatile boolean loggedInitFailure;
-
-    private IrisSurfaceCompat() { }
 
     public static boolean isIrisPresent() {
         return ShaderpackCompat.isSupportedIrisPresent() && IrisBridge.isActive();
@@ -65,22 +65,22 @@ public final class IrisSurfaceCompat {
         }
     }
 
-    public static void primeSlot(DynamicSurfaceAlbedoTexture albedoTexture, int albedoGlId) {
-        if (!isIrisPresent() || albedoGlId <= 0) {
+    public static void primeSlot(DynamicSurfaceAlbedoTexture albedoTexture, @Nullable GpuTexture albedoGpu, int albedoGlId) {
+        if (!isIrisPresent() || (albedoGpu == null && albedoGlId <= 0)) {
             return;
         }
         try {
-            IrisEntitySurfaceBridge.primeSlot(albedoTexture, albedoGlId);
+            IrisEntitySurfaceBridge.primeSlot(albedoTexture, albedoGpu, albedoGlId);
         } catch (Throwable ignored) {
         }
     }
 
-    public static void onDeleteTexture(int glId) {
-        if (!isIrisPresent() || glId <= 0) {
+    public static void onDeleteTexture(@Nullable GpuTexture albedoGpu, int glId) {
+        if (!isIrisPresent() || (albedoGpu == null && glId <= 0)) {
             return;
         }
         try {
-            IrisEntitySurfaceBridge.onDeleteTexture(glId);
+            IrisEntitySurfaceBridge.onDeleteTexture(albedoGpu, glId);
         } catch (Throwable ignored) {
         }
     }

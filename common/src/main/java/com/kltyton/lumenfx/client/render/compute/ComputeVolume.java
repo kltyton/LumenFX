@@ -19,6 +19,10 @@ import java.nio.ByteOrder;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.client.render.math.SourceColorMath;
+import java.util.Objects;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
 
 /** Native sampled and storage 3D images with independent U/V/W sampler state. */
 public abstract class ComputeVolume implements AutoCloseable {
@@ -51,9 +55,9 @@ public abstract class ComputeVolume implements AutoCloseable {
         }
 
         float[] targetClear() {
-            var color = java.util.Objects.requireNonNull(target).clear();
+            var color = Objects.requireNonNull(target).clear();
             if (storage.srgb()) for (int channel = 0; channel < 3; channel++)
-                color[channel] = com.kltyton.lumenfx.client.render.math.SourceColorMath.srgb8(color[channel]) * (1.0f / 255.0f);
+                color[channel] = SourceColorMath.srgb8(color[channel]) * (1.0f / 255.0f);
             return color;
         }
     }
@@ -92,7 +96,7 @@ public abstract class ComputeVolume implements AutoCloseable {
         if (!storage.format().floatingColor()
                 && (sampling.xy().minMag() != TextureMetadata.FilterMode.POINT || sampling.xy().mip() != TextureMetadata.FilterMode.POINT))
             throw new IllegalArgumentException("Integer 3D images require point filtering");
-        return create(label, new Payload(width, height, depth, mips, storage, java.util.Objects.requireNonNull(sampling), null));
+        return create(label, new Payload(width, height, depth, mips, storage, Objects.requireNonNull(sampling), null));
     }
 
     public static ComputeVolume createTarget(String label, int width, int height, int depth, LumenGpuFormat format,
@@ -101,7 +105,7 @@ public abstract class ComputeVolume implements AutoCloseable {
         if (srgb && format != LumenGpuFormat.RGBA8_UNORM) throw new IllegalArgumentException("sRGB volume targets require RGBA8_UNORM");
         return create(label, new Payload(width, height, depth, List.of(),
                 new NativeTextureStorage(TextureStorageFormat.forRenderTarget(format), srgb),
-                java.util.Objects.requireNonNull(sampling), new Target(format, writable, clear)));
+                Objects.requireNonNull(sampling), new Target(format, writable, clear)));
     }
 
     public static ComputeVolume createSignedGrid(String label, int width, int height, int depth, boolean writable) {
@@ -229,7 +233,7 @@ public abstract class ComputeVolume implements AutoCloseable {
     public static int maximumSize() {
         LumenGpu.assertOnRenderThread();
         var device = LumenGpu.getDevice();
-        if (device.isOpenGl()) return org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL12C.GL_MAX_3D_TEXTURE_SIZE);
+        if (device.isOpenGl()) return GL11C.glGetInteger(GL12C.GL_MAX_3D_TEXTURE_SIZE);
         if (device.isVulkan()) return LumenVulkanBridge.require().max3DTextureSize(device);
         throw new IllegalStateException("Unsupported volume texture backend");
     }

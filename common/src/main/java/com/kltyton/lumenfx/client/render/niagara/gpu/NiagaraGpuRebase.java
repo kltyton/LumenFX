@@ -8,11 +8,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Applies the UE Niagara LWC tile shift to the current GPU particle dataset. */
 public final class NiagaraGpuRebase {
     private static final int MAX_POSITIONS = 8, WRAPPED_GROUP_STRIDE = 128;
-    private NiagaraGpuRebase() { }
 
     public static void apply(LumenCommandEncoder encoder, NiagaraGpuPrograms programs, NiagaraGpuParticleBuffers particles,
                              List<NiagaraDefinition.Attribute> attributes, double x, double y, double z) {
@@ -30,14 +30,14 @@ public final class NiagaraGpuRebase {
         NiagaraGpuDataBuffer data = particles.current();
         if (data.floats() == null) throw new IllegalStateException("Niagara GPU position buffer is unavailable");
         NiagaraGpuComputeStage shader = programs.persistentIds("rebase");
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(instances, shader.shader().workgroupX());
+        int groups = LumenMath.ceilDiv(instances, shader.shader().workgroupX());
         int gx = groups, gy = 1, gz = 1;
         var runtime = programs.runtime();
         if (gx > runtime.maxWorkGroups(0) || (long)gx * shader.shader().workgroupX() > Integer.MAX_VALUE) {
             gx = WRAPPED_GROUP_STRIDE;
-            gy = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, WRAPPED_GROUP_STRIDE);
+            gy = LumenMath.ceilDiv(groups, WRAPPED_GROUP_STRIDE);
             if (gy > runtime.maxWorkGroups(1)) {
-                gz = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(gy, WRAPPED_GROUP_STRIDE);
+                gz = LumenMath.ceilDiv(gy, WRAPPED_GROUP_STRIDE);
                 gy = WRAPPED_GROUP_STRIDE;
             }
         }

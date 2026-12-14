@@ -48,6 +48,9 @@ import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL40C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.vulkan.VK12;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.renderer.RenderPipelines;
 
 /** Thin zero-overhead {@link LumenGpuDevice} backed by MC 26.2 Blaze3D / MC 26.3 RenderPearl. */
 public final class Blaze3dGpuDevice implements LumenGpuDevice {
@@ -317,47 +320,47 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
     }
 
     @Override
-    public java.util.List<LumenRenderPipeline> standardWorldPipelines() {
+    public List<LumenRenderPipeline> standardWorldPipelines() {
         RenderPipeline[] hostPipelines = {
-                net.minecraft.client.renderer.RenderPipelines.SOLID_TERRAIN,
-                net.minecraft.client.renderer.RenderPipelines.CUTOUT_TERRAIN,
-                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_TERRAIN,
-                net.minecraft.client.renderer.RenderPipelines.SOLID_BLOCK,
-                net.minecraft.client.renderer.RenderPipelines.CUTOUT_BLOCK,
-                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_BLOCK,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_SOLID,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT_CULL,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_CUTOUT_Z_OFFSET,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT_CULL,
-                net.minecraft.client.renderer.RenderPipelines.ENTITY_SHADOW,
-                net.minecraft.client.renderer.RenderPipelines.ARMOR_CUTOUT_NO_CULL,
-                net.minecraft.client.renderer.RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL,
-                net.minecraft.client.renderer.RenderPipelines.ARMOR_TRANSLUCENT,
-                net.minecraft.client.renderer.RenderPipelines.ITEM_CUTOUT,
-                net.minecraft.client.renderer.RenderPipelines.ITEM_TRANSLUCENT,
-                net.minecraft.client.renderer.RenderPipelines.EYES,
-                net.minecraft.client.renderer.RenderPipelines.GLINT,
-                net.minecraft.client.renderer.RenderPipelines.SKY,
-                net.minecraft.client.renderer.RenderPipelines.SUNRISE_SUNSET,
-                net.minecraft.client.renderer.RenderPipelines.STARS,
-                net.minecraft.client.renderer.RenderPipelines.CELESTIAL,
-                net.minecraft.client.renderer.RenderPipelines.CLOUDS,
-                net.minecraft.client.renderer.RenderPipelines.FLAT_CLOUDS,
-                net.minecraft.client.renderer.RenderPipelines.OPAQUE_PARTICLE,
-                net.minecraft.client.renderer.RenderPipelines.TRANSLUCENT_PARTICLE,
-                net.minecraft.client.renderer.RenderPipelines.LINES,
-                net.minecraft.client.renderer.RenderPipelines.LINES_TRANSLUCENT,
-                net.minecraft.client.renderer.RenderPipelines.LINES_DEPTH_BIAS,
-                net.minecraft.client.renderer.RenderPipelines.WATER_MASK,
-                net.minecraft.client.renderer.RenderPipelines.WORLD_BORDER,
-                net.minecraft.client.renderer.RenderPipelines.WEATHER_DEPTH_WRITE,
-                net.minecraft.client.renderer.RenderPipelines.WEATHER_NO_DEPTH_WRITE
+                RenderPipelines.SOLID_TERRAIN,
+                RenderPipelines.CUTOUT_TERRAIN,
+                RenderPipelines.TRANSLUCENT_TERRAIN,
+                RenderPipelines.SOLID_BLOCK,
+                RenderPipelines.CUTOUT_BLOCK,
+                RenderPipelines.TRANSLUCENT_BLOCK,
+                RenderPipelines.ENTITY_SOLID,
+                RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD,
+                RenderPipelines.ENTITY_CUTOUT,
+                RenderPipelines.ENTITY_CUTOUT_CULL,
+                RenderPipelines.ENTITY_CUTOUT_Z_OFFSET,
+                RenderPipelines.ENTITY_TRANSLUCENT,
+                RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE,
+                RenderPipelines.ENTITY_TRANSLUCENT_CULL,
+                RenderPipelines.ENTITY_SHADOW,
+                RenderPipelines.ARMOR_CUTOUT_NO_CULL,
+                RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL,
+                RenderPipelines.ARMOR_TRANSLUCENT,
+                RenderPipelines.ITEM_CUTOUT,
+                RenderPipelines.ITEM_TRANSLUCENT,
+                RenderPipelines.EYES,
+                RenderPipelines.GLINT,
+                RenderPipelines.SKY,
+                RenderPipelines.SUNRISE_SUNSET,
+                RenderPipelines.STARS,
+                RenderPipelines.CELESTIAL,
+                RenderPipelines.CLOUDS,
+                RenderPipelines.FLAT_CLOUDS,
+                RenderPipelines.OPAQUE_PARTICLE,
+                RenderPipelines.TRANSLUCENT_PARTICLE,
+                RenderPipelines.LINES,
+                RenderPipelines.LINES_TRANSLUCENT,
+                RenderPipelines.LINES_DEPTH_BIAS,
+                RenderPipelines.WATER_MASK,
+                RenderPipelines.WORLD_BORDER,
+                RenderPipelines.WEATHER_DEPTH_WRITE,
+                RenderPipelines.WEATHER_NO_DEPTH_WRITE
         };
-        var out = new java.util.ArrayList<LumenRenderPipeline>(hostPipelines.length);
+        var out = new ArrayList<LumenRenderPipeline>(hostPipelines.length);
         for (var nativePipeline : hostPipelines) {
             if (nativePipeline != null) {
                 out.add(Blaze3dConversions.fromNative(nativePipeline));

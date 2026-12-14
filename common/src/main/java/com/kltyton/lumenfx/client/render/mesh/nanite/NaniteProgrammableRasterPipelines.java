@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Evaluates a material against its hardware triangle before depth selects the visible primitive. */
 public final class NaniteProgrammableRasterPipelines {
@@ -51,7 +52,7 @@ public final class NaniteProgrammableRasterPipelines {
         var source = GlslSourceScanner.scan(original, pipeline.getShaderDefines());
         if (source.outputs().size() != 1 || source.mains().size() != 1)
             throw new IllegalArgumentException("Nanite programmable raster requires a single opaque material output");
-        var output = com.kltyton.lumenfx.compat.LumenCollections.first(source.outputs());
+        var output = LumenCollections.first(source.outputs());
         if (!output.type().equals("vec4") || output.array() || output.declarators() != 1)
             throw new IllegalArgumentException("Invalid Nanite opaque material output");
         int insertion = source.header().insertionIndex();

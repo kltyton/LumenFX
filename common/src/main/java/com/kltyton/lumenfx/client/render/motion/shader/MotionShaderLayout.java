@@ -24,9 +24,6 @@ public final class MotionShaderLayout {
     public static final LumenGpuFormat MOTION_OFFSET_FORMAT = LumenGpuFormat.RGBA16_UNORM;
     public static final LumenGpuFormat VERTEX_MAP_FORMAT = LumenGpuFormat.R32_UINT;
 
-    private MotionShaderLayout() {
-    }
-
     public static void writeAtlasPacket(
             ByteBuffer buffer,
             int width,

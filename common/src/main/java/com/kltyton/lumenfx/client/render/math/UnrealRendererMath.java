@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.math.SourceFloatMath;
 
 /** Scalar renderer operations from the fixed Windows reference profile. */
 public final class UnrealRendererMath {
-    private UnrealRendererMath() { }
 
     public static float min(float a, float b) { return SourceFloatMath.min(a, b); }
     public static float max(float a, float b) { return SourceFloatMath.max(a, b); }

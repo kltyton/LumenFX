@@ -6,7 +6,6 @@ import org.joml.Vector4f;
  * Sprite-sheet UV rectangle layout and sub-image blending helper.
  */
 public final class SpriteSheetAtlas {
-    private SpriteSheetAtlas() { }
 
     public static long wrappedIndex(int frame, int columns, int rows, int fixedRow) {
         int cols = Math.max(1, columns);

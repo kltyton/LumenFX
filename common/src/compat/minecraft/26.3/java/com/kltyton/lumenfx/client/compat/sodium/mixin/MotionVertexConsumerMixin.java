@@ -11,20 +11,20 @@ import org.spongepowered.asm.mixin.Mixin;
 /** Preserves intrinsic writes and motion capture for both 26.3 Sodium writer ABIs. */
 @Mixin(targets = "com.kltyton.lumenfx.client.render.motion.MotionVertexConsumer", remap = false)
 abstract class MotionVertexConsumerMixin implements VertexBufferWriter {
+    @Override
     public boolean sodium$canUseIntrinsics() {
         return canUseIntrinsics();
     }
 
-    @Override
     public boolean canUseIntrinsics() {
         return SodiumVertexWriters.tryOf(((MotionIntrinsicTarget) this).lumenfx$delegate()) != null;
     }
 
+    @Override
     public void sodium$push(MemoryStack stack, long ptr, int count, VertexFormat format) {
         push(stack, ptr, count, format);
     }
 
-    @Override
     public void push(MemoryStack stack, long ptr, int count, VertexFormat format) {
         var self = (MotionIntrinsicTarget) this;
         var writer = SodiumVertexWriters.of(self.lumenfx$delegate());

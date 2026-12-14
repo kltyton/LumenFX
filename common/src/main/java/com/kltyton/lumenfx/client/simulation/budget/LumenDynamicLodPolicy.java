@@ -49,8 +49,6 @@ public final class LumenDynamicLodPolicy {
         }
     }
 
-    private LumenDynamicLodPolicy() { }
-
     /** Semantic priority of an effect when evaluating LOD and overdraw budgets (L34/L35). */
     public enum Importance {
         CRITICAL(2.0f),

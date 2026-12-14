@@ -11,7 +11,6 @@ import net.minecraft.world.phys.Vec3;
  * Must never reference any {@code net.minecraft.client.*}, Blaze3D, or LWJGL type.
  */
 public final class LumenServerCompat {
-    private LumenServerCompat() { }
 
     public static int chunkX(ChunkPos pos) { return pos.x(); }
     public static int chunkZ(ChunkPos pos) { return pos.z(); }

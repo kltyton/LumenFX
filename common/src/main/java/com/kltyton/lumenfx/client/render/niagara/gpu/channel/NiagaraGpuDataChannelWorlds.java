@@ -54,7 +54,6 @@ public final class NiagaraGpuDataChannelWorlds {
     }
 
     private static final Map<ClientLevel, World> WORLDS = new IdentityHashMap<>();
-    private NiagaraGpuDataChannelWorlds() { }
 
     public static void beginFrame(ClientLevel level, NiagaraGpuPrograms programs, boolean retain, boolean autoUpload) {
         var inputs = NiagaraDataChannelWorlds.takeGpuInputs(level, autoUpload);

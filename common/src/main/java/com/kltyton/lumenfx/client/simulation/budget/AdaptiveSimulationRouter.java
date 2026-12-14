@@ -22,8 +22,6 @@ public final class AdaptiveSimulationRouter {
         public boolean useGpu() { return backend == Backend.GPU_COMPUTE; }
     }
 
-    private AdaptiveSimulationRouter() { }
-
     public static Decision routeJsonEmitter(
             boolean gpuEngineAvailable,
             boolean emitterEligible,

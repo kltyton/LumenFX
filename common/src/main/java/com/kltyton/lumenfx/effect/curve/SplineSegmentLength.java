@@ -7,8 +7,6 @@ final class SplineSegmentLength {
     private static final float[] ABSCISSAS = {0, -.5384693f, .5384693f, -.90617985f, .90617985f};
     private static final float[] WEIGHTS = {.5688889f, .47862867f, .47862867f, .23692688f, .23692688f};
 
-    private SplineSegmentLength() { }
-
     static float integrate(VectorKey a, VectorKey b, float parameter, Vec3 scale) {
         var difference = b.value().subtract(a.value());
         switch (a.interpolation()) {

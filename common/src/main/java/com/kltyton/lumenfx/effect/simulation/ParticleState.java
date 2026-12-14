@@ -14,6 +14,8 @@ import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /**
  * Worker-owned mutable particle. Birth position/velocity/color stay immutable; only the
@@ -216,10 +218,10 @@ public final class ParticleState {
     public double normalizedAge(double time) {
         var loop = lifetimeLoop;
         return loop == null ? EmissionClock.normalizedLifetime(appearanceTime(time) - born + collisionAgeOffset, lifetime)
-                : com.kltyton.lumenfx.compat.LumenMath.clamp(loopAge(loop, unwrappedAge(time)), 0, 1);
+                : LumenMath.clamp(loopAge(loop, unwrappedAge(time)), 0, 1);
     }
     public double elapsedLifetime(double time) {
-        return lifetimeLoop == null ? com.kltyton.lumenfx.compat.LumenMath.clamp(appearanceTime(time) - born + collisionAgeOffset, 0, lifetime)
+        return lifetimeLoop == null ? LumenMath.clamp(appearanceTime(time) - born + collisionAgeOffset, 0, lifetime)
                 : normalizedAge(time) * lifetime;
     }
 
@@ -707,7 +709,7 @@ public final class ParticleState {
         double progress = spin.range().progress(speed);
         var axes = spin.axes();
         if (reversedSpin) elapsed = -elapsed;
-        integratedRotationZ += com.kltyton.lumenfx.compat.LumenCollections.last(axes).sample(progress, random) * elapsed;
+        integratedRotationZ += LumenCollections.last(axes).sample(progress, random) * elapsed;
         if (axes.size() == 3) {
             integratedRotationX += axes.get(0).sample(progress, random) * elapsed;
             integratedRotationY += axes.get(1).sample(progress, random) * elapsed;

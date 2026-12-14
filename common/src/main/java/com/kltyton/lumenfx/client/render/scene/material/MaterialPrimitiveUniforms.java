@@ -19,8 +19,6 @@ import org.jspecify.annotations.Nullable;
 public final class MaterialPrimitiveUniforms {
     private static final double TILE_SIZE = 2097152;
 
-    private MaterialPrimitiveUniforms() { }
-
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, MaterialPrimitiveFrame frame) {
         return write(encoder, frame, null);
     }

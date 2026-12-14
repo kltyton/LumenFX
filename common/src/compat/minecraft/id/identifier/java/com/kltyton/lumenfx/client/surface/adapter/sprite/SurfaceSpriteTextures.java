@@ -8,8 +8,6 @@ public final class SurfaceSpriteTextures {
     private static final int CAPACITY = 256;
     private static final AtomicReferenceArray<Entry> PATHS = new AtomicReferenceArray<>(CAPACITY);
 
-    private SurfaceSpriteTextures() { }
-
     public static Identifier resource(Identifier sprite) {
         int hash = sprite.hashCode();
         int index = (hash ^ (hash >>> 16)) & (CAPACITY - 1);

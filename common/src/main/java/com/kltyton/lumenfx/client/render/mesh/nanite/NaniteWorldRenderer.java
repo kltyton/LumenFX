@@ -46,6 +46,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 import org.joml.Matrix4fc;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Runs Nanite visibility and material resolve in the owning world's opaque scene pass. */
 public final class NaniteWorldRenderer implements AutoCloseable {
@@ -311,7 +314,7 @@ public final class NaniteWorldRenderer implements AutoCloseable {
         var configured = new BitSet(instance.surfaces().size());
         var casts = new BitSet(instance.surfaces().size());
         // The native scene proxy takes material slots and cast flags from LOD 0 even while another LOD is resident.
-        var sections = com.kltyton.lumenfx.compat.LumenCollections.first(source.asset().lods()).sections();
+        var sections = LumenCollections.first(source.asset().lods()).sections();
         if (sections.isEmpty()) return null;
         for (var section : sections) {
             var info = section.info();
@@ -423,7 +426,7 @@ public final class NaniteWorldRenderer implements AutoCloseable {
             LumenGpuTextureView sceneDepth, NiagaraPlatformEnvironment platform, RasterSettings settings,
             boolean zeroToOne, boolean topDown, float lodScale, int frameFlags, List<ViewDraw> draws,
             Predicate<Surface> accepts, RasterResolve resolve) {
-        int sizeBias = 1 + com.kltyton.lumenfx.compat.LumenMath.clamp(RasterSettings.bits(platform, "r.Nanite.PrimeHZB.RenderSizeBias"), 0, 29);
+        int sizeBias = 1 + LumenMath.clamp(RasterSettings.bits(platform, "r.Nanite.PrimeHZB.RenderSizeBias"), 0, 29);
         int width = Math.max(1, view.width() >> sizeBias), height = Math.max(1, view.height() >> sizeBias);
         var coarseView = new NiagaraGpuView.Frame(view.camera(), view.modelView(), view.projection(), view.unjitteredProjection(),
                 view.baseProjection(), width, height, view.gameTime(), view.realTime(), view.deltaTime(),
@@ -535,7 +538,7 @@ public final class NaniteWorldRenderer implements AutoCloseable {
     }
 
     private NaniteMeshStreaming streamingResource(NaniteMeshAsset asset) {
-        return new NaniteMeshStreaming(asset, pagePool, com.kltyton.lumenfx.host.LumenMcCompat.backgroundExecutor("LumenFX Nanite pages"));
+        return new NaniteMeshStreaming(asset, pagePool, LumenMcCompat.backgroundExecutor("LumenFX Nanite pages"));
     }
 
     private static NaniteHierarchyCulling.PrimitiveBounds primitiveBounds(Instance instance,

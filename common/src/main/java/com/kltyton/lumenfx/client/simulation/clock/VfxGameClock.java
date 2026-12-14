@@ -32,8 +32,6 @@ public final class VfxGameClock {
 
     private static final Map<Level, LevelClockState> LEVEL_CLOCKS = new WeakHashMap<>();
 
-    private VfxGameClock() { }
-
     /** Returns the active tick rate in ticks per second, or {@code 0} while frozen and not stepping. */
     public static float effectiveTickRate(@Nullable Level level) {
         if (level == null) return DEFAULT_TPS;

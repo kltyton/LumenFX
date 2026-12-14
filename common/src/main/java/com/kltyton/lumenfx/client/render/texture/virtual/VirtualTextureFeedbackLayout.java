@@ -11,8 +11,6 @@ public final class VirtualTextureFeedbackLayout {
     public static final int GL_SLOT = 0;
     public static final List<String> GRAPHICS_STORAGE_BUFFERS = List.of(NAME, TranslucentMotionLogLayout.NAME);
 
-    private VirtualTextureFeedbackLayout() { }
-
     public static void add(LumenBindGroupLayout.Builder layout) {
         layout.withUniform(NAME, LumenUniformType.UNIFORM_BUFFER);
     }

@@ -20,6 +20,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Per-pixel packed closure words. Color-attachment writes obey the same late depth test as scene color. */
 public final class AdaptiveParticleBuffer implements AutoCloseable {
@@ -64,14 +67,14 @@ public final class AdaptiveParticleBuffer implements AutoCloseable {
 
     public Frame begin(LumenCommandEncoder encoder, LumenRenderTarget scene, int wordCount) {
         var sceneDepth = Objects.requireNonNull(scene.getDepthTexture(), "Adaptive materials require the opaque depth target");
-        int layers = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(wordCount, WORDS_PER_LAYER);
+        int layers = LumenMath.ceilDiv(wordCount, WORDS_PER_LAYER);
         if (allocation == null || !allocation.matches(sceneDepth, layers)) {
             Allocation next = create(sceneDepth, layers);
             if (allocation != null) allocation.close();
             allocation = next;
         }
         var storage = Objects.requireNonNull(allocation);
-        var header = com.kltyton.lumenfx.compat.LumenCollections.first(storage.layers());
+        var header = LumenCollections.first(storage.layers());
         try (var pass = encoder.createRenderPass(LumenRenderPassDescriptor.create(() -> "LumenFX adaptive material header")
                 .withColorAttachment(header)
                 .withRenderArea(new LumenRenderPass.RenderArea(0, 0, header.getWidth(0), header.getHeight(0))))) {
@@ -79,7 +82,7 @@ public final class AdaptiveParticleBuffer implements AutoCloseable {
             pass.draw(3, 1, 0, 0);
         }
         int limit = LumenGpu.getDevice().getDeviceInfo().limits().maxColorAttachments();
-        List<Replay> replays = new ArrayList<>(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(layers, limit));
+        List<Replay> replays = new ArrayList<>(LumenMath.ceilDiv(layers, limit));
         for (int layer = 0; layer < layers; layer += limit) {
             replays.add(new Replay(layer, storage.layers().subList(layer, Math.min(layers, layer + limit)), storage.depthView()));
         }
@@ -87,7 +90,7 @@ public final class AdaptiveParticleBuffer implements AutoCloseable {
     }
 
     public static void copyDepth(LumenCommandEncoder encoder, LumenRenderTarget scene, Replay replay) {
-        com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.copyDepth(
+        WorldHdrCapture.INSTANCE.copyDepth(
                 encoder, Objects.requireNonNull(scene.getDepthTexture()), replay.depth().texture());
     }
 

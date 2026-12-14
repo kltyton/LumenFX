@@ -21,8 +21,6 @@ final class ChaosFieldPerlin {
             222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180
     };
 
-    private ChaosFieldPerlin() { }
-
     static float sample(float x, float y, float z) {
         float lowerX = (float)Math.floor(x), lowerY = (float)Math.floor(y), lowerZ = (float)Math.floor(z);
         int cellX = (int)lowerX & 255, cellY = (int)lowerY & 255, cellZ = (int)lowerZ & 255;

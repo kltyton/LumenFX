@@ -9,10 +9,10 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
+import java.nio.ByteBuffer;
 
 /** Minecraft 1.21.1 image upload and texture-manager operations for runtime surface maps. */
 public final class SurfaceTextureApi {
-    private SurfaceTextureApi() { }
 
     public static AbstractTexture createAndRegister(TextureManager manager, Identifier id, String label,
             int width, int height, byte[] rgba) {
@@ -52,7 +52,7 @@ public final class SurfaceTextureApi {
             for (int level = 0; level < mipLevels; level++) {
                 GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, level, GL11C.GL_RGBA8,
                         Math.max(1, width >> level), Math.max(1, height >> level), 0,
-                        GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
+                        GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
             }
             return new LegacyGlSurfaceOutputTexture(texture);
         } catch (RuntimeException | Error failure) {

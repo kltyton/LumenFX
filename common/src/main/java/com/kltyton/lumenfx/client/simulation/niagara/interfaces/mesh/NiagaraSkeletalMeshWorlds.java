@@ -19,8 +19,6 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraSkeletalMeshWorlds {
     private static final Map<ClientLevel, World> WORLDS = new WeakHashMap<>();
 
-    private NiagaraSkeletalMeshWorlds() { }
-
     static @Nullable World world(@Nullable ClientLevel level) {
         if (level == null) return null;
         synchronized (WORLDS) { return WORLDS.computeIfAbsent(level, ignored -> new World()); }

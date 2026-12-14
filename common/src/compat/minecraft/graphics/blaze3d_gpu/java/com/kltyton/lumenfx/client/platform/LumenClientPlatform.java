@@ -10,10 +10,10 @@ import net.minecraft.client.resources.model.UnbakedModel;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 
 /** Client-side loader hooks for MC 26.x (NeoForge vs Fabric) without leaking loader types into common code. */
 public final class LumenClientPlatform {
-    private LumenClientPlatform() { }
 
     public static UnbakedModel parseUnbakedModel(Reader reader) {
         return LumenClientPlatformImpl.parseUnbakedModel(reader);
@@ -43,8 +43,8 @@ public final class LumenClientPlatform {
         return LumenClientPlatformImpl.toBuilder(pipeline);
     }
 
-    public static com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline.Builder toBuilder(
-            com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline pipeline) {
+    public static LumenRenderPipeline.Builder toBuilder(
+            LumenRenderPipeline pipeline) {
         return pipeline.toBuilder();
     }
 }

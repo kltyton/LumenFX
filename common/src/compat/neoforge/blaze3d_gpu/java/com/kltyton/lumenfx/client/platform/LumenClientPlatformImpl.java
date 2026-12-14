@@ -19,8 +19,6 @@ final class LumenClientPlatformImpl {
     private static final ContextKey<VfxEngine.FrameInput> FRAME = new ContextKey<>(LumenFx.id("effect_frame"));
     private static final ContextKey<OwnerKey> MOTION_OWNER = new ContextKey<>(LumenFx.id("motion_owner"));
 
-    private LumenClientPlatformImpl() { }
-
     static UnbakedModel parseUnbakedModel(Reader reader) {
         return UnbakedModelParser.parse(reader);
     }

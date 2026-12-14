@@ -31,8 +31,6 @@ public final class MinecraftWorldEnvironmentSampler {
         public boolean isThundering() { return thunderLevel > 0.05f; }
     }
 
-    private MinecraftWorldEnvironmentSampler() { }
-
     /** Samples lighting, fluid, weather, biome temperature, and surface materials at {@code position}. */
     public static Sample sample(Level level, Vec3 position) {
         Objects.requireNonNull(level, "level");

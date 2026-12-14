@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 
 /** MC 26.3 RenderPearl version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
-    private Blaze3dPipelineCacheOps() { }
 
     static void realizeCompiledOpenGlProgram(
             RenderPearlCompat.CompiledResult compiled) {

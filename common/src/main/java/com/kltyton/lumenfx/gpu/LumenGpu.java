@@ -72,8 +72,6 @@ public final class LumenGpu {
     private static final Map<LumenPrimitiveTopology, LumenAutoIndexBuffer> SEQUENTIAL_BUFFERS =
             new EnumMap<>(LumenPrimitiveTopology.class);
 
-    private LumenGpu() { }
-
     public static void install(Backend impl) {
         backend = Objects.requireNonNull(impl, "backend");
     }

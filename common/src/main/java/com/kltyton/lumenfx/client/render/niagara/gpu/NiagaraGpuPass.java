@@ -7,10 +7,10 @@ import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import java.util.Map;
 import java.util.function.Function;
+import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
 
 /** Submits a stage while its particle dataset remains open through the post-stage callbacks. */
 public final class NiagaraGpuPass {
-    private NiagaraGpuPass() { }
 
     public static void dispatch(NiagaraGpuComputeStage stage, NiagaraGpuParticleBuffers particles,
                                 NiagaraGpuCurves curves, LumenCommandEncoder encoder, ComputeBindings.Builder resources,
@@ -29,7 +29,7 @@ public final class NiagaraGpuPass {
                                         PreparedNiagaraSpriteInfo sprites, Function<String, byte[]> additionalValues,
                                         LumenGpuBufferSlice arguments) {
         for (var binding : stage.shader().bindings())
-            if (binding instanceof com.kltyton.lumenfx.client.render.compute.ShaderBinding.StorageBuffer storage
+            if (binding instanceof ShaderBinding.StorageBuffer storage
                     && storage.name().equals("IndirectDispatchArgs"))
                 resources.storage(storage.name(), arguments, storage.access());
         bind(stage, particles, curves, resources, dummyInput, curveOverrides);

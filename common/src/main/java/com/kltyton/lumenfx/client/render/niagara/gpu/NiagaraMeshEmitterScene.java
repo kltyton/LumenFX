@@ -5,7 +5,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Freezes emitter-mode host defaults through the same resolver used by vertex uniforms. */
 final class NiagaraMeshEmitterScene {
-    private NiagaraMeshEmitterScene() { }
 
     static MeshEmitterSceneData prepare(NiagaraGpuMeshCollector.Task task) {
         var pose = task.input().pose();

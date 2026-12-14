@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.effect.niagara.grid;
 
 import java.nio.FloatBuffer;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Niagara's physical placement for scalar attributes in a tiled 3D grid. */
 public record VolumeGridLayout(int x, int y, int z, int attributes, int tilesX, int tilesY, int tilesZ) {
@@ -8,8 +9,8 @@ public record VolumeGridLayout(int x, int y, int z, int attributes, int tilesX, 
 
     public static VolumeGridLayout tiled(int x, int y, int z, int attributes) {
         int tilesX = Math.min(MAXIMUM_DIMENSION / x, Math.max(attributes, 0));
-        int tilesY = tilesX == 0 ? 0 : Math.min(MAXIMUM_DIMENSION / y, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(attributes, tilesX));
-        int tilesZ = tilesY == 0 ? 0 : Math.min(MAXIMUM_DIMENSION / z, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(attributes, tilesX * tilesY));
+        int tilesY = tilesX == 0 ? 0 : Math.min(MAXIMUM_DIMENSION / y, LumenMath.ceilDiv(attributes, tilesX));
+        int tilesZ = tilesY == 0 ? 0 : Math.min(MAXIMUM_DIMENSION / z, LumenMath.ceilDiv(attributes, tilesX * tilesY));
         return new VolumeGridLayout(x, y, z, attributes, tilesX, tilesY, tilesZ);
     }
 

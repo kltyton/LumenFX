@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Decodes the original GPU-function associations once during resource loading. */
 public final class NiagaraGpuInterfaceFunctionsJson {
-    private NiagaraGpuInterfaceFunctionsJson() { }
     public static @Nullable NiagaraGpuInterfaceFunctions read(@Nullable JsonArray values) {
         if (values == null) return null;
         var result = new ArrayList<NiagaraGpuInterfaceFunctions.Binding>();

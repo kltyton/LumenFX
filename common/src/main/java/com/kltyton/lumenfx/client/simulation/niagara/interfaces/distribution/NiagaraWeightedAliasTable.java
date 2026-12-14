@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.simulation.niagara.interfaces.distribution;
 
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraExternalRandom;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Alias-table construction in source element order and FP32 arithmetic. */
 public final class NiagaraWeightedAliasTable {
@@ -48,7 +49,7 @@ public final class NiagaraWeightedAliasTable {
     }
     public int sample(float slotRandom, float thresholdRandom) {
         if (alias.length == 0) return -1;
-        int index = com.kltyton.lumenfx.compat.LumenMath.clamp((int)(slotRandom * alias.length), 0, alias.length - 1);
+        int index = LumenMath.clamp((int)(slotRandom * alias.length), 0, alias.length - 1);
         return thresholdRandom < probability[index] ? index : alias[index];
     }
 }

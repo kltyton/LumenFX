@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** The game-thread source selection and CPU/GPU socket frame of a Niagara system instance. */
 public final class NiagaraSocketReader {
@@ -183,7 +184,7 @@ public final class NiagaraSocketReader {
                 var rigid = staticInputs.actors().get(actor);
                 if (rigid != null && available(rigid)) return rigid(actor, rigid);
                 var skinned = skeletalInputs.actors().get(actor);
-                if (skinned != null && !skinned.isEmpty() && available(com.kltyton.lumenfx.compat.LumenCollections.first(skinned))) return skeletal(actor, com.kltyton.lumenfx.compat.LumenCollections.first(skinned));
+                if (skinned != null && !skinned.isEmpty() && available(LumenCollections.first(skinned))) return skeletal(actor, LumenCollections.first(skinned));
             }
             return asset(definition.staticMesh(), definition.skeletalMesh(), staticAssets, skeletalAssets);
         }
@@ -205,7 +206,7 @@ public final class NiagaraSocketReader {
             var skinned = skeletalInputs.components().get(path);
             if (skinned == null) {
                 var actor = skeletalInputs.actors().get(path);
-                if (actor != null && !actor.isEmpty()) skinned = com.kltyton.lumenfx.compat.LumenCollections.first(actor);
+                if (actor != null && !actor.isEmpty()) skinned = LumenCollections.first(actor);
             }
             if (skinned != null && available(skinned)) return skeletal(path, skinned);
         }

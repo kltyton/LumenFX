@@ -53,8 +53,6 @@ final class LegacySceneEffectJson {
             fragColor = vec4(vColor.rgb, clamp(vColor.a * ring, 0.0, 1.0));
             """;
 
-    private LegacySceneEffectJson() { }
-
     static boolean hasLegacySceneFields(JsonObject root) {
         return root.has("gaussian_splats") || root.has("splats")
                 || root.has("grooms") || root.has("hair")

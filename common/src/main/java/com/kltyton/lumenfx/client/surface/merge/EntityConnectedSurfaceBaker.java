@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 
 /**
  * Pure-Java topological connected-block surface merger &amp; continuous LabPBR 1.3 tangent-space
@@ -41,8 +43,6 @@ public final class EntityConnectedSurfaceBaker {
             "root", "all", "allbody", "mallbody", "body", "upbody", "upperbody", "mupperbody",
             "downbody", "lowerbody", "arm", "arms", "leg", "legs", "waist", "hips", "pelvis", "torso"
     );
-
-    private EntityConnectedSurfaceBaker() { }
 
     /** Row-major top-down RGBA8 LabPBR 1.3 tangent-space normal map + topology diagnostics. */
     public record BakedNormalMap(
@@ -231,7 +231,7 @@ public final class EntityConnectedSurfaceBaker {
         float cosMaxAngle = (float) Math.cos(effectiveSpec.maxAngleDegrees() * DEG_TO_RAD);
         float curvature = effectiveSpec.surfaceCurvature();
         NormalAccumBuffer accum = new NormalAccumBuffer(outW, outH);
-        Set<float[][]> mergedCubes = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<float[][]> mergedCubes = Collections.newSetFromMap(new IdentityHashMap<>());
         int weldedVertexCount = 0;
 
         for (List<CubeInstance> comp : components.values()) {

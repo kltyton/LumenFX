@@ -6,9 +6,6 @@ import com.kltyton.lumenfx.platform.LumenPlatform;
 public final class SodiumCompat {
     public static final String SODIUM_MOD_ID = "sodium";
 
-    private SodiumCompat() {
-    }
-
     public static boolean isSodiumPresent() {
         return LumenPlatform.isModLoaded(SODIUM_MOD_ID);
     }

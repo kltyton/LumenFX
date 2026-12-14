@@ -8,6 +8,7 @@ import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Screen tiles and logarithmic depth cells used to index forward light records. */
 record ForwardLightGrid(int width, int height, int columns, int rows, Settings settings, Depth depth) {
@@ -83,7 +84,7 @@ record ForwardLightGrid(int width, int height, int columns, int rows, Settings s
         double cap = settings.maxDistanceKm() > 0 ? settings.maxDistanceKm() * 100_000.0 : DEFAULT_FAR_LIMIT;
         double far = Math.max(start + 1, Math.min(cap, Math.max(MINIMUM_FAR, furthestComponentOrReflection)) + 10.0);
         double offset = (far - start * Math.pow(2, (settings.slices() - 1) / (double)DISTRIBUTION)) / (far - start);
-        return new ForwardLightGrid(width, height, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(width, settings.tilePixels()), com.kltyton.lumenfx.compat.LumenMath.ceilDiv(height, settings.tilePixels()),
+        return new ForwardLightGrid(width, height, LumenMath.ceilDiv(width, settings.tilePixels()), LumenMath.ceilDiv(height, settings.tilePixels()),
                 settings, new Depth(near, (float)((1 - offset) / start), (float)offset));
     }
 

@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.api.client.EffectHandle;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds;
 
 /** Creates one client-thread scene object from an independently exported template. */
 @FunctionalInterface
@@ -17,7 +18,7 @@ public interface ComponentFactory {
         }
         public Context(ClientLevel level, EffectHandle.Input input, boolean localSpace, Vec3 simulationOrigin) {
             this(level, input, localSpace, simulationOrigin,
-                    com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds.createOwner(level), null);
+                    ComponentWorlds.createOwner(level), null);
         }
     }
     @FunctionalInterface

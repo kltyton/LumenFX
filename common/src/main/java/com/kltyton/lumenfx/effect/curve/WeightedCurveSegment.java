@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.effect.curve;
 
 import com.kltyton.lumenfx.effect.curve.FloatCurve.Key;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Unity tangent weights are horizontal fractions of the key interval. */
 final class WeightedCurveSegment {
@@ -40,7 +41,7 @@ final class WeightedCurveSegment {
     }
 
     private double parameter(double time) {
-        if (time <= 0 || time >= 1) return com.kltyton.lumenfx.compat.LumenMath.clamp(time, 0, 1);
+        if (time <= 0 || time >= 1) return LumenMath.clamp(time, 0, 1);
         double lower = 0, upper = 1;
         // The x coordinates stay in [0,1]; the cubic x(t) is monotone for these authored weights.
         for (int i = 0; i < 48; i++) {

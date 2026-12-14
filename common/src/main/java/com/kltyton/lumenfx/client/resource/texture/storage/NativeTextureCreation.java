@@ -1,14 +1,13 @@
 package com.kltyton.lumenfx.client.resource.texture.storage;
 
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /** Physical image/view format changes are limited to one host allocation scope. */
 public final class NativeTextureCreation {
     private record VolumeImage(int depth, int usage, int flags, int imageFormat) { }
-    private record Allocation(NativeTextureStorage storage, boolean sampleOnly, @org.jspecify.annotations.Nullable VolumeImage volume) { }
+    private record Allocation(NativeTextureStorage storage, boolean sampleOnly, @Nullable VolumeImage volume) { }
     private static final ThreadLocal<Allocation> ALLOCATION = new ThreadLocal<>();
-
-    private NativeTextureCreation() { }
 
     public static <T> T create(NativeTextureStorage storage, Supplier<T> create) { return scoped(storage, true, null, create); }
     public static <T> T colorTarget(NativeTextureStorage storage, Supplier<T> create) {
@@ -24,7 +23,7 @@ public final class NativeTextureCreation {
     }
 
     private static <T> T scoped(NativeTextureStorage storage, boolean sampleOnly,
-                                @org.jspecify.annotations.Nullable VolumeImage volume, Supplier<T> create) {
+                                @Nullable VolumeImage volume, Supplier<T> create) {
         Allocation previous = ALLOCATION.get();
         ALLOCATION.set(new Allocation(storage, sampleOnly, volume));
         try { return create.get(); }

@@ -29,10 +29,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import java.util.LinkedHashMap;
 
 /** Reads the native skeletal render exchange during effect resource preparation. */
 public final class SkeletalMeshAssetLoader {
-    private SkeletalMeshAssetLoader() { }
 
     public static SkeletalMeshAsset load(ResourceManager resources, Identifier id) {
         return load(resources, id, null);
@@ -59,8 +59,8 @@ public final class SkeletalMeshAssetLoader {
             var sockets = new ArrayList<Socket>(socketCount);
             for (int index = 0; index < socketCount; index++) sockets.add(new Socket(text(data), text(data), pose(data)));
             var lods = new ArrayList<Lod>(lodCount);
-            var inline = new java.util.LinkedHashMap<Integer, Lod>();
-            var payloads = new java.util.LinkedHashMap<Integer, SkeletalMeshStreaming.Payload>();
+            var inline = new LinkedHashMap<Integer, Lod>();
+            var payloads = new LinkedHashMap<Integer, SkeletalMeshStreaming.Payload>();
             for (int index = 0; index < lodCount; index++) {
                 if (version < 5) {
                     var value = lod(data, version).withIndex(index);

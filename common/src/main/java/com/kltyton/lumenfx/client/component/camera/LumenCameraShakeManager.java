@@ -50,8 +50,6 @@ public final class LumenCameraShakeManager {
     private volatile Sample currentSample = Sample.ZERO;
     private volatile @Nullable CameraPoseSnapshot lastAppliedPose;
 
-    private LumenCameraShakeManager() { }
-
     /** Starts or restarts a camera shake owned by {@code component}, honoring {@code singleInstance}. */
     public void start(CameraShakeSourceEffectComponent component, PerlinNoiseCameraShake.Pattern pattern, long seed) {
         Objects.requireNonNull(component, "component");

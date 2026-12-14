@@ -35,6 +35,11 @@ import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkImageViewUsageCreateInfo;
+import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
+import com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
 
 /** Vulkan compute runtime. Uses the host device, host command encoder and push descriptors. */
 public final class VulkanComputeRuntime extends ComputeRuntime {
@@ -46,7 +51,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     private final long maxTexelBufferElements;
     private final long storageBufferAlignment;
     private final int[] maxWorkGroups = new int[3];
-    private final java.util.Map<LumenGpuFormat, Boolean> colorImageStores = new java.util.EnumMap<>(LumenGpuFormat.class);
+    private final Map<LumenGpuFormat, Boolean> colorImageStores = new EnumMap<>(LumenGpuFormat.class);
 
     public VulkanComputeRuntime(final GpuDevice device, final VulkanDevice vk) {
         this.device = device;
@@ -69,11 +74,11 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
     @Override public long maxStorageBufferBytes() { return maxStorageBufferBytes; }
     @Override public long maxTexelBufferElements() { return maxTexelBufferElements; }
     @Override public long storageBufferAlignment() { return storageBufferAlignment; }
-    @Override public int maxWorkGroups(int axis) { return maxWorkGroups[java.util.Objects.checkIndex(axis, 3)]; }
+    @Override public int maxWorkGroups(int axis) { return maxWorkGroups[Objects.checkIndex(axis, 3)]; }
 
     @Override public boolean supportsColorImageStores(LumenGpuFormat format) {
         RenderSystem.assertOnRenderThread();
-        if (!com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(format)) return false;
+        if (!StorageImageFormats.floatingColor(format)) return false;
         return colorImageStores.computeIfAbsent(format, value -> {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 var properties = VkFormatProperties.calloc(stack);
@@ -169,7 +174,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
         );
 
         if (!array) {
-            final boolean srgb = com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.mutableSrgbAllocation();
+            final boolean srgb = ComputeColorViews.mutableSrgbAllocation();
             final GpuTexture texture = this.device.createTexture(
                     () -> label,
                     usage,
@@ -235,7 +240,7 @@ public final class VulkanComputeRuntime extends ComputeRuntime {
             }
         }
 
-        final boolean srgb = com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.mutableSrgbAllocation();
+        final boolean srgb = ComputeColorViews.mutableSrgbAllocation();
         final GpuTexture texture = this.vk.createTexture(label, usage, format, width, height, layers, mips);
         final long samplingView;
         try {

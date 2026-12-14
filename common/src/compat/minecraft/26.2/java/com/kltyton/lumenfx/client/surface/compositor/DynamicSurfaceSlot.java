@@ -65,9 +65,14 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     private int cachedZonesGl;
     private int cachedSpecGl;
     private int cachedNormGl;
+    private @Nullable GpuTextureView cachedZonesView;
+    private @Nullable GpuTextureView cachedSpecView;
+    private @Nullable GpuTextureView cachedNormView;
+    private @Nullable GpuTextureView cachedFlowView;
     private @Nullable Identifier normalSource;
     private @Nullable Identifier generatedNormal;
     private int generatedNormalGl;
+    private @Nullable GpuTextureView generatedNormalView;
     private int cachedFlowGl;
     private boolean irisPrimedForCurrentTex = false;
     private final DynamicSurfaceRenderBinding reusableBinding = new DynamicSurfaceRenderBinding();
@@ -98,6 +103,13 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     public int cachedZonesGl() { return cachedZonesGl; }
     public int cachedSpecGl() { return cachedSpecGl; }
     public int cachedNormGl() { return cachedNormGl; }
+    public @Nullable GpuTextureView cachedZonesView() { return cachedZonesView; }
+    public @Nullable GpuTextureView cachedSpecView() { return cachedSpecView; }
+    public @Nullable GpuTextureView cachedNormView() { return cachedNormView; }
+    public @Nullable GpuTextureView cachedFlowView() { return cachedFlowView; }
+    public @Nullable GpuTexture albedoGpu() { return albedoGpu; }
+    public @Nullable GpuTexture normalGpu() { return normalGpu; }
+    public @Nullable GpuTexture specularGpu() { return specularGpu; }
 
     public @Nullable Identifier normalSource() { return normalSource; }
 
@@ -110,31 +122,51 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     }
 
     public int generatedNormalGl(@Nullable Identifier normal) {
-        if (!java.util.Objects.equals(generatedNormal, normal)) {
-            generatedNormalGl = normal == null ? 0 : DynamicSurfaceCompositor.resolveTexture(normal).glId();
-            generatedNormal = normal;
-        }
+        resolveGeneratedNormal(normal);
         return generatedNormalGl;
     }
+
+    public @Nullable GpuTextureView generatedNormalView(@Nullable Identifier normal) {
+        resolveGeneratedNormal(normal);
+        return generatedNormalView;
+    }
+
+    private void resolveGeneratedNormal(@Nullable Identifier normal) {
+        if (!Objects.equals(generatedNormal, normal)) {
+            DynamicSurfaceCompositor.TexRef ref = normal == null
+                    ? DynamicSurfaceCompositor.TexRef.NONE
+                    : DynamicSurfaceCompositor.resolveTexture(normal);
+            generatedNormalGl = ref.glId();
+            generatedNormalView = ref.gpuView();
+            generatedNormal = normal;
+        }
+    }
+
     public int cachedFlowGl() { return cachedFlowGl; }
 
-    public void cacheResolvedMaps(int nativeW, int nativeH, int zonesGl, int specGl, int normGl, int flowGl) {
+    public void cacheResolvedMaps(
+            int nativeW, int nativeH,
+            DynamicSurfaceCompositor.TexRef zones,
+            DynamicSurfaceCompositor.TexRef spec,
+            DynamicSurfaceCompositor.TexRef norm,
+            DynamicSurfaceCompositor.TexRef flow) {
         this.cachedNativeW = nativeW;
         this.cachedNativeH = nativeH;
-        this.cachedZonesGl = zonesGl;
-        this.cachedSpecGl = specGl;
-        this.cachedNormGl = normGl;
-        this.cachedFlowGl = flowGl;
+        this.cachedZonesGl = zones.glId();
+        this.cachedSpecGl = spec.glId();
+        this.cachedNormGl = norm.glId();
+        this.cachedFlowGl = flow.glId();
+        this.cachedZonesView = zones.gpuView();
+        this.cachedSpecView = spec.gpuView();
+        this.cachedNormView = norm.gpuView();
+        this.cachedFlowView = flow.gpuView();
         this.cachedMapsValid = true;
     }
 
     public void ensureIrisPrimedOnce() {
-        if (!irisPrimedForCurrentTex) {
-            int glId = albedoGlId();
-            if (glId > 0) {
-                IrisSurfaceCompat.primeSlot(this.albedoTexture, glId);
-                this.irisPrimedForCurrentTex = true;
-            }
+        if (!irisPrimedForCurrentTex && albedoGpu != null && !albedoGpu.isClosed()) {
+            IrisSurfaceCompat.primeSlot(this.albedoTexture, this.albedoGpu, albedoGlId());
+            this.irisPrimedForCurrentTex = true;
         }
     }
 
@@ -155,6 +187,7 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
             this.cachedMapsValid = false;
             this.generatedNormal = null;
             this.generatedNormalGl = 0;
+            this.generatedNormalView = null;
             this.lastWetness = -1.0f;
         }
     }
@@ -296,10 +329,11 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     }
 
     private void releaseGpuTextures() {
+        GpuTexture oldAlbedoGpu = this.albedoGpu;
         int oldAlbedoId = albedoGlId();
         this.albedoTexture.attach(null, null, null, null, null, null, false);
-        if (oldAlbedoId > 0) {
-            IrisSurfaceCompat.onDeleteTexture(oldAlbedoId);
+        if (oldAlbedoGpu != null || oldAlbedoId > 0) {
+            IrisSurfaceCompat.onDeleteTexture(oldAlbedoGpu, oldAlbedoId);
         }
         closeQuietly(this.albedoView);
         closeQuietly(this.albedoGpu);
