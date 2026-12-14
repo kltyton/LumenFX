@@ -264,7 +264,22 @@ void main() {
 #if LFX_PRESKIN_NORMAL
     lfxVertexPreSkinnedNormal = vertex.normal;
 #endif
+#if LFX_VERTEX_OUTPUTS_BASIS
+    lfxVertexOutputNormal = effectNormal;
+    lfxVertexOutputTangent = effectTangent;
+#endif
     position += lfx_material_vertex_current(position, effectParticleCenter);
+#if LFX_VERTEX_OUTPUTS_BASIS
+    effectNormal = lfxVertexOutputNormal;
+    effectTangent = lfxVertexOutputTangent;
+    effectUnmirrored = lfxVertexOutputTangent.w;
+#if LFX_MATERIAL_BASIS
+    lfxVertexMaterialNormal = lfxVertexOutputNormal;
+    lfxVertexMaterialTangent = lfxVertexOutputTangent.xyz;
+    lfxVertexMaterialBinormal = cross(lfxVertexOutputNormal, lfxVertexOutputTangent.xyz) * lfxVertexOutputTangent.w;
+    lfxVertexMaterialBasisDeterminant = lfxVertexOutputTangent.w;
+#endif
+#endif
 #if LFX_MATERIAL_FIRST_PERSON_ROOT
     position = lfx_material_first_person_current(position);
 #endif

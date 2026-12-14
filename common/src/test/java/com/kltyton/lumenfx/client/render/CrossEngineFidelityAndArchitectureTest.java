@@ -54,6 +54,20 @@ import java.nio.file.Files;
 import java.util.Map;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
+import com.kltyton.lumenfx.LumenFx;
+import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowPipelines;
+import com.kltyton.lumenfx.client.render.material.vertex.MaterialVertexShaders;
+import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderType;
+import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
+import com.mojang.blaze3d.preprocessor.GlslPreprocessor;
+import java.io.InputStream;
+import java.util.function.Function;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Assertions;
 final class CrossEngineFidelityAndArchitectureTest {
 
@@ -688,5 +702,207 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertEquals(3, LumenServerCompat.chunkX(new ChunkPos(3, -5)));
         assertEquals(-5, LumenServerCompat.chunkZ(new ChunkPos(3, -5)));
         assertNotNull(LumenServerCompat.nearestDirection(new Vec3(0, 1, 0)));
+    }
+
+    @Test
+    void deformedVertexBasisContractExpandsInOrderBeforeMainAndLeavesLegacySnippetsUntouched() throws IOException {
+        Function<String, String> expandGlsl = raw -> {
+            var mojExpander = new GlslPreprocessor() {
+                @Override
+                public String applyImport(boolean isRelative, String path) {
+                    int colon = path.indexOf(':');
+                    String namespace = colon >= 0 ? path.substring(0, colon) : "minecraft";
+                    String rel = colon >= 0 ? path.substring(colon + 1) : path;
+                    String resource = "/assets/" + namespace + "/shaders/include/" + rel;
+                    try (InputStream stream = CrossEngineFidelityAndArchitectureTest.class.getResourceAsStream(resource)) {
+                        assertNotNull(stream, "Missing GLSL include on classpath: " + resource);
+                        return new String(stream.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+                    } catch (IOException e) {
+                        throw new UncheckedIOException("Failed reading GLSL include: " + resource, e);
+                    }
+                }
+            };
+            return String.join("\n", mojExpander.process(raw)).replace("\r\n", "\n");
+        };
+
+        String vat3Snippet = """
+                #version 330
+                #define LFX_VERTEX_OUTPUTS_BASIS 1
+                vec3 lfxVertexOutputNormal;
+                vec4 lfxVertexOutputTangent;
+                #if LFX_MATERIAL_BASIS
+                vec3 lfxVertexMaterialNormal;
+                vec3 lfxVertexMaterialTangent;
+                vec3 lfxVertexMaterialBinormal;
+                float lfxVertexMaterialBasisDeterminant;
+                #endif
+                vec3 lfx_material_vertex_current(vec3 position, vec3 particleCenter) {
+                    lfxVertexOutputNormal = normalize(vec3(0.0, 0.0, 1.0));
+                    lfxVertexOutputTangent = vec4(1.0, 0.0, 0.0, 1.0);
+                    return vec3(0.0, 0.25, 0.0);
+                }
+                #if LFX_PARTICLE_MOTION
+                vec3 lfx_material_vertex_previous(vec3 position, vec3 particleCenter) {
+                    return vec3(0.0, 0.25, 0.0);
+                }
+                #endif
+                """;
+        String legacySnippet = """
+                #version 330
+                vec3 lfx_material_vertex_current(vec3 position, vec3 particleCenter) {
+                    return vec3(0.0);
+                }
+                #if LFX_PARTICLE_MOTION
+                vec3 lfx_material_vertex_previous(vec3 position, vec3 particleCenter) {
+                    return vec3(0.0);
+                }
+                #endif
+                """;
+
+        Identifier vat3Id = LumenFx.id("test/vat3_deformed_basis");
+        Identifier legacyId = LumenFx.id("test/legacy_wpo_only");
+        for (String shaderName : List.of("core/instance_mesh", "core/niagara_gpu_mesh")) {
+            Identifier rendererId = LumenFx.id(shaderName);
+            String resource = "/assets/lumenfx/shaders/" + shaderName + ".vsh";
+            String expandedBase;
+            try (InputStream stream = CrossEngineFidelityAndArchitectureTest.class.getResourceAsStream(resource)) {
+                assertNotNull(stream, "Missing mesh vertex shader resource: " + resource);
+                expandedBase = expandGlsl.apply(new String(stream.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n"));
+            }
+            LumenShaderSource host = (id, type) -> {
+                if (type != LumenShaderType.VERTEX) return null;
+                if (id.equals(rendererId)) return expandedBase;
+                if (id.equals(vat3Id)) return vat3Snippet;
+                if (id.equals(legacyId)) return legacySnippet;
+                return null;
+            };
+            var vertexShaders = new MaterialVertexShaders(host);
+            Identifier combinedVat3Id = vertexShaders.create(rendererId, vat3Id);
+            assertTrue(combinedVat3Id.getPath().startsWith("vertex_material/"),
+                    "Expected vertex_material/* id, got " + combinedVat3Id);
+            String combinedVat3 = vertexShaders.get(combinedVat3Id, LumenShaderType.VERTEX);
+            assertNotNull(combinedVat3);
+            assertFalse(combinedVat3.contains("#moj_import"), "Expanded vertex shader must contain no #moj_import");
+
+            int protoIdx = combinedVat3.indexOf("vec3 lfx_material_vertex_current(vec3 position, vec3 particleCenter);");
+            int defineIdx = combinedVat3.indexOf("\n#define LFX_VERTEX_OUTPUTS_BASIS 1\n");
+            int normalDeclIdx = combinedVat3.indexOf("\nvec3 lfxVertexOutputNormal;\n");
+            int tangentDeclIdx = combinedVat3.indexOf("\nvec4 lfxVertexOutputTangent;\n");
+            int mainIdx = combinedVat3.indexOf("void main()");
+            int preSeedIdx = combinedVat3.indexOf("lfxVertexOutputNormal = effectNormal;", mainIdx);
+            int callIdx = combinedVat3.indexOf("position += lfx_material_vertex_current(position, effectParticleCenter);", mainIdx);
+            int postWriteIdx = combinedVat3.indexOf("effectNormal = lfxVertexOutputNormal;", mainIdx);
+            int unmirroredWriteIdx = combinedVat3.indexOf("effectUnmirrored = lfxVertexOutputTangent.w;", mainIdx);
+            int basisSyncIdx = combinedVat3.indexOf("lfxVertexMaterialBinormal = cross(lfxVertexOutputNormal, lfxVertexOutputTangent.xyz) * lfxVertexOutputTangent.w;", mainIdx);
+
+            assertTrue(protoIdx >= 0 && defineIdx > protoIdx && normalDeclIdx > defineIdx
+                            && tangentDeclIdx > normalDeclIdx && mainIdx > tangentDeclIdx,
+                    shaderName + " must inject #define LFX_VERTEX_OUTPUTS_BASIS 1 and lfxVertexOutput* declarations after material_vertex.glsl and before void main()");
+            assertTrue(preSeedIdx > mainIdx && callIdx > preSeedIdx && postWriteIdx > callIdx
+                            && unmirroredWriteIdx > postWriteIdx && basisSyncIdx > unmirroredWriteIdx,
+                    shaderName + " must seed lfxVertexOutput* before lfx_material_vertex_current() and export deformed basis after");
+
+            for (int materialBasis : new int[] { 0, 1 }) {
+                var defines = LumenShaderDefines.builder()
+                        .define("LFX_VERTEX_MATERIAL", 1)
+                        .define("LFX_KIND_MESH", 1)
+                        .define("LFX_MATERIAL_BASIS", materialBasis)
+                        .define("LFX_CSM_PARTICLE_MESH")
+                        .build();
+                var scanned = GlslSourceScanner.scan(combinedVat3, defines);
+                assertEquals(1, scanned.mains().size(), shaderName + " must retain single main() with LFX_VERTEX_OUTPUTS_BASIS");
+                assertTrue(scanned.identifiers().contains("lfxVertexOutputNormal"));
+                assertTrue(scanned.identifiers().contains("lfxVertexOutputTangent"));
+                assertTrue(scanned.identifiers().contains("lfx_csm_vertex_clip"),
+                        shaderName + " combined vertex_material shader must keep CSM vertex hook intact");
+            }
+
+            Identifier combinedLegacyId = vertexShaders.create(rendererId, legacyId);
+            String combinedLegacy = vertexShaders.get(combinedLegacyId, LumenShaderType.VERTEX);
+            assertNotNull(combinedLegacy);
+            var legacyDefines = LumenShaderDefines.builder()
+                    .define("LFX_VERTEX_MATERIAL", 1)
+                    .define("LFX_KIND_MESH", 1)
+                    .define("LFX_MATERIAL_BASIS", 0)
+                    .build();
+            var scannedLegacy = GlslSourceScanner.scan(combinedLegacy, legacyDefines);
+            assertEquals(1, scannedLegacy.mains().size());
+            assertFalse(scannedLegacy.identifiers().contains("lfxVertexOutputNormal"),
+                    shaderName + " without LFX_VERTEX_OUTPUTS_BASIS must leave deformed-basis branch inactive");
+            assertFalse(scannedLegacy.identifiers().contains("lfxVertexOutputTangent"),
+                    shaderName + " without LFX_VERTEX_OUTPUTS_BASIS must leave deformed-basis branch inactive");
+        }
+    }
+
+    @Test
+    void particleShadowPipelinesSelectsVertexNormalDefineForVertexMaterialPipelines() {
+        Identifier vertexMaterialShader = LumenFx.id("vertex_material/deadbeef01234567");
+        Identifier fragmentShader = LumenFx.id("core/effect");
+
+        LumenRenderPipeline meshVertexMat = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_mesh_vmat"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_MESH", 1)
+                .withShaderDefine("LFX_VERTEX_MATERIAL", 1)
+                .build();
+        assertEquals("LFX_CSM_PARTICLE_MESH", ParticleShadowPipelines.vertexNormalDefine(meshVertexMat, false));
+
+        LumenRenderPipeline spriteVertexMat = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_sprite_vmat"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_SPRITE", 1)
+                .withShaderDefine("LFX_VERTEX_MATERIAL", 1)
+                .build();
+        assertEquals("LFX_CSM_PARTICLE_SPRITE", ParticleShadowPipelines.vertexNormalDefine(spriteVertexMat, false));
+
+        LumenRenderPipeline gpuRibbonDefine = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_gpu_ribbon_vmat_define"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_RIBBON", 1)
+                .withShaderDefine("LFX_GPU_NIAGARA", 1)
+                .build();
+        assertEquals("LFX_CSM_PARTICLE_RIBBON", ParticleShadowPipelines.vertexNormalDefine(gpuRibbonDefine, false));
+
+        LumenRenderPipeline gpuRibbonLayout = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_gpu_ribbon_vmat_layout"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_RIBBON", 1)
+                .withBindGroupLayout(LumenBindGroupLayout.builder()
+                        .withUniform("NiagaraRibbonData", LumenUniformType.UNIFORM_BUFFER)
+                        .build())
+                .build();
+        assertEquals("LFX_CSM_PARTICLE_RIBBON", ParticleShadowPipelines.vertexNormalDefine(gpuRibbonLayout, false));
+
+        LumenRenderPipeline cpuRibbonNoBasis = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_cpu_ribbon_vmat_no_basis"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_RIBBON", 1)
+                .withShaderDefine("LFX_MATERIAL_BASIS", 0)
+                .build();
+        assertNull(ParticleShadowPipelines.vertexNormalDefine(cpuRibbonNoBasis, false));
+        assertEquals("LFX_CSM_PARTICLE_RIBBON", ParticleShadowPipelines.vertexNormalDefine(cpuRibbonNoBasis, true));
+
+        LumenRenderPipeline cpuRibbonMaterialBasis = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_cpu_ribbon_vmat_basis"))
+                .withVertexShader(vertexMaterialShader)
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_RIBBON", 1)
+                .withShaderDefine("LFX_MATERIAL_BASIS", 1)
+                .build();
+        assertEquals("LFX_CSM_PARTICLE_RIBBON", ParticleShadowPipelines.vertexNormalDefine(cpuRibbonMaterialBasis, false));
+
+        LumenRenderPipeline naniteFullscreen = LumenRenderPipeline.builder()
+                .withLocation(LumenFx.id("pipeline/test_nanite_mesh"))
+                .withVertexShader(LumenFx.id("post/fullscreen"))
+                .withFragmentShader(fragmentShader)
+                .withShaderDefine("LFX_KIND_MESH", 1)
+                .withShaderDefine("LFX_NANITE_MATERIAL", 1)
+                .build();
+        assertNull(ParticleShadowPipelines.vertexNormalDefine(naniteFullscreen, false));
     }
 }

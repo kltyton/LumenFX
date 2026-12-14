@@ -100,7 +100,7 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
                 JObject sourceRenderer = RendererAttributeBindings.LoadedProperties(asset, renderer);
                 if (sourceRenderer.Value<bool?>("bIsEnabled") == false) continue;
                 if (renderer.ClassName == "NiagaraCustomLogicRendererProperties") {
-                    if (!IsGameplaySweepRenderer(asset, sourceRenderer))
+                    if (!IsSupportedCustomLogicRenderer(asset, sourceRenderer))
                         throw new ConversionException($"Unsupported Niagara custom logic renderer: {emitter.Name} ({renderer.Name})");
                     customLogicRendererList.Add(CustomLogicRendererMetadata(asset, renderer, sourceRenderer));
                     continue;
@@ -663,12 +663,17 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
         };
     }
 
-    private static bool IsGameplaySweepRenderer(SourceAsset asset, JObject properties)
+    private static bool IsSupportedCustomLogicRenderer(SourceAsset asset, JObject properties)
     {
         if (properties["CustomLogicObjects"] is not JArray { Count: > 0 } logicObjects) return false;
         foreach (JToken reference in logicObjects) {
-            if (reference.Type != JTokenType.Integer || reference.Value<int>() <= 0
-                    || asset.Object(reference.Value<int>()).ClassName != "NiagaraSweepTraceObject")
+            if (reference.Type != JTokenType.Integer || reference.Value<int>() <= 0)
+                return false;
+            string cls = asset.Object(reference.Value<int>()).ClassName;
+            if (cls != "NiagaraSweepTraceObject"
+                    && cls != "NCO_PlaySound_C"
+                    && cls != "NCO_PlaySound_Tick_C"
+                    && !cls.StartsWith("NCO_PlaySound", StringComparison.Ordinal))
                 return false;
         }
         return true;

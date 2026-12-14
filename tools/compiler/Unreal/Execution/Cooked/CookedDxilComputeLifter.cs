@@ -547,7 +547,13 @@ internal static partial class CookedDxilComputeLifter
         {
             "uint3" => new CbSlot(hlslName, "uint", f.GpuByteOffset, f.ByteSize, 1, 3, false),
             "uint32" or "UBMT_UINT32(1x1)" => new CbSlot(hlslName, "uint", f.GpuByteOffset, f.ByteSize, 1, 1, false),
+            "UBMT_UINT32(1x2)" => new CbSlot(hlslName, "uint", f.GpuByteOffset, f.ByteSize, 1, 2, false),
+            "UBMT_UINT32(1x3)" => new CbSlot(hlslName, "uint", f.GpuByteOffset, f.ByteSize, 1, 3, false),
+            "UBMT_UINT32(1x4)" => new CbSlot(hlslName, "uint", f.GpuByteOffset, f.ByteSize, 1, 4, false),
             "UBMT_INT32(1x1)" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 1, 1, false),
+            "UBMT_INT32(1x2)" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 1, 2, false),
+            "UBMT_INT32(1x3)" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 1, 3, false),
+            "UBMT_INT32(1x4)" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 1, 4, false),
             "int4[1]" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 1, 4, false),
             "int4[2]" => new CbSlot(hlslName, "int", f.GpuByteOffset, f.ByteSize, 2, 4, false),
             "float4[8]" => new CbSlot(hlslName, "float", f.GpuByteOffset, f.ByteSize, 8, 4, false),
