@@ -24,6 +24,8 @@ import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Objects;
 
 /** Collects actual material fragment page requests and returns them to the live scene producer. */
 final class MaterialVirtualTextureFeedback implements AutoCloseable {
@@ -56,7 +58,7 @@ final class MaterialVirtualTextureFeedback implements AutoCloseable {
     void begin(int width, int height) {
         // One jittered pixel per 16x16 tile, with room for overdraw on the same tile.
         long tileCount = ((long)width + 15) / 16 * (((long)height + 15) / 16);
-        capacity = (int)com.kltyton.lumenfx.compat.LumenMath.clamp(tileCount * 8, 64, MAX_RECORDS);
+        capacity = (int)LumenMath.clamp(tileCount * 8, 64, MAX_RECORDS);
     }
 
     int register(Object identity, Consumer<Feedback> request, Uint4 pageTable, int adaptiveBias) {
@@ -93,7 +95,7 @@ final class MaterialVirtualTextureFeedback implements AutoCloseable {
     }
 
     void bind(LumenRenderPass pass) {
-        var buffer = java.util.Objects.requireNonNull(storage, "Material feedback storage was not prepared");
+        var buffer = Objects.requireNonNull(storage, "Material feedback storage was not prepared");
         var range = buffer.slice(0, byteSize());
         pass.setUniform(VirtualTextureFeedbackLayout.NAME, range);
         int glHandle = buffer.glHandle();
@@ -130,7 +132,7 @@ final class MaterialVirtualTextureFeedback implements AutoCloseable {
             GL42C.glMemoryBarrier(GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
         // The Vulkan encoder's render-pass end supplies the graphics-to-transfer memory dependency.
         var encoder = device.createCommandEncoder();
-        encoder.copyToBuffer(java.util.Objects.requireNonNull(storage).slice(0, bytes), staging.slice(0, bytes));
+        encoder.copyToBuffer(Objects.requireNonNull(storage).slice(0, bytes), staging.slice(0, bytes));
         long ticket = slot.ticket = ++nextTicket;
         long epoch = generation;
         var sources = List.copyOf(producers);

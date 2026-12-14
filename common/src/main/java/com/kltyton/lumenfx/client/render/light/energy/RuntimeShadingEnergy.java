@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Runs the fixed RenderCore generator on the host device when requested by the source console setting. */
 public final class RuntimeShadingEnergy implements AutoCloseable {
@@ -128,7 +129,7 @@ public final class RuntimeShadingEnergy implements AutoCloseable {
     }
 
     private Pass pass(Kind kind, NiagaraPlatformEnvironment platform) {
-        int size = com.kltyton.lumenfx.compat.LumenMath.clamp(setting(platform, "Resolution"), 16, 512);
+        int size = LumenMath.clamp(setting(platform, "Resolution"), 16, 512);
         return switch (kind) {
             case GGX_MAX_SPECULAR -> new Pass("ggx_max_half", "substrate", LumenGpuFormat.RGBA16_FLOAT, FIXED_RESOLUTION, false, 4);
             case DIFFUSE -> runtime.supportsColorImageStores(LumenGpuFormat.R16_UNORM)

@@ -8,7 +8,6 @@ import net.minecraft.server.packs.repository.PackSource;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 
 public final class VanillaSurfacePack {
-    private VanillaSurfacePack() {}
 
     public static void register(AddPackFindersEvent event) {
         event.addPackFinders(LumenFx.id("resourcepacks/vanilla_entity_surfaces"), PackType.CLIENT_RESOURCES,

@@ -6,8 +6,6 @@ import net.irisshaders.iris.vertices.ImmediateState;
 
 /** Keeps Iris from replacing the custom world particle pipelines during a batch. */
 public final class IrisParticleRenderScope {
-    private IrisParticleRenderScope() {
-    }
 
     public static boolean isShadowPass() {
         return ShaderpackCompat.isIrisPresent() && IrisAccess.isShadowPass();

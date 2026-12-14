@@ -12,6 +12,15 @@ import java.util.EnumSet;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.mojang.blaze3d.textures.GpuTexture;
+import java.nio.charset.StandardCharsets;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 final class IrisCompositeStagePlannerTest {
     private static final PassInput SKY = new PassInput("sky", """
             void main() {
@@ -1284,75 +1293,75 @@ final class IrisCompositeStagePlannerTest {
 
     @Test
     void depthTextureCopyHandlesIrisDepthWithoutCopySrcAcrossOpenGlVulkanAndCallSites() throws Exception {
-        int copySrc = com.mojang.blaze3d.textures.GpuTexture.USAGE_COPY_SRC;
-        int copyDst = com.mojang.blaze3d.textures.GpuTexture.USAGE_COPY_DST;
-        int sampled = com.mojang.blaze3d.textures.GpuTexture.USAGE_TEXTURE_BINDING;
-        int renderAttachment = com.mojang.blaze3d.textures.GpuTexture.USAGE_RENDER_ATTACHMENT;
+        int copySrc = GpuTexture.USAGE_COPY_SRC;
+        int copyDst = GpuTexture.USAGE_COPY_DST;
+        int sampled = GpuTexture.USAGE_TEXTURE_BINDING;
+        int renderAttachment = GpuTexture.USAGE_RENDER_ATTACHMENT;
         int irisDepth1Usage = copyDst | sampled; // Iris 1.11.4 RenderTargets.getDepthTextureNoTranslucents() usage = 5 (no USAGE_COPY_SRC)
         int fullDepthUsage = copySrc | copyDst | sampled | renderAttachment;
 
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.NO_OP,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true, true));
+        assertEquals(DepthTextureCopy.Mode.NO_OP,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true, true));
 
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.DIRECT_COPY,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+        assertEquals(DepthTextureCopy.Mode.DIRECT_COPY,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
 
         // Iris depth1 lacks USAGE_COPY_SRC: must NEVER choose DIRECT_COPY (which throws IllegalArgumentException in Blaze3D).
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, false,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false, false));
+        assertEquals(DepthTextureCopy.Mode.GL_BLIT,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, true,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_PASS,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, irisDepth1Usage, false,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false, false));
 
         // External depth target lacking USAGE_COPY_DST must also bypass DIRECT_COPY.
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, false, false));
+        assertEquals(DepthTextureCopy.Mode.GL_BLIT,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, true, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_PASS,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, false,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, sampled | renderAttachment, false, false));
 
         // Cross-format depth copies cannot use raw copies or GL depth blits.
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_THEN_GL_BLIT,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, irisDepth1Usage, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.GL_BLIT,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 1920, 1080, fullDepthUsage, true,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, true, false));
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.SHADER_PASS,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D24_UNORM_S8_UINT, 1920, 1080, fullDepthUsage, false,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, false, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_PASS,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_PASS,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, fullDepthUsage, true, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_THEN_GL_BLIT,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT_S8_UINT, 854, 480, irisDepth1Usage, true, false));
+        assertEquals(DepthTextureCopy.Mode.GL_BLIT,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 1920, 1080, fullDepthUsage, true,
+                        LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, true, false));
+        assertEquals(DepthTextureCopy.Mode.SHADER_PASS,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D24_UNORM_S8_UINT, 1920, 1080, fullDepthUsage, false,
+                        LumenGpuFormat.D32_FLOAT, 960, 540, fullDepthUsage, false, false));
 
         // Non-GL depth copy without copy flags and without sampling/attachment fails explicitly instead of crashing later.
-        assertEquals(com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.Mode.UNSUPPORTED,
-                com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy.selectMode(
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false,
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false, false));
+        assertEquals(DepthTextureCopy.Mode.UNSUPPORTED,
+                DepthTextureCopy.selectMode(
+                        LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false,
+                        LumenGpuFormat.D32_FLOAT, 854, 480, copyDst, false, false));
 
         // Verify the depth conversion shader asset is present with the expected GLSL interface.
         try (var stream = IrisCompositeStagePlannerTest.class.getResourceAsStream("/assets/lumenfx/shaders/post/depth/copy_depth.fsh")) {
             assertTrue(stream != null, "copy_depth.fsh must exist in runtime shader resources");
-            String shader = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String shader = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(shader.contains("#version 330") && shader.contains("SourceDepth") && shader.contains("gl_FragDepth"));
         }
 
@@ -1372,15 +1381,15 @@ final class IrisCompositeStagePlannerTest {
         for (String[] entry : guardedMethods) {
             try (var in = IrisCompositeStagePlannerTest.class.getClassLoader().getResourceAsStream(entry[0])) {
                 assertTrue(in != null, "Missing class bytecode for " + entry[0]);
-                var reader = new org.objectweb.asm.ClassReader(in.readAllBytes());
+                var reader = new ClassReader(in.readAllBytes());
                 boolean[] foundMethod = { false };
                 boolean[] directCopyCall = { false };
-                reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                reader.accept(new ClassVisitor(Opcodes.ASM9) {
                     @Override
-                    public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                    public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
                         if (!name.equals(entry[1])) return null;
                         foundMethod[0] = true;
-                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9) {
                             @Override
                             public void visitMethodInsn(int opcode, String owner, String mName, String mDesc, boolean isInterface) {
                                 if ("copyTextureToTexture".equals(mName) || "copyDepthFrom".equals(mName)) {
@@ -1398,33 +1407,33 @@ final class IrisCompositeStagePlannerTest {
 
     @Test
     void stagesExternalPhotonOpaqueDepthToOwnedRenderAttachment() throws Exception {
-        int irisDepth1Usage = com.mojang.blaze3d.textures.GpuTexture.USAGE_COPY_DST
-                | com.mojang.blaze3d.textures.GpuTexture.USAGE_TEXTURE_BINDING;
+        int irisDepth1Usage = GpuTexture.USAGE_COPY_DST
+                | GpuTexture.USAGE_TEXTURE_BINDING;
         int fullDepthUsage = irisDepth1Usage
-                | com.mojang.blaze3d.textures.GpuTexture.USAGE_COPY_SRC
-                | com.mojang.blaze3d.textures.GpuTexture.USAGE_RENDER_ATTACHMENT;
+                | GpuTexture.USAGE_COPY_SRC
+                | GpuTexture.USAGE_RENDER_ATTACHMENT;
 
         // Iris depth1 (usage=5) lacks USAGE_RENDER_ATTACHMENT and must be staged before Photon opens a raster pass.
-        assertTrue(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.requiresPhotonOpaqueDepthCopy(irisDepth1Usage, false));
-        assertTrue(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.requiresPhotonOpaqueDepthCopy(irisDepth1Usage, true));
+        assertTrue(WorldHdrCapture.requiresPhotonOpaqueDepthCopy(irisDepth1Usage, false));
+        assertTrue(WorldHdrCapture.requiresPhotonOpaqueDepthCopy(irisDepth1Usage, true));
         // Shared host shaderpack depth is also staged even if attachment-capable so deferred Photon depth writes stay isolated.
-        assertTrue(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.requiresPhotonOpaqueDepthCopy(fullDepthUsage, true));
+        assertTrue(WorldHdrCapture.requiresPhotonOpaqueDepthCopy(fullDepthUsage, true));
         // Owned attachment-capable depth needs no redundant copy.
-        assertFalse(com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.requiresPhotonOpaqueDepthCopy(fullDepthUsage, false));
+        assertFalse(WorldHdrCapture.requiresPhotonOpaqueDepthCopy(fullDepthUsage, false));
 
         // Bytecode guard: drawExternalPhoton must stage opaque depth via ensurePhotonExternalOpaqueDepth, and release() must close it.
         try (var in = IrisCompositeStagePlannerTest.class.getClassLoader()
                 .getResourceAsStream("com/kltyton/lumenfx/client/render/hdr/WorldHdrCapture.class")) {
             assertTrue(in != null);
-            var reader = new org.objectweb.asm.ClassReader(in.readAllBytes());
+            var reader = new ClassReader(in.readAllBytes());
             boolean[] callsStageHelper = { false };
             boolean[] callsCopyDepth = { false };
             boolean[] releaseClosesDepth = { false };
-            reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
-                public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
                     if ("drawExternalPhoton".equals(name)) {
-                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9) {
                             @Override
                             public void visitMethodInsn(int opcode, String owner, String mName, String mDesc, boolean isInterface) {
                                 if ("ensurePhotonExternalOpaqueDepth".equals(mName)) callsStageHelper[0] = true;
@@ -1432,7 +1441,7 @@ final class IrisCompositeStagePlannerTest {
                         };
                     }
                     if ("ensurePhotonExternalOpaqueDepth".equals(name)) {
-                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9) {
                             @Override
                             public void visitMethodInsn(int opcode, String owner, String mName, String mDesc, boolean isInterface) {
                                 if ("copyDepth".equals(mName)) callsCopyDepth[0] = true;
@@ -1440,7 +1449,7 @@ final class IrisCompositeStagePlannerTest {
                         };
                     }
                     if ("release".equals(name)) {
-                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9) {
                             @Override
                             public void visitFieldInsn(int opcode, String owner, String fName, String fDesc) {
                                 if ("photonExternalOpaqueDepth".equals(fName)) releaseClosesDepth[0] = true;

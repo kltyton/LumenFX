@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.simulation.niagara.texture.target;
 
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheVolumeFrame;
-
 import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.api.client.parameter.TextureParameter;
 import com.kltyton.lumenfx.api.client.parameter.TextureParameter.Dimension;
@@ -16,6 +15,7 @@ import com.mojang.logging.LogUtils;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Host-side controls for Niagara writable array and volume targets. */
 public final class NiagaraDimensionalRenderTargetState {
@@ -146,12 +146,12 @@ public final class NiagaraDimensionalRenderTargetState {
         format = frame.format(); filter = "TF_Default"; inheritedSurface = null;
     }
 
-    private int dimension(int size) { return com.kltyton.lumenfx.compat.LumenMath.clamp(UnrealRendererMath.truncToInt((float)size * resolutionMultiplier), 1, maximum); }
+    private int dimension(int size) { return LumenMath.clamp(UnrealRendererMath.truncToInt((float)size * resolutionMultiplier), 1, maximum); }
     private int extentZ(int size) {
         return switch (dimension) {
             case VOLUME -> dimension(size);
             case CUBE -> 6;
-            default -> com.kltyton.lumenfx.compat.LumenMath.clamp(size, 1, maximum);
+            default -> LumenMath.clamp(size, 1, maximum);
         };
     }
     private @Nullable DimensionalRenderTarget resourceTarget(Identifier id) {

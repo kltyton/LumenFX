@@ -18,8 +18,6 @@ final class NiagaraUtilityShaderResources {
         }
     }
 
-    private NiagaraUtilityShaderResources() { }
-
     static Identifier indexPath(String pipeline) {
         return Identifier.fromNamespaceAndPath("lumenfx", "shaders/compute/" + pipeline + "/index.json");
     }

@@ -1,9 +1,11 @@
 package com.kltyton.lumenfx.client.compat.shaderpack;
 
 import com.kltyton.lumenfx.client.compat.iris.IrisBridge;
-import com.kltyton.lumenfx.platform.LumenPlatform;
-import com.kltyton.lumenfx.gpu.LumenGpuDevice;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantVisualsCompat;
 import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import com.kltyton.lumenfx.platform.LumenPlatform;
 
 public final class ShaderpackCompat {
     public static final String IRIS_MOD_ID = "iris";
@@ -27,9 +29,6 @@ public final class ShaderpackCompat {
         return cached;
     }
 
-    private ShaderpackCompat() {
-    }
-
     public static boolean isIrisPresent() {
         return LumenPlatform.isModLoaded(IRIS_MOD_ID);
     }
@@ -48,11 +47,16 @@ public final class ShaderpackCompat {
      */
     public static boolean shouldBypassVanillaOit() {
         return isShaderPackInUse()
-                || com.kltyton.lumenfx.client.compat.vibrant.VibrantVisualsCompat.isHostVibrantModeDetected();
+                || VibrantVisualsCompat.isHostVibrantModeDetected();
     }
 
     public static boolean isSupportedIrisPresent() {
         return installedIris().supported();
+    }
+
+    public static boolean isIrisVersionAtLeast(final int major, final int minor, final int patch) {
+        String version = installedIris().version();
+        return version != null && isVersionAtLeast(baseVersion(version), major, minor, patch);
     }
 
     public static boolean isSupportedIrisVersion(final String version) {
@@ -60,8 +64,7 @@ public final class ShaderpackCompat {
     }
 
     /**
-     * Iris 1.11.x on Minecraft 26.2 requires an OpenGL context (IrisShaders/Iris#3416). When present,
-     * the Vulkan-preferred edition keeps OpenGL as the default backend rather than crashing during init.
+     * Iris 1.11.x requires OpenGL; Iris 1.12+ supports both OpenGL and Vulkan via RenderBackend.
      */
     public static boolean isIrisOpenGlOnly() {
         return installedIris().openGlOnly();
@@ -72,21 +75,21 @@ public final class ShaderpackCompat {
     }
 
     public static boolean initializeIrisBridge() {
-        if (!isSupportedIrisPresent() || !isOpenGlBackendActive()) {
+        if (!isSupportedIrisPresent() || !isIrisBackendCompatible()) {
             return false;
         }
         return IrisBridge.initialize();
     }
 
     public static boolean isIrisBridgeActive() {
-        return isSupportedIrisPresent() && isOpenGlBackendActive() && IrisBridge.isActive();
+        return isSupportedIrisPresent() && isIrisBackendCompatible() && IrisBridge.isActive();
     }
 
     public static boolean isShaderPackInUse() {
-        return isSupportedIrisPresent() && isOpenGlBackendActive() && IrisBridge.isShaderPackInUse();
+        return isSupportedIrisPresent() && isIrisBackendCompatible() && IrisBridge.isShaderPackInUse();
     }
 
-    public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
+    public static LumenGpuTexture activeSceneDepth() {
         return isIrisBridgeActive() ? IrisBridge.activeSceneDepth() : null;
     }
 
@@ -96,8 +99,8 @@ public final class ShaderpackCompat {
                     ? "Unsupported Iris version: " + irisVersion()
                     : "Iris is not installed";
         }
-        if (!isOpenGlBackendActive()) {
-            return "Iris bridge requires the OpenGL graphics backend";
+        if (!isIrisBackendCompatible()) {
+            return "Iris " + irisVersion() + " requires the OpenGL graphics backend";
         }
         return IrisBridge.inactiveReason();
     }
@@ -133,6 +136,10 @@ public final class ShaderpackCompat {
         if (isSupportedIrisPresent()) {
             IrisBridge.clearHostFrameContextProvider();
         }
+    }
+
+    private static boolean isIrisBackendCompatible() {
+        return !isIrisOpenGlOnly() || isOpenGlBackendActive();
     }
 
     private static boolean isOpenGlBackendActive() {

@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.client.simulation.niagara;
 
 /** Math for UNiagaraFunctionLibrary VM calls that have no data interface instance. */
 final class NiagaraFastPathMath {
-    private NiagaraFastPathMath() { }
 
     /** Reads an Unreal row-major matrix and writes XYZW into the four following register slots. */
     static void matrixToQuaternion(float[] registers) {

@@ -7,6 +7,10 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import com.kltyton.lumenfx.effect.render.mesh.MeshLodPolicy;
+import com.kltyton.lumenfx.api.client.EffectHandle;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /** Camera data captured before workers run; distances use source centimetres. */
 public final class MeshView {
@@ -19,7 +23,7 @@ public final class MeshView {
     private final TranslucentSortPolicy translucentSortPolicy;
     private final Vec3 translucentSortAxis;
     public record ShadowBounds(Vec3 centre, double radius) { }
-    private final @org.jspecify.annotations.Nullable ShadowBounds shadowBounds;
+    private final @Nullable ShadowBounds shadowBounds;
 
     public MeshView(Matrix4fc projection, Matrix4fc modelView, boolean zeroToOne, float lodDistanceFactor, String platform) {
         this(projection, projection, modelView, zeroToOne, lodDistanceFactor, platform, false, null, 0);
@@ -36,7 +40,7 @@ public final class MeshView {
     }
 
     private MeshView(Matrix4fc projection, Matrix4fc cullingProjection, Matrix4fc modelView, boolean zeroToOne, float lodDistanceFactor,
-                     String platform, boolean shadowPass, @org.jspecify.annotations.Nullable Vec3 shadowCentre, double radius) {
+                     String platform, boolean shadowPass, @Nullable Vec3 shadowCentre, double radius) {
         planes = new float[6][4];
         lodPolicy = MeshLodPolicy.DEFAULT;
         this.shadowPass = shadowPass;
@@ -83,7 +87,7 @@ public final class MeshView {
     public MeshLodPolicy lodPolicy() { return lodPolicy; }
     public boolean pointShadow() { return shadowBounds != null; }
     public boolean shadowPass() { return shadowPass; }
-    public @org.jspecify.annotations.Nullable ShadowBounds shadowBounds() { return shadowBounds; }
+    public @Nullable ShadowBounds shadowBounds() { return shadowBounds; }
 
     private void plane(int index, float x, float y, float z, float w) {
         float length = (float)Math.sqrt(x * x + y * y + z * z);
@@ -112,17 +116,17 @@ public final class MeshView {
         };
     }
 
-    public float[] sourcePlanes(com.kltyton.lumenfx.api.client.EffectHandle.Pose pose, boolean localSpace,
+    public float[] sourcePlanes(EffectHandle.Pose pose, boolean localSpace,
                                 Vec3 camera, double originX, double originY, double originZ) {
         float[] result = new float[planes.length * 4];
         for (int index = 0; index < planes.length; index++) {
             float[] plane = planes[index];
-            var normal = new org.joml.Vector3f(plane[0], plane[2], plane[1]);
+            var normal = new Vector3f(plane[0], plane[2], plane[1]);
             double distance = plane[3] * 100;
             if (localSpace) {
                 distance += (pose.position().x - camera.x) * 100 * normal.x
                         + (pose.position().z - camera.z) * 100 * normal.y + (pose.position().y - camera.y) * 100 * normal.z;
-                new org.joml.Quaternionf(-pose.x(), -pose.z(), -pose.y(), pose.w()).conjugate().transform(normal)
+                new Quaternionf(-pose.x(), -pose.z(), -pose.y(), pose.w()).conjugate().transform(normal)
                         .mul(pose.scaleX(), pose.scaleZ(), pose.scaleY());
             } else distance += (originX - camera.x * 100) * normal.x
                     + (originY - camera.z * 100) * normal.y + (originZ - camera.y * 100) * normal.z;

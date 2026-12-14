@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Dataset accessors and renderer-bound host defaults share the source binding namespace. */
 public final class NiagaraRendererFields {
-    private NiagaraRendererFields() { }
 
     public record Inputs(VectorDataSet system, Map<String, NiagaraDefinition.Variable> variables,
                          EffectHandle.Input input, @Nullable NiagaraParameterStore store) {

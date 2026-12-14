@@ -8,6 +8,10 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import java.util.Objects;
+import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
+import com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats;
+import com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats;
+import com.kltyton.lumenfx.client.render.math.SourceColorMath;
 
 /** Backend adapter for the native compute runtime. It never creates a separate device or queue. */
 public abstract class ComputeRuntime implements AutoCloseable {
@@ -48,7 +52,7 @@ public abstract class ComputeRuntime implements AutoCloseable {
         if (srgb && format != LumenGpuFormat.RGBA8_UNORM)
             throw new IllegalArgumentException("sRGB storage views require RGBA8_UNORM");
         if (!srgb) return createTextureInternal(label, format, width, height, false, 1, mips, true);
-        return com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.withSrgbAllocation(
+        return ComputeColorViews.withSrgbAllocation(
                 () -> createTextureInternal(label, format, width, height, false, 1, mips, true));
     }
 
@@ -90,7 +94,7 @@ public abstract class ComputeRuntime implements AutoCloseable {
         if (srgb && format != LumenGpuFormat.RGBA8_UNORM)
             throw new IllegalArgumentException("sRGB color array views require RGBA8_UNORM");
         if (!srgb) return createTextureInternal(label, format, width, height, true, layers, 1, true, storageWritable);
-        return com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.withSrgbAllocation(
+        return ComputeColorViews.withSrgbAllocation(
                 () -> createTextureInternal(label, format, width, height, true, layers, 1, true, storageWritable));
     }
 
@@ -124,7 +128,7 @@ public abstract class ComputeRuntime implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         Objects.requireNonNull(texture, "texture");
         if (texture.isClosed() || texture.isArray()
-                || !com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(texture.format()))
+                || !StorageImageFormats.floatingColor(texture.format()))
             throw new IllegalArgumentException("Color clear requires a live floating 2D storage image");
         clearColor2DInternal(texture);
     }
@@ -134,14 +138,14 @@ public abstract class ComputeRuntime implements AutoCloseable {
     public final void clearColorArray(ComputeTexture texture, int layers, float[] color, boolean srgb) {
         LumenGpu.assertOnRenderThread();
         if (texture.isClosed() || !texture.isArray() || layers < 1 || layers > texture.layers()
-                || color.length != 4 || !com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.floatingColor(texture.format())
-                || (texture.texture().usage() & com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT) == 0)
+                || color.length != 4 || !SampledTextureFormats.floatingColor(texture.format())
+                || (texture.texture().usage() & LumenGpuTexture.USAGE_RENDER_ATTACHMENT) == 0)
             throw new IllegalArgumentException("Invalid floating color array clear");
         float[] encoded = color;
         if (srgb) {
             encoded = color.clone();
             for (int channel = 0; channel < 3; channel++)
-                encoded[channel] = com.kltyton.lumenfx.client.render.math.SourceColorMath.srgb8(color[channel]) * (1.0f / 255.0f);
+                encoded[channel] = SourceColorMath.srgb8(color[channel]) * (1.0f / 255.0f);
         }
         clearColorArrayInternal(texture, layers, encoded);
     }

@@ -8,7 +8,6 @@ import net.minecraft.resources.ResourceLocation;
  * Version-specific Minecraft ID and vanilla particle registry helper for MC 1.20.1 / 1.21.1 ({@link ResourceLocation}).
  */
 public final class KeyframeResourceLookup {
-    private KeyframeResourceLookup() { }
 
     public static @Nullable Object tryParseId(@Nullable String raw) {
         if (raw == null) return null;

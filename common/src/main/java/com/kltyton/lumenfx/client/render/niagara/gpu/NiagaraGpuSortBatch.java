@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Sorts a contiguous renderer batch and retains its GPU-owned visibility counts. */
 public final class NiagaraGpuSortBatch implements AutoCloseable {
@@ -46,7 +47,7 @@ public final class NiagaraGpuSortBatch implements AutoCloseable {
         if (closed) throw new IllegalStateException("Niagara GPU sort batch is closed");
         if (inputs.isEmpty()) throw new IllegalArgumentException("Empty Niagara sort batch");
         int count = 0, cullSlots = 0;
-        boolean precision = com.kltyton.lumenfx.compat.LumenCollections.first(inputs).highPrecision();
+        boolean precision = LumenCollections.first(inputs).highPrecision();
         Set<Integer> usedCullSlots = new HashSet<>();
         for (int i = 0; i < inputs.size(); i++) {
             var input = inputs.get(i);

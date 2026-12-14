@@ -21,8 +21,6 @@ public final class JsonGpuEligibility {
     public static final int MAX_SPRITE_PARTICLES = 16384;
     private static final boolean DISABLED = Boolean.getBoolean("lumenfx.disableJsonGpu");
 
-    private JsonGpuEligibility() { }
-
     public static boolean isEnabled() {
         return !DISABLED;
     }

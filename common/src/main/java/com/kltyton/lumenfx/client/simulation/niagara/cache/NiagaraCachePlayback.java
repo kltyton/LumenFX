@@ -24,6 +24,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Maps saved typed cache columns into one live Niagara data set. */
 public final class NiagaraCachePlayback {
@@ -184,7 +185,7 @@ public final class NiagaraCachePlayback {
             boolean rebase = source.rebase() && !sourceLayout.localSpace();
             var prev = blend ? interpolatedPrevious(source) : null;
             float previousDelta = frameDelta * (1 + fraction);
-            float previousFraction = previousDelta <= 0 ? 0 : 1 - com.kltyton.lumenfx.compat.LumenMath.clamp(simDelta / previousDelta, 0, 1);
+            float previousFraction = previousDelta <= 0 ? 0 : 1 - LumenMath.clamp(simDelta / previousDelta, 0, 1);
             for (int row = 0; row < output.count(); row++) {
                 int next = blend ? first.nextRow(row) : -1;
                 if (next >= second.count()) throw new IllegalArgumentException("Niagara cache particle mapping exceeds the next frame");

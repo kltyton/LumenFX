@@ -24,8 +24,6 @@ public final class FxNbtArchive {
     public static final double TICKS_PER_SECOND = 20.0;
     private static final long MAX_UNCOMPRESSED_NBT_BYTES = 32L * 1024L * 1024L;
 
-    private FxNbtArchive() { }
-
     public record FxScene(String name, List<FxNode> nodes, List<String> warnings) { }
 
     public enum NodeKind {

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.Objects;
 
 /** Owns component membership and world-clock lifetime delegates without creating gameplay entities. */
 final class ClientComponentOwner implements ComponentOwner {
@@ -30,7 +31,7 @@ final class ClientComponentOwner implements ComponentOwner {
     @Override public Set<UUID> viewActors() { return viewActors.get(); }
     @Override public void attach(EffectComponent component) {
         if (!alive) throw new IllegalStateException("Component owner was destroyed");
-        components.add(java.util.Objects.requireNonNull(component));
+        components.add(Objects.requireNonNull(component));
     }
     void destroyComponent(EffectComponent component) {
         lifetimes.remove(component);
@@ -38,7 +39,7 @@ final class ClientComponentOwner implements ComponentOwner {
     }
     @Override public void setLifeSpan(EffectComponent component, float seconds, Runnable expired) {
         if (!alive) throw new IllegalStateException("Component owner was destroyed");
-        if (seconds > 0) lifetimes.put(component, new Lifetime(time() + seconds, java.util.Objects.requireNonNull(expired)));
+        if (seconds > 0) lifetimes.put(component, new Lifetime(time() + seconds, Objects.requireNonNull(expired)));
         else lifetimes.remove(component);
     }
     void advance() {

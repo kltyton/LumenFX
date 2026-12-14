@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGpuGrid2DCollectionBindings {
     private record Binding(String compileName, String sourceName, String identity, String symbol, List<Function> functions) { }
     private record Function(String attribute, int width) { }
@@ -63,7 +64,7 @@ public final class NiagaraGpuGrid2DCollectionBindings {
             String identity = selections.getOrDefault(binding.compileName(), binding.identity());
             var data = Objects.requireNonNull(steps.get(identity), "Missing Niagara Grid2D Collection step: " + identity);
             var grid = grids.prepare(data.owner(), data.state());
-            var words = ByteBuffer.allocate(Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(binding.functions().size(), 4)) * 16).order(ByteOrder.LITTLE_ENDIAN);
+            var words = ByteBuffer.allocate(Math.max(1, LumenMath.ceilDiv(binding.functions().size(), 4)) * 16).order(ByteOrder.LITTLE_ENDIAN);
             for (var function : binding.functions()) words.putInt(data.state().index(function.attribute(), function.width()));
             String sourceName = proxyNames.getOrDefault(identity, binding.sourceName());
             var bound = new Bound(grid, data, words.array(), sourceName);

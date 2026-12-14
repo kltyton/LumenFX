@@ -20,6 +20,14 @@ import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.gpu.LumenRenderPass;
+import com.mojang.logging.LogUtils;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import org.joml.Vector4fc;
+import org.slf4j.Logger;
 
 /** Material attachments share the host draw's actual depth, clipping and callbacks. */
 public final class SceneSurfaceCapture implements AutoCloseable {
@@ -31,11 +39,11 @@ public final class SceneSurfaceCapture implements AutoCloseable {
         }
     }
     public record Expansion(LumenRenderPassDescriptor descriptor, UnaryOperator<LumenRenderPipeline> pipeline) { }
-    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final AtomicLong NEXT = new AtomicLong();
     private static @Nullable SceneSurfaceCapture active;
     private record Variant(LumenRenderPipeline pipeline, boolean materialResponse) { }
-    private final Map<Variant, LumenRenderPipeline> variants = new java.util.HashMap<>();
+    private final Map<Variant, LumenRenderPipeline> variants = new HashMap<>();
     private @Nullable SceneSurfaceShaderAdapter shaders;
     private LumenTextureTarget albedo, normals, positions;
     private @Nullable LumenTextureTarget responseBase, responseZero, responseUnit;
@@ -77,11 +85,11 @@ public final class SceneSurfaceCapture implements AutoCloseable {
      * Precompiles world surface capture variants for standard host pipelines on the render thread
      * before live capture begins, avoiding synchronous shader compilation stalls on first combat frame.
      */
-    public int prewarm(java.util.List<LumenRenderPipeline> hostPipelines, boolean includeMaterialResponse) {
+    public int prewarm(List<LumenRenderPipeline> hostPipelines, boolean includeMaterialResponse) {
         return prewarm(hostPipelines, includeMaterialResponse, 0, 0, null);
     }
 
-    public int prewarm(java.util.List<LumenRenderPipeline> hostPipelines, boolean includeMaterialResponse,
+    public int prewarm(List<LumenRenderPipeline> hostPipelines, boolean includeMaterialResponse,
                        int viewportWidth, int viewportHeight, @Nullable LumenRenderTarget linearScene) {
         LumenGpu.assertOnRenderThread();
         if (hostPipelines.isEmpty()) return 0;
@@ -122,7 +130,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
                             .withColorAttachment(normals.getColorTextureView(), Optional.empty())
                             .withColorAttachment(positions.getColorTextureView(), Optional.empty())
                             .withDepthAttachment(linearScene.getDepthTextureView(), OptionalDouble.empty())
-                            .withRenderArea(new com.kltyton.lumenfx.gpu.LumenRenderPass.RenderArea(0, 0, viewportWidth, viewportHeight));
+                            .withRenderArea(new LumenRenderPass.RenderArea(0, 0, viewportWidth, viewportHeight));
                     try (var pass = encoder.createRenderPass(desc)) { }
                     if (warmResponse && responseBase != null && responseZero != null && responseUnit != null) {
                         var desc7 = LumenRenderPassDescriptor.create(() -> "LumenFX.Prewarm.SceneSurfaceMrt7")
@@ -134,7 +142,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
                                 .withColorAttachment(responseZero.getColorTextureView(), Optional.empty())
                                 .withColorAttachment(responseUnit.getColorTextureView(), Optional.empty())
                                 .withDepthAttachment(linearScene.getDepthTextureView(), OptionalDouble.empty())
-                                .withRenderArea(new com.kltyton.lumenfx.gpu.LumenRenderPass.RenderArea(0, 0, viewportWidth, viewportHeight));
+                                .withRenderArea(new LumenRenderPass.RenderArea(0, 0, viewportWidth, viewportHeight));
                         try (var pass = encoder.createRenderPass(desc7)) { }
                     }
                 }
@@ -145,7 +153,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
         double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
         LOGGER.info("LumenFX pipeline prewarm [scene_surface]: precompiled {} variants (skipped={}, cached={}, materialResponse={}, backend={}) in {} ms",
                 compiled, skipped, variants.size(), warmResponse, device.getDeviceInfo().backendName(),
-                String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+                String.format(Locale.ROOT, "%.2f", elapsedMs));
         return compiled;
     }
 
@@ -196,7 +204,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
         SceneSurfaceCapture capture = active;
         if (capture == null || capture.source == null || descriptor.depthAttachment == null
                 || descriptor.colorAttachments.size() != 1) return null;
-        var color = com.kltyton.lumenfx.compat.LumenCollections.first(descriptor.colorAttachments);
+        var color = LumenCollections.first(descriptor.colorAttachments);
         if (color == null || color.textureView() == null || descriptor.depthAttachment.textureView() == null) return null;
         if (!matchesSourceTargets(
                 color.textureView().texture(),
@@ -212,13 +220,13 @@ public final class SceneSurfaceCapture implements AutoCloseable {
         boolean hostClears = color.clearValue().isPresent() || descriptor.depthAttachment.clearValue().isPresent();
         boolean alreadyClean = capture.attachmentsClean;
         capture.attachmentsClean = false;
-        Optional<org.joml.Vector4fc> clear = hostClears && !alreadyClean
+        Optional<Vector4fc> clear = hostClears && !alreadyClean
                 ? Optional.of(new Vector4f()) : Optional.empty();
         expanded.withColorAttachment(capture.albedo.getColorTextureView(), clear)
                 .withColorAttachment(capture.normals.getColorTextureView(), clear)
                 .withColorAttachment(capture.positions.getColorTextureView(), clear);
         if (capture.materialResponse) {
-            Optional<org.joml.Vector4fc> responseColorClear = color.clearValue();
+            Optional<Vector4fc> responseColorClear = color.clearValue();
             if (alreadyClean && responseColorClear.isPresent() && isZeroClear(responseColorClear.get())) {
                 responseColorClear = Optional.empty();
             }
@@ -229,7 +237,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
         return new Expansion(expanded, capture::variant);
     }
 
-    private static boolean isZeroClear(org.joml.Vector4fc value) {
+    private static boolean isZeroClear(Vector4fc value) {
         return value.x() == 0.0f && value.y() == 0.0f && value.z() == 0.0f && value.w() == 0.0f;
     }
 
@@ -275,7 +283,7 @@ public final class SceneSurfaceCapture implements AutoCloseable {
             double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
             LOGGER.info("LumenFX pipeline bind [scene_surface]: compiled variant {} (host={}, mode={}, response={}) in {} ms",
                     pipeline.getLocation(), host.getLocation(), mode, response,
-                    String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+                    String.format(Locale.ROOT, "%.2f", elapsedMs));
         }
         return pipeline;
     }

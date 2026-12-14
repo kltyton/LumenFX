@@ -11,6 +11,7 @@ import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
 
 /**
  * Native compute texture. A real 2D texture exposes a host view for native postprocessing; a real
@@ -130,7 +131,7 @@ public final class ComputeTexture implements AutoCloseable {
 
     /** Each handle owns its subresource views; the final handle retires the shared image and primary view. */
     public ComputeTexture retain() {
-        com.kltyton.lumenfx.gpu.LumenGpu.assertOnRenderThread();
+        LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Cannot retain a closed compute image handle");
         allocation.retain();
         try { return new ComputeTexture(this); }
@@ -148,7 +149,7 @@ public final class ComputeTexture implements AutoCloseable {
         return this.sampledView != null;
     }
 
-    public boolean srgb() { return com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews.isSrgb(sampledView); }
+    public boolean srgb() { return ComputeColorViews.isSrgb(sampledView); }
 
     /** The real 2D host view for native postprocessing. Array textures throw. */
     public LumenGpuTextureView sampledView() {

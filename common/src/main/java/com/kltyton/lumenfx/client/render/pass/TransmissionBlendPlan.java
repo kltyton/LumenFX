@@ -27,8 +27,6 @@ public final class TransmissionBlendPlan {
 
     private static final Map<LumenGpuFormat, LumenRenderPipeline> COMPOSITE_PIPELINES = new ConcurrentHashMap<>();
 
-    private TransmissionBlendPlan() { }
-
     public static boolean isLayerSafe(@Nullable LumenBlendFunction blend) {
         if (blend == null) return false;
         if (blend.color().op() != LumenBlendOp.ADD || blend.alpha().op() != LumenBlendOp.ADD) {

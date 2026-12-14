@@ -7,7 +7,6 @@ import java.util.List;
 
 /** OpenGL 4.3+ direct GLSL compute compiler for MC 1.20.1 / 1.21.1 / 26.1.2 (no Shaderc dependency). */
 final class JsonGpuShaderCompiler {
-    private JsonGpuShaderCompiler() { }
 
     static ShaderProgram buildProgram(String name, String body, int workgroupX, List<ShaderBinding> bindings) {
         String glSrc = "#version 430 core\n#define LFX_BINDING(b) binding = b\n" + body;

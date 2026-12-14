@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL41C;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Applies the KBR texture coverage rule inside the pack's particle shader. */
 public final class KbrIrisParticleCoverage {
@@ -28,8 +29,6 @@ public final class KbrIrisParticleCoverage {
     static {
         LOCATIONS.defaultReturnValue(-1);
     }
-
-    private KbrIrisParticleCoverage() { }
 
     public static @Nullable Sources prepare(String name, String vertex, String fragment, boolean hasIntermediateStage) {
         if (hasIntermediateStage || !isParticleProgram(name) || !KbrCompat.isPresent()
@@ -59,7 +58,7 @@ public final class KbrIrisParticleCoverage {
     }
 
     private static String addToMain(String shader, String declaration, String beforeBody, String afterBody) {
-        var main = com.kltyton.lumenfx.compat.LumenCollections.first(GlslSourceScanner.functions(shader, "main"));
+        var main = LumenCollections.first(GlslSourceScanner.functions(shader, "main"));
         int header = GlslSourceScanner.header(shader).insertionIndex();
         return shader.substring(0, header) + "\nuniform int " + MODE + ";\nvec4 " + COVERED_COLOR
                 + "(vec4 value) { return " + MODE + " == 2 ? vec4(value.rgb, 1.0) : value; }\n"

@@ -12,7 +12,6 @@ import org.lwjgl.opengl.GL42C;
 
 /** Immutable OpenGL cube allocation managed via {@link LumenGpuDevice#adoptGlTexture}. */
 final class GlCubeRenderTexture {
-    private GlCubeRenderTexture() { }
 
     static LumenGpuTexture create(LumenGpuDevice device, String label, LumenGpuFormat format, int size) {
         return create(device, label, format, size, 1, false);

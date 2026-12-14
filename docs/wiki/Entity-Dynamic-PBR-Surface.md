@@ -4,18 +4,18 @@
 
 # Entity Dynamic PBR & Multi-Material Surface Layering
 
-> **Library Scope:** **LumenFX `0.4.7`** provides the entity dynamic PBR shading pipeline and client extension interfaces (`EntitySurfaceOverlays`, `EntitySurfaceStateProvider`, `WorldSurfaceOverlay`) across Minecraft `1.20.1`, `1.21.1`, `26.1.2`, `26.2`, and `26.3`. It ships no gameplay features or weather simulation of its own; client mods implement those hooks to drive dynamic environmental states or render custom world overlays.
+This guide covers LumenFX's entity dynamic PBR profiles, cross-bone connected reflections, and client surface extension APIs across Minecraft `1.20.1`, `1.21.1`, `26.1.2`, `26.2`, and `26.3`. For out-of-the-box rainfall, puddles, wet-entity droplets, and roof drips, install the companion mod **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**.
 
 ## Requirements & Shader Pack Settings
 
-- **Entity Materials & Garment Dripping:** Requires **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack. On its own, LumenFX activates only authored resource-pack/mod profiles; players can enable the optional built-in **LumenFX · Vanilla Entity Materials** pack or customize `config/lumenfx/entity-surfaces.json`.
+- **Entity Materials & Garment Dripping:** Requires **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack. On its own, LumenFX enables authored resource-pack/mod profiles; you can also enable the built-in **LumenFX · Vanilla Entity Materials** pack or customize `config/lumenfx/entity-surfaces.json`.
 - **Recommended Shader Settings** (reload the shader pack after changing):
   - **Complementary Reimagined:** Set **Resource Pack Support → labPBR** (`RP_MODE=3`);
   - **Photon:** Enable both **Normal Mapping** and **Specular Mapping**;
   - **BSL:** Enable **Advanced Materials** and choose **labPBR 1.3** (`MATERIAL_FORMAT=1`);
   - **iterationRP:** Works directly with entity PBR maps enabled.
 - **Luminous Accessories:** Emissive model parts (such as YSM `ysmGlow` groups) continue routing through the model renderer's native emissive pass, with bloom and exposure controlled by the active shader pack ([YSM Authoring](https://ysm.cfpa.team/wiki/tph2yetr/) · [Iris PBR Standards](https://shaders.properties/current/how-to/pbr_standards/)).
-- **Minecraft `26.3` Shader Note:** Entity-material shader integration targets **Iris `1.11.x`**'s OpenGL path; Iris `1.12.3`'s rewritten Vulkan backend requires separate integration ([Iris 1.12.3 Notes](https://modrinth.com/mod/iris/version/fvZhQOqk) · [NeoForge PR #3619](https://github.com/neoforged/NeoForge/pull/3619)).
+- **Minecraft `26.3` Shaders:** Supports **Iris `1.12+`** on both Vulkan and OpenGL via RenderPearl `PBRTextureManager` and the `LumenFxEntitySurface` std140 UBO pipeline.
 
 ---
 
@@ -39,8 +39,8 @@
 ## Surface State Layering, Outlets & Client Extension APIs
 
 ### 1. Surface State Precedence
-- LumenFX evaluates every entity starting from a dry baseline (`0`), layering in order: `WorldSurfaceOverlay.sampleBaseEntityState(...)` (optional environmental baseline) → client debug overrides (`/lumenfx surface debug`) → `MaterialSlotParameters` scalar overrides (`SurfaceWetness`, `SurfaceRainExposure`, `SurfaceDropletActivity`, `SurfaceSheenBoost`, `SurfaceFrost`) → registered `EntitySurfaceStateProvider` plugins.
-- Concrete weather tracking, rainfall physics, eave drips, and drying simulations live outside LumenFX in client mods built on these hooks.
+- Every entity starts from a dry baseline (`0`) and layers in order: `WorldSurfaceOverlay.sampleBaseEntityState(...)` (for example from **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**) → client debug overrides (`/lumenfx_surface wetness`) → `MaterialSlotParameters` scalar overrides (`SurfaceWetness`, `SurfaceRainExposure`, `SurfaceDropletActivity`, `SurfaceSheenBoost`, `SurfaceFrost`) → registered `EntitySurfaceStateProvider` plugins.
+- Rainfall tracking, puddles, and eave drips are provided by **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)** or any other mod implementing these hooks.
 
 ### 2. Garment Runoff Outlets (`wetness.runoff_outlets`)
 Authors can declare up to four explicit outlets inside `wetness` for client surface overlays that emit drops from cuffs, hems, or equipment edges:
@@ -251,8 +251,8 @@ var config = SurfaceBlockMergeConfig.builder()
         .enabled(true)
         .respectMaterialZones(true)
         .addSurfaceGroup(
-                java.util.List.of("right_boot_shaft", "right_ankle", "right_foot"),
-                java.util.List.of(188, 182))
+                List.of("right_boot_shaft", "right_ankle", "right_foot"),
+                List.of(188, 182))
         .build();
 
 var normalId = EntitySurfaceOverlays.bakeMergedBedrockNormalMap(mapId, geoJson, config, zonesId, 512);

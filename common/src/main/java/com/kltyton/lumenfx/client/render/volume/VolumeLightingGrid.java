@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.effect.render.volume.VolumeTracingSettings;
 import org.joml.Matrix4dc;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source continuous LOD and per-axis limits for the volume's in-scattering cache. */
 record VolumeLightingGrid(int x, int y, int z) {
@@ -35,10 +36,10 @@ record VolumeLightingGrid(int x, int y, int z) {
         double coverage = 2 * Math.max(rx, Math.max(ry, rz)) / pixelSize;
         int minimumVoxels = Math.min(volume.resolutionX(), Math.min(volume.resolutionY(), volume.resolutionZ()));
         double maximumLodFactor = Integer.highestOneBit(minimumVoxels);
-        return com.kltyton.lumenfx.compat.LumenMath.clamp(minimumVoxels / coverage, 1, maximumLodFactor);
+        return LumenMath.clamp(minimumVoxels / coverage, 1, maximumLodFactor);
     }
 
     private static int axis(int resolution, double factor, int max) {
-        return com.kltyton.lumenfx.compat.LumenMath.clamp((int)(resolution / factor), 1, max);
+        return LumenMath.clamp((int)(resolution / factor), 1, max);
     }
 }

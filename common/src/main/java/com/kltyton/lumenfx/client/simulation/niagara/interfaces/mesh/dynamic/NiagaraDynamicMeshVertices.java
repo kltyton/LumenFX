@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.simulation.niagara.interfaces.mesh.dynamic;
 
 import org.joml.Vector3f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Packs and reads the source vertex streams in buffer-word order. */
 final class NiagaraDynamicMeshVertices {
@@ -18,8 +19,6 @@ final class NiagaraDynamicMeshVertices {
                     colors ? colorOffset : -1, words);
         }
     }
-
-    private NiagaraDynamicMeshVertices() { }
 
     static void readPosition(int[] data, int vertex, int[] result, int output) {
         System.arraycopy(data, vertex * 3, result, output, 3);
@@ -99,7 +98,7 @@ final class NiagaraDynamicMeshVertices {
     private static void outputVector(Vector3f value, int[] output, int start) {
         output[start] = bits(value.x); output[start + 1] = bits(value.y); output[start + 2] = bits(value.z);
     }
-    private static int channel(int word) { return (int)(com.kltyton.lumenfx.compat.LumenMath.clamp(number(word), 0, 1) * 255.999f); }
+    private static int channel(int word) { return (int)(LumenMath.clamp(number(word), 0, 1) * 255.999f); }
     private static float srgb(int channel) {
         double value = channel / 255.0;
         return (float)(value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4));

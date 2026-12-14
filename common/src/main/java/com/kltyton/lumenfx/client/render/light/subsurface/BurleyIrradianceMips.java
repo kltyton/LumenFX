@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Classifies 8×8 AFIS tiles and builds the native six-level irradiance chain when enough tiles are present. */
 final class BurleyIrradianceMips implements AutoCloseable {
@@ -47,7 +48,7 @@ final class BurleyIrradianceMips implements AutoCloseable {
 
     @Nullable Frame build(LumenCommandEncoder encoder, LumenGpuTextureView irradiance, LumenGpuTextureView selection, LumenGpuTextureView profiles, int threshold) {
         int width = irradiance.getWidth(0), height = irradiance.getHeight(0);
-        int tilesX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(width, 8), tilesY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(height, 8);
+        int tilesX = LumenMath.ceilDiv(width, 8), tilesY = LumenMath.ceilDiv(height, 8);
         int levels = Math.min(6, Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(width, height)));
         if (levels < 2 || (long) tilesX * tilesY < threshold) return null;
         var nearest = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
@@ -61,8 +62,8 @@ final class BurleyIrradianceMips implements AutoCloseable {
         }
         int index = 1;
         while (tilesX > 1 || tilesY > 1) {
-            tilesX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(tilesX, 2);
-            tilesY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(tilesY, 2);
+            tilesX = LumenMath.ceilDiv(tilesX, 2);
+            tilesY = LumenMath.ceilDiv(tilesY, 2);
             var reduced = countTarget(index++, tilesX, tilesY).getColorTextureView();
             try (var pass = encoder.createRenderPass(() -> "LumenFX AFIS tile count reduction", reduced, Optional.empty())) {
                 pass.setPipeline(REDUCE);

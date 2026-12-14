@@ -14,13 +14,13 @@
 
 ---
 
-## Scope & Licensing
+## Overview
 
-LumenFX is a client-side VFX and entity-material library. It ships rendering pipelines, resource loaders, and Java extension APIs—no gameplay content and no built-in weather controller.
+LumenFX is a client-side VFX and dynamic entity PBR rendering library for Minecraft. Its official companion rain and wet-surface mod is **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**.
 
-- **License:** Original code, assets, and offline tools are [MIT-licensed](LICENSE); bundled Unreal shader compatibility code follows the Unreal Engine EULA (see [NOTICE](NOTICE) and [Licensing](docs/wiki/Fork-and-Licensing.md)). All legacy Photon, LDLib2, KilaGraph, and `expr` files have been removed; `.fx` archives run on an independent NBT reader and native IR mapper.
-- **One JAR per Target:** Covers `1.20.1` (Forge / Fabric) and `1.21.1`, `26.1.2`, `26.2`, `26.3` (NeoForge / Fabric). `26.2` / `26.3` default to Vulkan when available and fall back to OpenGL automatically (including with Iris); older versions run on `LumenGpu` DirectGL.
-- **Lightweight & Soft-Compat:** Fabric only requires matching Fabric API; Forge / NeoForge have zero hard dependencies. Runtime JARs exclude editors and demo packs and keep client rendering isolated from dedicated servers. Iris, Sodium, GeckoLib (4/5), KBR / KBR-Lite, PAL / PALMore, and AnimCue (0.1.2+) are optional.
+- **License:** Original code, assets, and offline tools are [MIT-licensed](LICENSE); bundled Unreal shader compatibility code follows the Unreal Engine EULA (see [NOTICE](NOTICE) and [Licensing](docs/wiki/Fork-and-Licensing.md)). `.fx` archives run on an independent NBT reader and IR mapper; all legacy Photon, LDLib2, KilaGraph, and `expr` files have been removed.
+- **One JAR per Target:** Covers `1.20.1` (Forge / Fabric) and `1.21.1`, `26.1.2`, `26.2`, `26.3` (NeoForge / Fabric). `26.2` / `26.3` default to Vulkan when available and fall back to OpenGL automatically; older versions run on `LumenGpu` DirectGL.
+- **Dependencies & Compatibility:** Fabric requires matching Fabric API; Forge / NeoForge have no required dependencies. Iris (including `1.12+` Vulkan and OpenGL on `26.3`), Oculus, Sodium (including `0.9.4+`), GeckoLib (4/5), KBR / KBR-Lite, PAL / PALMore, and AnimCue (0.1.2+) are optional; client rendering stays isolated from dedicated servers.
 
 ---
 
@@ -30,15 +30,15 @@ With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shade
 
 - **23 Presets & 10 Material Zones:** Author per-region optics via `surface_zones` (skin, eyes, hair, cotton, nylon, sheer fabric, iridescent film, glossy patent leather, leather, brushed metal) and 23 base presets (`velvet`, `waxed_canvas`, `glazed_ceramic`, etc.). Configure roughness, specular, anisotropy, clear coat, `material.normal_filter` (`linear` / `nearest`), and `material.height_scale`, or import UE material parameters and Unreal Editor glTF bakes ([UE Baking Guide](docs/wiki/UE-Entity-Material-Baking.md) · [AI Authoring Reference](skills/lumenfx-vfx/references/entity-surfaces.md)).
 - **Cross-Bone Connected Surfaces (`block_merge`) & Sockets:** Use `block_merge.surface_groups` and `textures.normal` / `textures.connected_normal` to share smooth normals across bones and UV seams without changing textures or bone animations. Surface droplets anchor to interpolated triangle UVs by default (`wetness.body_projected_water: false`), drip tips bind to `VfxBoneSocketRegistry` via `wetness.runoff_outlets`, and shader parallax skips water-height taps by default (`wetness.combined_parallax_height: false`).
-- **Client Extension Hooks:** External mods can supply entity surface state via `EntitySurfaceOverlays.registerStateProvider(...)` or draw custom world overlays on `LumenGpu` (with automatic Iris post-composite ordering) via `WorldSurfaceOverlay`.
-- **Default Policy:** Generates `config/lumenfx/entity-surfaces.json` defaulting to `DEFAULT` (authored profiles only; supports `ALL`, `SELECTED`, and hard client `OFF`; reload with `F3+T`).
-- **Four Optional Example Packs** (decoupled from core runtime JARs):
+- **Companion Mod & Extension Hooks:** For out-of-the-box rain, puddles, wet-entity droplets, window raindrops, and roof drips, install the companion mod **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**. Other mods can also plug in custom wetness, frost, or world surface layers through `EntitySurfaceOverlays`, `EntitySurfaceStateProvider`, and `WorldSurfaceOverlay`.
+- **Default Policy:** Generates `config/lumenfx/entity-surfaces.json` defaulting to `DEFAULT` (authored profiles only; supports `ALL`, `SELECTED`, and `OFF`; reload with `F3+T`).
+- **Four Optional Example Packs** (separate from runtime JARs):
   - **[Vanilla Entity Materials (`examples/vanilla-entity-surfaces`)](examples/vanilla-entity-surfaces/README.md):** Bundled + standalone ZIP with 29 profiles (159 entity IDs) and 6 normal/specular maps, preserving dry detail from active LabPBR packs.
   - **[Vanilla Block Surfaces (`examples/vanilla-block-surfaces`)](examples/vanilla-block-surfaces/README.md):** Per-version lightweight LabPBR fallback pack (`packageVanillaBlockMaterials`; put dedicated PBR packs above it).
   - **[Showcase Pack (`examples/showcase-pack`)](examples/showcase-pack/README.md):** 27 effects (8 `aether/*`, 4 `cinema/*`, and 15 starter/core/composite scenes).
   - **[Riverlight (`examples/riverlight-pack`)](examples/riverlight-pack/README.md):** Standalone MIT pack (`riverlight:celestial_tide`, `riverlight:ink_moon`) compositing 64-frame flipbooks baked from Kurie's MIT Niagara assets.
 
-> Full schemas and Java APIs live in the **[Entity Dynamic PBR Guide](docs/wiki/Entity-Dynamic-PBR-Surface.md)**. On Minecraft `26.3`, entity-material shaders target **Iris `1.11.x`** (OpenGL); Iris `1.12.3`'s rewritten Vulkan backend is not yet supported ([Graphics Backends & Compatibility](docs/wiki/Graphics-Backends-and-Compatibility.md)).
+> Full schemas and Java APIs live in the **[Entity Dynamic PBR Guide](docs/wiki/Entity-Dynamic-PBR-Surface.md)**. Minecraft `26.3` supports **Iris `1.12+` on both Vulkan and OpenGL** ([Graphics Backends & Compatibility](docs/wiki/Graphics-Backends-and-Compatibility.md)).
 
 ![Four stages of copper golem oxidation](docs/publishing/screenshots/entity-surfaces/copper-oxidation.png)
 

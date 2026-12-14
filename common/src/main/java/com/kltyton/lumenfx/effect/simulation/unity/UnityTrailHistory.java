@@ -13,6 +13,10 @@ import java.util.SplittableRandom;
 import com.kltyton.lumenfx.effect.noise.ImprovedNoise;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Collections;
+import java.util.Objects;
 
 /** Owns trail vertices for one renderer of a Shuriken particle simulation. */
 public final class UnityTrailHistory {
@@ -38,7 +42,7 @@ public final class UnityTrailHistory {
     private final UnityParticleTrail settings;
     private final LinkedHashMap<ParticleState, Trail> trails = new LinkedHashMap<>();
     private final List<Vertex> vertices = new ArrayList<>();
-    private final List<Vertex> frame = java.util.Collections.unmodifiableList(vertices);
+    private final List<Vertex> frame = Collections.unmodifiableList(vertices);
     private final List<Vec3> worldPoints = new ArrayList<>();
     private final double[] coordinates = new double[3];
     private final SplittableRandom random;
@@ -76,7 +80,7 @@ public final class UnityTrailHistory {
             // A zero-delta start can schedule the birth before the first actual particle step.
             trail.firstStepEnd = time;
             if (!trail.points.isEmpty()) {
-                var origin = com.kltyton.lumenfx.compat.LumenCollections.first(trail.points);
+                var origin = LumenCollections.first(trail.points);
                 Vec3 position = source.localSpace() && settings.worldSpace()
                         ? pose.transformPosition(origin.position()) : origin.position();
                 trail.points.set(0, new Point(position, time, origin.expiry() + (time - origin.time())));
@@ -84,7 +88,7 @@ public final class UnityTrailHistory {
         }
         trail.head = sample(trail, particle, time, time, pose, source, noise);
         if (trail.head == null || time <= trail.firstStepEnd) return;
-        if (trail.points.isEmpty() || beyondMinimumDistance(com.kltyton.lumenfx.compat.LumenCollections.last(trail.points), trail.head)) {
+        if (trail.points.isEmpty() || beyondMinimumDistance(LumenCollections.last(trail.points), trail.head)) {
             // The live head is also emitted by the source even if this step saved a coincident knot.
             // Its ordinal is part of DistributePerSegment and RepeatPerSegment UVs.
             trail.points.add(trail.head);
@@ -99,7 +103,7 @@ public final class UnityTrailHistory {
             else trails.remove(particle);
             return;
         }
-        var newestKnot = trail.points.isEmpty() ? null : com.kltyton.lumenfx.compat.LumenCollections.last(trail.points);
+        var newestKnot = trail.points.isEmpty() ? null : LumenCollections.last(trail.points);
         if (onSampleBoundary && newestKnot == trail.head) {
             trail.head = null;
         } else if (!onSampleBoundary && settings.worldSpace()) {
@@ -205,7 +209,7 @@ public final class UnityTrailHistory {
             var position = worldPoints.get(index);
             if (index != 0) covered += position.distanceTo(previous);
             previous = position;
-            double along = total > 0 ? com.kltyton.lumenfx.compat.LumenMath.clamp(1 - covered / total, 0, 1) : 0;
+            double along = total > 0 ? LumenMath.clamp(1 - covered / total, 0, 1) : 0;
             double size = Math.max(0, width * settings.widthOverTrail().sample(along, trail.random));
             output.add(new Vertex(position, point.time(), trail.strip, size,
                     multiply(color, settings.colorOverTrail().sample(along, trail.random))));
@@ -222,7 +226,7 @@ public final class UnityTrailHistory {
     }
 
     private static Point point(Trail trail, int index) {
-        return index < trail.points.size() ? trail.points.get(index) : java.util.Objects.requireNonNull(trail.head);
+        return index < trail.points.size() ? trail.points.get(index) : Objects.requireNonNull(trail.head);
     }
 
     private static Point liveTail(Trail trail, double time) {

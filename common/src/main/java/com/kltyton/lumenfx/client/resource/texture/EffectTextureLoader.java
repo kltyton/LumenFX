@@ -32,6 +32,7 @@ import javax.imageio.ImageIO;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /**
  * prepare(): worker-thread resource decoding of the encoded mip chain.
@@ -59,8 +60,6 @@ public final class EffectTextureLoader {
                 throw new IllegalArgumentException("Invalid cube render target");
         }
     }
-
-    private EffectTextureLoader() { }
 
     public static PreparedArrayTarget prepareArrayTarget(Identifier id, ResourceManager resources) {
         try (var reader = resources.getResourceOrThrow(id).openAsReader()) {
@@ -268,10 +267,10 @@ public final class EffectTextureLoader {
                     a += ca;
                 }
                 r *= 0.25; g *= 0.25; b *= 0.25; a *= 0.25;
-                dst.put((byte) com.kltyton.lumenfx.compat.LumenMath.clamp(Math.round((srgb ? linearToSrgb(r) : r) * 255.0), 0, 255));
-                dst.put((byte) com.kltyton.lumenfx.compat.LumenMath.clamp(Math.round((srgb ? linearToSrgb(g) : g) * 255.0), 0, 255));
-                dst.put((byte) com.kltyton.lumenfx.compat.LumenMath.clamp(Math.round((srgb ? linearToSrgb(b) : b) * 255.0), 0, 255));
-                dst.put((byte) com.kltyton.lumenfx.compat.LumenMath.clamp(Math.round(a * 255.0), 0, 255));
+                dst.put((byte) LumenMath.clamp(Math.round((srgb ? linearToSrgb(r) : r) * 255.0), 0, 255));
+                dst.put((byte) LumenMath.clamp(Math.round((srgb ? linearToSrgb(g) : g) * 255.0), 0, 255));
+                dst.put((byte) LumenMath.clamp(Math.round((srgb ? linearToSrgb(b) : b) * 255.0), 0, 255));
+                dst.put((byte) LumenMath.clamp(Math.round(a * 255.0), 0, 255));
             }
         }
         dst.flip();

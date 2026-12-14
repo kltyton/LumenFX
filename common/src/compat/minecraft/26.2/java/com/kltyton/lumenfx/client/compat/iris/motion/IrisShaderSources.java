@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 import net.irisshaders.iris.pipeline.programs.ShaderSupplier;
 import net.irisshaders.iris.pipeline.programs.PartialShader;
+import com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialPrograms;
 
 /** Immutable Iris shader inputs and original creation suppliers indexed by live GL program. */
 public final class IrisShaderSources {
@@ -21,8 +22,6 @@ public final class IrisShaderSources {
     }
 
     private static final Map<Integer, Entry> SOURCES = new HashMap<>();
-
-    private IrisShaderSources() { }
 
     public static void register(int program, String vertex, String geometry,
                                 String tessControl, String tessEval, String fragment,
@@ -55,7 +54,7 @@ public final class IrisShaderSources {
 
     public static void remove(int program) {
         RenderSystem.assertOnRenderThread();
-        com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialPrograms.remove(program);
+        IrisMaterialPrograms.remove(program);
         SOURCES.remove(program);
     }
 }

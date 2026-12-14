@@ -27,8 +27,6 @@ public final class VolumetricLightmapBindings {
     private static final String SH_BLUE_HIGH = "LfxVlmShBlueHigh";
     private static final String SKY_BENT = "LfxVlmSkyBent";
 
-    private VolumetricLightmapBindings() { }
-
     public static void layout(LumenBindGroupLayout.Builder bindings, boolean highBands) {
         bindings.withUniform(UNIFORM, LumenUniformType.UNIFORM_BUFFER).withSampler(INDIRECTION).withSampler(AMBIENT)
                 .withSampler(SH_RED).withSampler(SH_GREEN).withSampler(SH_BLUE).withSampler(SKY_BENT);

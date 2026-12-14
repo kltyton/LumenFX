@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Niagara's per-event spawn counts and maximum-events limit. */
 final class NiagaraEventSpawns {
-    private NiagaraEventSpawns() { }
 
     static int[] collect(NiagaraDefinition.EventHandler handler, VectorDataSet data, boolean active) {
         int limit = eventLimit(handler, data);

@@ -103,8 +103,6 @@ public final class PalKeyframeBridge {
     private static @Nullable Method legacyBendScaleZ;
     private static @Nullable Method legacyBendHasTransform;
 
-    private PalKeyframeBridge() { }
-
     // =========================================================================
     // Modern PAL (1.21.1 & 26.1.2 / 26.2 / 26.3)
     // =========================================================================

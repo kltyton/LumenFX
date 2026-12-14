@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,15 +42,63 @@ public final class EntitySurfaceShaderSource {
     private record SourceReplacement(int start, int end, String text) { }
     public record SurfaceShaders(String vertex, String fragment) { }
 
+    public static final String UBO_BLOCK_NAME = "LumenFxEntitySurface";
+    public static final int UBO_BYTE_SIZE = 704;
+    private static final String UBO_DECLARATION = """
+            layout(std140) uniform LumenFxEntitySurface {
+                int lfxSurf_Active;
+                int lfxSurf_MaterialPreset;
+                int lfxSurf_Pad0;
+                int lfxSurf_Pad1;
+                vec4 lfxSurf_State0;
+                vec4 lfxSurf_State1;
+                vec4 lfxSurf_WetParams;
+                vec4 lfxSurf_DropParams0;
+                vec4 lfxSurf_DropParams1;
+                vec4 lfxSurf_ModeParams;
+                vec4 lfxSurf_MaterialPresetParams;
+                vec4 lfxSurf_MaterialPresetAccentParams;
+                vec4 lfxSurf_AtlasParams_Pad;
+                vec4 lfxSurf_Ue5Params;
+                vec4 lfxSurf_Ue5Tint;
+                vec4 lfxSurf_Ue5Surface;
+                vec4 lfxSurf_Ue5Coat;
+                vec4 lfxSurf_ViewParams;
+                vec4 lfxSurf_ViewUp;
+                vec4 lfxSurf_ViewSun;
+                mat4 lfxSurf_ProjInv;
+                vec4 lfxSurf_ViewToWorld0;
+                vec4 lfxSurf_ViewToWorld1;
+                vec4 lfxSurf_ViewToWorld2;
+                vec4 lfxSurf_EntityBounds;
+                vec4 lfxSurf_SoakState;
+                vec4 lfxSurf_MergeParams;
+                vec4 lfxSurf_SpriteRect;
+                vec4 lfxSurf_Contacts[16];
+            };
+            #define lfxSurf_AtlasParams (lfxSurf_AtlasParams_Pad.xy)
+            #define lfxSurf_ViewToWorld (mat3(lfxSurf_ViewToWorld0.xyz, lfxSurf_ViewToWorld1.xyz, lfxSurf_ViewToWorld2.xyz))
+            """;
+    private static final Pattern LOOSE_SURF_UNIFORM = Pattern.compile(
+            "(?m)^[ \\t]*uniform\\s+(?:int|float|vec2|vec3|vec4|mat3|mat4)\\s+lfxSurf_[A-Za-z0-9_\\[\\]]+\\s*;\\s*$");
+    private static volatile @Nullable String cachedUboGlslSource;
+
     private static final Pattern VERTEX_MAIN = Pattern.compile("\\bvoid\\s+(main)\\s*\\(\\s*(?:void)?\\s*\\)\\s*\\{");
     private static final Set<String> ALBEDO_SAMPLER_NAMES = Set.of(
             "tex", "gtexture", "texture", "gcolor", "colortex0", "iris_Sampler0", "Sampler0", "u_MainSampler");
 
-    private EntitySurfaceShaderSource() {}
-
     public static String augmentFragment(String programName, String fragment) {
         SurfaceShaders result = prepareShaders(programName, "", fragment, true, false);
         return result == null ? fragment : result.fragment();
+    }
+
+    /**
+     * Patches an Iris entity/hand shader pair using a single std140 UBO block ({@value #UBO_BLOCK_NAME})
+     * instead of loose uniforms so Iris 1.12+ lowers it cleanly on both OpenGL and Vulkan.
+     */
+    public static @Nullable SurfaceShaders prepareUboShaders(String name, String vertex,
+            @Nullable String fragment, boolean intermediateStages, boolean isFallback) {
+        return prepareShadersInternal(name, vertex, fragment, intermediateStages, isFallback, true);
     }
 
     /**
@@ -59,13 +108,18 @@ public final class EntitySurfaceShaderSource {
      */
     public static @Nullable SurfaceShaders prepareShaders(String name, String vertex,
             @Nullable String fragment, boolean intermediateStages, boolean isFallback) {
+        return prepareShadersInternal(name, vertex, fragment, intermediateStages, isFallback, false);
+    }
+
+    private static @Nullable SurfaceShaders prepareShadersInternal(String name, String vertex,
+            @Nullable String fragment, boolean intermediateStages, boolean isFallback, boolean useUbo) {
         if (isFallback || fragment == null || name == null || fragment.contains("lfxSurf_Active")) {
             return null;
         }
         if (!isEntityOrHandProgram(name)) {
             return null;
         }
-        String library = loadGlslLibrary();
+        String library = useUbo ? loadUboGlslLibrary() : loadGlslLibrary();
         if (library == null) {
             return null;
         }
@@ -86,7 +140,7 @@ public final class EntitySurfaceShaderSource {
         }
         Set<String> albedoSamplers = samplerKinds.entrySet().stream()
                 .filter(entry -> "A".equals(entry.getValue())).map(Map.Entry::getKey)
-                .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+                .collect(Collectors.toCollection(HashSet::new));
         boolean hasNormals = samplerKinds.containsValue("N");
         boolean hasSpecular = samplerKinds.containsValue("S");
         if (albedoSamplers.isEmpty()) {
@@ -115,25 +169,39 @@ public final class EntitySurfaceShaderSource {
         if (supportFrame) {
             rewrittenBody = IrisSurfaceNormalFrame.apply(rewrittenBody, stripCommentsKeepLength(rewrittenBody));
         }
-        LOGGER.info("Patched Iris entity fragment shader '{}' (albedo={}, normals={}, specular={}, supportFrame={})",
-                name, albedoSamplers, hasNormals, hasSpecular, supportFrame);
+        LOGGER.info("Patched Iris entity fragment shader '{}' (albedo={}, normals={}, specular={}, supportFrame={}, ubo={})",
+                name, albedoSamplers, hasNormals, hasSpecular, supportFrame, useUbo);
         String vertexOut = vertex;
         String prefix = "";
         // Iris has already transformed both stages here. Interpolate physical coordinates before
         // pack jitter, render scaling and reverse-Z reach the framebuffer.
-        if (!intermediateStages && vertex.contains("iris_Position") && vertex.contains("iris_transforms")
-                && vertex.contains("ModelViewMat")) {
+        if (!intermediateStages && vertex != null && vertex.contains("iris_Position")
+                && vertex.contains("iris_transforms") && vertex.contains("ModelViewMat")) {
             Matcher main = VERTEX_MAIN.matcher(stripCommentsKeepLength(vertex));
             if (main.find()) {
+                String activeDecl = useUbo ? UBO_DECLARATION : "uniform int lfxSurf_Active;\n";
                 vertexOut = vertex.substring(0, main.start(1)) + "lfxSurf_packVertex"
                         + vertex.substring(main.end(1))
-                        + "\nout vec3 lfxSurf_ViewPosition;\nuniform int lfxSurf_Active;\n"
+                        + "\nout vec3 lfxSurf_ViewPosition;\n" + activeDecl
                         + "void main() { lfxSurf_packVertex(); lfxSurf_ViewPosition = lfxSurf_Active != 0"
                         + " ? (iris_transforms.ModelViewMat * vec4(iris_Position, 1.0)).xyz : vec3(0.0); }\n";
                 prefix = "#define LFX_SURFACE_VIEW_POSITION 1\nin vec3 lfxSurf_ViewPosition;\n";
             }
         }
         return new SurfaceShaders(vertexOut, head + "\n" + prefix + library + "\n" + rewrittenBody);
+    }
+
+    private static @Nullable String loadUboGlslLibrary() {
+        if (cachedUboGlslSource != null) {
+            return cachedUboGlslSource;
+        }
+        String base = loadGlslLibrary();
+        if (base == null) {
+            return null;
+        }
+        String stripped = LOOSE_SURF_UNIFORM.matcher(base).replaceAll("");
+        cachedUboGlslSource = UBO_DECLARATION + "\n" + stripped;
+        return cachedUboGlslSource;
     }
 
     private static boolean isEntityOrHandProgram(String name) {

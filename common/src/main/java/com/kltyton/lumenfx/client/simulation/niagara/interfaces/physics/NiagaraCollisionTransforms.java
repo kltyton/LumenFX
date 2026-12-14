@@ -7,7 +7,6 @@ import org.joml.Matrix4fc;
 /** Source row-major 3×4 transform and inverse layout used by collision shader buffers. */
 final class NiagaraCollisionTransforms {
     static final int WORDS = 12;
-    private NiagaraCollisionTransforms() { }
 
     static void write(Matrix4dc source, int offset, float[] world, float[] inverse) {
         var matrix = new Matrix4f();

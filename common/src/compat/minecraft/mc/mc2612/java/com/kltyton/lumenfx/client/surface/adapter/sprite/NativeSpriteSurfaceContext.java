@@ -15,8 +15,6 @@ import org.jspecify.annotations.Nullable;
 public final class NativeSpriteSurfaceContext {
     private static final ThreadLocal<ArrayDeque<Draw>> CURRENT = new ThreadLocal<>();
 
-    private NativeSpriteSurfaceContext() { }
-
     public static @Nullable Draw currentDraw() {
         ArrayDeque<Draw> stack = CURRENT.get();
         return stack == null ? null : stack.peek();

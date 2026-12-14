@@ -25,6 +25,14 @@ import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.gpu.texture.LumenAddressMode;
+import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
+import java.util.OptionalDouble;
 
 /**
  * Installs direct LWJGL OpenGL 3.3–4.6 as the active {@link LumenGpu} backend on MC 1.20.1 / 1.21.1 / 26.1.2.
@@ -63,8 +71,8 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
         };
         this.shaderSource = (id, type) -> {
             if (type == LumenShaderType.FRAGMENT
-                    && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
-                String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+                    && LumenLegacyFragmentShaders.isCustomShader(id)) {
+                String custom = LumenLegacyFragmentShaders.getCustomShader(id);
                 if (custom != null) return custom;
             }
             String ext = type == LumenShaderType.VERTEX ? ".vsh" : ".fsh";
@@ -72,7 +80,7 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
             if (!path.endsWith(ext)) path = path + ext;
             String raw = textLoader.apply(Identifier.fromNamespaceAndPath(id.getNamespace(), path));
             if (raw != null && type == LumenShaderType.FRAGMENT) {
-                return com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
+                return LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
             }
             return raw;
         };
@@ -125,32 +133,32 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
     private @Nullable DirectGlSampler defaultMcSampler;
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView mcTextureView(Object mcTexture) {
+    public LumenGpuTextureView mcTextureView(Object mcTexture) {
         int glId = host.mcTextureGlId(mcTexture);
         int w = Math.max(1, host.mcTextureWidth(mcTexture));
         int h = Math.max(1, host.mcTextureHeight(mcTexture));
         DirectGlTexture tex = DirectGlTexture.adopt(glId, GL11C.GL_TEXTURE_2D, "mc_texture_" + glId,
-                com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING,
-                com.kltyton.lumenfx.gpu.texture.LumenGpuFormat.RGBA8_UNORM, w, h, 1, 1, false, null);
+                LumenGpuTexture.USAGE_TEXTURE_BINDING,
+                LumenGpuFormat.RGBA8_UNORM, w, h, 1, 1, false, null);
         return new DirectGlTextureView(tex, 0, 1);
     }
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuSampler mcTextureSampler(Object mcTexture) {
+    public LumenGpuSampler mcTextureSampler(Object mcTexture) {
         if (defaultMcSampler == null) {
             defaultMcSampler = (DirectGlSampler) device.createSampler(
-                    com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
-                    com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
-                    com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
-                    com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
-                    1, java.util.OptionalDouble.of(0.0));
+                    LumenAddressMode.REPEAT,
+                    LumenAddressMode.REPEAT,
+                    LumenFilterMode.LINEAR,
+                    LumenFilterMode.LINEAR,
+                    1, OptionalDouble.of(0.0));
         }
         return defaultMcSampler;
     }
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView wrapNativeTextureView(Object nativeView) {
-        if (nativeView instanceof com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView v) return v;
+    public LumenGpuTextureView wrapNativeTextureView(Object nativeView) {
+        if (nativeView instanceof LumenGpuTextureView v) return v;
         throw new UnsupportedOperationException("DirectGL backend cannot wrap foreign view: " + nativeView);
     }
     @Override public @Nullable LumenGpuBufferSlice getProjectionMatrixBuffer() { return currentProjection; }

@@ -6,6 +6,7 @@ import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public record UnityShapeTexture(Pixels pixels, int channel, float threshold, boolean affectsColor, boolean affectsAlpha,
                                 boolean bilinear, Wrap wrapU, Wrap wrapV) {
     public record Projection(UnityShapeTexture image, boolean forwardToUp) {
@@ -43,7 +44,7 @@ public record UnityShapeTexture(Pixels pixels, int channel, float threshold, boo
         private double normalized(double coordinate) {
             return switch (this) {
                 case Repeat -> coordinate - Math.floor(coordinate);
-                case Clamp -> com.kltyton.lumenfx.compat.LumenMath.clamp(coordinate, 0, 1);
+                case Clamp -> LumenMath.clamp(coordinate, 0, 1);
                 case Mirror -> {
                     double phase = coordinate - 2 * Math.floor(coordinate / 2);
                     yield Math.min(phase, 2 - phase);
@@ -55,7 +56,7 @@ public record UnityShapeTexture(Pixels pixels, int channel, float threshold, boo
         private int index(int coordinate, int size) {
             return switch (this) {
                 case Repeat -> Math.floorMod(coordinate, size);
-                case Clamp -> com.kltyton.lumenfx.compat.LumenMath.clamp(coordinate, 0, size - 1);
+                case Clamp -> LumenMath.clamp(coordinate, 0, size - 1);
                 case Mirror -> {
                     int position = Math.floorMod(coordinate, 2 * size);
                     yield position < size ? position : 2 * size - 1 - position;

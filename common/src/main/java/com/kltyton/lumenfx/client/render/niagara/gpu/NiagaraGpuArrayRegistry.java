@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.cache.NiagaraGpuCacheReadba
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.ArrayFrame;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.multiplayer.ClientLevel;
-
 import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraInterfaces;
@@ -20,6 +19,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import java.util.HashSet;
 
 /** System-owned GPU array interfaces, shared by all emitters that bind the same source object. */
 public final class NiagaraGpuArrayRegistry implements AutoCloseable {
@@ -54,7 +54,7 @@ public final class NiagaraGpuArrayRegistry implements AutoCloseable {
     public NiagaraGpuArrayRegistry(NiagaraGpuPrograms programs, NiagaraGpuCountArena counters, NiagaraInterfaces interfaces,
                                    List<NiagaraDefinition.Emitter> emitters) {
         this.programs = programs; this.counters = counters; this.interfaces = interfaces;
-        java.util.Set<String> writable = new java.util.HashSet<>();
+        Set<String> writable = new HashSet<>();
         for (var emitter : emitters) {
             if (!(emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu)) continue;
             var bindings = gpu.metadataView().getAsJsonArray("interfaces");

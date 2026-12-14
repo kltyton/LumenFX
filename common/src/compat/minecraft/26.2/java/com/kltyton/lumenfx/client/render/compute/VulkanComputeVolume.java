@@ -14,7 +14,6 @@ import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureCreation
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage;
 import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
-
 import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
 import com.kltyton.lumenfx.client.resource.texture.TextureStorageFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -35,6 +34,8 @@ import org.lwjgl.vulkan.VkImageViewUsageCreateInfo;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import java.util.Objects;
 
 /** Immutable 3D source image on the host Vulkan device and command stream. */
 public final class VulkanComputeVolume extends ComputeVolume {
@@ -116,7 +117,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
                 VK12.vkCmdClearColorImage(commands, imageHandle, VK10.VK_IMAGE_LAYOUT_GENERAL, clear, range);
             }
             for (int mip = 0; mip < source.mips().size(); mip++) {
-                com.mojang.blaze3d.buffers.GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(), 1L, 16);
+                GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(), 1L, 16);
                 VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
                 region.bufferOffset(staging.offset()).bufferRowLength(0).bufferImageHeight(0);
                 region.imageSubresource().aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).baseArrayLayer(0).layerCount(1);
@@ -160,7 +161,7 @@ public final class VulkanComputeVolume extends ComputeVolume {
     }
     @Override LumenGpuSampler samplerObject(int axes) {
         if (isClosed()) throw new IllegalStateException("Volume closed");
-        int index = sampling == null ? java.util.Objects.checkIndex(axes, samplers.length) : 0;
+        int index = sampling == null ? Objects.checkIndex(axes, samplers.length) : 0;
         if (samplers[index] == null) samplers[index] = createSamplerObject(axes);
         return samplers[index];
     }

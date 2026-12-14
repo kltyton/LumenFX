@@ -21,6 +21,8 @@ import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.packs.PackType;
 
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend;
+import net.minecraft.SharedConstants;
 public final class LumenFxFabricClientMod implements ClientModInitializer {
     private static ClientLevel lastClientLevel;
 
@@ -28,7 +30,7 @@ public final class LumenFxFabricClientMod implements ClientModInitializer {
     public void onInitializeClient() {
         SurfaceClientCommands.register();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> EntitySurfaceCoordinator.shutdown());
-        com.kltyton.lumenfx.gpu.blaze3d.Blaze3dLumenGpuBackend.ensureInstalled();
+        Blaze3dLumenGpuBackend.ensureInstalled();
         WorldFxClientEvents.ensureInitialized();
         ClientVfxEvents.initializeShaderpackBridge();
 
@@ -73,7 +75,7 @@ public final class LumenFxFabricClientMod implements ClientModInitializer {
 
         LevelExtractionEvents.END_EXTRACTION.register(context ->
                 ClientVfxEvents.onExtractLevelRenderState(context.level(), context.levelState(), context.deltaTracker()));
-        if (!net.minecraft.SharedConstants.getCurrentVersion().id().startsWith("26.3")) {
+        if (!SharedConstants.getCurrentVersion().id().startsWith("26.3")) {
             LevelRenderEvents.AFTER_SOLID_FEATURES.register(context ->
                     ClientVfxEvents.onAfterOpaqueFeatures(context.levelState()));
             LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register(context ->

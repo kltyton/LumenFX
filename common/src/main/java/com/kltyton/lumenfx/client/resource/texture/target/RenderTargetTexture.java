@@ -34,6 +34,7 @@ import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Owns the resolved color image, source sampler and mip chain of a render-target asset. */
 public final class RenderTargetTexture implements TextureTarget, AutoCloseable {
@@ -176,7 +177,7 @@ public final class RenderTargetTexture implements TextureTarget, AutoCloseable {
     public void storageWritesCompleted() { ensureOpen(); dirty = false; }
 
     /** The producer closes its render pass before the image is resolved for a consumer. */
-    public LumenGpuTextureView colorAttachment() { ensureOpen(); dirty = true; return com.kltyton.lumenfx.compat.LumenCollections.first(allocation.levels); }
+    public LumenGpuTextureView colorAttachment() { ensureOpen(); dirty = true; return LumenCollections.first(allocation.levels); }
 
     public TextureParameter.Snapshot snapshot() {
         ensureOpen();
@@ -221,7 +222,7 @@ public final class RenderTargetTexture implements TextureTarget, AutoCloseable {
         withColorSpace(settings, () -> {
             var color = settings.clearColor();
             try (var pass = encoder.createRenderPass(LumenRenderPassDescriptor.create(() -> "LumenFX render target clear")
-                    .withColorAttachment(com.kltyton.lumenfx.compat.LumenCollections.first(allocation.levels), Optional.of(new Vector4f(color[0], color[1], color[2], color[3])))
+                    .withColorAttachment(LumenCollections.first(allocation.levels), Optional.of(new Vector4f(color[0], color[1], color[2], color[3])))
                     .withRenderArea(new LumenRenderPass.RenderArea(0, 0, settings.width(), settings.height())))) { }
             updateMips(encoder, allocation, settings);
         });

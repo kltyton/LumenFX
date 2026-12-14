@@ -13,5 +13,4 @@ final class BackendPrewarmClasses {
             Blaze3dRenderPass.class
     );
 
-    private BackendPrewarmClasses() { }
 }

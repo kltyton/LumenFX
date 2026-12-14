@@ -38,6 +38,7 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialViewUniforms;
 
 /** Sorted scene decals upload once and submit independent material, AO and emissive stages. */
 public final class ParticleDecalRenderer implements AutoCloseable {
@@ -111,7 +112,7 @@ public final class ParticleDecalRenderer implements AutoCloseable {
         viewUniforms = viewUniforms(encoder, projection, camera, target, alignment);
         int materialViewInputs = visible.stream().mapToInt(decal -> decal.decal().material().materialView()).reduce(0, (a, b) -> a | b);
         materialViewUniforms = materialViewInputs != 0
-                ? com.kltyton.lumenfx.client.render.scene.material.MaterialViewUniforms.write(encoder, materialViewInputs, cameraWorld,
+                ? MaterialViewUniforms.write(encoder, materialViewInputs, cameraWorld,
                         modelView, camera, false, (materialViewInputs & AtmosphereMaterialLighting.VIEW_INPUT) == 0 ? null
                                 : AtmosphereMaterialLighting.resolve(sceneInputs.atmosphere(), effect.directionalLights(), NiagaraPlatforms.snapshot())) : null;
         for (var decal : visible) {

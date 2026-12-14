@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.Target
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Transposes independent per-frame interface results into the cache's storage objects. */
 public final class NiagaraCacheInterfaceRecorder {
@@ -21,10 +22,8 @@ public final class NiagaraCacheInterfaceRecorder {
     public record DynamicValue(DynamicMeshPair value) implements Value { }
     public record VolumeValue(NiagaraCacheVolumeFrame value) implements Value { }
 
-    private NiagaraCacheInterfaceRecorder() { }
-
     public static List<NiagaraCacheInterfaceData> collect(List<Map<Key, Value>> frames) {
-        var initial = com.kltyton.lumenfx.compat.LumenCollections.first(frames);
+        var initial = LumenCollections.first(frames);
         for (var frame : frames)
             if (!frame.keySet().equals(initial.keySet()))
                 throw new IllegalStateException("Niagara capture data-interface bindings changed while recording");

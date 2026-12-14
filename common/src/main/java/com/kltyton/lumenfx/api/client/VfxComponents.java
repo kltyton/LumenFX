@@ -12,21 +12,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.component.SceneComponentFactory;
+import com.kltyton.lumenfx.client.component.decal.DecalComponentFactory;
 
 /** Host scene-component implementations are registered by their source class path. */
 public final class VfxComponents {
     private static final Map<String, ComponentFactory> FACTORIES = new ConcurrentHashMap<>(Map.of(
-            "/script/engine.scenecomponent", new com.kltyton.lumenfx.client.component.SceneComponentFactory(),
+            "/script/engine.scenecomponent", new SceneComponentFactory(),
             "/script/engine.pointlightcomponent", new PointLightComponentFactory(),
             "/script/engine.spotlightcomponent", PointLightComponentFactory.spot(),
             "/script/engine.rectlightcomponent", PointLightComponentFactory.rect(),
             "/script/engine.directionallightcomponent", new DirectionalLightComponentFactory(),
-            "/script/engine.decalcomponent", new com.kltyton.lumenfx.client.component.decal.DecalComponentFactory(),
+            "/script/engine.decalcomponent", new DecalComponentFactory(),
             "/script/engine.audiocomponent", new AudioComponentFactory(),
             "/script/engine.staticmeshcomponent", new StaticMeshComponentFactory(),
             "/script/engine.camerashakesourcecomponent", new CameraShakeSourceComponentFactory(),
             "/script/engine.postprocesscomponent", new PostProcessComponentFactory()));
-    private VfxComponents() { }
 
     public static void register(String sourceClass, ComponentFactory factory) {
         String key = Objects.requireNonNull(sourceClass, "Component source class").toLowerCase(Locale.ROOT);

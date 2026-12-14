@@ -24,8 +24,6 @@ public final class TerrainShadowScene {
         public static final Frame EMPTY = new Frame(List.of(), 0);
     }
 
-    private TerrainShadowScene() { }
-
     public static Frame collect(LevelRenderer renderer, ScenePointLight light) {
         return Frame.EMPTY;
     }

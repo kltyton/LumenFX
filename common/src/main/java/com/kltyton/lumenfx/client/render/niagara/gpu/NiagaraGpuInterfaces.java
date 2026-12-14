@@ -16,7 +16,6 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.grid.NiagaraGpuGrid2DCollec
 import com.kltyton.lumenfx.client.render.niagara.gpu.grid.NiagaraGpuGrid2DCollectionBindings;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraGrid2DCollections;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraGrid3DCollections.Publication;
-
 import com.kltyton.lumenfx.client.render.niagara.gpu.cache.NiagaraGpuCacheReaderBindings;
 import com.kltyton.lumenfx.client.render.niagara.gpu.texture.NiagaraGpuSparseVolumeBindings;
 import com.kltyton.lumenfx.client.render.niagara.gpu.texture.NiagaraGpuVolumeCacheBindings;
@@ -76,7 +75,6 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.mesh.dynamic.NiagaraGpuDyna
 import com.kltyton.lumenfx.effect.niagara.mesh.NiagaraDynamicMeshFrame;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.memory.NiagaraMemoryBuffer.Snapshot;
 import com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraSimCacheReader.Bound;
-
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
@@ -139,6 +137,8 @@ import java.util.function.ToIntFunction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.parameter.TextureParameter;
+import java.util.LinkedHashSet;
 
 /** Render-thread bindings for an emitter's Niagara data interfaces. */
 public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfaces, AutoCloseable {
@@ -305,30 +305,30 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
 
     public NiagaraGpuInterfaces(Identifier emitter, NiagaraGpuPrograms programs, PreparedNiagaraShaders shaders,
                                 JsonObject program, NiagaraGpuArrayRegistry arrays, NiagaraGpuCounterRegistry counters, String emitterName,
-                                java.util.function.Function<String, NiagaraGpuParticleRead.Source> particleSources,
-                                java.util.function.Function<String, com.kltyton.lumenfx.client.simulation.niagara.NiagaraEmitterBounds.Snapshot> boundsSources) {
+                                Function<String, NiagaraGpuParticleRead.Source> particleSources,
+                                Function<String, NiagaraEmitterBounds.Snapshot> boundsSources) {
         this(emitter, programs, shaders, program, arrays, counters, emitterName, defaultTextures(), particleSources, boundsSources);
     }
 
-    private static com.kltyton.lumenfx.client.simulation.niagara.texture.NiagaraTextureBindings defaultTextures() {
-        var result = new com.kltyton.lumenfx.client.simulation.niagara.texture.NiagaraTextureBindings();
+    private static NiagaraTextureBindings defaultTextures() {
+        var result = new NiagaraTextureBindings();
         result.beginFrame(Map.of());
         return result;
     }
 
     public NiagaraGpuInterfaces(Identifier emitter, NiagaraGpuPrograms programs, PreparedNiagaraShaders shaders,
                                 JsonObject program, NiagaraGpuArrayRegistry arrays, NiagaraGpuCounterRegistry counters, String emitterName,
-                                com.kltyton.lumenfx.client.simulation.niagara.texture.NiagaraTextureBindings textures,
-                                java.util.function.Function<String, NiagaraGpuParticleRead.Source> particleSources,
-                                java.util.function.Function<String, com.kltyton.lumenfx.client.simulation.niagara.NiagaraEmitterBounds.Snapshot> boundsSources) {
+                                NiagaraTextureBindings textures,
+                                Function<String, NiagaraGpuParticleRead.Source> particleSources,
+                                Function<String, NiagaraEmitterBounds.Snapshot> boundsSources) {
         this(emitter, programs, shaders, program, arrays, counters, emitterName, textures, particleSources, boundsSources, null);
     }
 
     public NiagaraGpuInterfaces(Identifier emitter, NiagaraGpuPrograms programs, PreparedNiagaraShaders shaders,
                                 JsonObject program, NiagaraGpuArrayRegistry arrays, NiagaraGpuCounterRegistry counters, String emitterName,
-                                com.kltyton.lumenfx.client.simulation.niagara.texture.NiagaraTextureBindings textures,
-                                java.util.function.Function<String, NiagaraGpuParticleRead.Source> particleSources,
-                                java.util.function.Function<String, com.kltyton.lumenfx.client.simulation.niagara.NiagaraEmitterBounds.Snapshot> boundsSources,
+                                NiagaraTextureBindings textures,
+                                Function<String, NiagaraGpuParticleRead.Source> particleSources,
+                                Function<String, NiagaraEmitterBounds.Snapshot> boundsSources,
                                 @Nullable NiagaraGpuRenderTargets renderTargets) {
         this(emitter, programs, shaders, program, arrays, counters, emitterName, textures, particleSources, boundsSources,
                 renderTargets, new NiagaraPlatformSetProxies(NiagaraPlatforms.publication()));
@@ -336,9 +336,9 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
 
     public NiagaraGpuInterfaces(Identifier emitter, NiagaraGpuPrograms programs, PreparedNiagaraShaders shaders,
                                 JsonObject program, NiagaraGpuArrayRegistry arrays, NiagaraGpuCounterRegistry counters, String emitterName,
-                                com.kltyton.lumenfx.client.simulation.niagara.texture.NiagaraTextureBindings textures,
-                                java.util.function.Function<String, NiagaraGpuParticleRead.Source> particleSources,
-                                java.util.function.Function<String, com.kltyton.lumenfx.client.simulation.niagara.NiagaraEmitterBounds.Snapshot> boundsSources,
+                                NiagaraTextureBindings textures,
+                                Function<String, NiagaraGpuParticleRead.Source> particleSources,
+                                Function<String, NiagaraEmitterBounds.Snapshot> boundsSources,
                                 @Nullable NiagaraGpuRenderTargets renderTargets,
                                 NiagaraPlatformSetProxies platformSets) {
         this(emitter, programs, shaders, program, arrays, counters, emitterName, textures, particleSources, boundsSources,
@@ -457,8 +457,8 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         if (hasPlatformSet) platformSets.registerGpu(program);
         ownsRenderTargets = renderTargets == null && hasRenderTarget2D;
         this.renderTargets = renderTargets != null ? renderTargets
-                : hasRenderTarget2D ? new com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.NiagaraGpuRenderTargets(programs,
-                        new com.kltyton.lumenfx.client.simulation.niagara.NiagaraInterfaces()) : null;
+                : hasRenderTarget2D ? new NiagaraGpuRenderTargets(programs,
+                        new NiagaraInterfaces()) : null;
         int activeBindingCount = 0;
         emitterProperties = hasEmitterProps ? new NiagaraGpuEmitterProperties(program, boundsSources) : null;
         if (emitterProperties != null) activeBindingCount++;
@@ -562,7 +562,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         vectorFieldBindings = vectorFieldObjects == null ? null : new NiagaraGpuVectorFieldBindings(programs, program, vectorFieldObjects);
         curveBindings = curveObjects == null ? null : new NiagaraGpuCurveBindings(program, shaders.curves(), curveObjects);
         meshInformation = programs == null ? null : programs.meshInformation(emitter);
-        var bindings = new java.util.ArrayList<JsonObject>();
+        var bindings = new ArrayList<JsonObject>();
         var symbols = new LinkedHashMap<String, String>();
         var arraysByName = new LinkedHashMap<String, String>();
         var originalArrays = new LinkedHashMap<String, String>();
@@ -571,22 +571,22 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         var originalPlatforms = new LinkedHashMap<String, String>();
         var curl = new LinkedHashMap<String, byte[]>();
         var curlNames = new LinkedHashMap<String, String>();
-        var readers = new java.util.ArrayList<NiagaraGpuParticleRead>();
-        var readerBindings = new java.util.ArrayList<ParticleReaderBinding>();
+        var readers = new ArrayList<NiagaraGpuParticleRead>();
+        var readerBindings = new ArrayList<ParticleReaderBinding>();
         var readerByName = new LinkedHashMap<String, ParticleReaderBinding>();
-        var counterData = new java.util.ArrayList<JsonObject>();
+        var counterData = new ArrayList<JsonObject>();
         var counterBySymbol = new LinkedHashMap<String, String>();
         var counterByName = new LinkedHashMap<String, String>();
         var originalCounters = new LinkedHashMap<String, String>();
-        var targets = new java.util.ArrayList<JsonObject>();
+        var targets = new ArrayList<JsonObject>();
         var targetsBySymbol = new LinkedHashMap<String, String>();
         var targetsByName = new LinkedHashMap<String, String>();
         var originalTargets = new LinkedHashMap<String, String>();
         var dimensionalTargetsBySymbol = new LinkedHashMap<String, DimensionalTargetBinding>();
         var dimensionalTargetsByName = new LinkedHashMap<String, DimensionalTargetBinding>();
-        var occlusion = new java.util.LinkedHashSet<String>();
-        var gBuffers = new java.util.LinkedHashSet<String>();
-        var proxyIterations = new java.util.LinkedHashSet<String>();
+        var occlusion = new LinkedHashSet<String>();
+        var gBuffers = new LinkedHashSet<String>();
+        var proxyIterations = new LinkedHashSet<String>();
         boolean collisionInterface = false;
         readerSnapshot = hasParticleRead ? new NiagaraGpuReaderSnapshot(emitterName) : null;
         boolean readsSelf = false;
@@ -812,7 +812,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         var information = rendererInformation;
         if (information != null) information.prepare(interfaceSelections);
         if (ownsRenderTargets) prepareRenderTargets();
-        for (String key : new java.util.LinkedHashSet<>(targetSymbols.values())) {
+        for (String key : new LinkedHashSet<>(targetSymbols.values())) {
             String selected = selectedImage(key);
             if (!selected.equals(targetOriginals.get(key))) renderTargets.prepareSelected(selected);
         }
@@ -905,7 +905,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         }
     }
 
-    @Override public void textureSnapshots(Map<String, com.kltyton.lumenfx.api.client.parameter.TextureParameter.Snapshot> textures) {
+    @Override public void textureSnapshots(Map<String, TextureParameter.Snapshot> textures) {
         if (textureBindings != null) textureBindings.snapshots(textures);
     }
     public void dataInterfaces(Map<String, String> selections) {
@@ -1617,13 +1617,13 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
             if (binding instanceof ShaderBinding.SampledTexture sampled && sceneDepthBinding(sampled)) {
                 var depth = outsideScene ? programs.defaultSceneDepth(sampled.format()) : sceneDepth;
                 if (depth == null) throw new IllegalStateException("Niagara scene depth is unavailable for the current frame");
-                if (sampled.form() == com.kltyton.lumenfx.client.render.compute.ShaderBinding.DescriptorForm.SAMPLED_IMAGE)
+                if (sampled.form() == ShaderBinding.DescriptorForm.SAMPLED_IMAGE)
                     resources.sampledImage(sampled.name(), depth);
                 else resources.texture(sampled.name(), depth,
                         LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST));
                 continue;
             }
-            if (!(binding instanceof com.kltyton.lumenfx.client.render.compute.ShaderBinding.StorageBuffer storage)) continue;
+            if (!(binding instanceof ShaderBinding.StorageBuffer storage)) continue;
             if (asyncTraces != null) asyncTraces.bind(storage, resources);
             for (var entry : arraySymbols.entrySet()) {
                 if (storage.name().equals(entry.getKey() + "_ArrayReadBuffer") || storage.name().equals(entry.getKey() + "_ArrayRWBuffer")) {
@@ -1648,13 +1648,13 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
         if (grid3DCollections != null) grid3DCollections.postSimulate();
         if (grid2DCollections != null) grid2DCollections.postSimulate();
         if (renderTargets != null) for (String id : selectedTargets()) renderTargets.postSimulate(encoder, id);
-        var selectedArrays = new java.util.LinkedHashSet<String>();
+        var selectedArrays = new LinkedHashSet<String>();
         for (String key : arrayNames.values()) selectedArrays.add(selected(key, arrayOriginals));
         for (String id : selectedArrays) arrays.postSimulate(encoder, id, arrayInput(id));
     }
     @Override public void finalizePostStage() { }
     private Set<String> selectedTargets() {
-        var result = new java.util.LinkedHashSet<String>();
+        var result = new LinkedHashSet<String>();
         for (String id : targetSymbols.values()) result.add(selectedImage(id));
         return result;
     }

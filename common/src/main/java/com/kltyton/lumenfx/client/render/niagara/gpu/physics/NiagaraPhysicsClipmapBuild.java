@@ -22,8 +22,6 @@ import org.lwjgl.system.MemoryUtil;
 final class NiagaraPhysicsClipmapBuild {
     private static final int THREADS = 64;
 
-    private NiagaraPhysicsClipmapBuild() { }
-
     static void run(LumenCommandEncoder encoder, NiagaraGpuPrograms programs, NiagaraPhysicsField field, PhysicsFieldGpuData data,
                     LumenGpuBuffer clipmap, LumenGpuBuffer parameters, LumenGpuBuffer nodes, LumenGpuBuffer targets) {
         Clipmap geometry = Objects.requireNonNull(field.clipmap());

@@ -15,7 +15,6 @@ import java.util.List;
 
 /** Eligibility for the particle portion of the native point shadow pass. */
 public final class ParticleShadowGeometry {
-    private ParticleShadowGeometry() { }
 
     public record CpuSource(EffectDefinition effect, EmitterInstance.Snapshot snapshot) { }
 

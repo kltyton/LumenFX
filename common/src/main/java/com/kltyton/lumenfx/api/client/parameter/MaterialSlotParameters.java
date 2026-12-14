@@ -59,8 +59,6 @@ public final class MaterialSlotParameters {
     private static final ConcurrentHashMap<SlotKey, Float> SCALARS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<SlotKey, float[]> VECTORS = new ConcurrentHashMap<>();
 
-    private MaterialSlotParameters() { }
-
     /** Whether a scalar override exists on any host. */
     public static boolean hasScalarOverrides() {
         return !SCALARS.isEmpty();

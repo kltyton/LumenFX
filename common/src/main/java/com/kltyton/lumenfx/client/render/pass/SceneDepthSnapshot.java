@@ -15,8 +15,6 @@ public final class SceneDepthSnapshot {
     private static boolean demanded;
     private static boolean capturedThisFrame;
 
-    private SceneDepthSnapshot() { }
-
     public static void demand() {
         demanded = true;
     }

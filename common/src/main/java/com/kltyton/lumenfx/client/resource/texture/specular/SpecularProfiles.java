@@ -22,6 +22,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** The UE light and convolved environment slices, packed without cross-slice filtering. */
 public final class SpecularProfiles {
@@ -91,7 +92,7 @@ public final class SpecularProfiles {
         int width = 1 + columns * resolution, height = ((tiles + columns - 1) / columns) * resolution;
         ByteBuffer atlas = ByteBuffer.allocateDirect(Math.multiplyExact(Math.multiplyExact(width, height), PIXEL_BYTES))
                 .order(ByteOrder.nativeOrder());
-        atlas.putShort(0, com.kltyton.lumenfx.math.HalfFloat.fromFloat(resolution));
+        atlas.putShort(0, HalfFloat.fromFloat(resolution));
         Map<String, Integer> indices = new HashMap<>();
         for (String path : requested) {
             Profile source = sources.get(path);

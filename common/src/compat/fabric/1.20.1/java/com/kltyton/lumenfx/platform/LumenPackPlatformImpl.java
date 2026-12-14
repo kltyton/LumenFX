@@ -18,7 +18,6 @@ import net.minecraft.world.flag.FeatureFlagSet;
 import org.jspecify.annotations.Nullable;
 
 final class LumenPackPlatformImpl {
-    private LumenPackPlatformImpl() { }
 
     static List<PackResources> openInstalledModAssetPacks() {
         List<PackResources> packs = new ArrayList<>();

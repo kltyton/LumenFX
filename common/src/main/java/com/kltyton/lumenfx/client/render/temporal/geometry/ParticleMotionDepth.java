@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
 
 /** Writable velocity depth copied before translucent velocity draws, without changing the color pass depth. */
 public final class ParticleMotionDepth implements AutoCloseable {
@@ -50,7 +51,7 @@ public final class ParticleMotionDepth implements AutoCloseable {
             catch (RuntimeException | Error error) { texture.close(); texture = null; throw error; }
         }
         if (!copied) {
-            com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.copyDepth(encoder, source, texture);
+            WorldHdrCapture.INSTANCE.copyDepth(encoder, source, texture);
             copied = true;
         }
         return Objects.requireNonNull(view);
@@ -82,7 +83,7 @@ public final class ParticleMotionDepth implements AutoCloseable {
             try { preColorView = LumenGpu.getDevice().createTextureView(preColorTexture); }
             catch (RuntimeException | Error error) { preColorTexture.close(); preColorTexture = null; throw error; }
         }
-        com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.copyDepth(encoder, source, preColorTexture);
+        WorldHdrCapture.INSTANCE.copyDepth(encoder, source, preColorTexture);
         preColorCaptured = true;
     }
 

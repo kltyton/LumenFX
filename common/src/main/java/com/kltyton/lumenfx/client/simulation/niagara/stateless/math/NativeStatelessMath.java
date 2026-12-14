@@ -5,7 +5,6 @@ import com.kltyton.lumenfx.client.simulation.niagara.NativeVectorMath;
 /** Scalar CRT functions and analytic particle loops use the existing native math library. */
 public final class NativeStatelessMath {
     static { NativeVectorMath.initialize(); }
-    private NativeStatelessMath() { }
     public static native void initializeNoise();
     public static native float[] noiseLookupData();
     public static native void preparePhysics(int[] controls, float[] input, float[] pose, float[] output);

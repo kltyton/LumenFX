@@ -15,8 +15,10 @@ import net.minecraft.world.flag.FeatureFlagSet;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.resource.ResourcePackLoader;
 
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.server.packs.PackSelectionConfig;
+import net.minecraft.server.packs.PathPackResources;
 final class LumenPackPlatformImpl {
-    private LumenPackPlatformImpl() { }
 
     static List<PackResources> openInstalledModAssetPacks() {
         List<PackResources> packs = new ArrayList<>();
@@ -58,15 +60,15 @@ final class LumenPackPlatformImpl {
 
     static Pack createFilePack(String id, String name, Path file) {
         var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
-        return new Pack(location, new net.minecraft.server.packs.FilePackResources.FileResourcesSupplier(file),
+        return new Pack(location, new FilePackResources.FileResourcesSupplier(file),
                 createHiddenBuiltinPackMetadata(Component.literal(name)),
-                new net.minecraft.server.packs.PackSelectionConfig(true, Pack.Position.BOTTOM, true));
+                new PackSelectionConfig(true, Pack.Position.BOTTOM, true));
     }
 
     static Pack createDirPack(String id, String name, Path directory) {
         var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
-        return new Pack(location, new net.minecraft.server.packs.PathPackResources.PathResourcesSupplier(directory),
+        return new Pack(location, new PathPackResources.PathResourcesSupplier(directory),
                 createHiddenBuiltinPackMetadata(Component.literal(name)),
-                new net.minecraft.server.packs.PackSelectionConfig(true, Pack.Position.BOTTOM, true));
+                new PackSelectionConfig(true, Pack.Position.BOTTOM, true));
     }
 }

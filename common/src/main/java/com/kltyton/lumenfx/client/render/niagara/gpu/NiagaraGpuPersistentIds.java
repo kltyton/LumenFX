@@ -10,6 +10,8 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Objects;
 
 /** GPU free-ID list and per-dataset ID-to-index tables. */
 final class NiagaraGpuPersistentIds implements AutoCloseable {
@@ -32,7 +34,7 @@ final class NiagaraGpuPersistentIds implements AutoCloseable {
 
     void ensure(LumenCommandEncoder encoder, int particleCapacity) {
         if (closed || particleCapacity < 0) throw new IllegalArgumentException("Invalid Niagara persistent ID capacity");
-        int required = Math.toIntExact(Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(Math.addExact((long) particleCapacity, 1), CHUNK), CHUNK));
+        int required = Math.toIntExact(Math.multiplyExact(LumenMath.ceilDiv(Math.addExact((long) particleCapacity, 1), CHUNK), CHUNK));
         if (required <= allocated) return;
         long bytes = Math.multiplyExact((long) required, Integer.BYTES);
         if (bytes > programs.runtime().maxStorageBufferBytes() || bytes > programs.runtime().maxTexelBufferElements() * Integer.BYTES)
@@ -69,7 +71,7 @@ final class NiagaraGpuPersistentIds implements AutoCloseable {
     }
 
     void beginWrite(int bufferIndex) {
-        int index = java.util.Objects.checkIndex(bufferIndex, tables.length);
+        int index = Objects.checkIndex(bufferIndex, tables.length);
         if (allocated == 0) throw new IllegalStateException("Niagara persistent ID list is not allocated");
         if (tableCapacity[index] < allocated) {
             long bytes = Math.multiplyExact((long) allocated, Integer.BYTES);
@@ -92,7 +94,7 @@ final class NiagaraGpuPersistentIds implements AutoCloseable {
         resources.storage(binding.name(), buffer.slice(), binding.access());
     }
 
-    @Nullable LumenGpuBuffer currentTable(int index) { return tables[java.util.Objects.checkIndex(index, tables.length)]; }
+    @Nullable LumenGpuBuffer currentTable(int index) { return tables[Objects.checkIndex(index, tables.length)]; }
 
     void copyTable(LumenCommandEncoder encoder, int source, int target) {
         var previous = tables[source];
@@ -134,7 +136,7 @@ final class NiagaraGpuPersistentIds implements AutoCloseable {
     }
 
     void compact(LumenCommandEncoder encoder, int currentIndex) {
-        LumenGpuBuffer table = tables[java.util.Objects.checkIndex(currentIndex, tables.length)];
+        LumenGpuBuffer table = tables[Objects.checkIndex(currentIndex, tables.length)];
         if (table == null || freeIds == null) throw new IllegalStateException("Missing Niagara persistent ID table");
         if (allocated / 128 > programs.runtime().maxWorkGroups(0))
             throw new IllegalArgumentException("Niagara persistent ID compaction exceeds dispatch limit");

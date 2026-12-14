@@ -16,6 +16,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import java.util.List;
 
 /** Generates a GPU ribbon from the current emitter data without reading particles back. */
 public final class NiagaraGpuRibbonDraw implements AutoCloseable {
@@ -84,7 +85,7 @@ public final class NiagaraGpuRibbonDraw implements AutoCloseable {
         NiagaraRibbonScalability.from(NiagaraPlatforms.snapshot());
         var defaultShape = new RibbonSettings.Shape(
                 RibbonSettings.ShapeMode.PLANE, RibbonSettings.Facing.SCREEN,
-                1, 1, 3, false, false, java.util.List.of());
+                1, 1, 3, false, false, List.of());
         try (var transientDraw = new NiagaraGpuRibbonDraw("Niagara.Ribbon.Prewarm", programs, defaultShape)) {
             transientDraw.prewarm(DEFAULT_PREWARM_PARTICLES);
         }
@@ -197,7 +198,7 @@ public final class NiagaraGpuRibbonDraw implements AutoCloseable {
     }
 
     public PointShadow pointShadow(NiagaraGpuRibbonFrame frame, boolean stereo) {
-        var input = java.util.Objects.requireNonNull(currentIndexInput, "Point shadow requires the current ribbon geometry");
+        var input = Objects.requireNonNull(currentIndexInput, "Point shadow requires the current ribbon geometry");
         return (encoder, factor) -> {
             if (!stereo && factor == input.tessellation().lodDistanceFactor()) return frame;
             var shadow = new NiagaraGpuRibbonIndices.Input(input.particles(), input.sortedIndices(), input.vertices(),

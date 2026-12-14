@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.client.render.fog;
 
+
+import com.kltyton.lumenfx.compat.LumenMath;
 /** Source logarithmic Z slices and a lossless two-dimensional layout of their texels. */
 public record FroxelGrid(int x, int y, int z, int pixelSize, float depthScale, float depthOffset,
                          float depthDistribution, float maximumU, float maximumV, Atlas atlas) {
@@ -28,7 +30,7 @@ public record FroxelGrid(int x, int y, int z, int pixelSize, float depthScale, f
             throw new IllegalArgumentException("Fog volume does not fit the device's atlas extent");
         int minimumColumns = ceilDivide(slices, maximumRows);
         int balancedColumns = (int)Math.ceil(Math.sqrt(slices * (double)y / x));
-        int columns = com.kltyton.lumenfx.compat.LumenMath.clamp(balancedColumns, minimumColumns, Math.min(maximumColumns, slices));
+        int columns = LumenMath.clamp(balancedColumns, minimumColumns, Math.min(maximumColumns, slices));
         int rows = ceilDivide(slices, columns);
         float physicalWidth = x * pixel;
         float physicalHeight = y * pixel;

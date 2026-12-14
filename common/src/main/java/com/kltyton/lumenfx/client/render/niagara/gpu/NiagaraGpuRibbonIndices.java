@@ -9,6 +9,7 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.function.Function;
 
 /** Generates packed ribbon indices and GPU-owned indexed draw arguments. */
 public final class NiagaraGpuRibbonIndices implements AutoCloseable {
@@ -79,7 +80,7 @@ public final class NiagaraGpuRibbonIndices implements AutoCloseable {
             };
             bindings.storage(storage.name(), buffer, storage.access());
         }
-        java.util.function.Function<String, byte[]> values = qualified -> {
+        Function<String, byte[]> values = qualified -> {
             String field = qualified.substring(qualified.lastIndexOf('.') + 1);
             Shape shape = input.shape(); Tessellation tess = input.tessellation();
             return switch (field) {

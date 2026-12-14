@@ -21,6 +21,7 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Owns the separately packaged LODs of one resource generation. Publication occurs before simulation. */
 public final class StaticMeshStreaming {
@@ -151,7 +152,7 @@ public final class StaticMeshStreaming {
             }
             if (wanted == asset.failedFirst) continue;
             boolean visible = visibleFirst < resident;
-            int priority = visible ? 1024 : com.kltyton.lumenfx.compat.LumenMath.clamp(255 - (int)Math.min(255, time - asset.lastVisible), 1, 255);
+            int priority = visible ? 1024 : LumenMath.clamp(255 - (int)Math.min(255, time - asset.lastVisible), 1, 255);
             if (resident - wanted > 1) priority += 256;
             ready.add(new Load(asset, wanted, priority));
         }

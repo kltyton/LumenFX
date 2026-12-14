@@ -13,8 +13,6 @@ import net.minecraft.world.phys.Vec3;
 public final class PhysicsFieldNodes {
     private static final float SMALL_NUMBER = 1.0e-8f;
 
-    private PhysicsFieldNodes() { }
-
     public enum MaskCondition { ALWAYS, IF_NOT_INTERIOR, IF_NOT_EXTERIOR }
     public enum WaveFunction { COSINE, GAUSSIAN, FALLOFF, DECAY }
     public enum Falloff {

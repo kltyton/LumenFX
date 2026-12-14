@@ -8,7 +8,6 @@ import com.mojang.renderpearl.frontend.FrontendGpuDevice;
  * Unwraps the active RenderPearl {@link GpuDeviceBackend} from MC 26.3's {@link FrontendGpuDevice}.
  */
 public final class LumenGpuDeviceAccess {
-    private LumenGpuDeviceAccess() {}
 
     public static GpuDeviceBackend backend(GpuDevice device) {
         if (device instanceof FrontendGpuDevice frontend) {

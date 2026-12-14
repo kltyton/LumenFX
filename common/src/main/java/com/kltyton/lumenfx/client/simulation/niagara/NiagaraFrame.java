@@ -14,10 +14,11 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraPositionParameters;
 
 /** Numeric owner/global/system constant snapshots, prepared before emitter workers start. */
 final class NiagaraFrame {
-    static final double TILE_SIZE = com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraPositionParameters.TILE_SIZE;
+    static final double TILE_SIZE = NiagaraPositionParameters.TILE_SIZE;
     final byte[] current = new byte[608], previous = new byte[608];
     private final ByteBuffer words = ByteBuffer.wrap(current).order(ByteOrder.LITTLE_ENDIAN);
     private final ByteBuffer oldWords = ByteBuffer.wrap(previous).order(ByteOrder.LITTLE_ENDIAN);
@@ -189,7 +190,7 @@ final class NiagaraFrame {
         return threshold > 0 && distance >= threshold;
     }
 
-    private static double tile(double position) { return com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraPositionParameters.tile(position); }
+    private static double tile(double position) { return NiagaraPositionParameters.tile(position); }
 
     private void owner(ByteBuffer target, EffectHandle.Pose pose, Vec3 velocity) {
         float px = (float)(pose.position().x * 100 - originX());

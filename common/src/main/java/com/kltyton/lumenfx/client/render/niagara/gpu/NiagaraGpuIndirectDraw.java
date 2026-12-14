@@ -139,7 +139,7 @@ public final class NiagaraGpuIndirectDraw implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         stage = programs.drawIndirect();
         pool = programs.bufferPool();
-        var slots = new java.util.ArrayList<StorageSlot>(4);
+        var slots = new ArrayList<StorageSlot>(4);
         for (ShaderBinding binding : stage.shader().bindings()) {
             if (!(binding instanceof ShaderBinding.StorageBuffer storage)) continue;
             int role = switch (storage.name()) {

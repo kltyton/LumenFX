@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.render.light.function;
 
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs.Atmosphere;
-
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
@@ -32,6 +31,8 @@ import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Renders one tile per material instance and publishes light projections for the current view. */
 public final class LightFunctionAtlas implements AutoCloseable {
@@ -87,7 +88,7 @@ public final class LightFunctionAtlas implements AutoCloseable {
         boolean unrealColor = Objects.requireNonNull(platform.console("r.LightFunctionAtlas.Format")).bits() != 0;
         boolean hasUnityCookies = materials.keySet().stream().anyMatch(light -> light.data().lightFunction().unityCookie());
         LumenGpuFormat format = unrealColor || hasUnityCookies ? LumenGpuFormat.RGBA8_UNORM : LumenGpuFormat.R8_UNORM;
-        int edgeTiles = com.kltyton.lumenfx.compat.LumenMath.clamp(Objects.requireNonNull(platform.console("r.LightFunctionAtlas.Size")).bits(), 2, 16);
+        int edgeTiles = LumenMath.clamp(Objects.requireNonNull(platform.console("r.LightFunctionAtlas.Size")).bits(), 2, 16);
         int requestedTileSize = Math.max(32, Objects.requireNonNull(platform.console("r.LightFunctionAtlas.SlotResolution")).bits());
         var sourceCamera = new Vec3(camera.x * 100.0, camera.z * 100.0, camera.y * 100.0);
         var lights = new ArrayList<Candidate>();
@@ -172,7 +173,7 @@ public final class LightFunctionAtlas implements AutoCloseable {
 
     private static Slot slot(LightFunctionSettings settings, Matrix4dc worldToLight, Vec3 sourceCamera, int type,
                              float tangent, float minU, float minV, float span, boolean colored) {
-        float disabledBrightness = com.kltyton.lumenfx.math.HalfFloat.toFloat(com.kltyton.lumenfx.math.HalfFloat.fromFloat(settings.disabledBrightness()));
+        float disabledBrightness = HalfFloat.toFloat(HalfFloat.fromFloat(settings.disabledBrightness()));
         return new Slot(translatedWorldToLight(settings.scale(), worldToLight, sourceCamera), settings.fadeDistance(), disabledBrightness, tangent, type,
                 Math.round(minU * 65536f) / 65536f, Math.round(minV * 65536f) / 65536f, span, colored);
     }

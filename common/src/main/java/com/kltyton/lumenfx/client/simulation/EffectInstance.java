@@ -137,8 +137,14 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.simulation.budget.AdaptiveSimulationRouter;
+import com.kltyton.lumenfx.effect.unity.UnityTrigger;
+import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
+import com.kltyton.lumenfx.host.LumenMcCompat;
+import org.slf4j.Logger;
 public final class EffectInstance implements AutoCloseable {
-    private static final org.slf4j.Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final AtomicLong NEXT_UNITY_INSTANCE = new AtomicLong(1);
     private final long unitySortInstanceId = NEXT_UNITY_INSTANCE.getAndIncrement();
     private final EffectDefinition definition;
@@ -194,7 +200,7 @@ public final class EffectInstance implements AutoCloseable {
     private UnityCollisionLayers frameUnityCollisionLayers = UnityCollisionLayers.EMPTY;
     private Map<Identifier, StaticMeshGeometry> frameUnityEmissionGeometry = Map.of();
     private Map<String, FieldState> frameUnityForceFields = Map.of();
-    private Map<String, List<com.kltyton.lumenfx.effect.unity.UnityTrigger.Collider>> frameUnityTriggerColliders = Map.of();
+    private Map<String, List<UnityTrigger.Collider>> frameUnityTriggerColliders = Map.of();
     private int warmupTicks;
     private int warmupRemaining;
     private float warmupDelta;
@@ -359,12 +365,12 @@ public final class EffectInstance implements AutoCloseable {
                 || frameInput.customDepthStencil().enabled()) {
             return false;
         }
-        var vramPressure = com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker.INSTANCE.pressure();
+        var vramPressure = LumenGpuMemoryTracker.INSTANCE.pressure();
         int eligibleCount = 0;
         for (int i = 0, n = frameEmitters.size(); i < n; i++) {
             EmitterFrame ef = frameEmitters.get(i);
             boolean emitterEligible = ef.jsonGpuState != null && ef.jsonGpuMaterial != null;
-            var decision = com.kltyton.lumenfx.client.simulation.budget.AdaptiveSimulationRouter.routeJsonEmitter(
+            var decision = AdaptiveSimulationRouter.routeJsonEmitter(
                     true, emitterEligible, frameInput, emitterEligible ? ef.jsonGpuState.definition() : null, vramPressure);
             if (decision.useGpu()) {
                 ef.jsonGpuActiveThisFrame = true;
@@ -1308,7 +1314,7 @@ public final class EffectInstance implements AutoCloseable {
         if (index != 0 || player == null || player.level() != level) return null;
         var position = player.position();
         var motion = player.getDeltaMovement();
-        double velocityScale = 100.0 * com.kltyton.lumenfx.host.LumenMcCompat.tickRate(player.level());
+        double velocityScale = 100.0 * LumenMcCompat.tickRate(player.level());
         // Minecraft yaw zero points along +Z. In source axes that direction is +Y.
         double halfYaw = Math.toRadians(player.getYRot() + 90.0) * 0.5;
         var transform = new Transform(position.x * 100, position.z * 100, position.y * 100,
@@ -1590,7 +1596,7 @@ public final class EffectInstance implements AutoCloseable {
                 if (!collisionEvents.isEmpty()) handle.publishUnityCollisionEvents(collisionEvents);
                 if (!colliderForces.isEmpty()) {
                     handle.publishUnityColliderForces(colliderForces);
-                    com.kltyton.lumenfx.client.VfxEngine.INSTANCE.dispatchUnityColliderForces(level, colliderForces);
+                    VfxEngine.INSTANCE.dispatchUnityColliderForces(level, colliderForces);
                 }
             } finally {
                 triggerEvents.clear();

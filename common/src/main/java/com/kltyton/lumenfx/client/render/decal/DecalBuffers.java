@@ -11,6 +11,8 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.LumenRenderPass;
+import java.util.Objects;
 
 /** Native DBuffer color, normal, material and AO surfaces share one viewport and frame lifetime. */
 public final class DecalBuffers implements AutoCloseable {
@@ -58,12 +60,12 @@ public final class DecalBuffers implements AutoCloseable {
     public LumenRenderPassDescriptor descriptor() {
         return LumenRenderPassDescriptor.create(() -> "LumenFX decal material buffers")
                 .withColorAttachment(colorTarget().view()).withColorAttachment(normalTarget().view()).withColorAttachment(materialTarget().view())
-                .withRenderArea(new com.kltyton.lumenfx.gpu.LumenRenderPass.RenderArea(0, 0, width, height));
+                .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
     }
 
-    public NativeColorTarget colorTarget() { return java.util.Objects.requireNonNull(color, "DBuffer has not been prepared"); }
-    public NativeColorTarget normalTarget() { return java.util.Objects.requireNonNull(normal, "DBuffer has not been prepared"); }
-    public NativeColorTarget materialTarget() { return java.util.Objects.requireNonNull(material, "DBuffer has not been prepared"); }
+    public NativeColorTarget colorTarget() { return Objects.requireNonNull(color, "DBuffer has not been prepared"); }
+    public NativeColorTarget normalTarget() { return Objects.requireNonNull(normal, "DBuffer has not been prepared"); }
+    public NativeColorTarget materialTarget() { return Objects.requireNonNull(material, "DBuffer has not been prepared"); }
     public Frame frame(int outputs) {
         return new Frame(colorTarget().view(), normalTarget().view(), materialTarget().view(), width, height, outputs);
     }

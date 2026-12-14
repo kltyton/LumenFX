@@ -19,8 +19,6 @@ public final class NiagaraMovieSceneLifetime {
 
     private static final float AGE_RESOLUTION = 10000.0f;
 
-    private NiagaraMovieSceneLifetime() { }
-
     public static Evaluation evaluate(NiagaraSystemLifeCycleTrack track, NiagaraMovieSceneEvaluation context) {
         Action action;
         if (context.time() < track.startFrame()) action = Action.DEACTIVATE_IMMEDIATELY;

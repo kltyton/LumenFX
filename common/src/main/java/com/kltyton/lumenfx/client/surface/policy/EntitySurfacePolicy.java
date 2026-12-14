@@ -15,6 +15,8 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.nio.file.StandardOpenOption;
+import java.util.Locale;
 
 /** Thread-safe, immutable-snapshot policy for generic entity surface effects. */
 public final class EntitySurfacePolicy {
@@ -95,7 +97,7 @@ public final class EntitySurfacePolicy {
         try {
             Files.createDirectories(file.getParent());
             if (Files.notExists(file)) {
-                Files.writeString(file, DEFAULT_CONFIG, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+                Files.writeString(file, DEFAULT_CONFIG, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
                 Snapshot old = snapshot;
                 publish(create(EntitySurfaceMode.DEFAULT, Map.of(), Map.of(), old.apiGlobal,
                         old.apiTypes, old.apiEntities, 0));
@@ -161,7 +163,7 @@ public final class EntitySurfacePolicy {
     }
 
     private static Snapshot parse(JsonObject root, Snapshot previous) {
-        EntitySurfaceMode mode = EntitySurfaceMode.valueOf(string(root, "mode", "DEFAULT").toUpperCase(java.util.Locale.ROOT));
+        EntitySurfaceMode mode = EntitySurfaceMode.valueOf(string(root, "mode", "DEFAULT").toUpperCase(Locale.ROOT));
         Map<String, Boolean> types = parseTypeRules(root.get("types"));
         Map<UUID, Boolean> entities = parseUuidRules(root.get("entities"));
         return create(mode, types, entities, previous.apiGlobal, previous.apiTypes, previous.apiEntities, 0);
@@ -192,7 +194,7 @@ public final class EntitySurfacePolicy {
     }
 
     private static String normalizePattern(String raw) {
-        String value = Objects.requireNonNull(raw, "typePattern").trim().toLowerCase(java.util.Locale.ROOT);
+        String value = Objects.requireNonNull(raw, "typePattern").trim().toLowerCase(Locale.ROOT);
         if (value.equals("*")) return value;
         if (value.endsWith(":*")) {
             String namespace = value.substring(0, value.length() - 2);

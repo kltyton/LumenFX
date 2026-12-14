@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import java.util.Objects;
 import java.util.List;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Compiled native compute pipeline. Dispatch is recorded on the host's current command stream. */
 public abstract class ComputeKernel implements AutoCloseable {
@@ -72,6 +73,6 @@ public abstract class ComputeKernel implements AutoCloseable {
         if (size <= 0) {
             throw new IllegalArgumentException("Compute dispatch extent must be positive");
         }
-        return com.kltyton.lumenfx.compat.LumenMath.ceilDiv(size, workgroupSize);
+        return LumenMath.ceilDiv(size, workgroupSize);
     }
 }

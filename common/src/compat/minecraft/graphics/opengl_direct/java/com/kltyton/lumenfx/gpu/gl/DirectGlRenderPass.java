@@ -38,6 +38,7 @@ import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL40C;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend;
 
 /**
  * Direct LWJGL OpenGL 3.2–4.6 implementation of {@link LumenRenderPass}.
@@ -175,15 +176,15 @@ public final class DirectGlRenderPass implements LumenRenderPass {
     }
 
     private int resolveColorDst(LumenBlendFunction fn) {
-        if (fn == com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend.SCENE
-                || fn == com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend.SEPARATE) {
+        if (fn == ParticleDualSourceBlend.SCENE
+                || fn == ParticleDualSourceBlend.SEPARATE) {
             return DirectGlDispatch.supportsDualSourceBlend(caps) ? GL33C.GL_SRC1_COLOR : GL11C.GL_ONE_MINUS_SRC_ALPHA;
         }
         return toGlBlendFactor(fn.color().destFactor());
     }
 
     private int resolveAlphaDst(LumenBlendFunction fn) {
-        if (fn == com.kltyton.lumenfx.client.render.material.blend.ParticleDualSourceBlend.SCENE) {
+        if (fn == ParticleDualSourceBlend.SCENE) {
             return DirectGlDispatch.supportsDualSourceBlend(caps) ? GL33C.GL_SRC1_ALPHA : GL11C.GL_ONE_MINUS_SRC_ALPHA;
         }
         return toGlBlendFactor(fn.alpha().destFactor());

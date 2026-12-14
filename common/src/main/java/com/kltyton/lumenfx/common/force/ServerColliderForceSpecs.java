@@ -134,8 +134,6 @@ public final class ServerColliderForceSpecs {
     private final ConcurrentHashMap<Identifier, Map<String, EmitterForceSpec>> classpathSpecs = new ConcurrentHashMap<>();
     private volatile Map<Identifier, Map<String, EmitterForceSpec>> datapackSpecs = Map.of();
 
-    private ServerColliderForceSpecs() { }
-
     public static PreparableReloadListener createReloadListener() {
         return new ReloadListener();
     }

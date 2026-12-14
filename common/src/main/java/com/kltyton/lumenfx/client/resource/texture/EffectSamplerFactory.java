@@ -12,6 +12,9 @@ import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL44C;
+import com.google.gson.JsonObject;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Locale;
 
 /** Source sampler settings share native creation and deferred destruction across OpenGL and Vulkan. */
 public final class EffectSamplerFactory {
@@ -27,17 +30,15 @@ public final class EffectSamplerFactory {
 
     private static final ThreadLocal<SamplerCreation> SETTINGS = new ThreadLocal<>();
 
-    private EffectSamplerFactory() { }
-
     public static SamplerCreation activeCreation() {
         return SETTINGS.get();
     }
 
-    public static Settings read(com.google.gson.JsonObject data) {
-        return new Settings(TextureMetadata.Address.valueOf(data.get("address_x").getAsString().toUpperCase(java.util.Locale.ROOT)),
-                TextureMetadata.Address.valueOf(data.get("address_y").getAsString().toUpperCase(java.util.Locale.ROOT)),
-                TextureMetadata.FilterMode.valueOf(data.get("min_mag_filter").getAsString().toUpperCase(java.util.Locale.ROOT)),
-                TextureMetadata.FilterMode.valueOf(data.get("mip_filter").getAsString().toUpperCase(java.util.Locale.ROOT)),
+    public static Settings read(JsonObject data) {
+        return new Settings(TextureMetadata.Address.valueOf(data.get("address_x").getAsString().toUpperCase(Locale.ROOT)),
+                TextureMetadata.Address.valueOf(data.get("address_y").getAsString().toUpperCase(Locale.ROOT)),
+                TextureMetadata.FilterMode.valueOf(data.get("min_mag_filter").getAsString().toUpperCase(Locale.ROOT)),
+                TextureMetadata.FilterMode.valueOf(data.get("mip_filter").getAsString().toUpperCase(Locale.ROOT)),
                 data.get("max_anisotropy").getAsInt());
     }
 
@@ -57,7 +58,7 @@ public final class EffectSamplerFactory {
         int supported = device.getDeviceInfo().limits().maxAnisotropy();
         int anisotropy = metadata.minMag() == TextureMetadata.FilterMode.ANISO ? Math.min(metadata.maxAnisotropy(), supported) : 1;
         float supportedLodBias = lodBias == 0 ? 0 : supportedLodBias(device);
-        float boundedLodBias = com.kltyton.lumenfx.compat.LumenMath.clamp(lodBias, -supportedLodBias, supportedLodBias);
+        float boundedLodBias = LumenMath.clamp(lodBias, -supportedLodBias, supportedLodBias);
         var creation = new SamplerCreation(metadata, addressZ, boundedLodBias);
         SamplerCreation previous = SETTINGS.get();
         LumenGpuSampler sampler;

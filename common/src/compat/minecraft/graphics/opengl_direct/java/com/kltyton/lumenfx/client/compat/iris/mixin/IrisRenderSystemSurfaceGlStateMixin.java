@@ -7,12 +7,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import org.lwjgl.opengl.GL11C;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.gl.IrisRenderSystem", remap = false)
 abstract class IrisRenderSystemSurfaceGlStateMixin {
     @Inject(method = "bindTextureToUnit(III)V", at = @At("TAIL"), remap = false)
     private static void lumenfx$trackTexture(int target, int unit, int textureId, CallbackInfo ci) {
-        if (target == org.lwjgl.opengl.GL11C.GL_TEXTURE_2D) {
+        if (target == GL11C.GL_TEXTURE_2D) {
             LegacyIrisSurfaceGlState.recordTexture(unit, textureId);
         }
     }

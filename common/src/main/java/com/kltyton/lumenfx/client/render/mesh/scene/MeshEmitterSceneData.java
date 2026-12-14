@@ -7,6 +7,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import org.joml.Vector3d;
 
 /** CPU-upload branch for an emitter-source mesh with default facing and no locked axis. */
 public final class MeshEmitterSceneData {
@@ -33,7 +35,7 @@ public final class MeshEmitterSceneData {
                                                float[] oldPosition, float[] oldRotation, float[] oldScale,
                                                Vec3 simulationOrigin, EffectHandle.Pose owner, EffectHandle.Pose oldOwner, Vec3 camera) {
         Matrix4d ownerMatrix = owner(owner), oldOwnerMatrix = owner(oldOwner);
-        var pivot = new org.joml.Vector3d(mesh.pivot().x, mesh.pivot().y, mesh.pivot().z);
+        var pivot = new Vector3d(mesh.pivot().x, mesh.pivot().y, mesh.pivot().z);
         if (mesh.pivotSpace() == MeshRendererSettings.PivotSpace.LOCAL
                 || localSpace && mesh.pivotSpace() == MeshRendererSettings.PivotSpace.SIMULATION)
             ownerMatrix.transformDirection(pivot);
@@ -41,12 +43,12 @@ public final class MeshEmitterSceneData {
         Matrix4d local = transform(position, rotation, scale, mesh, meshOffset);
         if (!localSpace) {
             local.m30(local.m30() + simulationOrigin.x).m31(local.m31() + simulationOrigin.y).m32(local.m32() + simulationOrigin.z);
-            local = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(ownerMatrix, new Matrix4d()).mul(local);
+            local = NiagaraComponentMatrices.inverse(ownerMatrix, new Matrix4d()).mul(local);
         }
         Matrix4d oldLocal = precise ? transform(oldPosition, oldRotation, oldScale, mesh, meshOffset) : new Matrix4d(local);
         if (!localSpace) {
             oldLocal.m30(oldLocal.m30() + simulationOrigin.x).m31(oldLocal.m31() + simulationOrigin.y).m32(oldLocal.m32() + simulationOrigin.z);
-            oldLocal = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(oldOwnerMatrix, new Matrix4d()).mul(oldLocal);
+            oldLocal = NiagaraComponentMatrices.inverse(oldOwnerMatrix, new Matrix4d()).mul(oldLocal);
         }
         // Both uploads are relative to the current primitive's high origin.
         double highX = (float)ownerMatrix.m30(), highY = (float)ownerMatrix.m31(), highZ = (float)ownerMatrix.m32();
@@ -54,11 +56,11 @@ public final class MeshEmitterSceneData {
         Matrix4f previous = relative(oldOwnerMatrix, highX, highY, highZ, true).mul(new Matrix4f(oldLocal));
         orthogonalize(current);
         orthogonalize(previous);
-        Matrix4d relativeOwner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.relative(
+        Matrix4d relativeOwner = NiagaraComponentMatrices.relative(
                 ownerMatrix, highX, highY, highZ, false, new Matrix4d());
-        Matrix4d relativeOldOwner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.relative(
+        Matrix4d relativeOldOwner = NiagaraComponentMatrices.relative(
                 oldOwnerMatrix, highX, highY, highZ, true, new Matrix4d());
-        Matrix4d inverse = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(relativeOwner, new Matrix4d());
+        Matrix4d inverse = NiagaraComponentMatrices.inverse(relativeOwner, new Matrix4d());
         Matrix4f worldToPrevious = new Matrix4f(relativeOldOwner.mul(inverse));
         return new MeshEmitterSceneData(current, previous, worldToPrevious, (float)highX, (float)highY, (float)highZ);
     }
@@ -78,11 +80,11 @@ public final class MeshEmitterSceneData {
     }
 
     private static Matrix4f relative(Matrix4d matrix, double x, double y, double z, boolean clamp) {
-        return new Matrix4f(com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.relative(matrix, x, y, z, clamp, new Matrix4d()));
+        return new Matrix4f(NiagaraComponentMatrices.relative(matrix, x, y, z, clamp, new Matrix4d()));
     }
 
     private static Matrix4d owner(EffectHandle.Pose pose) {
-        return com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new Matrix4d());
+        return NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new Matrix4d());
     }
 
     private static Matrix4d transform(float[] position, float[] rotation, float[] scale,
@@ -100,7 +102,7 @@ public final class MeshEmitterSceneData {
         qx += x * other.w(); qy += x * -other.z(); qz += x * other.y(); qw += x * -other.x();
         qx += y * other.z(); qy += y * other.w(); qz += y * -other.x(); qw += y * -other.y();
         qx += z * -other.y(); qy += z * other.x(); qz += z * other.w(); qw += z * -other.z();
-        return com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.srt(qx, qy, qz, qw,
+        return NiagaraComponentMatrices.srt(qx, qy, qz, qw,
                 scale[0] * (float)mesh.scale().x, scale[1] * (float)mesh.scale().y,
                 scale[2] * (float)mesh.scale().z, position[0] + offset.x, position[1] + offset.y, position[2] + offset.z, new Matrix4d());
     }

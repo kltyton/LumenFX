@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class SceneIndirectLightingJson {
-    private SceneIndirectLightingJson() { }
 
     public static void prepare(ResourceManager resources, JsonObject effect,
                                Map<Identifier, VolumetricLightmapResources.Asset> lightmaps,

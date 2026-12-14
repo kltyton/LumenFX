@@ -8,8 +8,6 @@ import java.util.function.Predicate;
 final class NiagaraGridStorageFormats {
     private static final int[][] PIXEL_FORMATS = {{7, 4, 0}, {8, 5, 1}, {9, 6, 2}, {9, 6, 2}};
 
-    private NiagaraGridStorageFormats() { }
-
     static int select(int channels, GridBufferFormat format, Predicate<LumenGpuFormat> supported) {
         int candidate = PIXEL_FORMATS[channels - 1][format.ordinal()];
         while (!supported.test(RenderTargetTextureDefinition.gpuFormat(candidate))) {

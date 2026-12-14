@@ -2,18 +2,19 @@ package com.kltyton.lumenfx.effect.render.mesh;
 
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.render.ParticleMotionSettings;
 
 /** Resolved immutable geometry and transform rules for one material section draw. */
 public record MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer,
                                 MeshRendererSettings.Entry mesh, int section, boolean localSpace,
                                 float subImageColumns, float subImageRows, boolean subImageBlend,
-                                com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                                ParticleMotionSettings motion,
                                 StaticMeshAsset.@Nullable Bounds boundsOverride, boolean reversedIndices,
                                 boolean instanceWinding, int subImageUvMask) {
     public MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer,
                              MeshRendererSettings.Entry mesh, int section, boolean localSpace,
                              float subImageColumns, float subImageRows, boolean subImageBlend,
-                             com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                             ParticleMotionSettings motion,
                              StaticMeshAsset.@Nullable Bounds boundsOverride, boolean reversedIndices,
                              boolean instanceWinding) {
         this(geometry, renderer, mesh, section, localSpace, subImageColumns, subImageRows, subImageBlend,
@@ -22,7 +23,7 @@ public record MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettin
     public MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer,
                              MeshRendererSettings.Entry mesh, int section, boolean localSpace,
                              float subImageColumns, float subImageRows, boolean subImageBlend,
-                             com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                             ParticleMotionSettings motion,
                              StaticMeshAsset.@Nullable Bounds boundsOverride) {
         this(geometry, renderer, mesh, section, localSpace, subImageColumns, subImageRows, subImageBlend,
                 motion, boundsOverride, false, false);
@@ -31,13 +32,13 @@ public record MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettin
     public MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer,
                              MeshRendererSettings.Entry mesh, int section, boolean localSpace,
                              float subImageColumns, float subImageRows, boolean subImageBlend,
-                             com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion) {
+                             ParticleMotionSettings motion) {
         this(geometry, renderer, mesh, section, localSpace, subImageColumns, subImageRows, subImageBlend, motion, null);
     }
     public MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer, MeshRendererSettings.Entry mesh,
                              int section, boolean localSpace, float subImageColumns, float subImageRows, boolean subImageBlend) {
         this(geometry, renderer, mesh, section, localSpace, subImageColumns, subImageRows, subImageBlend,
-                com.kltyton.lumenfx.effect.render.ParticleMotionSettings.DEFAULT);
+                ParticleMotionSettings.DEFAULT);
     }
     public MeshBatchGeometry(MeshSectionGeometry geometry, MeshRendererSettings renderer,
                              MeshRendererSettings.Entry mesh, int section) {

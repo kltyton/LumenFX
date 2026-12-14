@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.HashSet;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 /** Source-space static mesh with independent vertex instances and material sections. */
 public final class StaticMeshGeometry implements MeshSectionGeometry {
@@ -99,7 +101,7 @@ public final class StaticMeshGeometry implements MeshSectionGeometry {
 
     private static int[] defaultWidths(int count) {
         int[] widths = new int[count];
-        java.util.Arrays.fill(widths, 2);
+        Arrays.fill(widths, 2);
         return widths;
     }
 
@@ -115,7 +117,7 @@ public final class StaticMeshGeometry implements MeshSectionGeometry {
 
     public StaticMeshGeometry withSectionInfo(List<SectionInfo> metadata) {
         if (metadata.size() != sections.size()) throw new IllegalArgumentException("Mesh section metadata count disagrees");
-        var result = new java.util.ArrayList<Section>(sections.size());
+        var result = new ArrayList<Section>(sections.size());
         for (int index = 0; index < sections.size(); index++) {
             Section section = sections.get(index);
             result.add(new Section(section.polygonGroup(), section.materialSlot(), section.firstIndex(), section.indexCount(),

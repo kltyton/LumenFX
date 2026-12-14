@@ -18,6 +18,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteOrder;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source GPUScene update filters followed by native box-frustum culling and stable instance compaction. */
 public final class NiagaraGpuMeshCulling implements AutoCloseable {
@@ -40,7 +41,7 @@ public final class NiagaraGpuMeshCulling implements AutoCloseable {
                                                    NiagaraGpuSortCollector.@Nullable Sorted sorted, @Nullable NiagaraGpuView view) {
         LumenGpu.assertOnRenderThread();
         int count = frame.emitterSource() ? 1 : frame.particles().estimate().current();
-        int blocks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(count, THREADS);
+        int blocks = LumenMath.ceilDiv(count, THREADS);
         long alignment = Math.max(16, runtime.storageBufferAlignment());
         var raw = encoder.transientMemory().allocateGpu((long)count * Integer.BYTES, alignment, ComputeUsage.storageBuffer(0));
         var blockCounts = encoder.transientMemory().allocateGpu((long)blocks * Integer.BYTES, alignment, ComputeUsage.storageBuffer(0));
@@ -70,7 +71,7 @@ public final class NiagaraGpuMeshCulling implements AutoCloseable {
             }
         }
         int groupsX = blocks, groupsY = 1;
-        if (groupsX > runtime.maxWorkGroups(0)) { groupsX = 128; groupsY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(blocks, groupsX); }
+        if (groupsX > runtime.maxWorkGroups(0)) { groupsX = 128; groupsY = LumenMath.ceilDiv(blocks, groupsX); }
         if (groupsX > runtime.maxWorkGroups(0) || groupsY > runtime.maxWorkGroups(1))
             throw new IllegalArgumentException("Mesh instance culling exceeds the device dispatch limit");
         kernel.dispatch(bindings.build(), Math.multiplyExact(groupsX, THREADS), groupsY, 1);

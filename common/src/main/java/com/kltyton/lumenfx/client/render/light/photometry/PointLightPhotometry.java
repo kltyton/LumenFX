@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 /** Point-component photometry retains the source's scalar CPU math and IES/unit evaluation order. */
 public final class PointLightPhotometry {
     static { NativeVectorMath.initialize(); }
-    private PointLightPhotometry() { }
 
     public enum Unit {
         UNITLESS(0), CANDELAS(1), LUMENS(2), NITS(3), EV(4);

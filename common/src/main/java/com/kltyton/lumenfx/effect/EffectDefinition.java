@@ -21,6 +21,8 @@ import com.kltyton.lumenfx.effect.unity.UnityRendererBinding.AtlasRowSelection;
 import com.kltyton.lumenfx.effect.unity.UnitySubEmitter;
 import net.minecraft.resources.Identifier;
 
+import com.kltyton.lumenfx.compat.LumenCollections;
+import java.util.Objects;
 public record EffectDefinition(Map<String, MaterialDefinition> materials, List<EmitterDefinition> emitters, NiagaraDefinition niagara,
                                 Map<String, RendererParameter> rendererObjects, RenderSettings renderSettings,
                                 Map<String, AuthoredPhysicsFieldComponent> physicsFieldComponents,
@@ -104,9 +106,9 @@ public record EffectDefinition(Map<String, MaterialDefinition> materials, List<E
     }
 
     public EffectDefinition {
-        java.util.Objects.requireNonNull(renderSettings, "renderSettings");
-        java.util.Objects.requireNonNull(primitiveLighting, "primitiveLighting");
-        java.util.Objects.requireNonNull(customDepthStencil, "customDepthStencil");
+        Objects.requireNonNull(renderSettings, "renderSettings");
+        Objects.requireNonNull(primitiveLighting, "primitiveLighting");
+        Objects.requireNonNull(customDepthStencil, "customDepthStencil");
         materials = Map.copyOf(materials);
         emitters = List.copyOf(emitters);
         rendererObjects = Map.copyOf(rendererObjects);
@@ -175,7 +177,7 @@ public record EffectDefinition(Map<String, MaterialDefinition> materials, List<E
                 var mesh = renderer.meshSettings();
                 if (binding.source() != null || mesh == null || mesh.entries().isEmpty()
                         || mesh.entries().stream().anyMatch(entry -> entry.asset() == null
-                            || entry.asset().lods().isEmpty() || com.kltyton.lumenfx.compat.LumenCollections.first(entry.asset().lods()).geometry() == null)
+                            || entry.asset().lods().isEmpty() || LumenCollections.first(entry.asset().lods()).geometry() == null)
                         || mesh.sceneTransforms() != SceneTransforms.LEGACY)
                     throw new IllegalArgumentException("Unity mesh renderer requires static meshes with render geometry: " + name);
             }

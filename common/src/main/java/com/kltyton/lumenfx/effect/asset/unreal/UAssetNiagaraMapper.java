@@ -33,8 +33,6 @@ public final class UAssetNiagaraMapper {
 
     private record DecodedExport(ExportEntry entry, String className, JsonObject props) { }
 
-    private UAssetNiagaraMapper() { }
-
     public static MappedEffect map(UAssetPackage pkg, String effectName) {
         List<DecodedExport> decoded = new ArrayList<>(pkg.exports().size());
         Map<Integer, DecodedExport> byPackageIndex = new LinkedHashMap<>();

@@ -9,7 +9,6 @@ import java.util.Set;
 public final class NiagaraGpuArrayAccess {
     private static final Set<String> WRITES = Set.of("clear", "resize", "resizeandfill", "setarrayelem", "add",
             "removelastelem", "atomicadd", "atomicmin", "atomicmax");
-    private NiagaraGpuArrayAccess() { }
     public static boolean writable(NiagaraDataInterfaceObject object, NiagaraParameterStore overrides,
                                    NiagaraGpuInterfaceFunctions functions) {
         return functions.uses(object.loadedSourcePath(), overrides.findVariableFromDataInterface(object), WRITES::contains);

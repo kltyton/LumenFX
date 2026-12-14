@@ -14,13 +14,13 @@
 
 ---
 
-## 定位与许可
+## 简介
 
-LumenFX 是一个客户端特效与实体材质运行库，只提供渲染管线、资源加载与 Java 接口，不包含具体玩法或内置天气逻辑。
+LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染库，配套官方天气与积水附属模组为 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。
 
-- **开源协议**：LumenFX 原创代码、资产与离线工具使用 [MIT 许可证](LICENSE)；附带的 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 [NOTICE](NOTICE) 与 [许可说明](docs/wiki/Fork-and-Licensing-zh.md)）。历史遗留的 Photon、LDLib2、KilaGraph 与 `expr` 文件均已移除，`.fx` 兼容由独立编写的 NBT 解析与 IR 转换实现。
+- **开源协议**：原创代码、资产与离线工具采用 [MIT 许可证](LICENSE)；附带的 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 [NOTICE](NOTICE) 与 [许可说明](docs/wiki/Fork-and-Licensing-zh.md)）。`.fx` 资产由独立的 NBT 解析与 IR 转换层加载，历史遗留的 Photon、LDLib2、KilaGraph 与 `expr` 文件均已清理。
 - **单包多版本**：覆盖 `1.20.1`（Forge / Fabric）和 `1.21.1`、`26.1.2`、`26.2`、`26.3`（NeoForge / Fabric）共 10 个目标，每个目标只发一个 JAR。`26.2` / `26.3` 支持 Vulkan 时默认走 Vulkan，否则自动切回 OpenGL；其余版本走 `LumenGpu` DirectGL。
-- **轻量化与软兼容**：Fabric 只需同版本 Fabric API，Forge / NeoForge 无硬前置。运行 JAR 不打入游戏内编辑器或演示包，客户端渲染代码与专用服隔离；Iris、Sodium、GeckoLib（4/5）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue 0.1.2+）均为可选软兼容。
+- **依赖与兼容**：Fabric 版需要同版本 Fabric API，Forge / NeoForge 版无前置依赖。Iris（`26.3` 支持 `1.12+` Vulkan / OpenGL 双后端）、Oculus、Sodium（兼容 `0.9.4+`）、GeckoLib（4/5）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue 0.1.2+）均为可选兼容；专用服不会加载客户端渲染代码。
 
 ---
 
@@ -30,15 +30,15 @@ LumenFX 是一个客户端特效与实体材质运行库，只提供渲染管线
 
 - **23 种预设与 10 类光学分区**：通过 `surface_zones` 区分皮肤、眼睛、头发、棉布、尼龙、半透丝袜、虹彩膜、漆皮、真皮和金属，内置 `velvet`、`waxed_canvas`、`glazed_ceramic` 等 23 种预设；支持独立设置粗糙度、镜面、各向异性、清漆、`material.normal_filter`（`linear` / `nearest`）和 `material.height_scale`，并支持导入 UE 材质实例参数与 Unreal Editor 烘焙贴图（[UE 烘焙指南](docs/wiki/UE-Entity-Material-Baking.md) · [AI 材质参考](skills/lumenfx-vfx/references/entity-surfaces.md)）。
 - **跨骨骼连续反光（`block_merge`）与骨骼挂点**：用 `block_merge.surface_groups` 和 `textures.normal` / `textures.connected_normal` 让袖片、靴筒、护甲片跨骨骼和 UV 接缝共享光滑法线，保留原画与独立骨骼动画。实体水珠默认锚定渲染 UV 随动作形变（`wetness.body_projected_water` 默认 `false`），滴落点可通过 `wetness.runoff_outlets` 绑到 `VfxBoneSocketRegistry`，光影视差默认与水珠高度解耦（`wetness.combined_parallax_height: false`）。
-- **客户端扩展接口**：外部模组可通过 `EntitySurfaceOverlays.registerStateProvider(...)` 注入实体表面状态，通过 `WorldSurfaceOverlay` 在 `LumenGpu` 上绘制世界覆盖层（自动衔接 Iris 合成后顺序）。
-- **默认保守开关**：首次启动生成 `config/lumenfx/entity-surfaces.json`（默认 `DEFAULT`，仅生效已有配置的实体），支持 `ALL`、`SELECTED`（ID / `namespace:*` / UUID）和客户端最高优先级 `OFF`，改后 `F3+T` 热重载。
-- **四个官方可选示例包**（均与核心运行库分离）：
+- **配套附属模组与扩展接口**：想要开箱即用的下雨积水、淋湿水珠、玻璃挂雨和屋檐滴水，可以直接装配套附属模组 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。其他模组也可以通过 `EntitySurfaceOverlays`、`EntitySurfaceStateProvider` 和 `WorldSurfaceOverlay` 接入自己的湿润、结霜或世界覆盖层效果。
+- **默认策略**：首次启动生成 `config/lumenfx/entity-surfaces.json`（默认 `DEFAULT`，仅对已有配置的实体生效），支持 `ALL`、`SELECTED`（实体 ID / `namespace:*` / UUID）与 `OFF`，修改后按 `F3+T` 热重载。
+- **四个官方可选示例包**（独立于核心 JAR）：
   - **[原版实体材质（`examples/vanilla-entity-surfaces`）](examples/vanilla-entity-surfaces/README.md)**：JAR 内置 + 独立 ZIP，含 29 份配置（159 个原版实体 ID）和 6 张法线/镜面图，优先保留外部 LabPBR 包的干态细节。
   - **[原版方块基础 PBR（`examples/vanilla-block-surfaces`）](examples/vanilla-block-surfaces/README.md)**：按版本构建的轻量 LabPBR 回退包（`packageVanillaBlockMaterials`），专用 PBR 包放在上方即可覆盖。
   - **[官方粒子示例包（`examples/showcase-pack`）](examples/showcase-pack/README.md)**：27 组特效，含 8 组 `aether/*`、4 组 `cinema/*` 和 15 组基础/综合特效。
   - **[江上星河 · Riverlight（`examples/riverlight-pack`）](examples/riverlight-pack/README.md)**：独立 MIT 特效包（`riverlight:celestial_tide` / `riverlight:ink_moon`），基于 Kurie MIT Niagara 素材烘焙序列并实时合成。
 
-> 完整配置与 API 见 **[实体动态 PBR 指南](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md)**。Minecraft `26.3` 的实体光影适配当前仅覆盖 **Iris `1.11.x`** 的 OpenGL 路径，尚未适配 Iris `1.12.3` 的 Vulkan 后端（见 [图形后端与兼容说明](docs/wiki/Graphics-Backends-and-Compatibility-zh.md)）。
+> 完整配置与 API 见 **[实体动态 PBR 指南](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md)**。Minecraft `26.3` 已适配 **Iris `1.12+` 的 Vulkan 与 OpenGL 双后端**（详见 [图形后端与兼容说明](docs/wiki/Graphics-Backends-and-Compatibility-zh.md)）。
 
 ![铜傀儡从完全氧化到新铜的四种状态](docs/publishing/screenshots/entity-surfaces/copper-oxidation.png)
 

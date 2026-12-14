@@ -7,6 +7,7 @@ import com.kltyton.lumenfx.effect.niagara.audio.NiagaraSoundAcoustics.Shape;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source distance gain evaluated against the current listener and voice pose. */
 public final class NiagaraAudioAttenuation {
@@ -35,7 +36,7 @@ public final class NiagaraAudioAttenuation {
             case Capsule -> {
                 double segment = Math.max(0, extent.x - extent.y);
                 double distance = segment == 0 ? Math.max(relative.length() - extent.y, 0)
-                        : relative.subtract(axes.z().scale(com.kltyton.lumenfx.compat.LumenMath.clamp(relative.dot(axes.z()), -segment, segment))).length() - extent.y;
+                        : relative.subtract(axes.z().scale(LumenMath.clamp(relative.dot(axes.z()), -segment, segment))).length() - extent.y;
                 yield falloff(distance * distanceScale, settings.falloff());
             }
             case Box -> {
@@ -55,7 +56,7 @@ public final class NiagaraAudioAttenuation {
                 float gain = falloff(Math.max(distance - extent.x, 0) * distanceScale, settings.falloff());
                 if (gain > 0) {
                     double cosine = axes.x().dot(direction.normalize());
-                    double degrees = Math.toDegrees(Math.acos(com.kltyton.lumenfx.compat.LumenMath.clamp(cosine, -1, 1)));
+                    double degrees = Math.toDegrees(Math.acos(LumenMath.clamp(cosine, -1, 1)));
                     gain *= falloff(degrees - extent.y, extent.z);
                 }
                 yield Math.max(sphere, gain);
@@ -72,7 +73,7 @@ public final class NiagaraAudioAttenuation {
             case Inverse -> .02f / (Math.max((float)distance, 1.e-4f) / Math.max((float)falloff, 1));
             case LogReverse -> normalized > 1 ? 0 : 1 + .5f * (float)Math.log(Math.max(1 - normalized, 1.e-4f));
             case NaturalSound -> {
-                float alpha = settings.mode() == Falloff.Continues ? normalized : com.kltyton.lumenfx.compat.LumenMath.clamp(normalized, 0, 1);
+                float alpha = settings.mode() == Falloff.Continues ? normalized : LumenMath.clamp(normalized, 0, 1);
                 yield settings.mode() == Falloff.Silent && alpha >= 1 ? 0
                         : (float)Math.pow(10, alpha * settings.decibels() / 20f);
             }
@@ -82,7 +83,7 @@ public final class NiagaraAudioAttenuation {
                 yield Float.intBitsToFloat(output[0]);
             }
         };
-        return com.kltyton.lumenfx.compat.LumenMath.clamp(result, 0, 1);
+        return LumenMath.clamp(result, 0, 1);
     }
 
     private record Axes(Vec3 x, Vec3 y, Vec3 z) {

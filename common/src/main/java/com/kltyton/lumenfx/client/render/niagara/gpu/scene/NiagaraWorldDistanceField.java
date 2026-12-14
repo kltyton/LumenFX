@@ -33,6 +33,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Publishes a sparse GPU distance field from block collision shapes and registered mesh fields. */
 public final class NiagaraWorldDistanceField implements AutoCloseable {
@@ -192,8 +193,8 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
 
     public void chunkChanged(ClientLevel world, ChunkPos chunk) {
         if (level != world) return;
-        sections.keySet().removeIf(key -> Math.abs(SectionPos.x(key) - com.kltyton.lumenfx.host.LumenMcCompat.chunkX(chunk)) <= 1
-                && Math.abs(SectionPos.z(key) - com.kltyton.lumenfx.host.LumenMcCompat.chunkZ(chunk)) <= 1);
+        sections.keySet().removeIf(key -> Math.abs(SectionPos.x(key) - LumenMcCompat.chunkX(chunk)) <= 1
+                && Math.abs(SectionPos.z(key) - LumenMcCompat.chunkZ(chunk)) <= 1);
         revision = Math.incrementExact(revision);
     }
 
@@ -241,7 +242,7 @@ public final class NiagaraWorldDistanceField implements AutoCloseable {
             }
             var atlas = NiagaraVoxelDistanceFieldAtlas.compose(layout, boxes, volumes, cancelled::get);
             return new BuiltField(atlas, NiagaraDistanceFieldMip.compose(atlas, cancelled::get));
-        }, com.kltyton.lumenfx.host.LumenMcCompat.backgroundExecutor("LumenFX global distance field")));
+        }, LumenMcCompat.backgroundExecutor("LumenFX global distance field")));
         capture = null;
         return capturedNew;
     }

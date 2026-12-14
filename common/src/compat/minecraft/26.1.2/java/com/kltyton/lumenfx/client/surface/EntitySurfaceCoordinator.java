@@ -12,7 +12,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Render-state entry points for Minecraft 26.1.2; entity lifecycle work stays in the shared coordinator. */
 public final class EntitySurfaceCoordinator extends LegacyEntitySurfaceCoordinator {
-    private EntitySurfaceCoordinator() { }
 
     public static Identifier resolveEntityTexture(EntityRenderState state, int entityId,
             @Nullable String playerName, Identifier originalTexture) {

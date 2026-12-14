@@ -31,8 +31,6 @@ final class GlslConditionalEvaluator {
         }
     }
 
-    private GlslConditionalEvaluator() { }
-
     static List<GlslToken> filter(List<GlslToken> tokens, LumenShaderDefines defines) {
         Map<String, String> macros = new HashMap<>();
         Set<String> functionMacros = new HashSet<>();

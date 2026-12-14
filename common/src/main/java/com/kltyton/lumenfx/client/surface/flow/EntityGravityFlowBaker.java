@@ -31,8 +31,6 @@ public final class EntityGravityFlowBaker {
     private static final float DEG_TO_RAD = (float) (Math.PI / 180.0);
     private static final int DEFAULT_MAX_DIMENSION = 512;
 
-    private EntityGravityFlowBaker() { }
-
     /** Row-major top-down RGBA8 baked gravity flow & upward exposure map. */
     public record FlowMapImage(int width, int height, byte[] rgba) {
         public FlowMapImage {

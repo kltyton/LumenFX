@@ -10,6 +10,7 @@ import net.irisshaders.iris.pipeline.programs.PartialShader;
 import net.irisshaders.iris.pipeline.programs.ShaderSupplier;
 import net.irisshaders.iris.uniforms.custom.CustomUniforms;
 import org.lwjgl.opengl.GL20C;
+import com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialPrograms;
 
 /** Creates a private program using the original Iris shader's binding factory. */
 public final class IrisMotionShaderClone implements AutoCloseable {
@@ -44,7 +45,7 @@ public final class IrisMotionShaderClone implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         if (creation != null) throw new IllegalStateException("An Iris motion shader is already being created");
         int programId = linked.program();
-        com.kltyton.lumenfx.client.compat.iris.material.IrisMaterialPrograms.remove(programId);
+        IrisMaterialPrograms.remove(programId);
         if (source.id().program() == programId)
             throw new IllegalArgumentException("The Iris motion shader must have its own linked program");
         if (GlStateManager.glGetProgrami(programId, GL20C.GL_LINK_STATUS) == 0) {

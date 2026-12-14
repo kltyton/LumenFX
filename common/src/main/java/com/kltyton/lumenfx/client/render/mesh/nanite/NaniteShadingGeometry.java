@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Decodes only the resident triangles eligible for the current raster pass. */
 final class NaniteShadingGeometry implements AutoCloseable {
@@ -31,9 +32,9 @@ final class NaniteShadingGeometry implements AutoCloseable {
     Output prepare(LumenCommandEncoder encoder, NaniteGpuPages pages, NaniteHierarchyCulling.Instances instances,
                    NaniteHierarchyCulling.Output visible, NaniteRasterBins.Output bins, boolean reverseWinding) {
         LumenGpu.assertOnRenderThread();
-        int blocks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(bins.triangleCapacity(), WORKGROUP);
+        int blocks = LumenMath.ceilDiv(bins.triangleCapacity(), WORKGROUP);
         int columns = Math.min(blocks, runtime.maxWorkGroups(0));
-        int rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(blocks, columns);
+        int rows = LumenMath.ceilDiv(blocks, columns);
         if (rows > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite shading dispatch exceeds the device limits");
         int width = Math.multiplyExact(columns, WORKGROUP);
 

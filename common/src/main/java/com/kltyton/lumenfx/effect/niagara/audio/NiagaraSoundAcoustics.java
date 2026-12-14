@@ -35,8 +35,6 @@ public final class NiagaraSoundAcoustics {
         }
     }
 
-    private NiagaraSoundAcoustics() { }
-
     public static Attenuation readAttenuation(JsonObject source, Function<JsonObject, NiagaraCurve> curves) {
         var axes = source.getAsJsonArray("extents");
         return new Attenuation(source.get("attenuate").getAsBoolean(), source.get("spatialize").getAsBoolean(),

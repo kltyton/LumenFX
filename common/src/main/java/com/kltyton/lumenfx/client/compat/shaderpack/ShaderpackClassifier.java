@@ -1,8 +1,6 @@
 package com.kltyton.lumenfx.client.compat.shaderpack;
 
 public final class ShaderpackClassifier {
-    private ShaderpackClassifier() {
-    }
 
     public static ShaderpackKind classify(final boolean complementaryReimaginedSourceProof) {
         return complementaryReimaginedSourceProof

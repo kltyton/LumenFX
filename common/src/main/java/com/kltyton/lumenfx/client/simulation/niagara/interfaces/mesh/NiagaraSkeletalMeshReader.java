@@ -32,6 +32,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Resolves source components and retains a consistent pair of poses for a skeletal DI. */
 public final class NiagaraSkeletalMeshReader {
@@ -256,9 +257,9 @@ public final class NiagaraSkeletalMeshReader {
             case "GetUnfilteredBoneCount" -> output[0] = unfiltered.size();
             case "GetFilteredBone" -> output[0] = at(filtered, input[0]);
             case "GetUnfilteredBone" -> output[0] = filtered.isEmpty() && !unfiltered.isEmpty()
-                    ? com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, unfiltered.size() - 1) : at(unfiltered, input[0]);
+                    ? LumenMath.clamp(input[0], 0, unfiltered.size() - 1) : at(unfiltered, input[0]);
             case "GetFilteredSocketCount" -> output[0] = sockets;
-            case "GetFilteredSocket" -> output[0] = sockets == 0 ? -1 : bones + com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, sockets - 1);
+            case "GetFilteredSocket" -> output[0] = sockets == 0 ? -1 : bones + LumenMath.clamp(input[0], 0, sockets - 1);
             case "GetFilteredSocketOrBoneCount" -> output[0] = sockets + filtered.size();
             case "GetFilteredSocketOrBone" -> output[0] = filteredIndex(current, input[0], bones);
             case "GetFilteredSocketTransform" -> readSocket(current, input, output);
@@ -318,13 +319,13 @@ public final class NiagaraSkeletalMeshReader {
     }
     private static int choice(NiagaraExternalRandom random, int count) { return (int)(random.next() * count); }
     private static int at(List<Integer> entries, int index) {
-        return entries.isEmpty() ? -1 : entries.get(com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, entries.size() - 1));
+        return entries.isEmpty() ? -1 : entries.get(LumenMath.clamp(index, 0, entries.size() - 1));
     }
 
     private static void readSocket(Frame frame, int[] input, int[] output) {
         var values = frame.sockets();
         if (values.isEmpty()) { write(output, MISSING_BONE, Vec3.ZERO, false); return; }
-        var socket = values.get(com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, values.size() - 1));
+        var socket = values.get(LumenMath.clamp(input[0], 0, values.size() - 1));
         var result = input[1] == 0 ? socket : apply(socket, frame.world(), frame.rotation(), true);
         write(output, result, Vec3.ZERO, false);
     }
@@ -356,12 +357,12 @@ public final class NiagaraSkeletalMeshReader {
             for (int channel = 0; channel < (color ? 4 : 2); channel++) output[channel] = bits(color ? 1 : 0);
             return;
         }
-        int vertex = com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, count - 1);
+        int vertex = LumenMath.clamp(input[0], 0, count - 1);
         if (color) for (int channel = 0; channel < 4; channel++) {
             float value = geometry.color(vertex, channel);
             output[channel] = bits(value);
         } else {
-            int uv = com.kltyton.lumenfx.compat.LumenMath.clamp(input[1], 0, geometry.textureCoordinateCount() - 1);
+            int uv = LumenMath.clamp(input[1], 0, geometry.textureCoordinateCount() - 1);
             for (int axis = 0; axis < 2; axis++) output[axis] = bits(geometry.textureCoordinate(uv, vertex, axis));
         }
     }
@@ -369,11 +370,11 @@ public final class NiagaraSkeletalMeshReader {
     private static void readVertex(Frame frame, String name, int[] input, int[] output, int vertices) {
         if (name.equals("GetVertexData")) {
             var data = vertices == 0 || frame.lod() == null ? new NiagaraSkeletalPose.Vertex(Vec3.ZERO, Vec3.ZERO, Vec3.ZERO, Vec3.ZERO)
-                    : NiagaraSkeletalPose.referenceVertex(Objects.requireNonNull(frame.lod().geometry()), com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, vertices - 1));
+                    : NiagaraSkeletalPose.referenceVertex(Objects.requireNonNull(frame.lod().geometry()), LumenMath.clamp(input[0], 0, vertices - 1));
             put(output, 0, data.position()); put(output, 3, data.normal()); put(output, 6, data.bitangent()); put(output, 9, data.tangent());
             return;
         }
-        int vertex = vertices == 0 ? -1 : com.kltyton.lumenfx.compat.LumenMath.clamp(input[0], 0, vertices - 1);
+        int vertex = vertices == 0 ? -1 : LumenMath.clamp(input[0], 0, vertices - 1);
         boolean world = name.endsWith("WS");
         if (vertex < 0) {
             var fallback = NiagaraSkeletalPose.DEFAULT;
@@ -443,7 +444,7 @@ public final class NiagaraSkeletalMeshReader {
     private static boolean valid(int index, int count) { return index >= 0 && index < count; }
 
     /** Package-private sibling classes on the cold skeletal mesh sampling path. */
-    public static java.util.List<Class<?>> packagePrewarmClasses() {
-        return java.util.List.of(NiagaraSkeletalMeshSampling.class, NiagaraSkeletalMeshSource.class);
+    public static List<Class<?>> packagePrewarmClasses() {
+        return List.of(NiagaraSkeletalMeshSampling.class, NiagaraSkeletalMeshSource.class);
     }
 }

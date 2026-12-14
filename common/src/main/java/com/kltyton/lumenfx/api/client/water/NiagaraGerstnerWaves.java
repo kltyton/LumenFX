@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraPositionPa
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The Water plugin's saved Gerstner spectrum and CPU water surface evaluator. */
 public final class NiagaraGerstnerWaves implements NiagaraWaterWaves {
@@ -74,7 +75,7 @@ public final class NiagaraGerstnerWaves implements NiagaraWaterWaves {
 
     @Override public float attenuation(Vec3 position, float depth, float targetDepth) {
         float strength = (float)Math.exp(-Math.max(depth, 0f) / (targetDepth / 2f));
-        return com.kltyton.lumenfx.compat.LumenMath.clamp(1f - strength, 0f, 1f);
+        return LumenMath.clamp(1f - strength, 0f, 1f);
     }
 
     private static Offset offset(Wave wave, double x, double y, float time, float phase) {
@@ -92,7 +93,7 @@ public final class NiagaraGerstnerWaves implements NiagaraWaterWaves {
         double borderX = NiagaraPositionParameters.TILE_SIZE / 2 - Math.abs(x);
         double borderY = NiagaraPositionParameters.TILE_SIZE / 2 - Math.abs(y);
         if (borderX >= BLEND_ZONE && borderY >= BLEND_ZONE) return original;
-        double alpha = com.kltyton.lumenfx.compat.LumenMath.clamp(borderX / BLEND_ZONE, 0, 1) * com.kltyton.lumenfx.compat.LumenMath.clamp(borderY / BLEND_ZONE, 0, 1);
+        double alpha = LumenMath.clamp(borderX / BLEND_ZONE, 0, 1) * LumenMath.clamp(borderY / BLEND_ZONE, 0, 1);
         var border = sinCos(phase(wave, borderX, borderY, time));
         return new Angles((float)(border.sine() + alpha * (original.sine() - border.sine())),
                 (float)(border.cosine() + alpha * (original.cosine() - border.cosine())));

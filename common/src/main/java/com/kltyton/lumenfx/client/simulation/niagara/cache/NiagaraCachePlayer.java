@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData;
 
 /** Resolves recorded layouts once against the current system and advances the instance's playback cursor. */
 public final class NiagaraCachePlayer {
@@ -59,7 +60,7 @@ public final class NiagaraCachePlayer {
         poseDependent = system.dependsOnPose(cache.interpolation()) || Arrays.stream(emitters)
                 .anyMatch(emitter -> emitter != null && emitter.dependsOnPose(cache.interpolation()))
                 || cache.interfaces().stream().anyMatch(value -> value.frames() instanceof
-                    com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheInterfaceData.Channels);
+                    NiagaraCacheInterfaceData.Channels);
         age = cache.start();
     }
 

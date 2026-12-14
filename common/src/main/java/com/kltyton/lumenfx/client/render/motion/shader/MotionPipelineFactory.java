@@ -12,7 +12,6 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 public final class MotionPipelineFactory {
-    private MotionPipelineFactory() { }
 
     public static LumenRenderPipeline coverage(LumenRenderPipeline host, MotionShaderSet shaders, Identifier location,
                                                @Nullable LumenBindGroupLayout extra, boolean particle) {

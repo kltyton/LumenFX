@@ -14,10 +14,13 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
+import org.joml.Matrix4d;
+import org.joml.Vector3d;
 
 /** Builds source-space sort and visibility inputs for one GPU sprite renderer. */
 public final class NiagaraGpuSpriteSorting {
-    private NiagaraGpuSpriteSorting() { }
 
     public static boolean hasCpuSpriteWork(Collection<EffectDefinition> effects) {
         for (var effect : effects) {
@@ -124,11 +127,11 @@ public final class NiagaraGpuSpriteSorting {
         Vector3f sourceDirection = new Vector3f(direction.x, direction.z, direction.y);
         if (emitter.localSpace()) {
             var pose = effect.pose();
-            var owner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new org.joml.Matrix4d());
-            var inverseOwner = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(owner, new org.joml.Matrix4d());
-            var localCamera = inverseOwner.transformPosition(new org.joml.Vector3d(camera.x * 100, camera.z * 100, camera.y * 100));
+            var owner = NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new Matrix4d());
+            var inverseOwner = NiagaraComponentMatrices.inverse(owner, new Matrix4d());
+            var localCamera = inverseOwner.transformPosition(new Vector3d(camera.x * 100, camera.z * 100, camera.y * 100));
             position = new Vector3f((float)localCamera.x, (float)localCamera.y, (float)localCamera.z);
-            var localDirection = new org.joml.Vector3d(sourceDirection.x, sourceDirection.y, sourceDirection.z);
+            var localDirection = new Vector3d(sourceDirection.x, sourceDirection.y, sourceDirection.z);
             owner.transpose().transformDirection(localDirection);
             sourceDirection.set((float)localDirection.x, (float)localDirection.y, (float)localDirection.z);
         } else {
@@ -204,7 +207,7 @@ public final class NiagaraGpuSpriteSorting {
         for (var attribute : attributes) {
             String attrBare = attribute.name().regionMatches(true, 0, "Particles.", 0, "Particles.".length())
                     ? attribute.name().substring("Particles.".length()) : attribute.name();
-            if (com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.equal(attrBare, bare))
+            if (SourceNames.equal(attrBare, bare))
                 return attribute;
         }
         return null;

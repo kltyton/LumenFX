@@ -4,18 +4,14 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGau
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatWriter;
 import com.kltyton.lumenfx.client.render.niagara.gpu.splat.NiagaraGpuGaussianSplatWriters;
 import com.kltyton.lumenfx.client.render.niagara.splat.NiagaraGaussianSplatDraw;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraConsoleVariable.Initialization;
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField;
-
 import java.util.concurrent.CompletableFuture;
-
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraCollectionSnapshot;
 import com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraCollectionSources;
 import com.kltyton.lumenfx.effect.material.collection.MaterialCollectionDefinition;
 import com.kltyton.lumenfx.effect.niagara.parameter.NiagaraCollectionBinding;
-
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import com.kltyton.lumenfx.api.client.EffectHandle;
@@ -98,7 +94,6 @@ import java.util.function.Consumer;
 import com.kltyton.lumenfx.client.render.niagara.gpu.chaos.NiagaraGpuChaosBuffers;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.chaos.ChaosDestructionFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.geometry.NiagaraGpuGeometryBuffers;
-
 import com.kltyton.lumenfx.effect.niagara.grid.Grid3DCollectionDefinition;
 import com.kltyton.lumenfx.effect.niagara.grid.Grid2DCollectionDefinition;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraGridCollectionUses.Use;
@@ -241,6 +236,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.api.client.VfxComponents;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** The system VM publishes emitter inputs before independent emitter jobs execute. */
 public final class NiagaraSystem implements AutoCloseable {
@@ -442,12 +441,12 @@ public final class NiagaraSystem implements AutoCloseable {
     private NiagaraGpuCurveRegistry gpuCurves;
     private NiagaraGpuRendererInfoRegistry gpuRendererInformation;
     private NiagaraGpuRenderTargets gpuRenderTargets;
-    private final java.util.Map<String, JsonObject> gpuRenderTargetBindings = new java.util.LinkedHashMap<>();
+    private final Map<String, JsonObject> gpuRenderTargetBindings = new LinkedHashMap<>();
     private final Set<String> standaloneInterfaceCallbacks = new HashSet<>();
     private Map<String, String> gpuProxySourceNames = Map.of();
     private ComputeRuntime cpuTargetRuntime;
     private final NiagaraSystemPlan systemPlan;
-    private final java.util.Map<String, JsonObject> materialRenderTargets;
+    private final Map<String, JsonObject> materialRenderTargets;
     private final Map<String, JsonObject> materialDimensionalTargets;
     private final Map<String, JsonObject> materialSceneCaptures;
     private final Map<String, NiagaraDefinition.Variable> variables;
@@ -1955,7 +1954,7 @@ public final class NiagaraSystem implements AutoCloseable {
      * Returns whether any emitter owning a light (bit 1) or decal (bit 2) renderer is still active,
      * avoiding full-world MRT surface capture once short-lived burst lights/decals have completed.
      */
-    public boolean hasActiveLightOrDecalEmitters(com.kltyton.lumenfx.effect.EffectDefinition effect, int mask) {
+    public boolean hasActiveLightOrDecalEmitters(EffectDefinition effect, int mask) {
         int wanted = mask & 3;
         if (wanted == 0 || complete) return false;
         var niagaraEmitters = definition.emitters();
@@ -1966,13 +1965,13 @@ public final class NiagaraSystem implements AutoCloseable {
             for (var nr : ne.renderers()) {
                 var comp = nr.component();
                 if (comp != null) {
-                    emitterBits |= com.kltyton.lumenfx.api.client.VfxComponents.sceneOutputs(comp.sourceClass()) & 3;
+                    emitterBits |= VfxComponents.sceneOutputs(comp.sourceClass()) & 3;
                 }
                 for (int j = 0, en = effectEmitters.size(); j < en; j++) {
                     var ee = effectEmitters.get(j);
                     if (!ee.name().equals(nr.name())) continue;
-                    if (ee.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.LIGHT) emitterBits |= 1;
-                    else if (ee.renderer() == com.kltyton.lumenfx.effect.EmitterDefinition.Renderer.DECAL) emitterBits |= 2;
+                    if (ee.renderer() == EmitterDefinition.Renderer.LIGHT) emitterBits |= 1;
+                    else if (ee.renderer() == EmitterDefinition.Renderer.DECAL) emitterBits |= 2;
                 }
             }
             if ((emitterBits & wanted) == 0) continue;
@@ -2390,7 +2389,7 @@ public final class NiagaraSystem implements AutoCloseable {
                 var paths = variants.values().values().stream().filter(material -> material.value() != null)
                         .map(material -> material.value().sourceObject()).distinct().toList();
                 if (paths.size() > 1) throw new IllegalArgumentException("Niagara capture material variants have different source objects");
-                if (!paths.isEmpty()) values.set(index, com.kltyton.lumenfx.compat.LumenCollections.first(paths));
+                if (!paths.isEmpty()) values.set(index, LumenCollections.first(paths));
             }
         }
         return List.copyOf(values);
@@ -2521,7 +2520,7 @@ public final class NiagaraSystem implements AutoCloseable {
                 aliveEmitters++;
             }
         }
-        float simulationDelta = limitsVariableDelta ? com.kltyton.lumenfx.compat.LumenMath.clamp(delta, 0f, definition.timing().maximumDelta()) : delta;
+        float simulationDelta = limitsVariableDelta ? LumenMath.clamp(delta, 0f, definition.timing().maximumDelta()) : delta;
         frame.prepare(engineTime, realTime, simulationDelta, input, camera, emitting, emitters.length, aliveEmitters, particles,
                 systemSeed(), initialized && emitting && frame.systemExecutionState == 0);
         prepareTileRebase();
@@ -3270,7 +3269,7 @@ public final class NiagaraSystem implements AutoCloseable {
         var textureIds = new HashSet<String>();
         for (int index = 0; index < gpuTicks.size(); index++) {
             var ticks = gpuTicks.get(index);
-            if (ticks.size() != pendingSteps || !(com.kltyton.lumenfx.compat.LumenCollections.last(ticks) instanceof NiagaraGpuEmitterState.Tick tick) || !tick.execute()) continue;
+            if (ticks.size() != pendingSteps || !(LumenCollections.last(ticks) instanceof NiagaraGpuEmitterState.Tick tick) || !tick.execute()) continue;
             dispatch = true;
             gpuEmitters[index].collectTextureInputs(tick, textureIds);
         }
@@ -4140,7 +4139,7 @@ public final class NiagaraSystem implements AutoCloseable {
             } else if (variable.halfCount() == components && variable.floatCount() == 0 && variable.intCount() == 0
                     && value.type().storage() == 3) {
                 for (int i = 0; i < components; i++) target.half(variable.halfStart() + i, 0,
-                        com.kltyton.lumenfx.math.HalfFloat.toFloat((short)words[i]));
+                        HalfFloat.toFloat((short)words[i]));
             } else {
                 throw new IllegalArgumentException("Niagara parameter type does not match " + variable.name());
             }

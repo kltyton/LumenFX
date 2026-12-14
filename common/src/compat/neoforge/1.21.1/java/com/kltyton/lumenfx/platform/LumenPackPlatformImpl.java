@@ -19,7 +19,6 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.resource.ResourcePackLoader;
 
 final class LumenPackPlatformImpl {
-    private LumenPackPlatformImpl() { }
 
     static List<PackResources> openInstalledModAssetPacks() {
         List<PackResources> packs = new ArrayList<>();

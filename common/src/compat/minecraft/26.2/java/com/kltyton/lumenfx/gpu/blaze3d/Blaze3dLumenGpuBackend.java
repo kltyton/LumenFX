@@ -23,6 +23,11 @@ import org.joml.Vector3fc;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 
 /** Installs MC 26.2 Blaze3D / MC 26.3 RenderPearl as the active {@link LumenGpu} backend. */
 public final class Blaze3dLumenGpuBackend implements LumenGpu.Backend {
@@ -31,14 +36,12 @@ public final class Blaze3dLumenGpuBackend implements LumenGpu.Backend {
     private volatile @Nullable GpuDevice lastNativeDevice;
     private volatile @Nullable Blaze3dGpuDevice cachedDevice;
 
-    private Blaze3dLumenGpuBackend() { }
-
     public static void ensureInstalled() {
         if (!LumenGpu.isInstalled()) {
             LumenGpu.install(INSTANCE);
         }
-        if (com.kltyton.lumenfx.gpu.LumenVulkanBridge.get() == null) {
-            com.kltyton.lumenfx.gpu.LumenVulkanBridge.install(Blaze3dVulkanBridge.INSTANCE);
+        if (LumenVulkanBridge.get() == null) {
+            LumenVulkanBridge.install(Blaze3dVulkanBridge.INSTANCE);
         }
     }
 
@@ -155,26 +158,26 @@ public final class Blaze3dLumenGpuBackend implements LumenGpu.Backend {
     public @Nullable LumenRenderTarget wrapMcRenderTarget(@Nullable Object mcRenderTarget) {
         if (mcRenderTarget == null) return null;
         if (mcRenderTarget instanceof LumenRenderTarget rt) return rt;
-        return new Blaze3dRenderTarget((com.mojang.blaze3d.pipeline.RenderTarget) mcRenderTarget);
+        return new Blaze3dRenderTarget((RenderTarget) mcRenderTarget);
     }
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView mcTextureView(Object mcAbstractTexture) {
-        if (mcAbstractTexture instanceof com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView v) return v;
-        if (mcAbstractTexture instanceof com.mojang.blaze3d.textures.GpuTextureView v) return new Blaze3dGpuTextureView(v);
-        return new Blaze3dGpuTextureView(((net.minecraft.client.renderer.texture.AbstractTexture) mcAbstractTexture).getTextureView());
+    public LumenGpuTextureView mcTextureView(Object mcAbstractTexture) {
+        if (mcAbstractTexture instanceof LumenGpuTextureView v) return v;
+        if (mcAbstractTexture instanceof GpuTextureView v) return new Blaze3dGpuTextureView(v);
+        return new Blaze3dGpuTextureView(((AbstractTexture) mcAbstractTexture).getTextureView());
     }
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuSampler mcTextureSampler(Object mcAbstractTexture) {
-        if (mcAbstractTexture instanceof com.kltyton.lumenfx.gpu.texture.LumenGpuSampler s) return s;
-        if (mcAbstractTexture instanceof com.mojang.blaze3d.textures.GpuSampler s) return new Blaze3dGpuSampler(s);
-        return new Blaze3dGpuSampler(((net.minecraft.client.renderer.texture.AbstractTexture) mcAbstractTexture).getSampler());
+    public LumenGpuSampler mcTextureSampler(Object mcAbstractTexture) {
+        if (mcAbstractTexture instanceof LumenGpuSampler s) return s;
+        if (mcAbstractTexture instanceof GpuSampler s) return new Blaze3dGpuSampler(s);
+        return new Blaze3dGpuSampler(((AbstractTexture) mcAbstractTexture).getSampler());
     }
 
     @Override
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView wrapNativeTextureView(Object nativeView) {
-        if (nativeView instanceof com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView v) return v;
-        return new Blaze3dGpuTextureView((com.mojang.blaze3d.textures.GpuTextureView) nativeView);
+    public LumenGpuTextureView wrapNativeTextureView(Object nativeView) {
+        if (nativeView instanceof LumenGpuTextureView v) return v;
+        return new Blaze3dGpuTextureView((GpuTextureView) nativeView);
     }
 }

@@ -11,8 +11,6 @@ import org.jspecify.annotations.Nullable;
 public final class LumenPackPlatform {
     public record ModContentRoot(String modId, Path root) { }
 
-    private LumenPackPlatform() { }
-
     public static List<PackResources> openInstalledModAssetPacks() {
         return LumenPackPlatformImpl.openInstalledModAssetPacks();
     }

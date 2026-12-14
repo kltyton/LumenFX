@@ -15,6 +15,8 @@ import java.util.List;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** One renderer energy table exported from the native Unreal CPU texture. */
 public record ShadingEnergyTable(Identifier id, Kind kind, int width, int height, int depth,
@@ -74,10 +76,10 @@ public record ShadingEnergyTable(Identifier id, Kind kind, int width, int height
         while (data.hasRemaining()) {
             float value = data.getFloat();
             if (!Float.isFinite(value)) throw new IllegalArgumentException("Nonfinite Unreal shading energy table value: " + id);
-            if (alternate == null) primary.putShort(com.kltyton.lumenfx.math.HalfFloat.fromFloat(value));
+            if (alternate == null) primary.putShort(HalfFloat.fromFloat(value));
             else {
-                primary.putShort((short) (int) com.kltyton.lumenfx.compat.LumenMath.clamp(value * 65535, 0, 65535));
-                alternate.put((byte) (int) com.kltyton.lumenfx.compat.LumenMath.clamp(value * 255, 0, 255));
+                primary.putShort((short) (int) LumenMath.clamp(value * 65535, 0, 65535));
+                alternate.put((byte) (int) LumenMath.clamp(value * 255, 0, 255));
             }
         }
         return new ShadingEnergyTable(id, kind, width, height, depth, primary.flip().asReadOnlyBuffer(),

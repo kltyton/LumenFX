@@ -1,16 +1,12 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.client.simulation.niagara.parameter.store.NiagaraParameterStoreSources;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatWriter;
 import com.kltyton.lumenfx.effect.niagara.interfaces.splat.NiagaraGaussianSplatAsset;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.ribbon.NiagaraRibbonShape;
 import com.kltyton.lumenfx.effect.render.RibbonSettings;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.physics.NiagaraPhysicsFieldState;
-
 import com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraSimCacheReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.texture.NiagaraSparseVolumeTexture;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.texture.NiagaraVolumeCache;
@@ -90,7 +86,6 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.mesh.dynamic.Nia
 import com.kltyton.lumenfx.api.client.NiagaraCacheCapture;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimCacheReaderDefinition;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
-
 import com.kltyton.lumenfx.api.client.parameter.ObjectPropertyInputs;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPropertyInterfaceInputs;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.property.NiagaraPropertyInterface;
@@ -98,7 +93,6 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraObjectPro
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraPlatformEnvironment;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
-
 import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.api.client.EffectHandle.ArrayParameter;
@@ -171,6 +165,11 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraCollision
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.client.render.compute.ComputeVolume;
+import com.kltyton.lumenfx.client.render.texture.cube.CubeColorTarget;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import java.util.function.IntUnaryOperator;
 
 /** Per-system data-interface state shared by its independently scheduled emitter VMs. */
 public final class NiagaraInterfaces {
@@ -377,7 +376,7 @@ public final class NiagaraInterfaces {
         }
         void beginWrite() { writable(); version++; }
         boolean valid(int index) { return index >= 0 && index < size; }
-        int get(int index, int component) { return size == 0 ? defaults[component] : words[com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, size - 1) * width + component]; }
+        int get(int index, int component) { return size == 0 ? defaults[component] : words[LumenMath.clamp(index, 0, size - 1) * width + component]; }
         void set(int index, int component, int value) {
             writable();
             if (type.equals("NiagaraDataInterfaceArrayUInt8")) value &= 255;
@@ -566,11 +565,11 @@ public final class NiagaraInterfaces {
     private final Set<String> reportedParticleAttributes = ConcurrentHashMap.newKeySet();
     private record GpuParticleSnapshot(int count, int spawned) { }
     private static final class GpuParticleState {
-        final com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter;
-        final java.util.function.IntUnaryOperator countEstimate;
+        final NiagaraDefinition.Emitter emitter;
+        final IntUnaryOperator countEstimate;
         volatile GpuParticleSnapshot snapshot = new GpuParticleSnapshot(0, 0);
-        GpuParticleState(com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter,
-                         java.util.function.IntUnaryOperator countEstimate) {
+        GpuParticleState(NiagaraDefinition.Emitter emitter,
+                         IntUnaryOperator countEstimate) {
             this.emitter = emitter; this.countEstimate = countEstimate;
         }
     }
@@ -584,7 +583,7 @@ public final class NiagaraInterfaces {
     private Map<String, EffectHandle.ArrayParameter> arrayParameters = Map.of();
     private Set<String> collectionArrayParameters = Set.of();
 
-    void registerEmitterBounds(com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter,
+    void registerEmitterBounds(NiagaraDefinition.Emitter emitter,
                                com.kltyton.lumenfx.effect.niagara.@Nullable NiagaraBounds systemFixedBounds) {
         String name = SourceNames.canonical(emitter.sourceName());
         if (emitterBounds.putIfAbsent(name, new NiagaraEmitterBounds(emitter, systemFixedBounds)) != null)
@@ -601,25 +600,25 @@ public final class NiagaraInterfaces {
             throw new IllegalArgumentException("Duplicate Niagara particle emitter " + name);
     }
 
-    void registerGpuParticleEmitter(com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter emitter,
-                                     java.util.function.IntUnaryOperator countEstimate) {
+    void registerGpuParticleEmitter(NiagaraDefinition.Emitter emitter,
+                                     IntUnaryOperator countEstimate) {
         String key = SourceNames.canonical(emitter.sourceName());
         if (gpuParticleEmitters.putIfAbsent(key, new GpuParticleState(emitter, countEstimate)) != null || particleEmitters.containsKey(key))
             throw new IllegalArgumentException("Duplicate Niagara particle emitter " + emitter.sourceName());
     }
 
-    private @Nullable String particleEmitterKey(com.google.gson.JsonObject data) {
+    private @Nullable String particleEmitterKey(JsonObject data) {
         String target = data.get("emitter").getAsString();
         if (target == null || target.isBlank() || SourceNames.equal(target, "None")) return null;
         return SourceNames.canonical(target);
     }
 
-    @Nullable NiagaraParticleReadSource particleEmitter(com.google.gson.JsonObject data) {
+    @Nullable NiagaraParticleReadSource particleEmitter(JsonObject data) {
         String key = particleEmitterKey(data);
         return key == null ? null : particleEmitters.get(key);
     }
 
-    com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.@Nullable Emitter gpuParticleEmitter(com.google.gson.JsonObject data) {
+    NiagaraDefinition.@Nullable Emitter gpuParticleEmitter(JsonObject data) {
         String key = particleEmitterKey(data);
         GpuParticleState state = key == null ? null : gpuParticleEmitters.get(key);
         return state == null ? null : state.emitter;
@@ -631,7 +630,7 @@ public final class NiagaraInterfaces {
         state.snapshot = new GpuParticleSnapshot(count, spawned);
     }
 
-    int gpuParticleCount(com.google.gson.JsonObject data, boolean spawned) {
+    int gpuParticleCount(JsonObject data, boolean spawned) {
         String key = particleEmitterKey(data);
         GpuParticleState state = key == null ? null : gpuParticleEmitters.get(key);
         if (state == null) return 0;
@@ -1803,9 +1802,9 @@ public final class NiagaraInterfaces {
 
     private static int dimensionalTargetMaximum(JsonObject data, int arrayMaximum) {
         if (data.has("cube") && data.get("cube").getAsBoolean())
-            return com.kltyton.lumenfx.client.render.texture.cube.CubeColorTarget.maximumSize();
+            return CubeColorTarget.maximumSize();
         if (data.has("volume") && data.get("volume").getAsBoolean())
-            return com.kltyton.lumenfx.client.render.compute.ComputeVolume.maximumSize();
+            return ComputeVolume.maximumSize();
         return arrayMaximum;
     }
 

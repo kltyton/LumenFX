@@ -13,8 +13,6 @@ public final class ParticleContactIntegrator {
     private static final double SKIN = 1e-5;
     private static final int DEFAULT_MAX_BOUNCES = 8;
 
-    private ParticleContactIntegrator() { }
-
     public static final class Body {
         public double cx, cy, cz;
         public double hx, hy, hz;

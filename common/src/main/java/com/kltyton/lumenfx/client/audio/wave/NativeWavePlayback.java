@@ -6,8 +6,6 @@ import java.nio.ByteBuffer;
 final class NativeWavePlayback {
     static { NativeAudio.initialize(); }
 
-    private NativeWavePlayback() { }
-
     static native long create(ByteBuffer pcm, int inputRate, int outputRate, int channels, int startFrame,
                               boolean looping, float pitch, float cutoff);
     static native void parameters(long handle, float pitch, float cutoff);

@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import java.util.Arrays;
 
 /** Rendered particle storage plus two simulation buffers and GPU-owned live counts. */
 public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, AutoCloseable {
@@ -53,7 +54,6 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         private final int offset = countOffsets[0];
         private final NiagaraGpuCountEstimate count = estimate.renderSnapshot();
 
-        private RenderLease() { }
         @Override public NiagaraGpuDataBuffer current() { return buffer; }
         @Override public LumenGpuBufferSlice countBuffer() { return counts; }
         @Override public int currentCountOffset() { return offset; }
@@ -151,7 +151,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
                 runtime.clearBuffer(countBuffer.slice(), 0);
             }
             feedback = new NiagaraGpuCountReadback(name, bufferPool);
-            if (requiresPersistentIds) ids = new NiagaraGpuPersistentIds(name, java.util.Objects.requireNonNull(programs));
+            if (requiresPersistentIds) ids = new NiagaraGpuPersistentIds(name, Objects.requireNonNull(programs));
             ownedCounts = countBuffer;
             readback = feedback;
             persistentIds = ids;
@@ -423,7 +423,7 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
         requireIdle();
         int resetSnapshotOffset = -1;
         if (retainReaderData && hasSourceCount && readerSnapshotCountOffset >= 0) {
-            java.util.Objects.requireNonNull(encoder, "Reset snapshot requires a command encoder").copyToBuffer(
+            Objects.requireNonNull(encoder, "Reset snapshot requires a command encoder").copyToBuffer(
                     countsBuffer().slice((long)countOffsets[current] * Integer.BYTES, Integer.BYTES),
                     countsBuffer().slice((long)readerSnapshotCountOffset * Integer.BYTES, Integer.BYTES));
             resetSnapshotOffset = readerSnapshotCountOffset;
@@ -437,9 +437,9 @@ public final class NiagaraGpuParticleBuffers implements NiagaraGpuParticleView, 
             current = 0;
             nextSimulation = 1;
             fullWrites = 0;
-            java.util.Arrays.fill(spawnedInstances, 0);
-            java.util.Arrays.fill(acquireTags, 0);
-            java.util.Arrays.fill(estimatedInstances, 0);
+            Arrays.fill(spawnedInstances, 0);
+            Arrays.fill(acquireTags, 0);
+            Arrays.fill(estimatedInstances, 0);
         }
         if (!retainReaderData && persistentIds != null) persistentIds.reset();
         estimate.reset();

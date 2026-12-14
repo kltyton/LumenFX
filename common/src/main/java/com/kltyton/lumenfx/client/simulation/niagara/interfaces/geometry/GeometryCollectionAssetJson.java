@@ -10,7 +10,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class GeometryCollectionAssetJson {
-    private GeometryCollectionAssetJson() { }
 
     public static @Nullable RestCollection read(@Nullable JsonElement source) {
         if (source == null || source.isJsonNull()) return null;

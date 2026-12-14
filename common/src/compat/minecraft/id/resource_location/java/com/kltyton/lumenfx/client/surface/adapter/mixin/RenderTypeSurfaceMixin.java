@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import net.minecraft.world.entity.Entity;
 
 /** Covers direct-texture custom models while leaving shared atlas bindings for sprite-aware paths. */
 @Mixin(RenderType.class)
@@ -30,7 +31,7 @@ abstract class RenderTypeSurfaceMixin {
         if (texture == null || !EntitySurfaceRenderContext.hasActiveEntity() || !EntitySurfaceCoordinator.isEnabled()) {
             return texture;
         }
-        net.minecraft.world.entity.Entity entity = EntitySurfaceRenderContext.currentEntity();
+        Entity entity = EntitySurfaceRenderContext.currentEntity();
         if (entity == null) return texture;
         LegacyModelSurfaceContext.selectTexture(entity, texture);
         return EntitySurfaceCoordinator.resolveTextureForEntity(entity, texture);

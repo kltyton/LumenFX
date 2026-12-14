@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import java.util.Collections;
 
 /** Copies the current projected local-light depth maps into one sampleable forward-pass atlas. */
 final class ForwardSpotShadowAtlas implements AutoCloseable {
@@ -54,7 +55,7 @@ final class ForwardSpotShadowAtlas implements AutoCloseable {
                     source.size(), source.size());
             slots.put(source.light(), new Slot(placement.x(), placement.y(), source.size(), source.shadow()));
         }
-        return new Frame(Objects.requireNonNull(atlasView), java.util.Collections.unmodifiableMap(slots));
+        return new Frame(Objects.requireNonNull(atlasView), Collections.unmodifiableMap(slots));
     }
 
     private LumenGpuTextureView fallback(LumenCommandEncoder encoder) {

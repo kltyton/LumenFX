@@ -36,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Prepares caster snapshots and reuses depth allocations across consecutive local-light draws. */
 public final class PointShadowSceneRenderer implements AutoCloseable {
@@ -147,9 +148,9 @@ public final class PointShadowSceneRenderer implements AutoCloseable {
         var renderer = minecraft.levelRenderer;
         Set<LumenGpuTexture> worldDepths = Collections.newSetFromMap(new IdentityHashMap<>());
         addDepth(worldDepths, scene); addDepth(worldDepths, LumenGpu.mainRenderTarget());
-        var itemTarget = com.kltyton.lumenfx.host.LumenMcCompat.itemEntityTarget(renderer);
+        var itemTarget = LumenMcCompat.itemEntityTarget(renderer);
         if (itemTarget != null) addDepth(worldDepths, LumenGpu.wrapMcRenderTarget(itemTarget));
-        var weatherTarget = com.kltyton.lumenfx.host.LumenMcCompat.weatherTarget(renderer);
+        var weatherTarget = LumenMcCompat.weatherTarget(renderer);
         if (weatherTarget != null) addDepth(worldDepths, LumenGpu.wrapMcRenderTarget(weatherTarget));
         var depth = Objects.requireNonNull(scene.getDepthTextureView(), "Point shadow receivers need scene depth");
         PointShadowProjectionRenderer.DecalInputs decalInputs = null;
@@ -192,7 +193,7 @@ public final class PointShadowSceneRenderer implements AutoCloseable {
             boolean movingCasters = light.data().castDynamicShadow() && cached.movingSubjects();
             var dynamicScene = movingCasters ? DynamicShadowScene.collect(minecraft, renderer, light)
                     : new DynamicShadowScene.Frame(new Vec3(source.x * .01, source.z * .01, source.y * .01), List.of(), List.of());
-            var sampler = com.kltyton.lumenfx.host.LumenMcCompat.chunkLayerSampler(renderer);
+            var sampler = LumenMcCompat.chunkLayerSampler(renderer);
             var atlas = LumenGpu.mcTextureView(minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS));
             var shadowBias = light.data().shader().rect() == null ? bias : PointShadowProjectionSettings.BiasControls.RECT;
             var parameters = PointShadowProjectionSettings.prepare(light.data().shadowSettings(), plan.resolution(), shadowBias, plan.fade(), plan.quality());

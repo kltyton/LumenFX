@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.effect.noise;
 
+
+import com.kltyton.lumenfx.compat.LumenMath;
 /** The seeded Niagara simplex Jacobian and its curl in source coordinate units. */
 public final class NiagaraCurlNoise {
     private final float offsetX, offsetY, offsetZ;
@@ -43,7 +45,7 @@ public final class NiagaraCurlNoise {
             float gradY = yx * rx + yy * ry + yz * rz;
             float gradZ = zx * rx + zy * ry + zz * rz;
             float distance = rx * rx + ry * ry + rz * rz;
-            float s = com.kltyton.lumenfx.compat.LumenMath.clamp(distance + distance, 0f, 1f);
+            float s = LumenMath.clamp(distance + distance, 0f, 1f);
             float value = (1024f / 375f) * (1f + s * (-3f + s * (3f - s)));
             float derivative = (1024f / 375f) * (-12f + s * (24f - s * 12f));
             j01 += value * xy + (derivative * gradX) * ry;

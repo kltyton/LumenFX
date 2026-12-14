@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGpuDataTableBindings implements AutoCloseable {
     private static final String ROWS = "_TableDataBuffer";
     private static final String FILTER = "_FilteredRowDataOffsetBuffer";
@@ -57,7 +58,7 @@ public final class NiagaraGpuDataTableBindings implements AutoCloseable {
         symbols.forEach((symbol, binding) -> {
             String identity = selections.getOrDefault(binding.compileName(), binding.fallback());
             var table = Objects.requireNonNull(tables.get(identity), "Missing Niagara Data Table step: " + identity);
-            var offsets = ByteBuffer.allocate(Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(binding.columns().size(), 4)) * 16).order(ByteOrder.LITTLE_ENDIAN);
+            var offsets = ByteBuffer.allocate(Math.max(1, LumenMath.ceilDiv(binding.columns().size(), 4)) * 16).order(ByteOrder.LITTLE_ENDIAN);
             for (var column : binding.columns()) offsets.putInt(table.columnByteOffset(column.name()));
             active.put(symbol, new Active(table, offsets.array()));
             used.add(table);

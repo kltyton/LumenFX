@@ -30,6 +30,8 @@ import com.google.gson.JsonObject;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.effect.render.ParticleMotionSettings;
+import java.util.Objects;
 public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemUpdate,
                                 List<Variable> systemLayout, List<Variable> spawnInputLayout,
                                 List<Variable> updateInputLayout, List<Binding> spawnInputBindings,
@@ -335,7 +337,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
     }
     public record RenderTargetInstance(String interfaceId, boolean usedCpu, boolean usedGpu, JsonObject data) {
         public RenderTargetInstance {
-            java.util.Objects.requireNonNull(interfaceId);
+            Objects.requireNonNull(interfaceId);
             data = data.deepCopy();
         }
         @Override public JsonObject data() { return data.deepCopy(); }
@@ -473,7 +475,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                            int rendererVisibility, String visibilityBinding, boolean visibilityParticleBinding,
                            @Nullable String enabledBinding, String sourceMode,
                            Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
-                           float pivotX, float pivotY, float facingBlendMin, float facingBlendMax, com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                           float pivotX, float pivotY, float facingBlendMin, float facingBlendMax, ParticleMotionSettings motion,
                            com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
                            @Nullable SurfaceMaterialBinding surfaceMaterialBinding, GpuTranslucentLatency gpuTranslucentLatency,
                            boolean allowInCullProxies) {
@@ -487,7 +489,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         int rendererVisibility, String visibilityBinding, boolean visibilityParticleBinding,
                         @Nullable String enabledBinding, String sourceMode, Map<String, RendererAttributeBinding> attributeBindings,
                         String alignment, String facingMode, float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
-                        com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                        ParticleMotionSettings motion,
                         com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
                         @Nullable SurfaceMaterialBinding surfaceMaterialBinding, GpuTranslucentLatency gpuTranslucentLatency) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
@@ -509,7 +511,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         int rendererVisibility, String visibilityBinding, boolean visibilityParticleBinding,
                         @Nullable String enabledBinding, String sourceMode, Map<String, RendererAttributeBinding> attributeBindings,
                         String alignment, String facingMode, float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
-                        com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                        ParticleMotionSettings motion,
                         com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
                         @Nullable SurfaceMaterialBinding surfaceMaterialBinding) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
@@ -532,7 +534,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         @Nullable String enabledBinding, String sourceMode,
                         Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
                         float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
-                        com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion,
+                        ParticleMotionSettings motion,
                         com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
                     subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding,
@@ -552,7 +554,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         @Nullable String enabledBinding, String sourceMode,
                         Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
                         float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
-                        com.kltyton.lumenfx.effect.render.ParticleMotionSettings motion) {
+                        ParticleMotionSettings motion) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
                     subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding,
                     dynamicParameterChannelMask, ribbonLinkBinding, ribbonIdBinding, ribbonUniqueFallback, sortOnlyWhenTranslucent,
@@ -571,7 +573,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                            @Nullable String enabledBinding, String sourceMode,
                            Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
                            float pivotX, float pivotY, float facingBlendMin, float facingBlendMax) {
-            this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding, subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding, dynamicParameterChannelMask, ribbonLinkBinding, ribbonIdBinding, ribbonUniqueFallback, sortOnlyWhenTranslucent, customSortBinding, customSortParticleBinding, sortPrecision, distanceCulling, minCameraDistance, maxCameraDistance, rendererVisibility, visibilityBinding, visibilityParticleBinding, enabledBinding, sourceMode, attributeBindings, alignment, facingMode, pivotX, pivotY, facingBlendMin, facingBlendMax, com.kltyton.lumenfx.effect.render.ParticleMotionSettings.DEFAULT);
+            this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding, subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding, dynamicParameterChannelMask, ribbonLinkBinding, ribbonIdBinding, ribbonUniqueFallback, sortOnlyWhenTranslucent, customSortBinding, customSortParticleBinding, sortPrecision, distanceCulling, minCameraDistance, maxCameraDistance, rendererVisibility, visibilityBinding, visibilityParticleBinding, enabledBinding, sourceMode, attributeBindings, alignment, facingMode, pivotX, pivotY, facingBlendMin, facingBlendMax, ParticleMotionSettings.DEFAULT);
         }
         public Renderer(String name, SpriteCoverage coverage, float subImageColumns, float subImageRows,
                         boolean subImageBlend, String subImageBinding, boolean subImageParticleBinding,
@@ -586,8 +588,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                     0, "Particles.VisibilityTag", true, null, "Particles", Map.of(), "Unaligned", "FaceCamera", .5f, .5f, 0, 0);
         }
         public Renderer {
-            java.util.Objects.requireNonNull(motion);
-            java.util.Objects.requireNonNull(gpuTranslucentLatency);
+            Objects.requireNonNull(motion);
+            Objects.requireNonNull(gpuTranslucentLatency);
             if (!Float.isFinite(subImageColumns) || !Float.isFinite(subImageRows) || subImageColumns < 1 || subImageRows < 1
                     || !Float.isFinite(subImageDefault) || (dynamicParameterChannelMask & ~15) != 0)
                 throw new IllegalArgumentException("Invalid Niagara sprite parameters for " + name);
@@ -652,8 +654,8 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                     "Dynamic", NiagaraBounds.DEFAULT);
         }
         public Emitter {
-            java.util.Objects.requireNonNull(scalability);
-            java.util.Objects.requireNonNull(rendererBindings);
+            Objects.requireNonNull(scalability);
+            Objects.requireNonNull(rendererBindings);
             attributes = List.copyOf(attributes);
             spawnInfo = List.copyOf(spawnInfo);
             renderers = List.copyOf(renderers);
@@ -693,7 +695,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
         }
     }
     public NiagaraDefinition {
-        java.util.Objects.requireNonNull(component, "component");
+        Objects.requireNonNull(component, "component");
         volumeCacheInputs = Map.copyOf(volumeCacheInputs);
         gaussianSplatInputs = Map.copyOf(gaussianSplatInputs);
         persistentDebugShapes = List.copyOf(persistentDebugShapes);
@@ -702,10 +704,10 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
         staticMeshInputs = Map.copyOf(staticMeshInputs);
         skeletalMeshInputs = Map.copyOf(skeletalMeshInputs);
         dataChannels = Map.copyOf(dataChannels);
-        java.util.Objects.requireNonNull(instanceNumeric);
-        java.util.Objects.requireNonNull(platforms, "Niagara system platform set");
-        java.util.Objects.requireNonNull(timing, "Niagara system timing");
-        java.util.Objects.requireNonNull(lwc, "Niagara large world coordinate settings");
+        Objects.requireNonNull(instanceNumeric);
+        Objects.requireNonNull(platforms, "Niagara system platform set");
+        Objects.requireNonNull(timing, "Niagara system timing");
+        Objects.requireNonNull(lwc, "Niagara large world coordinate settings");
         systemLayout = List.copyOf(systemLayout);
         spawnInputLayout = List.copyOf(spawnInputLayout);
         updateInputLayout = List.copyOf(updateInputLayout);

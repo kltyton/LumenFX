@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import org.jspecify.annotations.Nullable;
 
 /** GPU-generated ribbon geometry and particle data for one renderer and view. */
 public record NiagaraGpuRibbonFrame(MaterialDefinition material, int sortOrder, SpriteCoverage coverage, double depth, boolean disableCull,
@@ -11,7 +12,7 @@ public record NiagaraGpuRibbonFrame(MaterialDefinition material, int sortOrder, 
                                     LumenGpuBuffer sorted, LumenGpuBuffer groups, LumenGpuBuffer packed, LumenGpuBuffer tangents,
                                     LumenGpuBuffer indirect, LumenGpuBuffer sliceVertices, LumenGpuBuffer indices,
                                      LumenGpuBufferSlice drawArguments, boolean receivesDecals,
-                                     com.kltyton.lumenfx.client.render.scene.material.@org.jspecify.annotations.Nullable MaterialPrimitiveFrame materialPrimitive,
+                                     com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive,
                                      boolean firstPerson, boolean readsPartialDepth) {
     public NiagaraGpuRibbonFrame withPointShadowIndices(NiagaraGpuRibbonIndices.Output output) {
         return new NiagaraGpuRibbonFrame(material, sortOrder, coverage, depth, disableCull, uniforms, floatData, halfData,
@@ -24,7 +25,7 @@ public record NiagaraGpuRibbonFrame(MaterialDefinition material, int sortOrder, 
                                  LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData,
                                  LumenGpuBuffer sorted, LumenGpuBuffer groups, LumenGpuBuffer packed, LumenGpuBuffer tangents,
                                  LumenGpuBuffer indirect, LumenGpuBuffer sliceVertices, LumenGpuBuffer indices, LumenGpuBufferSlice drawArguments,
-                                 boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@org.jspecify.annotations.Nullable MaterialPrimitiveFrame primitive) {
+                                 boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive) {
         this(material, sortOrder, coverage, depth, disableCull, uniforms, floatData, halfData, sorted, groups, packed, tangents,
                 indirect, sliceVertices, indices, drawArguments, receivesDecals, primitive, false, false);
     }

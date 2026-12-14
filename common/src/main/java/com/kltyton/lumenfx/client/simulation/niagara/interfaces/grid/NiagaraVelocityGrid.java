@@ -8,6 +8,7 @@ import java.util.function.IntBinaryOperator;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Game-thread parameters and size transitions of the native Velocity/Pressure Grid DI. */
 public final class NiagaraVelocityGrid {
@@ -37,8 +38,8 @@ public final class NiagaraVelocityGrid {
 
     public NiagaraVelocityGrid(VelocityGridDefinition definition) {
         this.definition = definition;
-        var authored = new Size(com.kltyton.lumenfx.compat.LumenMath.clamp(definition.x(), 0, 50), com.kltyton.lumenfx.compat.LumenMath.clamp(definition.y(), 0, 50),
-                com.kltyton.lumenfx.compat.LumenMath.clamp(definition.z(), 0, 50));
+        var authored = new Size(LumenMath.clamp(definition.x(), 0, 50), LumenMath.clamp(definition.y(), 0, 50),
+                LumenMath.clamp(definition.z(), 0, 50));
         if (authored.x() != definition.x() || authored.y() != definition.y() || authored.z() != definition.z())
             LOGGER.warn("Niagara Velocity/Pressure Grid authored size ({}, {}, {}) is outside 0–50",
                     definition.x(), definition.y(), definition.z());

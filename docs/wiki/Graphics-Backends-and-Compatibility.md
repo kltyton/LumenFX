@@ -18,7 +18,7 @@ On **Minecraft 26.2 & 26.3** (NeoForge & Fabric), LumenFX dynamically inspects t
 flowchart TD
     Start[Minecraft 26.2 / 26.3 Launch] --> Explicit{User set explicit<br/>--graphicsBackend or<br/>in-game setting?}
     Explicit -->|Yes| Respect[Honor User Choice &<br/>Vanilla Crash Recovery]
-    Explicit -->|No| ModCheck{OpenGL-only rendering mod<br/>active? e.g. Iris}
+    Explicit -->|No| ModCheck{OpenGL-only rendering mod<br/>active? e.g. Iris 1.11 on 26.2}
     ModCheck -->|Yes| UseGL[Select OpenGL Backend]
     ModCheck -->|No| DriverCheck{System & GPU driver<br/>support Vulkan?}
     DriverCheck -->|Yes| TryVK[Select Vulkan Backend]
@@ -29,8 +29,8 @@ flowchart TD
 
 ### Key Guarantees
 
-1. **Vulkan by Default When Available**: Standalone Minecraft 26.2/26.3 and Vulkan-compatible co-installs (such as **Sodium**) run directly on the native Vulkan VFX pipeline.
-2. **Automatic OpenGL Fallback**: If the system lacks a working Vulkan driver, if Vulkan device creation fails, or if an OpenGL-only shader mod (such as **Iris**) is installed, LumenFX seamlessly routes to its OpenGL VFX pipeline without crashing or requiring manual config edits.
+1. **Vulkan by Default When Available**: Standalone Minecraft 26.2 / 26.3, **Sodium**, and **Iris `1.12+` on `26.3`** run directly on the native Vulkan VFX pipeline.
+2. **Automatic OpenGL Fallback**: If the system lacks a working Vulkan driver, if Vulkan device creation fails, or if an OpenGL-only shader mod (such as **Iris `1.11.x`** on `26.2`) is installed, LumenFX switches to its OpenGL VFX pipeline automatically.
 3. **Explicit User Control Always Wins**: Command-line flags (`--graphicsBackend`), Minecraft's video backend setting, and vanilla crash-recovery logic are always respected.
 
 ---
@@ -63,8 +63,8 @@ Fabric builds require Fabric API for the matching Minecraft version. Rendering m
 
 | Mod | Dependency Type | Behavior When Installed |
 | :--- | :---: | :--- |
-| **Iris / Oculus** | Optional | Automatically selects OpenGL on 26.2 & 26.3, integrates scene color, depth, and exposure with active shader packs, and drives Entity Dynamic PBR across all 10 targets (Oculus on Forge `1.20.1`). Note: On Minecraft `26.3`, entity-material shader integration targets **Iris `1.11.x`**'s OpenGL path; Iris `1.12.3`'s rewritten Vulkan backend requires separate integration. |
-| **Sodium** | Optional | Compatible on both Vulkan (26.2 / 26.3) and OpenGL paths with full chunk-depth & scene compositing. |
+| **Iris / Oculus** | Optional | Supports **Iris `1.12+` on both Vulkan and OpenGL** on `26.3`, selects OpenGL automatically for Iris `1.11.x` on `26.2`, and integrates scene color, depth, exposure, and Entity Dynamic PBR across all 10 targets (Oculus on Forge `1.20.1`). |
+| **Sodium** | Optional | Compatible with `0.9.4+` and earlier releases on both Vulkan (26.2 / 26.3) and OpenGL with full chunk-depth & scene compositing. |
 | **GeckoLib (4.x / 5.x)** | Optional | Preserves native callback-only semantics (no unsolicited auto-spawning); calling `LumenFxKeyframeBridge.trigger(...)` inside a callback automatically enables 3D locator/bone tracking and reset cleanup (see [[Animation Particle Keyframes\|GeckoLib-and-KBR-Keyframes]]). |
 | **KBR / KBR-Lite (KltytonBedrockRuntime)** | Optional | Full rendering co-install compatibility plus seamless keyframe coexistence at KBR's dispatchers (prevents KBR unknown-ID errors independent of Mixin apply order), and routes full KBR native animation fallbacks to LumenFX. |
 | **PAL / PALMore** | Optional | Preserves native callback-only semantics (no unsolicited auto-spawning); calling `LumenFxKeyframeBridge.trigger(...)` inside a PAL/PALMore callback automatically tracks animated player bones (including native X-bend and PALMore 3-axis bend/position/scale) and cleans up on controller reset/stop. |

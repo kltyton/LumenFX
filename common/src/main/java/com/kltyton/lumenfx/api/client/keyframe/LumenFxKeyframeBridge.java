@@ -6,6 +6,7 @@ import java.util.Objects;
 import javax.annotation.Nullable;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
+import java.util.Map;
 
 /**
  * Public entry point for integrating LumenFX with GeckoLib (4.x / 5.x), KBR / KBR-Lite,
@@ -33,8 +34,6 @@ public final class LumenFxKeyframeBridge {
     }
 
     public record ParsedEffectId(String canonicalId, boolean explicitLumenFx) { }
-
-    private LumenFxKeyframeBridge() { }
 
     public static boolean isAutoInterceptEnabled() {
         return KeyframeEffectManager.isAutoInterceptEnabled();
@@ -118,7 +117,7 @@ public final class LumenFxKeyframeBridge {
                                                @Nullable String preEffectScript, @Nullable Boolean bindToActor,
                                                double x, double y, double z,
                                                @Nullable String authoritativeEventId,
-                                               @Nullable java.util.Map<String, ?> typedParameters) {
+                                               @Nullable Map<String, ?> typedParameters) {
         return KeyframeEffectManager.handleAuthoritativeKeyframe(level, host, entity, controllerKey, controllerName,
                 rawEffect, locator, preEffectScript, bindToActor, x, y, z,
                 false, null, authoritativeEventId, typedParameters);

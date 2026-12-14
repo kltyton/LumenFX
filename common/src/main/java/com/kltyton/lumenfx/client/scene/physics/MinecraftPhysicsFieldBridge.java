@@ -23,6 +23,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /**
  * Automatically synthesizes a standard Chaos {@link NiagaraPhysicsField} (supporting both CPU VectorVM
@@ -51,8 +52,6 @@ public final class MinecraftPhysicsFieldBridge {
     }
 
     private static final Map<ClientLevel, WorldState> STATES = new ConcurrentHashMap<>();
-
-    private MinecraftPhysicsFieldBridge() { }
 
     public static void markDemand(ClientLevel level) {
         WorldState state = STATES.computeIfAbsent(level, ignored -> new WorldState());
@@ -181,7 +180,7 @@ public final class MinecraftPhysicsFieldBridge {
                                 PhysicsModInterop.FrameData interopFrame) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level != level) return;
-        var camEntity = com.kltyton.lumenfx.host.LumenMcCompat.mainCameraEntity();
+        var camEntity = LumenMcCompat.mainCameraEntity();
         Vec3 focus = mc.player != null ? mc.player.position()
                 : (camEntity != null ? camEntity.position() : Vec3.ZERO);
         float worldSeconds = nowTick * 0.05f;

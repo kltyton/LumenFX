@@ -8,7 +8,6 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteOrder;
 
 public final class MeshRendererUniforms {
-    private MeshRendererUniforms() { }
 
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, MeshBatchGeometry batch) {
         int alignment = LumenGpu.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();

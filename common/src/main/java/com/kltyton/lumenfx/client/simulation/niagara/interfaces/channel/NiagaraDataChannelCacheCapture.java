@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Collects one writer's CPU publication and independent GPU write copies for SimCache. */
 public final class NiagaraDataChannelCacheCapture {
@@ -52,7 +53,7 @@ public final class NiagaraDataChannelCacheCapture {
                         case FLOAT -> Float.intBitsToFloat(word);
                         case INT -> word;
                         case BOOL -> word == 0 ? 0 : -1;
-                        case HALF -> com.kltyton.lumenfx.math.HalfFloat.toFloat((short)word);
+                        case HALF -> HalfFloat.toFloat((short)word);
                     };
                     if (position) value += switch (component) {
                         case 0 -> row.tile().x;

@@ -17,8 +17,6 @@ import net.minecraft.world.phys.Vec3;
 public final class Blaze3dKeyframeAdapter implements KeyframeEffectPlaybackAdapter {
     public static final Blaze3dKeyframeAdapter INSTANCE = new Blaze3dKeyframeAdapter();
 
-    private Blaze3dKeyframeAdapter() { }
-
     public static void install() {
         KeyframeEffectManager.installAdapter(INSTANCE);
     }

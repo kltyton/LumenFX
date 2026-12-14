@@ -22,6 +22,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 
 /** Defers managed capture work to the world render boundary and leases each published image to GPU steps. */
 public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCloseable {
@@ -30,8 +33,6 @@ public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCl
     private final CaptureWorldRenderer renderer = new CaptureWorldRenderer();
     private final Set<Managed> owned = new LinkedHashSet<>();
     private final Set<Managed> pending = new LinkedHashSet<>();
-
-    private NiagaraManagedSceneCaptures() { }
 
     @Override public ManagedComponent create(String identity, ManagedSettings settings, Pose initialPose) {
         return create(identity, settings, initialPose, null);
@@ -121,7 +122,7 @@ public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCl
             if (next == null) next = new Image(this);
             else next.references = 1;
             try {
-                renderer.render(level, pose, settings, projection, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(next.view), attachment);
+                renderer.render(level, pose, settings, projection, Blaze3dConversions.toNative(next.view), attachment);
             } catch (RuntimeException | Error failure) {
                 next.release();
                 throw failure;
@@ -149,7 +150,7 @@ public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCl
 
     private static final class Image implements TextureParameter {
         private final Managed owner;
-        private final com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView view;
+        private final LumenGpuTextureView view;
         private final Runnable dispose;
         private int references = 1;
 
@@ -172,7 +173,7 @@ public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCl
         @Override public Snapshot resolve() {
             RenderSystem.assertOnRenderThread();
             if (references == 0) return Snapshot.UNBOUND;
-            return TextureParameter.snapshot(view, com.kltyton.lumenfx.gpu.LumenGpu.getSamplerCache().getClampToEdge(com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR));
+            return TextureParameter.snapshot(view, LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.LINEAR));
         }
 
         @Override public @Nullable Retention retain(Snapshot snapshot) {

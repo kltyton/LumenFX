@@ -51,7 +51,6 @@ public final class NiagaraCollectionWorlds {
     private static final Set<String> LOGGED_CONFLICTS = new HashSet<>();
     private static final Map<ClientLevel, World> WORLDS = new WeakHashMap<>();
     private static Catalog catalog = new Catalog(Map.of());
-    private NiagaraCollectionWorlds() { }
 
     public static Catalog prepare(Iterable<NiagaraCollectionBinding> definitions) {
         Map<String, Map<ParameterCollectionValues.Parameter, NiagaraCollectionBinding>> result = new TreeMap<>(SourceNames.ASCII_CASE_INSENSITIVE);

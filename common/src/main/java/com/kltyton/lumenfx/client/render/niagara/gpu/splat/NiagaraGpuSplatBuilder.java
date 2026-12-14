@@ -27,6 +27,7 @@ import java.nio.ByteOrder;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Builds packed EFloat Gaussian splat buffers for CPU or GPU Niagara splat emitters. */
 public final class NiagaraGpuSplatBuilder implements AutoCloseable {
@@ -151,13 +152,13 @@ public final class NiagaraGpuSplatBuilder implements AutoCloseable {
             }, storage.access());
         }
 
-        int groupsX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(clamped, THREADS), groupsY = 1, groupsZ = 1;
+        int groupsX = LumenMath.ceilDiv(clamped, THREADS), groupsY = 1, groupsZ = 1;
         if (groupsX > runtime.maxWorkGroups(0)) {
-            groupsY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
+            groupsY = LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
             groupsX = WRAPPED_STRIDE;
         }
         if (groupsY > runtime.maxWorkGroups(1)) {
-            groupsZ = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
+            groupsZ = LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
             groupsY = WRAPPED_STRIDE;
         }
         if (groupsZ > runtime.maxWorkGroups(2))
@@ -203,7 +204,7 @@ public final class NiagaraGpuSplatBuilder implements AutoCloseable {
 
     private void ensureCapacity(int numSplats, long maxByDevice) {
         int aligned = Math.min((int) Math.min(Integer.MAX_VALUE, maxByDevice),
-                com.kltyton.lumenfx.compat.LumenMath.ceilDiv(Math.max(1, numSplats), ALIGNMENT_SPLATS) * ALIGNMENT_SPLATS);
+                LumenMath.ceilDiv(Math.max(1, numSplats), ALIGNMENT_SPLATS) * ALIGNMENT_SPLATS);
         if (splatBuffer != null && aligned <= splatCapacity) return;
         long bytes = Math.multiplyExact((long) aligned, SPLAT_STRIDE);
         LumenGpuBuffer next = LumenGpu.getDevice().createBuffer(() -> name + ".Splats",

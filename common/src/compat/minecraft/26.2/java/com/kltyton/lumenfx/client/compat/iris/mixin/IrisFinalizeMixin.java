@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture;
 
 /** Publishes opaque and final scene boundaries while preserving the shaderpack's deferred and composite passes. */
 @Mixin(IrisRenderingPipeline.class)
@@ -24,8 +26,8 @@ abstract class IrisFinalizeMixin {
         IrisMaterialCapture.begin(self);
         var targets = ((IrisRenderingPipelineAccessor)(Object)self).lumenfx$renderTargets();
         if (targets != null) {
-            com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.syncExternalMotionDepth(
-                    new com.kltyton.lumenfx.gpu.blaze3d.Blaze3dGpuTexture(targets.getDepthTexture()));
+            WorldHdrCapture.INSTANCE.syncExternalMotionDepth(
+                    new Blaze3dGpuTexture(targets.getDepthTexture()));
         }
     }
 

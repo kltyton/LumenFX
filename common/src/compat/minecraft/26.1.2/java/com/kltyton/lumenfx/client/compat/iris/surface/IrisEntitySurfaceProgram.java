@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.compat.iris.surface;
 
 import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
-
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
 import com.kltyton.lumenfx.client.surface.DynamicSurfaceRenderBinding;
 import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
@@ -18,13 +17,15 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryStack;
 import net.minecraft.resources.Identifier;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.uniforms.CapturedRenderingState;
+import net.minecraft.client.Minecraft;
 
 /** Runtime uniform and mask-texture bindings for Iris entity shaders on direct-GL targets. */
 public final class IrisEntitySurfaceProgram {
     private static final Int2ObjectOpenHashMap<Program> PROGRAMS = new Int2ObjectOpenHashMap<>();
     private static Program active;
     private static long currentFrame;
-    private IrisEntitySurfaceProgram() { }
 
     public static void beginFrame(long frameId) { currentFrame = frameId; }
     public static boolean hasPatchedEntityPrograms() { return !PROGRAMS.isEmpty(); }
@@ -167,12 +168,12 @@ public final class IrisEntitySurfaceProgram {
     private static void uploadWaterline(Program p, DynamicSurfaceRenderBinding binding) {
         float soaked = binding.soakedHeight();
         if (binding.hasPerEntityBounds()) {
-            var mc = net.minecraft.client.Minecraft.getInstance();
+            var mc = Minecraft.getInstance();
             var camera = mc == null || mc.gameRenderer == null ? null : mc.gameRenderer.getMainCamera();
-            var mv = net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferModelView();
+            var mv = CapturedRenderingState.INSTANCE.getGbufferModelView();
             if (camera != null && mv != null) {
                 var cameraPosition = camera.position();
-                org.joml.Vector3f pos = new org.joml.Vector3f((float)(binding.entityWorldX() - cameraPosition.x),
+                Vector3f pos = new Vector3f((float)(binding.entityWorldX() - cameraPosition.x),
                         (float)(binding.entityWorldY() - cameraPosition.y), (float)(binding.entityWorldZ() - cameraPosition.z));
                 mv.transformPosition(pos);
                 GL20C.glUniform4f(p.entityBounds, pos.x, pos.y, pos.z, 1.0f / Math.max(binding.entityHeight(), 0.25f));
@@ -186,7 +187,7 @@ public final class IrisEntitySurfaceProgram {
 
     private static void uploadViewUniforms(Program p) {
         if (p.viewFrame == currentFrame) return;
-        var captured = net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE;
+        var captured = CapturedRenderingState.INSTANCE;
         Matrix4fc modelView = captured.getGbufferModelView();
         Matrix4fc projection = captured.getGbufferProjection();
         if (modelView == null || projection == null) return;
@@ -235,15 +236,15 @@ public final class IrisEntitySurfaceProgram {
     }
 
     private static Vector3f sunDirectionFromWorld(Matrix4fc modelView) {
-        var mc = net.minecraft.client.Minecraft.getInstance();
+        var mc = Minecraft.getInstance();
         var level = mc == null ? null : mc.level;
         if (level == null) return modelView.transformDirection(new Vector3f(0.0f, 1.0f, 0.0f)).normalize();
 
         float skyAngle = (level.getDefaultClockTime()
-                + net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE.getTickDelta()) / 24000.0f - 0.25f;
+                + CapturedRenderingState.INSTANCE.getTickDelta()) / 24000.0f - 0.25f;
         skyAngle -= (float) Math.floor(skyAngle);
         float sunPathRotation = 0.0f;
-        var pipeline = net.irisshaders.iris.Iris.getPipelineManager().getPipelineNullable();
+        var pipeline = Iris.getPipelineManager().getPipelineNullable();
         if (pipeline != null) sunPathRotation = pipeline.getSunPathRotation();
         Matrix4f celestial = new Matrix4f().rotateY((float) Math.toRadians(-90.0))
                 .rotateZ((float) Math.toRadians(sunPathRotation)).rotateX(skyAngle * (float) (Math.PI * 2.0));

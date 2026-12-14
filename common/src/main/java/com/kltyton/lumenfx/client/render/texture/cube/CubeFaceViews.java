@@ -7,7 +7,6 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 
 /** Adds an explicit cube-face subresource while retaining host format, usage, size and lifetime checks. */
 public final class CubeFaceViews {
-    private CubeFaceViews() { }
 
     public static LumenGpuTextureView create(LumenGpuDevice device, LumenGpuTexture texture, int face) {
         return create(device, texture, face, 0);

@@ -10,8 +10,6 @@ import org.joml.Vector3fc;
 public final class ForceFieldIntegrator {
     private static final float EPS = 1e-6f;
 
-    private ForceFieldIntegrator() { }
-
     public static void direction(Matrix4fc basis, Vector3fc localDir, Vector3f velocity, float step) {
         if (step == 0.0f) return;
         if (localDir.x() == 0.0f && localDir.y() == 0.0f && localDir.z() == 0.0f) return;

@@ -25,7 +25,6 @@ public final class MaterialCollectionUniforms implements AutoCloseable {
     private final Map<String, Entry> buffers = new TreeMap<>(SourceNames.ASCII_CASE_INSENSITIVE);
     private @Nullable ClientLevel world;
     private long epoch;
-    private MaterialCollectionUniforms() { }
 
     public Frame frame(LumenCommandEncoder encoder, @Nullable ClientLevel level) {
         LumenGpu.assertOnRenderThread();

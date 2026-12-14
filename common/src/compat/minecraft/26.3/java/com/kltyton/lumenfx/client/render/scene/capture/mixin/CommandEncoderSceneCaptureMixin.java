@@ -27,6 +27,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import java.util.HashMap;
 
 /** Adds material attachments below the host pass's public color contract on MC 26.3 RenderPearl. */
 @Mixin(FrontendCommandEncoder.class)
@@ -39,9 +41,9 @@ abstract class CommandEncoderSceneCaptureMixin {
             at = @At("HEAD"), argsOnly = true)
     private RenderPassDescriptor lumenfx$shadowTarget(RenderPassDescriptor original) {
         LumenRenderPassDescriptor wrapped = LumenRenderPassDescriptor.fromRenderPearl(original);
-        var halWrapped = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(wrapped);
+        var halWrapped = Blaze3dConversions.fromNative(wrapped);
         var redirected = WorldShadowPassScope.redirect(halWrapped);
-        return redirected == halWrapped ? original : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(redirected).toRenderPearl();
+        return redirected == halWrapped ? original : Blaze3dConversions.toNative(redirected).toRenderPearl();
     }
 
     @WrapOperation(method = "createRenderPass(Lcom/mojang/renderpearl/api/commands/RenderPassDescriptor;)Lcom/mojang/renderpearl/api/commands/RenderPass;",
@@ -52,23 +54,23 @@ abstract class CommandEncoderSceneCaptureMixin {
         lumenfx$pendingUniforms = Map.of();
         lumenfx$pendingExpandedAttachments = null;
         LumenRenderPassDescriptor wrapped = LumenRenderPassDescriptor.fromRenderPearl(descriptor);
-        var halWrapped = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(wrapped);
+        var halWrapped = Blaze3dConversions.fromNative(wrapped);
         var shadow = WorldShadowPassScope.expand(halWrapped);
         if (shadow != null) {
-            lumenfx$pendingPipelines = p -> com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(
-                    shadow.pipelines().apply(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(p)));
-            Map<String, GpuBufferSlice> nativeUniforms = new java.util.HashMap<>();
-            shadow.uniforms().forEach((k, v) -> nativeUniforms.put(k, com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(v)));
+            lumenfx$pendingPipelines = p -> Blaze3dConversions.toNative(
+                    shadow.pipelines().apply(Blaze3dConversions.fromNative(p)));
+            Map<String, GpuBufferSlice> nativeUniforms = new HashMap<>();
+            shadow.uniforms().forEach((k, v) -> nativeUniforms.put(k, Blaze3dConversions.toNative(v)));
             lumenfx$pendingUniforms = nativeUniforms;
             return original.call(backend, descriptor);
         }
         var expansion = SceneSurfaceCapture.expand(halWrapped);
         if (expansion == null) expansion = PhotonOpaqueMaskCapture.expand(halWrapped);
         if (expansion == null) return original.call(backend, descriptor);
-        RenderPassDescriptor expandedNative = com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(expansion.descriptor()).toRenderPearl();
+        RenderPassDescriptor expandedNative = Blaze3dConversions.toNative(expansion.descriptor()).toRenderPearl();
         var halPipeOp = expansion.pipeline();
-        lumenfx$pendingPipelines = p -> com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(
-                halPipeOp.apply(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(p)));
+        lumenfx$pendingPipelines = p -> Blaze3dConversions.toNative(
+                halPipeOp.apply(Blaze3dConversions.fromNative(p)));
         lumenfx$pendingExpandedAttachments = expandedNative.colorAttachments();
         return original.call(backend, expandedNative);
     }

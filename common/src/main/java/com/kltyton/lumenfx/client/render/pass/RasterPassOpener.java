@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
  * Opens graphics raster passes while applying active clamped scissor state consistently.
  */
 public final class RasterPassOpener {
-    private RasterPassOpener() { }
 
     public static LumenRenderPass open(LumenCommandEncoder encoder, LumenRenderPassDescriptor descriptor,
                                        @Nullable LumenScissorState scissor) {

@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import net.minecraft.resources.Identifier;
 class EntitySurfacePolicyTest {
     private static final String PLAYER = "minecraft:player";
     private static final String CONFIG_TEMPLATE = """
@@ -185,8 +186,8 @@ class EntitySurfacePolicyTest {
 
     /** Keeps the policy tests focused on matching semantics without Minecraft registries. */
     private static final class IdentifierForTest {
-        static net.minecraft.resources.Identifier id(String value) {
-            return net.minecraft.resources.Identifier.parse(value);
+        static Identifier id(String value) {
+            return Identifier.parse(value);
         }
     }
 }

@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** One immutable source-platform snapshot is used for a system frame's quality and CVar selection. */
 public record NiagaraPlatformEnvironment(int quality, int availableMask, List<String> profileHierarchy,
@@ -549,10 +550,10 @@ public record NiagaraPlatformEnvironment(int quality, int availableMask, List<St
         // The standalone host has no hardware ray scene until a project provides one.
         return project != null && project.bits() != 0;
     }
-    public int distanceFieldClipmapCount() { return com.kltyton.lumenfx.compat.LumenMath.clamp(consoleValues.get(FIELD_CLIPMAP_COUNT).bits(), 0, 6); }
+    public int distanceFieldClipmapCount() { return LumenMath.clamp(consoleValues.get(FIELD_CLIPMAP_COUNT).bits(), 0, 6); }
     public int distanceFieldResolution() { return consoleValues.get(FIELD_RESOLUTION).bits(); }
     public float distanceFieldExtentExponent() { return Float.intBitsToFloat(consoleValues.get(FIELD_EXTENT_EXPONENT).bits()); }
-    public int distanceFieldMipFactor() { return com.kltyton.lumenfx.compat.LumenMath.clamp(consoleValues.get(FIELD_MIP_FACTOR).bits(), 1, 8); }
+    public int distanceFieldMipFactor() { return LumenMath.clamp(consoleValues.get(FIELD_MIP_FACTOR).bits(), 1, 8); }
     public boolean renderAssetStreamingUsesBoxDistance() { return consoleValues.get("r.Streaming.UseNewMetrics").bits() != 0; }
     public float hiddenPrimitiveStreamingScale() {
         return renderAssetStreamingUsesBoxDistance() ? Float.intBitsToFloat(consoleValues.get("r.Streaming.HiddenPrimitiveScale").bits()) : 1;

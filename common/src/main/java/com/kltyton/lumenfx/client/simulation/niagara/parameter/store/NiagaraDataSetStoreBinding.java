@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.effect.niagara.parameter.store.NiagaraParameterLayout
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Reflected component byte offsets preserve struct padding and the source's half-to-float store conversion. */
 public final class NiagaraDataSetStoreBinding {
@@ -55,7 +56,7 @@ public final class NiagaraDataSetStoreBinding {
     public void toStore(VectorDataSet data, int row) {
         for (var component : components) {
             int bits = data.component(component.type(), component.component())[row];
-            if (component.type() == 2) bits = Float.floatToRawIntBits(com.kltyton.lumenfx.math.HalfFloat.toFloat((short)bits));
+            if (component.type() == 2) bits = Float.floatToRawIntBits(HalfFloat.toFloat((short)bits));
             store.numericWord(component.offset(), bits);
         }
         store.markNumericDirty();
@@ -66,7 +67,7 @@ public final class NiagaraDataSetStoreBinding {
             int bits = store.numericWord(component.offset());
             if (component.type() == 2) {
                 float value = Float.intBitsToFloat(bits);
-                bits = Float.isNaN(value) ? (bits >>> 16 & 0x8000) | 0x7e00 : Short.toUnsignedInt(com.kltyton.lumenfx.math.HalfFloat.fromFloat(value));
+                bits = Float.isNaN(value) ? (bits >>> 16 & 0x8000) | 0x7e00 : Short.toUnsignedInt(HalfFloat.fromFloat(value));
             }
             data.component(component.type(), component.component())[row] = bits;
         }

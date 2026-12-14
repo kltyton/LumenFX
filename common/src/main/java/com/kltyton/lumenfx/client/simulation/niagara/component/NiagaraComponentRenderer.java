@@ -32,13 +32,18 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.component.decal.DecalEffectComponent;
+import com.kltyton.lumenfx.client.component.light.PointLightEffectComponent;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.effect.render.decal.ParticleDecal;
+import com.kltyton.lumenfx.effect.render.light.scene.ScenePointLight;
 
 /** Post-system-tick component allocation. The owning client thread alone touches scene objects. */
 public final class NiagaraComponentRenderer implements AutoCloseable {
     private record Reader(ComponentRendererSettings.Binding binding, NiagaraDefinition.@Nullable Attribute attribute) {
         @Nullable ComponentValue read(VectorDataSet data, int row) {
             if (attribute == null) return null;
-            var kind = java.util.Objects.requireNonNull(binding.sourceType());
+            var kind = Objects.requireNonNull(binding.sourceType());
             int base = attribute.component(), type = attribute.type(), count = kind.components();
             return new ComponentValue(kind, word(data, row, type, base),
                     count > 1 ? word(data, row, type, base + 1) : 0,
@@ -137,7 +142,7 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
             boolean acquired = index < 0;
             if (acquired) {
                 if (!settings.assignByParticleId()) index = active < pool.size() ? active : -1;
-                else if (!free.isEmpty()) index = com.kltyton.lumenfx.compat.LumenCollections.removeLast(free);
+                else if (!free.isEmpty()) index = LumenCollections.removeLast(free);
             }
             Entry entry;
             if (index < 0) {
@@ -177,7 +182,7 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
             if (!entry.component.alive() || realTime - entry.lastActive >= inactiveTimeLimit) {
                 int last = pool.size() - 1;
                 if (index != last) pool.set(index, pool.get(last));
-                com.kltyton.lumenfx.compat.LumenCollections.removeLast(pool); index--;
+                LumenCollections.removeLast(pool); index--;
                 deactivate(entry);
                 publish(this.host, NiagaraComponentEvent.Phase.DESTROYED, entry);
                 ComponentWorlds.destroyComponent(Objects.requireNonNull(owner), entry.component);
@@ -316,13 +321,13 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
         requireClientThread();
         for (Entry entry : pool) if (entry.component.alive()) entry.component.finishRenderFrame(paused);
     }
-    public void collectPointLights(com.kltyton.lumenfx.effect.EffectDefinition effect,
-                                   List<com.kltyton.lumenfx.effect.render.light.scene.ScenePointLight> output) {
+    public void collectPointLights(EffectDefinition effect,
+                                   List<ScenePointLight> output) {
         requireClientThread();
         for (Entry entry : pool) if (entry.component.alive()
-                && entry.component instanceof com.kltyton.lumenfx.client.component.light.PointLightEffectComponent point) {
+                && entry.component instanceof PointLightEffectComponent point) {
             var frame = point.frame(-1, 0);
-            if (frame != null) output.add(new com.kltyton.lumenfx.effect.render.light.scene.ScenePointLight(
+            if (frame != null) output.add(new ScenePointLight(
                     effect, point.lightIdentity(), frame, point.iesTexture(), point.lightFunctionMaterial()));
         }
     }
@@ -334,11 +339,11 @@ public final class NiagaraComponentRenderer implements AutoCloseable {
             if (frame != null) output.add(frame);
         }
     }
-    public void collectDecals(com.kltyton.lumenfx.effect.EffectDefinition effect,
-                              List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> output) {
+    public void collectDecals(EffectDefinition effect,
+                              List<ParticleDecal> output) {
         requireClientThread();
         for (Entry entry : pool) if (entry.component.alive()
-                && entry.component instanceof com.kltyton.lumenfx.client.component.decal.DecalEffectComponent decal) {
+                && entry.component instanceof DecalEffectComponent decal) {
             var frame = decal.frame(effect);
             if (frame != null) output.add(frame);
         }

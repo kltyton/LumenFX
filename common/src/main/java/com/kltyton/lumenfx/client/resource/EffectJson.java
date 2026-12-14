@@ -56,8 +56,19 @@ import java.util.stream.StreamSupport;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.client.resource.decal.DecalMaterialJson;
+import com.kltyton.lumenfx.client.resource.decal.DecalRendererJson;
+import com.kltyton.lumenfx.client.resource.parameter.MaterialInstanceJson;
+import com.kltyton.lumenfx.client.resource.parameter.RendererObjectsJson;
+import com.kltyton.lumenfx.effect.asset.VfxSchemaVersion;
+import com.kltyton.lumenfx.effect.render.SpriteCoverage;
+import com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting;
+import com.kltyton.lumenfx.effect.render.material.MaterialTextureSampler;
+import com.kltyton.lumenfx.effect.render.mesh.MeshLodPolicy;
 public final class EffectJson {
-    private EffectJson() { }
 
     public static EffectDefinition read(JsonObject root) {
         return read(root, id -> { throw new JsonParseException("Vector field resolver required for " + id); });
@@ -129,18 +140,18 @@ public final class EffectJson {
                                         Function<Identifier, NiagaraGroomAsset> grooms,
                                         Function<Identifier, UnityShapeTexture.Pixels> shapeTextures,
                                         Function<Identifier, NiagaraGaussianSplatAsset> gaussianSplats) {
-        root = com.kltyton.lumenfx.effect.asset.VfxSchemaVersion.migrateToCurrent(root);
+        root = VfxSchemaVersion.migrateToCurrent(root);
         JsonObject rootRender = root.has("render") ? root.getAsJsonObject("render") : null;
         var rootIndirect = rootRender != null ? SceneIndirectLightingJson.read(rootRender)
-                : com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting.NONE;
+                : SceneIndirectLighting.NONE;
         Map<String, MaterialDefinition> materials = new LinkedHashMap<>();
         if (root.has("materials") && root.get("materials").isJsonObject())
         for (var entry : root.getAsJsonObject("materials").entrySet()) {
             JsonObject value = entry.getValue().getAsJsonObject();
             JsonElement vibrantEl = value.has("vibrant_texture_set") ? value.get("vibrant_texture_set") : value.get("texture_set");
             if (vibrantEl != null && vibrantEl.isJsonObject()) {
-                var set = com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader.parse(vibrantEl.getAsJsonObject());
-                value = com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge.applyToMaterialJson(value, set, null);
+                var set = VibrantTextureSetLoader.parse(vibrantEl.getAsJsonObject());
+                value = VibrantMaterialBridge.applyToMaterialJson(value, set, null);
             }
             JsonObject rendering = value.has("render") ? value.getAsJsonObject("render")
                     : rootRender != null ? rootRender : new JsonObject();
@@ -152,7 +163,7 @@ public final class EffectJson {
             JsonObject fog = value.has("fog") ? value.getAsJsonObject("fog") : new JsonObject();
             var blend = MaterialDefinition.Blend.valueOf(string(value, "blend", "alpha").toUpperCase(Locale.ROOT));
             var decal = value.has("decal") && !value.get("decal").isJsonNull()
-                    ? com.kltyton.lumenfx.client.resource.decal.DecalMaterialJson.read(value.getAsJsonObject("decal")) : null;
+                    ? DecalMaterialJson.read(value.getAsJsonObject("decal")) : null;
             boolean lightFunction = bool(value, "light_function", false);
             int virtualTextureOutputs = materialMask(value, "runtime_virtual_texture_outputs", 255);
             var shadowCoverage = MaterialDefinition.PointShadowCoverage.valueOf(string(value, "point_shadow_coverage",
@@ -169,10 +180,10 @@ public final class EffectJson {
             if (value.has("texture_sampler_sources") && !value.get("texture_sampler_sources").isJsonNull())
                 for (var sampler : value.getAsJsonObject("texture_sampler_sources").entrySet())
                     samplerSources.put(sampler.getKey(), MaterialSamplerSource.parse(sampler.getValue().getAsString()));
-            var textureSamplers = new LinkedHashMap<String, com.kltyton.lumenfx.effect.render.material.MaterialTextureSampler>();
+            var textureSamplers = new LinkedHashMap<String, MaterialTextureSampler>();
             if (value.has("texture_samplers") && !value.get("texture_samplers").isJsonNull())
                 for (var sampler : value.getAsJsonObject("texture_samplers").entrySet())
-                    textureSamplers.put(sampler.getKey(), com.kltyton.lumenfx.effect.render.material.MaterialTextureSampler.read(sampler.getValue().getAsJsonObject()));
+                    textureSamplers.put(sampler.getKey(), MaterialTextureSampler.read(sampler.getValue().getAsJsonObject()));
             float[] parameters = new float[4];
             List<String> toonProfiles = new ArrayList<>();
             if (value.has("toon_profiles"))
@@ -196,7 +207,7 @@ public final class EffectJson {
             boolean sceneDepth = bool(value, "scene_depth", false) || softParticles;
             String customGlsl = jsonString(value, "custom_glsl");
             Identifier fragmentShaderId = customGlsl != null && !customGlsl.isBlank()
-                    ? com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.registerCustomGlsl(customGlsl)
+                    ? LumenLegacyFragmentShaders.registerCustomGlsl(customGlsl)
                     : Identifier.parse(string(value, "fragment_shader", textures.isEmpty() ? "lumenfx:core/color" : "lumenfx:core/effect"));
             materials.put(entry.getKey(), new MaterialDefinition(
                     fragmentShaderId, textures,
@@ -226,7 +237,7 @@ public final class EffectJson {
                                             ? StreamSupport.stream(value.getAsJsonArray("nanite_interpolator_widths").spliterator(), false)
                                                     .map(element -> element.getAsInt()).toList() : List.of()) : null,
                     lightFunction,
-                    com.kltyton.lumenfx.client.resource.parameter.MaterialInstanceJson.read(value.getAsJsonArray("runtime_parameters"),
+                    MaterialInstanceJson.read(value.getAsJsonArray("runtime_parameters"),
                             value.getAsJsonArray("runtime_textures"), value.getAsJsonArray("font_samplers"),
                             value.getAsJsonArray("texture_parameter_samplers")),
                     MaterialCollectionJson.bindings(value.getAsJsonArray("material_collections")),
@@ -246,7 +257,7 @@ public final class EffectJson {
                     MaterialBlendOp.valueOf(string(value, "blend_op", "add").toUpperCase(Locale.ROOT)),
                     materialMask(value, "sg_uv4_mask", 255), toonProfiles,
                     integer(value, "automatic_sprite_coverage_channels",
-                            com.kltyton.lumenfx.effect.render.SpriteCoverage.legacyAutomaticChannels(blend))));
+                            SpriteCoverage.legacyAutomaticChannels(blend))));
         }
         var niagaraRoot = jsonObject(root, "niagara");
         List<EmitterDefinition> emitters = new ArrayList<>();
@@ -262,7 +273,7 @@ public final class EffectJson {
                             ? MeshRendererJson.read(value.getAsJsonObject("mesh"), meshes, materials) : null,
                     value.has("light") && !value.get("light").isJsonNull() ? LightRendererJson.read(value.getAsJsonObject("light")) : null,
                     value.has("decal") && !value.get("decal").isJsonNull()
-                            ? com.kltyton.lumenfx.client.resource.decal.DecalRendererJson.read(value.getAsJsonObject("decal")) : null,
+                            ? DecalRendererJson.read(value.getAsJsonObject("decal")) : null,
                     value.has("volume") && !value.get("volume").isJsonNull()
                             ? VolumeRendererJson.read(value.getAsJsonObject("volume")) : null,
                     value.has("splat") && !value.get("splat").isJsonNull()
@@ -290,7 +301,7 @@ public final class EffectJson {
         return new EffectDefinition(materials, emitters, niagaraRoot != null
                 ? NiagaraJson.read(niagaraRoot, vectorFields, meshes, skeletal, caches, sparseVolumes, volumeCaches,
                         gaussianSplats) : null,
-                rendererObjects != null ? com.kltyton.lumenfx.client.resource.parameter.RendererObjectsJson.read(
+                rendererObjects != null ? RendererObjectsJson.read(
                         rendererObjects, materials, meshes) : Map.of(),
                 renderRoot != null ? readRenderSettings(renderRoot)
                         : materials.values().stream().findFirst().map(MaterialDefinition::renderSettings).orElse(RenderSettings.STANDARD),
@@ -362,19 +373,19 @@ public final class EffectJson {
     }
 
     private static RenderSettings readRenderSettings(JsonObject rendering) {
-        return readRenderSettings(rendering, com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting.NONE);
+        return readRenderSettings(rendering, SceneIndirectLighting.NONE);
     }
 
     private static RenderSettings readRenderSettings(
             JsonObject rendering,
-            com.kltyton.lumenfx.effect.render.light.scene.SceneIndirectLighting fallbackIndirect) {
+            SceneIndirectLighting fallbackIndirect) {
         var indirect = rendering.has("indirect_lighting") ? SceneIndirectLightingJson.read(rendering) : fallbackIndirect;
         var fog = FogJson.read(rendering, indirect);
         boolean linearParticles = fog instanceof VolumetricFog;
         var blendColorSpace = RenderSettings.BlendColorSpace.valueOf(
                 string(rendering, "blend_color_space", "linear").toUpperCase(Locale.ROOT));
         return new RenderSettings(linearParticles || bool(rendering, "hdr", false), fog,
-                new com.kltyton.lumenfx.effect.render.mesh.MeshLodPolicy(bool(rendering, "mesh_min_lod_per_quality", false),
+                new MeshLodPolicy(bool(rendering, "mesh_min_lod_per_quality", false),
                         integer(rendering, "mesh_min_lod_quality_level", -1)),
                 indirect, blendColorSpace);
     }

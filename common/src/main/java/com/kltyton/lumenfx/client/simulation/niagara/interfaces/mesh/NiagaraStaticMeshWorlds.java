@@ -14,6 +14,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Live shared mesh IDs belong to a world, and hold a weak reference to the source component. */
 public final class NiagaraStaticMeshWorlds {
@@ -27,7 +28,6 @@ public final class NiagaraStaticMeshWorlds {
 
     private static final WeakHashMap<ClientLevel, World> WORLDS = new WeakHashMap<>();
     private static final AtomicInteger NEXT_TAG = new AtomicInteger();
-    private NiagaraStaticMeshWorlds() { }
 
     public static Lease acquire(ClientLevel world, Object component, Source source) {
         World registry;
@@ -78,7 +78,7 @@ public final class NiagaraStaticMeshWorlds {
             var transforms = source.instances();
             var componentTransform = source.component();
             if (transforms.isEmpty() && componentTransform != null) transforms = List.of(componentTransform);
-            this.field = field == null || transforms.isEmpty() ? null : new Field(index, tag, com.kltyton.lumenfx.compat.LumenCollections.first(transforms), field);
+            this.field = field == null || transforms.isEmpty() ? null : new Field(index, tag, LumenCollections.first(transforms), field);
             sceneField = field == null || transforms.isEmpty() ? null : new SceneField(transforms, field);
         }
     }
@@ -107,7 +107,7 @@ public final class NiagaraStaticMeshWorlds {
                 entry.publish(source);
                 return retain(entry);
             }
-            int index = free.isEmpty() ? entries.size() : com.kltyton.lumenfx.compat.LumenCollections.removeLast(free);
+            int index = free.isEmpty() ? entries.size() : LumenCollections.removeLast(free);
             var entry = new Entry(component, index);
             entry.publish(source);
             if (index == entries.size()) entries.add(entry);

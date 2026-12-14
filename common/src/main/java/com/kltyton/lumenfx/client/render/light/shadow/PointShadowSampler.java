@@ -14,7 +14,6 @@ import org.lwjgl.opengl.GL33C;
 /** Source cubemap PCF uses bilinear clamp and a strict-less comparison with reverse-Z depths. */
 public final class PointShadowSampler {
     private static final ThreadLocal<Boolean> CREATION = new ThreadLocal<>();
-    private PointShadowSampler() { }
 
     public static LumenGpuSampler create() {
         LumenGpu.assertOnRenderThread();

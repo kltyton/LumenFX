@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Landscape actor selection, collision snapshot and queued virtual-texture feedback for one physical interface. */
 public final class NiagaraLandscape {
@@ -138,5 +139,5 @@ public final class NiagaraLandscape {
                 clamp(maximum.dot(view.u())), clamp(maximum.dot(view.v())), request.mip()));
     }
 
-    private static double clamp(double value) { return com.kltyton.lumenfx.compat.LumenMath.clamp(value, 0.0, 1.0); }
+    private static double clamp(double value) { return LumenMath.clamp(value, 0.0, 1.0); }
 }

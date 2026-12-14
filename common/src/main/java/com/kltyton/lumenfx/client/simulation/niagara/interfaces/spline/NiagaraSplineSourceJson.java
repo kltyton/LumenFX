@@ -20,7 +20,6 @@ import org.joml.Vector3d;
 
 /** Converts the saved FSplineCurves and its scene transform into the same source used by live bindings. */
 public final class NiagaraSplineSourceJson {
-    private NiagaraSplineSourceJson() { }
 
     public static Actor read(JsonObject actor) {
         var entry = actor.get("component");

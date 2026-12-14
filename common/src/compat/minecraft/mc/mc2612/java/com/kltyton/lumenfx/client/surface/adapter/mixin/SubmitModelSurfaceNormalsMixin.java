@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 /** Collects eligible standard model submissions before their deferred feature nodes are queued. */
 @Mixin(SubmitNodeCollection.class)
@@ -29,7 +30,7 @@ abstract class SubmitModelSurfaceNormalsMixin {
     private <S> void lumenfx$observeModelSurface(
             Model<? super S> model,
             S renderState,
-            com.mojang.blaze3d.vertex.PoseStack pose,
+            PoseStack pose,
             RenderType renderType,
             int light,
             int overlay,

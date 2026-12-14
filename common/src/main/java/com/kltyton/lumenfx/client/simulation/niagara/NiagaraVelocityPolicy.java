@@ -1,19 +1,19 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.api.client.EffectHandle;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
 
 /** Matches the opaque velocity pass's component transform comparison in source centimeters. */
 public final class NiagaraVelocityPolicy {
     private static final double TOLERANCE = (double)0.0001f;
-    private NiagaraVelocityPolicy() { }
 
     public static boolean moved(EffectHandle.Pose current, EffectHandle.Pose previous) {
         var a = current.position(); var b = previous.position();
         if (Math.abs((a.x - b.x) * 100) > TOLERANCE || Math.abs((a.y - b.y) * 100) > TOLERANCE
                 || Math.abs((a.z - b.z) * 100) > TOLERANCE) return true;
         for (int element = 0; element < 9; element++)
-            if (Math.abs(rotation(current, element) * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.axisScale(current, element % 3)
-                    - rotation(previous, element) * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.axisScale(previous, element % 3)) > TOLERANCE)
+            if (Math.abs(rotation(current, element) * NiagaraComponentMatrices.axisScale(current, element % 3)
+                    - rotation(previous, element) * NiagaraComponentMatrices.axisScale(previous, element % 3)) > TOLERANCE)
                 return true;
         return false;
     }

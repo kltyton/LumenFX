@@ -10,7 +10,6 @@ import org.lwjgl.system.MemoryUtil;
 
 /** Copies CPU component words into the common GPU dataset layout without owning simulation rotation or count slots. */
 public final class NiagaraGpuDataUpload {
-    private NiagaraGpuDataUpload() { }
 
     public static void data(LumenCommandEncoder encoder, VectorDataSet source, NiagaraGpuDataBuffer destination) {
         int count = source.count();

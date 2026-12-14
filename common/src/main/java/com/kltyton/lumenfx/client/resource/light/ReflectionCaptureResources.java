@@ -18,10 +18,10 @@ import java.util.Map;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Prepares the built cubemap face layers in the source proxy sort order. */
 final class ReflectionCaptureResources {
-    private ReflectionCaptureResources() { }
     private record Prepared(PreparedTexture faces, PreparedTexture preintegrated) { }
 
     static void prepare(ResourceManager resources, JsonObject lighting, Map<Identifier, PreparedTexture> arrays) throws IOException {
@@ -62,7 +62,7 @@ final class ReflectionCaptureResources {
             cubes.add(cube);
         }
         if (gf == null) throw new JsonParseException("Reflection captures require a native preintegrated GF " + settings.textureArray());
-        var first = com.kltyton.lumenfx.compat.LumenCollections.first(cubes);
+        var first = LumenCollections.first(cubes);
         var mips = new ArrayList<ByteBuffer>(settings.mipCount());
         for (int mip = 0; mip < settings.mipCount(); mip++) {
             int cubeBytes = first.mips().get(mip).remaining();

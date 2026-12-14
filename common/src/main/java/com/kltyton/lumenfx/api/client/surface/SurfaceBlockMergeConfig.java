@@ -178,8 +178,6 @@ public final class SurfaceBlockMergeConfig {
         private final List<Set<String>> explicitBoneGroups = new ArrayList<>();
         private final List<SurfaceBlockMergeSpec.SurfaceGroup> surfaceGroups = new ArrayList<>();
 
-        private Builder() { }
-
         /** Enables or disables connected-block surface merging (default {@code false}). */
         public Builder enabled(boolean enabled) { this.enabled = enabled; return this; }
 

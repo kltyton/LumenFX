@@ -20,14 +20,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import java.util.List;
 
 /** OpenGL-direct counterpart for Niagara Scene Capture 2D components on MC <26.2. */
 public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCloseable {
     public static final NiagaraManagedSceneCaptures INSTANCE = new NiagaraManagedSceneCaptures();
 
     private final Set<Managed> owned = new LinkedHashSet<>();
-
-    private NiagaraManagedSceneCaptures() { }
 
     @Override
     public ManagedComponent create(String identity, ManagedSettings settings, Pose initialPose) {
@@ -50,7 +49,7 @@ public final class NiagaraManagedSceneCaptures implements ManagedFactory, AutoCl
     @Override
     public void close() {
         LumenGpu.assertOnRenderThread();
-        for (var component : java.util.List.copyOf(owned)) {
+        for (var component : List.copyOf(owned)) {
             component.close();
         }
         owned.clear();

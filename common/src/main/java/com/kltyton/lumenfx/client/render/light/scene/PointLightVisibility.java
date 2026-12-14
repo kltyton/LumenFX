@@ -8,7 +8,6 @@ public final class PointLightVisibility {
     public record Controls(float minimumScreenRadius, float maximumDistanceScale, boolean legacyFade) {
         public static final Controls DEFAULT = new Controls(.03f, 1f, false);
     }
-    private PointLightVisibility() { }
     private static float sizeSquared(float radius, float distanceSquared, float lod, Controls controls) {
         float coefficient = UnrealRendererMath.min(.0002f, controls.minimumScreenRadius() / radius) * lod;
         return (coefficient * coefficient) * distanceSquared;

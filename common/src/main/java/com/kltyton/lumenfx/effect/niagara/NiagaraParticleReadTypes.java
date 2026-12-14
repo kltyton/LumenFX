@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Niagara particle-reader value types and compatible dataset storage. */
 public final class NiagaraParticleReadTypes {
-    private NiagaraParticleReadTypes() { }
 
     public static int width(String type) {
         return switch (type) {

@@ -11,12 +11,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms;
+import com.kltyton.lumenfx.effect.render.ParticleMotionSettings;
 
 /** Packs dataset bindings, geometry masks and the current view for the GPU ribbon vertex factory. */
 public final class NiagaraGpuRibbonUniforms {
     private static final int BYTES = 20 * 4 * Integer.BYTES
-            + com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms.BYTES;
-    private NiagaraGpuRibbonUniforms() { }
+            + NiagaraComponentUniforms.BYTES;
 
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, NiagaraDefinition.Emitter emitter,
                                        NiagaraGpuDataBuffer particles, NiagaraGpuRibbonBindings binding,
@@ -71,7 +72,7 @@ public final class NiagaraGpuRibbonUniforms {
             floats(data, input.red(), input.green(), input.blue(), input.alpha());
             floats(data, (float) settings.uv0().scaleV(), (float) settings.uv0().offsetV(),
                     (float) settings.uv1().scaleV(), (float) settings.uv1().offsetV());
-            var motion = renderer == null ? com.kltyton.lumenfx.effect.render.ParticleMotionSettings.DEFAULT : renderer.motion();
+            var motion = renderer == null ? ParticleMotionSettings.DEFAULT : renderer.motion();
             floats(data, (float) time, pose.scale(), motion.precise() ? 1 : 2, componentVelocity ? 1 : 0);
             ints(data, renderer == null ? binding.position() : NiagaraGpuRibbonBindings.previous(emitter, renderer, "PreviousPosition", 3, binding.position()),
                     facingMode == 0 ? -1 : renderer == null ? binding.facing() : NiagaraGpuRibbonBindings.previous(emitter, renderer, "PreviousRibbonFacing", 3, binding.facing()),
@@ -83,7 +84,7 @@ public final class NiagaraGpuRibbonUniforms {
             floats(data, settings.shape().usesGeometryNormals() ? 1 : 0, settings.shape().flipNormalToView() ? 1 : 0, 0, 0);
             floats(data, pose.scaleX(), pose.scaleY(), pose.scaleZ(), 0);
             floats(data, previousPose.scaleX(), previousPose.scaleY(), previousPose.scaleZ(), 0);
-            com.kltyton.lumenfx.client.render.niagara.NiagaraComponentUniforms.write(data, pose, previousPose, originX, originY, originZ, camera);
+            NiagaraComponentUniforms.write(data, pose, previousPose, originX, originY, originZ, camera);
             return mapped.slice();
         }
     }

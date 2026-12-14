@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Generates Niagara sort keys from the live GPU dataset and optional renderer culling inputs. */
 public final class NiagaraGpuSortKeyGenerator {
@@ -141,16 +142,16 @@ public final class NiagaraGpuSortKeyGenerator {
             };
             resources.storage(storage.name(), buffer, storage.access());
         }
-        int groupsX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(input.particleCount(), THREADS), groupsY = 1, groupsZ = 1;
+        int groupsX = LumenMath.ceilDiv(input.particleCount(), THREADS), groupsY = 1, groupsZ = 1;
         var runtime = programs.runtime();
         if (runtime.maxWorkGroups(0) < WRAPPED_STRIDE || runtime.maxWorkGroups(1) < WRAPPED_STRIDE)
             throw new IllegalStateException("Device cannot satisfy Niagara wrapped-dispatch stride");
         if (groupsX > runtime.maxWorkGroups(0)) {
-            groupsY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
+            groupsY = LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
             groupsX = WRAPPED_STRIDE;
         }
         if (groupsY > runtime.maxWorkGroups(1)) {
-            groupsZ = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
+            groupsZ = LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
             groupsY = WRAPPED_STRIDE;
         }
         if (groupsZ > runtime.maxWorkGroups(2)) throw new IllegalArgumentException("Niagara sort dispatch exceeds device limit");

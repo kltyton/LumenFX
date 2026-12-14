@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 
 /** World instances publish numeric and texture-object inputs without exposing mutable stores to workers. */
 public final class NiagaraParameterCollections {
-    private NiagaraParameterCollections() { }
 
     public static void set(ClientLevel level, String collection, String name, String sourceType, EffectHandle.ParameterValue value) {
         NiagaraCollectionWorlds.set(level, collection, name, sourceType, value);

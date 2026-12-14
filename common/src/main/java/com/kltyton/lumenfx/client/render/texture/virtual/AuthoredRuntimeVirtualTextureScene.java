@@ -22,6 +22,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Routes registered scene primitives by source RVT identity and the current orthographic page view. */
 public final class AuthoredRuntimeVirtualTextureScene implements AutoCloseable {
@@ -71,7 +72,7 @@ public final class AuthoredRuntimeVirtualTextureScene implements AutoCloseable {
                         : Math.floor(areaRatio * page.pixelSize()) < (1 << primitive.settings.minCoverage())) continue;
                 int min = Math.max(lods.minimum(), lods.currentFirst());
                 int max = Math.max(lods.maximum(), lods.currentFirst());
-                lod = areaRatio > 0 ? com.kltyton.lumenfx.compat.LumenMath.clamp(primitive.settings.lodBias() - (int)Math.floor(Math.log(areaRatio) / Math.log(2)), min, max) : max;
+                lod = areaRatio > 0 ? LumenMath.clamp(primitive.settings.lodBias() - (int)Math.floor(Math.log(areaRatio) / Math.log(2)), min, max) : max;
             }
             for (var batch : primitive.geometry.prepare(request, lod, encoder))
                 selected.add(new Draw(primitive.settings.sortPriority(), batch));

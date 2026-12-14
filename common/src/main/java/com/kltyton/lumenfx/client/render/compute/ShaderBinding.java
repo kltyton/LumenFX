@@ -3,6 +3,8 @@ package com.kltyton.lumenfx.client.render.compute;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats;
+import com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats;
 
 /**
  * Exact shader-visible binding metadata produced by the offline manifest.
@@ -68,7 +70,7 @@ public sealed interface ShaderBinding permits ShaderBinding.UniformBuffer,
             Objects.requireNonNull(form, "form");
             if (volume && (array || cube))
                 throw new IllegalArgumentException("Conflicting sampled texture dimensions: " + name);
-            if (dynamicFloatFormat && !com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.floatingColor(format))
+            if (dynamicFloatFormat && !SampledTextureFormats.floatingColor(format))
                 throw new IllegalArgumentException("Dynamic float image format requires a floating color sampler: " + name);
             if (form == DescriptorForm.COMBINED_IMAGE_SAMPLER || form == DescriptorForm.SAMPLED_IMAGE) {
                 if (samplerDescriptorBinding != -1) {
@@ -84,7 +86,7 @@ public sealed interface ShaderBinding permits ShaderBinding.UniformBuffer,
         }
 
         public boolean accepts(LumenGpuFormat actual) {
-            return dynamicFloatFormat ? com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats.floatingColor(actual) : actual == format;
+            return dynamicFloatFormat ? SampledTextureFormats.floatingColor(actual) : actual == format;
         }
     }
 
@@ -113,13 +115,13 @@ public sealed interface ShaderBinding permits ShaderBinding.UniformBuffer,
             Objects.requireNonNull(access, "access");
             if (array && volume) throw new IllegalArgumentException("A storage volume cannot also be an array: " + name);
             if (dynamicFloatFormat && (access != ComputeAccess.WRITE_ONLY
-                    || !com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(format)))
+                    || !StorageImageFormats.floatingColor(format)))
                 throw new IllegalArgumentException("Formatless floating storage requires a write-only color image: " + name);
         }
 
         public boolean accepts(LumenGpuFormat actual) {
             return dynamicFloatFormat
-                    ? com.kltyton.lumenfx.client.render.compute.format.StorageImageFormats.floatingColor(actual)
+                    ? StorageImageFormats.floatingColor(actual)
                     : actual == format;
         }
     }

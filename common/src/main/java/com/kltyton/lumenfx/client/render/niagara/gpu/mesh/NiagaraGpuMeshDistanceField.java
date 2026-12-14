@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Physical indirection and R8 brick volumes shared by the three native mesh field mips. */
 final class NiagaraGpuMeshDistanceField implements AutoCloseable {
@@ -44,7 +45,7 @@ final class NiagaraGpuMeshDistanceField implements AutoCloseable {
         int side = Math.min(limit / BRICK, Math.max(1, (int)Math.ceil(Math.cbrt(bricks))));
         if (side == 0) throw new IllegalStateException("The device cannot hold one Niagara mesh distance field brick");
         int atlasSize = side * BRICK;
-        int atlasDepth = Math.multiplyExact(Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(bricks, side * side)), BRICK);
+        int atlasDepth = Math.multiplyExact(Math.max(1, LumenMath.ceilDiv(bricks, side * side)), BRICK);
         if (Math.max(Math.max(tableWidth, tableHeight), tableDepth) > limit || atlasDepth > limit)
             throw new IllegalArgumentException("Native Niagara mesh field exceeds the device 3D image limit: " + name);
         var tableData = MemoryUtil.memAlloc(bytes(tableWidth, tableHeight, tableDepth, Integer.BYTES)).order(ByteOrder.LITTLE_ENDIAN);

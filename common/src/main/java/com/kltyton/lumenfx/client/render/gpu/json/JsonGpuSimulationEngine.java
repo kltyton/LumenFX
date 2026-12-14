@@ -35,6 +35,9 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import java.util.Objects;
 
 /**
  * Cross-backend (OpenGL 4.3+ / Vulkan 1.2) GPU-driven JSON particle simulation and indirect
@@ -429,7 +432,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
             MaterialPool pool;
             if (state.cachedPool != null && state.cachedPoolGeneration == poolGeneration
                     && state.cachedPoolMaterial == material
-                    && java.util.Objects.equals(state.cachedPoolMaterialParameters, matParams)
+                    && Objects.equals(state.cachedPoolMaterialParameters, matParams)
                     && state.cachedPoolReceivesDecals == receivesDecals) {
                 pool = (MaterialPool) state.cachedPool;
             } else {
@@ -473,8 +476,8 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         }
 
         if (totalGpuActiveSlots > 0) {
-            com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE.recordActiveParticles(
-                    com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.EngineKind.GPU_JSON,
+            LumenGlobalFxBudget.INSTANCE.recordActiveParticles(
+                    LumenGlobalFxBudget.EngineKind.GPU_JSON,
                     totalGpuActiveSlots);
         }
 
@@ -692,7 +695,7 @@ public final class JsonGpuSimulationEngine implements AutoCloseable {
         out[offset + 2] = (float) baseZ;
     }
 
-    private com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice writeFrameUniforms(
+    private LumenGpuBufferSlice writeFrameUniforms(
             LumenCommandEncoder encoder, int alignment,
             float camX, float camY, float camZ, float time,
             float shiftX, float shiftY, float shiftZ, float dt,

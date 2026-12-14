@@ -31,8 +31,6 @@ public final class RuntimeFlowMapRegistry {
     private record Uploaded(FlowMapImage image, DynamicTexture texture) {}
     private static final Map<Identifier, Uploaded> UPLOADED = new LinkedHashMap<>();
 
-    private RuntimeFlowMapRegistry() { }
-
     public static Identifier autoFlowIdForProfile(Identifier profileId) {
         String safePath = (profileId.getNamespace() + "_" + profileId.getPath())
                 .toLowerCase(Locale.ROOT)

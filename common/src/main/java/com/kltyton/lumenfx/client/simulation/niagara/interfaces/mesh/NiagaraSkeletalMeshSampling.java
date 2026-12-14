@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Sampling data for the selected skeletal LOD and ordered authored regions. */
 final class NiagaraSkeletalMeshSampling {
@@ -57,7 +58,7 @@ final class NiagaraSkeletalMeshSampling {
             for (var section : lod.sections()) count += section.triangles();
             return count;
         }
-        if (triangles && weighted && regions.size() == 1) return com.kltyton.lumenfx.compat.LumenCollections.first(regions).areaSampler().size();
+        if (triangles && weighted && regions.size() == 1) return LumenCollections.first(regions).areaSampler().size();
         int count = 0;
         for (var region : regions) count += elements(region, triangles).size();
         return count;
@@ -74,7 +75,7 @@ final class NiagaraSkeletalMeshSampling {
             return 0;
         }
         if (regions.size() == 1) {
-            var values = elements(com.kltyton.lumenfx.compat.LumenCollections.first(regions), triangles);
+            var values = elements(LumenCollections.first(regions), triangles);
             return index < 0 || values.size() == 0 ? -1 : decode(values.get(Math.min(index, values.size() - 1)), triangles);
         }
         if (index < 0) return -1;

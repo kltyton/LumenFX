@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Binds the cache selected by a queued simulation step to Niagara's generated GPU reader functions. */
 public final class NiagaraGpuCacheReaderBindings implements AutoCloseable {
@@ -86,7 +87,7 @@ public final class NiagaraGpuCacheReaderBindings implements AutoCloseable {
 
     private static byte[] offsets(Binding binding) {
         if (binding.offsets != null && binding.offsetSource == binding.selected) return binding.offsets;
-        var data = ByteBuffer.allocate(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(Math.max(binding.functions.size(), 1), 4) * 16).order(ByteOrder.LITTLE_ENDIAN);
+        var data = ByteBuffer.allocate(LumenMath.ceilDiv(Math.max(binding.functions.size(), 1), 4) * 16).order(ByteOrder.LITTLE_ENDIAN);
         for (var function : binding.functions)
             data.putInt(function.name().isEmpty() ? -1 : binding.selected.column(function.operation(), function.name()));
         binding.offsets = data.array();

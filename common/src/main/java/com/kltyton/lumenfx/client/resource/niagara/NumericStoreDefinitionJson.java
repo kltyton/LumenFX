@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 
 final class NumericStoreDefinitionJson {
-    private NumericStoreDefinitionJson() { }
     static NumericStoreDefinition read(JsonObject value) {
         if (value == null) return NumericStoreDefinition.EMPTY;
         var variables = new ArrayList<NiagaraParameterLayout.Variable>();

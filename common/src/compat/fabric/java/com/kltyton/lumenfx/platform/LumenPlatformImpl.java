@@ -7,7 +7,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
 final class LumenPlatformImpl {
-    private LumenPlatformImpl() { }
 
     static boolean isModLoaded(String modId) {
         return FabricLoader.getInstance().isModLoaded(modId);

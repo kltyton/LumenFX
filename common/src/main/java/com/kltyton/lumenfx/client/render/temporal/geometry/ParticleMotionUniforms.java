@@ -11,7 +11,6 @@ import com.kltyton.lumenfx.client.render.scene.material.MaterialCoordinateUnifor
 import com.kltyton.lumenfx.client.render.scene.material.FirstPersonMaterialView;
 
 public final class ParticleMotionUniforms {
-    private ParticleMotionUniforms() { }
 
     public static LumenGpuBufferSlice write(LumenCommandEncoder encoder, ParticleMotionView.Snapshot view, float delta) {
         return write(encoder, view, delta, false);

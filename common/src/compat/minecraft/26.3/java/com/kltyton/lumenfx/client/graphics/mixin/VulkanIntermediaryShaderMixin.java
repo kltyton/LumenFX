@@ -6,5 +6,4 @@ package com.kltyton.lumenfx.client.graphics.mixin;
  * only to override the 26.2 file path cleanly; not registered in 26.3's mixin JSON.
  */
 final class VulkanIntermediaryShaderMixin {
-    private VulkanIntermediaryShaderMixin() {}
 }

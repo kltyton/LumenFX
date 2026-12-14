@@ -25,6 +25,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import java.util.Locale;
 
 /** Draws the original packed Niagara line format and fades lines behind the current scene depth. */
 public final class NiagaraDebugLineRenderer {
@@ -81,10 +82,10 @@ public final class NiagaraDebugLineRenderer {
     private static LumenRenderPipeline pipeline(Key key) {
         var layout = LumenBindGroupLayout.builder().withUniform("DebugLines", LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.R32_UINT);
         if (key.depth()) layout.withSampler("DebugDepth");
-        return LumenRenderPipeline.builder().withLocation(LumenFx.id("pipeline/niagara/debug_lines/" + key.format().name().toLowerCase(java.util.Locale.ROOT)
+        return LumenRenderPipeline.builder().withLocation(LumenFx.id("pipeline/niagara/debug_lines/" + key.format().name().toLowerCase(Locale.ROOT)
                         + (key.depth() ? "_scene" : "_nodepth")))
                 .withVertexShader(LumenFx.id("core/niagara/debug_lines")).withFragmentShader(LumenFx.id("core/niagara/debug_lines"))
-                .withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(layout.build())
+                .withBindGroupLayout(LumenBindGroupLayout.MATRICES_PROJECTION).withBindGroupLayout(layout.build())
                 .withShaderDefine("LFX_DEBUG_DEPTH", key.depth() ? 1 : 0).withCull(false)
                 .withPrimitiveTopology(LumenPrimitiveTopology.DEBUG_LINES).withDepthStencilState(Optional.empty())
                 .withColorTargetState(new LumenColorTargetState(Optional.of(LumenBlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA), key.format(), 15))

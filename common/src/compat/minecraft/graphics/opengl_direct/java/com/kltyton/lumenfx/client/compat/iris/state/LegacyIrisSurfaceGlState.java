@@ -9,7 +9,6 @@ public final class LegacyIrisSurfaceGlState {
     private static final int[] TEXTURES = new int[128];
     private static final int[] SAMPLERS = new int[128];
     private static int activeTexture = GL13C.GL_TEXTURE0;
-    private LegacyIrisSurfaceGlState() { }
 
     public static void recordTexture(int unit, int id) { if (unit >= 0 && unit < TEXTURES.length) TEXTURES[unit] = id; }
     public static void recordSampler(int unit, int id) { if (unit >= 0 && unit < SAMPLERS.length) SAMPLERS[unit] = id; }

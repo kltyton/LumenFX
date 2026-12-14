@@ -9,8 +9,6 @@ import org.joml.Vector3fc;
 public final class BillboardBasis {
     private static final float EPS_SQ = 1e-10f;
 
-    private BillboardBasis() { }
-
     public static void computeStretched(Vector3fc velocity, Vector3fc viewDir,
                                         Vector3f outRight, Vector3f outUp, Vector3f outNormal) {
         float vx = velocity.x(), vy = velocity.y(), vz = velocity.z();

@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.client.render.fog;
 
 import com.kltyton.lumenfx.client.render.compute.ComputeTexture;
 import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
-
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
 import com.kltyton.lumenfx.client.render.light.function.LightFunctionAtlas;
@@ -37,6 +36,7 @@ import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.LumenRenderPass;
 
 /** View-owned material, conservative-depth, RGBA history and ordered volume integration. */
 public final class VolumetricFogTarget implements AutoCloseable {
@@ -177,7 +177,7 @@ public final class VolumetricFogTarget implements AutoCloseable {
                                     FroxelGrid grid, boolean valid) {
         var capture = WorldHdrCapture.INSTANCE;
         int alignment = LumenGpu.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment();
-        var last = valid ? java.util.Objects.requireNonNull(history) : null;
+        var last = valid ? Objects.requireNonNull(history) : null;
         FroxelGrid old = last == null ? grid : last.grid();
         if (last != null) adjustedPreviousWorldToClip.set(last.worldToClip()).translate((float)(camera.x - last.camera().x),
                 (float)(camera.y - last.camera().y), (float)(camera.z - last.camera().z));
@@ -256,7 +256,7 @@ public final class VolumetricFogTarget implements AutoCloseable {
                               LumenGpuTextureView history, LumenGpuTextureView scattering) {
         var descriptor = LumenRenderPassDescriptor.create(() -> "LumenFX fog " + stage.shader)
                 .withColorAttachment(target.getColorTextureView())
-                .withRenderArea(new com.kltyton.lumenfx.gpu.LumenRenderPass.RenderArea(0, 0, target.width, target.height));
+                .withRenderArea(new LumenRenderPass.RenderArea(0, 0, target.width, target.height));
         if (scattering != null) descriptor.withColorAttachment(scattering);
         try (var pass = encoder.createRenderPass(descriptor)) {
             pass.setPipeline(scattering != null ? scatteringMaterialPipeline() : pipeline(stage));

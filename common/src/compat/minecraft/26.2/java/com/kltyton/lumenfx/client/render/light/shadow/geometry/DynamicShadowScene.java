@@ -25,7 +25,6 @@ public final class DynamicShadowScene {
     public record Frame(Vec3 origin, List<EntityRenderState> entities, List<BlockEntityRenderState> blockEntities) {
         public Frame { entities = List.copyOf(entities); blockEntities = List.copyOf(blockEntities); }
     }
-    private DynamicShadowScene() { }
 
     public static Frame collect(Minecraft minecraft, LevelRenderer renderer, ScenePointLight light) {
         Vec3 source = light.data().shader().worldPosition();

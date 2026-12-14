@@ -36,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Separates profile irradiance from sharp scene lighting until the screen-space diffusion pass. */
 public final class LegacySubsurfaceScattering implements AutoCloseable {
@@ -69,10 +70,10 @@ public final class LegacySubsurfaceScattering implements AutoCloseable {
         var adaptive = surfaces.hasLightingFeature(MaterialDefinition.SUBSTRATE_DIFFUSION)
                 ? Objects.requireNonNull(surfaces.adaptive()).sampled() : null;
         boolean linear = Objects.requireNonNull(platform.console("r.SSS.Filter")).bits() != 0;
-        int samples = com.kltyton.lumenfx.compat.LumenMath.clamp(Objects.requireNonNull(platform.console("r.SSS.SampleSet")).bits(), 0, 2);
+        int samples = LumenMath.clamp(Objects.requireNonNull(platform.console("r.SSS.SampleSet")).bits(), 0, 2);
         float scale = Float.intBitsToFloat(Objects.requireNonNull(platform.console("r.SSS.Scale")).bits());
         int divisor = half ? 2 : 1;
-        int width = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(scene.width, divisor), height = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(scene.height, divisor);
+        int width = LumenMath.ceilDiv(scene.width, divisor), height = LumenMath.ceilDiv(scene.height, divisor);
         var device = LumenGpu.getDevice();
         var capture = WorldHdrCapture.INSTANCE;
         var minecraft = Minecraft.getInstance();

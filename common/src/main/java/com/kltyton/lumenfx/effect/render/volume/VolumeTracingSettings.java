@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraPlatformEnvironment
 import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraPlatformEnvironment.ConsoleValue;
 import java.util.Map;
 import java.util.Objects;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source heterogeneous-volume controls resolved from one published device-profile snapshot. */
 public record VolumeTracingSettings(int lightingCache, int maxSteps, float distance, float shadowDistance,
@@ -14,7 +15,7 @@ public record VolumeTracingSettings(int lightingCache, int maxSteps, float dista
         public int x(int source) { return resolution(resolutionX, source); }
         public int y(int source) { return resolution(resolutionY, source); }
         public int z(int source) { return resolution(resolutionZ, source); }
-        private static int resolution(int override, int source) { return com.kltyton.lumenfx.compat.LumenMath.clamp(override > 0 ? override : source, 1, 1024); }
+        private static int resolution(int override, int source) { return LumenMath.clamp(override > 0 ? override : source, 1, 1024); }
     }
     private static final String PREFIX = "r.HeterogeneousVolumes.";
     public static final Map<String, ConsoleValue> CONSOLE_DEFAULTS = Map.ofEntries(

@@ -11,8 +11,6 @@ import org.jspecify.annotations.Nullable;
 public final class MaterialCoordinateUniforms {
     public static final int BYTES = 256;
 
-    private MaterialCoordinateUniforms() { }
-
     public static void write(ByteBuffer destination, @Nullable Matrix4fc modelView, Quaternionfc camera) {
         if (modelView == null) {
             for (int component = 0; component < 32; component++) destination.putFloat(0);

@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
  * ({@code 1.16.100}, {@code 1.21.30}, and newer MER/MERS PBR descriptors).
  */
 public final class VibrantTextureSetLoader {
-    private VibrantTextureSetLoader() { }
 
     public static VibrantTextureSet parse(String jsonText) {
         JsonObject root = JsonParser.parseString(jsonText).getAsJsonObject();

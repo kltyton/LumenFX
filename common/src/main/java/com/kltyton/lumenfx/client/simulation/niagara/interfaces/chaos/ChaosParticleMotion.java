@@ -7,7 +7,6 @@ import com.kltyton.lumenfx.math.WindowsSourceRandom;
 import net.minecraft.world.phys.Vec3;
 
 final class ChaosParticleMotion {
-    private ChaosParticleMotion() { }
 
     static Vec3 position(Vec3 incoming, Range range, WindowsSourceRandom random) {
         double minimum = Math.min(range.min(), range.max());

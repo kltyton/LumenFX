@@ -14,6 +14,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayList;
 
 /** Manages pooled GPU uploads and BuildSplats dispatches for CPU Niagara splat emitters. */
 public final class NiagaraCpuSplatCollector implements AutoCloseable {
@@ -64,7 +65,7 @@ public final class NiagaraCpuSplatCollector implements AutoCloseable {
         if (closed) throw new IllegalStateException("Niagara CPU splat collector is closed");
         if (sources.isEmpty()) return List.of();
         if (!NiagaraGpuSplatBuilder.rendererEnabled()) return List.of();
-        var draws = new java.util.ArrayList<NiagaraGaussianSplatDraw>(sources.size());
+        var draws = new ArrayList<NiagaraGaussianSplatDraw>(sources.size());
         for (int i = 0; i < sources.size(); i++) {
             var source = sources.get(i);
             var builder = builders.computeIfAbsent(source.key(), ignored -> new NiagaraGpuSplatBuilder(

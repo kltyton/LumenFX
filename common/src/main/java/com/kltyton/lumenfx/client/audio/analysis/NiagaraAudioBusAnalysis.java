@@ -13,6 +13,8 @@ import java.util.concurrent.CompletionException;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Objects;
 
 /** Shares analyzed submix publications among all consumers with the same source settings. */
 public final class NiagaraAudioBusAnalysis {
@@ -36,8 +38,8 @@ public final class NiagaraAudioBusAnalysis {
         public float sample(float coordinate, int channel) {
             if (channels == 0 || resolution == 0) return 0;
             float[] data = data();
-            int selected = com.kltyton.lumenfx.compat.LumenMath.clamp(channel, 0, channels - 1);
-            float frame = com.kltyton.lumenfx.compat.LumenMath.clamp(coordinate, 0f, 1f) * (resolution - 1);
+            int selected = LumenMath.clamp(channel, 0, channels - 1);
+            float frame = LumenMath.clamp(coordinate, 0f, 1f) * (resolution - 1);
             int low = (int)frame, high = Math.min(resolution - 1, low + 1);
             float fraction = frame - low;
             float first = data[planar ? selected * resolution + low : low * channels + selected];
@@ -87,12 +89,11 @@ public final class NiagaraAudioBusAnalysis {
                 return kernel.analyze(input, settings.noiseFloor());
             }
             int count = Math.min(input.frames(), MixedAudioHistory.scopeFrames(input.sampleRate(), settings.windowMilliseconds()));
-            return java.util.Objects.requireNonNull(scope).resample(input, count, settings.resolution());
+            return Objects.requireNonNull(scope).resample(input, count, settings.resolution());
         }
     }
 
     private static final Map<ClientLevel, Map<NiagaraAudioAnalysisDefinition, Builder>> WORLDS = new IdentityHashMap<>();
-    private NiagaraAudioBusAnalysis() { }
 
     public static Frame capture(@Nullable ClientLevel world, NiagaraAudioAnalysisDefinition settings) {
         if (world == null) return Frame.EMPTY;

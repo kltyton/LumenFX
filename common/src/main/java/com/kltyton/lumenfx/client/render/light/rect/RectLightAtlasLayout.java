@@ -7,10 +7,11 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 record RectLightAtlasLayout<T>(int size, int sourceMip, Map<T, Slot> slots) {
     record Extent(int width, int height) {
         Extent mip(int level) {
-            return new Extent(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(width, 1 << level), com.kltyton.lumenfx.compat.LumenMath.ceilDiv(height, 1 << level));
+            return new Extent(LumenMath.ceilDiv(width, 1 << level), LumenMath.ceilDiv(height, 1 << level));
         }
 
         int maxMip() {
@@ -72,6 +73,6 @@ record RectLightAtlasLayout<T>(int size, int sourceMip, Map<T, Slot> slots) {
     }
 
     private static int align(int value, int alignment) {
-        return com.kltyton.lumenfx.compat.LumenMath.ceilDiv(value, alignment) * alignment;
+        return LumenMath.ceilDiv(value, alignment) * alignment;
     }
 }

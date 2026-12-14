@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Decodes saved renderer defaults without constructing or mutating a live parameter store. */
 final class RendererParameterDefaultsJson {
-    private RendererParameterDefaultsJson() { }
 
     static RendererParameterDefaults read(JsonObject value) {
         if (value == null) return RendererParameterDefaults.EMPTY;

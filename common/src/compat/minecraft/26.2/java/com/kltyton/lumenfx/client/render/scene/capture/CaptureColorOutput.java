@@ -23,6 +23,7 @@ import java.util.Optional;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 
 /** Packs the capture scene attachments into the selected Scene Capture 2D source layout. */
 final class CaptureColorOutput {
@@ -50,9 +51,9 @@ final class CaptureColorOutput {
             pass.setUniform("CaptureOutput", uniform);
             pass.bindTexture("CaptureColor", color, sampler);
             pass.bindTexture("CaptureDepth", source.getDepthTextureView(), sampler);
-            pass.bindTexture("CaptureBaseColor", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.albedo()), sampler);
-            pass.bindTexture("CaptureNormal", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.normalAmbient()), sampler);
-            pass.bindTexture("CaptureGeometry", surfaces == null ? color : com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.toNative(surfaces.positionDepth()), sampler);
+            pass.bindTexture("CaptureBaseColor", surfaces == null ? color : Blaze3dConversions.toNative(surfaces.albedo()), sampler);
+            pass.bindTexture("CaptureNormal", surfaces == null ? color : Blaze3dConversions.toNative(surfaces.normalAmbient()), sampler);
+            pass.bindTexture("CaptureGeometry", surfaces == null ? color : Blaze3dConversions.toNative(surfaces.positionDepth()), sampler);
             pass.draw(3, 1, 0, 0);
         }
     }

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Shared physical slot lifetime for streamed tiles and pages generated from the scene. */
 final class VirtualTextureResidency {
@@ -38,7 +39,7 @@ final class VirtualTextureResidency {
     }
 
     int reserve(Set<Page> dirty) {
-        if (!free.isEmpty()) return com.kltyton.lumenfx.compat.LumenCollections.removeFirst(free);
+        if (!free.isEmpty()) return LumenCollections.removeFirst(free);
         if (next < width * width) return next++;
         Page candidate = null;
         long oldest = Long.MAX_VALUE;

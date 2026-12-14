@@ -121,6 +121,8 @@ class RenderPearl263Remapper {
             Pattern.compile('(?<!\\.)\\bRenderPassDescriptor\\b')
     private static final Pattern SHADER_SOURCE_SIMPLE =
             Pattern.compile('(?<!\\.)\\bShaderSource\\b')
+    private static final Pattern GLSL_PREPROCESSOR_SIMPLE =
+            Pattern.compile('(?<!\\.)\\bGlslPreprocessor\\b')
     private static final Pattern BIND_TEXTURE_PATTERN =
             Pattern.compile('\\.bindTexture\\(')
     private static final Pattern WITH_SAMPLER_PATTERN =
@@ -268,8 +270,8 @@ class RenderPearl263Remapper {
         }
         // 26.3 consolidates the vanilla weather variants and no longer has a separate translucent armor pipeline.
         if (out.contains('RenderPipeline[] hostPipelines')) {
-            out = out.replaceAll(/(?m)^\h*net\.minecraft\.client\.renderer\.RenderPipelines\.ARMOR_TRANSLUCENT,\h*\R/, '')
-            out = out.replaceAll(/net\.minecraft\.client\.renderer\.RenderPipelines\.WEATHER_DEPTH_WRITE,\s*net\.minecraft\.client\.renderer\.RenderPipelines\.WEATHER_NO_DEPTH_WRITE/, 'net.minecraft.client.renderer.RenderPipelines.WEATHER')
+            out = out.replaceAll(/(?m)^\h*(?:net\.minecraft\.client\.renderer\.)?RenderPipelines\.ARMOR_TRANSLUCENT,\h*\R/, '')
+            out = out.replaceAll(/((?:net\.minecraft\.client\.renderer\.)?)RenderPipelines\.WEATHER_DEPTH_WRITE,\s*(?:net\.minecraft\.client\.renderer\.)?RenderPipelines\.WEATHER_NO_DEPTH_WRITE/, '$1RenderPipelines.WEATHER')
         }
         if (out.contains('BindGroupLayouts.MATRICES_PROJECTION')) {
             out = MATRICES_PROJECTION_PATTERN.matcher(out).replaceAll(COMPAT + '.MATRICES_PROJECTION')
@@ -295,8 +297,17 @@ class RenderPearl263Remapper {
         if (out.contains('TextureManager.INTENTIONAL_MISSING_TEXTURE')) {
             out = MISSING_TEXTURE_CONST_PATTERN.matcher(out).replaceAll('net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation()')
         }
+        // Blaze3dConversions converts between gpu.LumenShaderSource/LumenRenderPassDescriptor and Blaze3D's
+        // ShaderSource/RenderPassDescriptor, which remap to client.graphics.LumenShaderSource/LumenRenderPassDescriptor on 26.3.
+        if (out.contains('class Blaze3dConversions')) {
+            out = out.replaceAll(/(?m)^import com\.mojang\.blaze3d\.shaders\.ShaderSource;\r?\n/, '')
+            out = out.replaceAll(/(?m)^import com\.mojang\.blaze3d\.systems\.RenderPassDescriptor;\r?\n/, '')
+            out = out.replaceAll(/(?<![A-Za-z0-9_$.])ShaderSource(?![A-Za-z0-9_])/, 'com.kltyton.lumenfx.client.graphics.LumenShaderSource')
+            out = out.replaceAll(/(?<![A-Za-z0-9_$.])RenderPassDescriptor(?![A-Za-z0-9_])/, 'com.kltyton.lumenfx.client.graphics.LumenRenderPassDescriptor')
+        }
         boolean usesRpd = out.contains('com.mojang.blaze3d.systems.RenderPassDescriptor')
         boolean usesShaderSource = out.contains('com.mojang.blaze3d.shaders.ShaderSource')
+        boolean usesGlslPreprocessor = out.contains('com.mojang.blaze3d.preprocessor.GlslPreprocessor')
         if (usesRpd) {
             out = RPD_ATTACHMENT_PATTERN.matcher(out).replaceAll('com.mojang.renderpearl.api.commands.RenderPassDescriptor.$1Attachment')
         }
@@ -313,6 +324,9 @@ class RenderPearl263Remapper {
             }
             if (usesShaderSource) {
                 out = SHADER_SOURCE_SIMPLE.matcher(out).replaceAll('LumenShaderSource')
+            }
+            if (usesGlslPreprocessor) {
+                out = GLSL_PREPROCESSOR_SIMPLE.matcher(out).replaceAll('LumenGlslPreprocessor')
             }
         }
         return out

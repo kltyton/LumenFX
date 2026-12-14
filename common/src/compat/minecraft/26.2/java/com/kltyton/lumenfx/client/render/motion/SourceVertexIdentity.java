@@ -15,9 +15,6 @@ public final class SourceVertexIdentity {
     private static final Integer[] QUAD_CORNERS = {0, 1, 2, 3};
     private static final ThreadLocal<State> STATE = ThreadLocal.withInitial(State::new);
 
-    private SourceVertexIdentity() {
-    }
-
     public static void push(Object face, Object vertex) {
         State state = STATE.get();
         int index = state.depth;

@@ -90,8 +90,6 @@ public final class VfxFrameExecutor implements AutoCloseable {
     private final int maximumWorkers = computeMaximumWorkers();
     private @Nullable WorkerPool pool;
 
-    private VfxFrameExecutor() { }
-
     private static int computeMaximumWorkers() {
         int cpus = Runtime.getRuntime().availableProcessors();
         int override = Integer.getInteger("lumenfx.maxWorkers", 0);

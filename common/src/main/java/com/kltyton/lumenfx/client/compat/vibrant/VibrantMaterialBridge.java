@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
  * and Iris/Shaderpack pipelines.
  */
 public final class VibrantMaterialBridge {
-    private VibrantMaterialBridge() { }
 
     /**
      * Enriches a LumenFX material JSON object from a parsed {@link VibrantTextureSet} without

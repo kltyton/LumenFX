@@ -9,8 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraPhysicsFieldWorlds {
     private static final Map<ClientLevel, NiagaraPhysicsField> FIELDS = new ConcurrentHashMap<>();
 
-    private NiagaraPhysicsFieldWorlds() { }
-
     public static void publish(ClientLevel level, @Nullable NiagaraPhysicsField field) {
         if (field == null) {
             FIELDS.remove(level);

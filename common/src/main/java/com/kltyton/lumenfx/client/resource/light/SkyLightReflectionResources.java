@@ -18,7 +18,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import org.jspecify.annotations.Nullable;
 
 public final class SkyLightReflectionResources {
-    private SkyLightReflectionResources() { }
 
     public record Asset(PreparedTexture cube, @Nullable PreparedTexture preintegrated) { }
 

@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.mojang.logging.LogUtils;
 
 /** Public client API for opt-in entity PBR surfaces, backed by the active version adapter. */
 public final class EntitySurfaceOverlays {
@@ -21,8 +22,6 @@ public final class EntitySurfaceOverlays {
     public static final String PARAM_DROPLET_ACTIVITY = "SurfaceDropletActivity";
     public static final String PARAM_SHEEN_BOOST = "SurfaceSheenBoost";
     public static final String PARAM_FROST = "SurfaceFrost";
-
-    private EntitySurfaceOverlays() { }
 
     public static void registerProfile(EntitySurfaceProfile profile) {
         EntitySurfaceProfileRegistry.registerProgrammatic(Objects.requireNonNull(profile, "profile"));
@@ -93,7 +92,7 @@ public final class EntitySurfaceOverlays {
         try {
             return SurfaceApiRuntime.bakeBedrockNormal(mapId, bedrockGeoJson, config, surfaceZones, maxDimension);
         } catch (IOException ex) {
-            com.mojang.logging.LogUtils.getLogger().warn("Could not read surface zones {} for {}", surfaceZones, mapId, ex);
+            LogUtils.getLogger().warn("Could not read surface zones {} for {}", surfaceZones, mapId, ex);
             return null;
         }
     }

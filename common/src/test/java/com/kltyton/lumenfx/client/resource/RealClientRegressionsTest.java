@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.client.resource;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.google.gson.JsonParser;
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.render.EffectMeshBuilder;
@@ -20,6 +18,9 @@ import org.joml.Quaternionf;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.util.Locale;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Regression tests for all real-client release blockers reported in runtime-retest-034-96d3fe4:
@@ -120,7 +121,7 @@ class RealClientRegressionsTest {
             @Override
             public Identifier resolveTexture(String relativePath) {
                 return Identifier.fromNamespaceAndPath("qa_effekseer",
-                        relativePath.toLowerCase(java.util.Locale.ROOT).replace('\\', '/'));
+                        relativePath.toLowerCase(Locale.ROOT).replace('\\', '/'));
             }
         };
         var mappedSkfe1 = EffekseerEffectMapper.map(pkgSkfe1, "laser_skfe", mockResolver);

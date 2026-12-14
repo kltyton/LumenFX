@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Selects and replaces registered pages in the world's shared streaming pool. */
 final class NaniteStreamingBudget {
@@ -121,10 +122,10 @@ final class NaniteStreamingBudget {
     private void installReady(LumenCommandEncoder encoder, int maxInstalls) {
         int installed = 0;
         while (!pending.isEmpty()) {
-            var batch = com.kltyton.lumenfx.compat.LumenCollections.first(pending);
+            var batch = LumenCollections.first(pending);
             if (installed > 0 && batch.installs() > maxInstalls - installed) return;
             if (batch.resources().stream().anyMatch(mesh -> !mesh.ready())) return;
-            com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+            LumenCollections.removeFirst(pending);
             var ready = new LinkedHashMap<NaniteMeshStreaming, NaniteMeshStreaming.Installation>();
             for (var mesh : batch.resources()) {
                 var installation = mesh.takeReady();

@@ -9,8 +9,6 @@ import org.jspecify.annotations.Nullable;
 public final class NiagaraWaterWorlds {
     private static final Map<ClientLevel, NiagaraWaterScene> SCENES = new ConcurrentHashMap<>();
 
-    private NiagaraWaterWorlds() { }
-
     public static void publish(ClientLevel level, @Nullable NiagaraWaterScene scene) {
         if (scene == null) {
             SCENES.remove(level);

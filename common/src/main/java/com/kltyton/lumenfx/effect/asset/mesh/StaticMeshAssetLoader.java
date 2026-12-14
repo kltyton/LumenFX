@@ -23,8 +23,9 @@ import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenCollections;
+import java.util.LinkedHashSet;
 public final class StaticMeshAssetLoader {
-    private StaticMeshAssetLoader() { }
 
     public static StaticMeshAsset load(ResourceProvider resources, Identifier id, Function<Identifier, StaticMeshGeometry> geometry) {
         return load(resources, id, geometry, null);
@@ -65,7 +66,7 @@ public final class StaticMeshAssetLoader {
             float radius = (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
             bounds = new StaticMeshAsset.Bounds(new Vec3(ox, oy, oz), new Vec3(ex, ey, ez), Math.max(radius, 1.0e-3f));
         }
-        var seen = new java.util.LinkedHashSet<String>();
+        var seen = new LinkedHashSet<String>();
         var materials = new ArrayList<StaticMeshAsset.MaterialSlot>();
         for (Section section : mesh.sections()) {
             if (seen.add(section.materialSlot())) {
@@ -230,8 +231,8 @@ public final class StaticMeshAssetLoader {
             return new StaticMeshAsset(materials, lods, intSetting(settings.get("MinLOD"), 0),
                     bool(settings, "bOverrideMinLOD", false), text(settings, "LODGroup", "None"),
                     bool(settings, "bAutoComputeLODScreenSize", true),
-                    root.has("render_bounds") ? bounds(root.getAsJsonObject("render_bounds")) : com.kltyton.lumenfx.compat.LumenCollections.first(lods).bounds(),
-                    root.has("extended_bounds") ? bounds(root.getAsJsonObject("extended_bounds")) : com.kltyton.lumenfx.compat.LumenCollections.first(lods).bounds(), null,
+                    root.has("render_bounds") ? bounds(root.getAsJsonObject("render_bounds")) : LumenCollections.first(lods).bounds(),
+                    root.has("extended_bounds") ? bounds(root.getAsJsonObject("extended_bounds")) : LumenCollections.first(lods).bounds(), null,
                     qualitySetting(settings.get("MinQualityLevelLOD")),
                     new StaticMeshAsset.Sampling(sockets, bool(settings, "bAllowCPUAccess", false),
                             bool(settings, "bSupportUniformlyDistributedSampling", false),

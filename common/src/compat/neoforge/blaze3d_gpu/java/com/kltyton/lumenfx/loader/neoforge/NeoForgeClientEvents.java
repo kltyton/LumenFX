@@ -31,9 +31,9 @@ import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
+import net.minecraft.client.Minecraft;
 @EventBusSubscriber(modid = LumenFx.MOD_ID, value = Dist.CLIENT)
 public final class NeoForgeClientEvents {
-    private NeoForgeClientEvents() { }
 
     @SubscribeEvent
     public static void soundEngineLoaded(SoundEngineLoadEvent event) {
@@ -136,7 +136,7 @@ public final class NeoForgeClientEvents {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         ClientVfxEvents.onClientTickPost();
-        EntitySurfaceCoordinator.onClientTick(net.minecraft.client.Minecraft.getInstance());
+        EntitySurfaceCoordinator.onClientTick(Minecraft.getInstance());
     }
 
     @SubscribeEvent

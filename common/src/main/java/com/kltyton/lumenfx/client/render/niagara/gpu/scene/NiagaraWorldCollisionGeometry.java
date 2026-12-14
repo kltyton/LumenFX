@@ -10,6 +10,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.Shapes;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Extracts the loaded Minecraft collision scene on its owning client thread. */
 final class NiagaraWorldCollisionGeometry {
@@ -19,8 +20,6 @@ final class NiagaraWorldCollisionGeometry {
     record Cell(int x, int y, int z, LevelChunkSection section) {
         long key() { return SectionPos.asLong(x, y, z); }
     }
-
-    private NiagaraWorldCollisionGeometry() { }
 
     static List<Cell> sections(ClientLevel level, NiagaraVoxelDistanceFieldAtlas.Clipmap clip) {
         double border = clip.pageSize();
@@ -59,7 +58,7 @@ final class NiagaraWorldCollisionGeometry {
                 continue;
             }
             var bounds = shape.toAabbs();
-            if (bounds.size() == 1 && isUnitBlock(com.kltyton.lumenfx.compat.LumenCollections.first(bounds))) {
+            if (bounds.size() == 1 && isUnitBlock(LumenCollections.first(bounds))) {
                 full[index(x, y, z)] = true;
                 continue;
             }

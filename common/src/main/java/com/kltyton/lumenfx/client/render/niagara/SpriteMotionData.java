@@ -5,7 +5,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Previous source attributes in the same current-camera-relative coordinates as the instance stream. */
 public final class SpriteMotionData {
-    private SpriteMotionData() { }
 
     public static void write(float[] target, int offset, NiagaraParticles particles, int row, boolean local,
                               double cameraX, double cameraY, double cameraZ) {

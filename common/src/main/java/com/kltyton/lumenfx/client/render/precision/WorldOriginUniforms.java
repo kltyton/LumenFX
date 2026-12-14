@@ -10,8 +10,6 @@ public final class WorldOriginUniforms {
     public static final int BYTES = 32;
     private static final double TILE_SIZE = 2097152;
 
-    private WorldOriginUniforms() { }
-
     public static void write(ByteBuffer destination, Vec3 position) {
         write(destination, position, position);
     }

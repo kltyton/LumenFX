@@ -186,6 +186,9 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.EffectGpuRenderer;
+import com.kltyton.lumenfx.client.render.hdr.external.GlSceneTransfer;
+import java.util.stream.Stream;
 
 /**
  * Device- and resource-preparation stage prewarm for Niagara runtime definitions and required cold-start classes.
@@ -357,7 +360,7 @@ public final class NiagaraRuntimePrewarm {
             EffectFrame.class,
             EffectMesh.class,
             EffectMeshBuilder.class,
-            com.kltyton.lumenfx.client.render.hdr.external.GlSceneTransfer.class,
+            GlSceneTransfer.class,
             HierarchicalSceneDepth.class,
             OpaqueParticleDepthPass.class,
             ParticleCustomDepthRenderer.class,
@@ -414,12 +417,10 @@ public final class NiagaraRuntimePrewarm {
             RenderViewportContext.class
     );
 
-    static final List<Class<?>> REQUIRED_RUNTIME_CLASSES = java.util.stream.Stream.concat(
+    static final List<Class<?>> REQUIRED_RUNTIME_CLASSES = Stream.concat(
             COMMON_RUNTIME_CLASSES.stream(),
             BackendPrewarmClasses.CLASSES.stream()
     ).toList();
-
-    private NiagaraRuntimePrewarm() { }
 
     /**
      * Prewarms immutable per-definition Niagara caches (VM plans, parameter-store layouts including recursive
@@ -597,7 +598,7 @@ public final class NiagaraRuntimePrewarm {
         initialized += initializeRequiredClasses(NiagaraGpuEngineParameters.packagePrewarmClasses(), visited);
         initialized += initializeRequiredClasses(NiagaraRenderVisibility.packagePrewarmClasses(), visited);
         initialized += initializeRequiredClasses(NiagaraSkeletalMeshReader.packagePrewarmClasses(), visited);
-        initialized += initializeRequiredClasses(com.kltyton.lumenfx.client.render.EffectGpuRenderer.packagePrewarmClasses(), visited);
+        initialized += initializeRequiredClasses(EffectGpuRenderer.packagePrewarmClasses(), visited);
         // Prime JDK primitives observed on the first-spawn path (SplittableRandom + off-heap Foreign Memory copy).
         new SplittableRandom(0L).nextLong();
         ByteBuffer scratch = ByteBuffer.allocateDirect(Float.BYTES);

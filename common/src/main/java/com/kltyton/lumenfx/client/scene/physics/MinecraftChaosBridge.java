@@ -30,6 +30,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /**
  * Automatically maps Minecraft block breaks, explosions, entity/projectile impact spikes,
@@ -55,8 +56,6 @@ public final class MinecraftChaosBridge {
     }
 
     private static final Map<ClientLevel, WorldState> STATES = new ConcurrentHashMap<>();
-
-    private MinecraftChaosBridge() { }
 
     public static void markDemand(ClientLevel level) {
         WorldState state = STATES.computeIfAbsent(level, ignored -> new WorldState());
@@ -114,7 +113,7 @@ public final class MinecraftChaosBridge {
 
     public static FrameData tickAndCollectInterop(ClientLevel level) {
         Minecraft mc = Minecraft.getInstance();
-        var camEntity = com.kltyton.lumenfx.host.LumenMcCompat.mainCameraEntity();
+        var camEntity = LumenMcCompat.mainCameraEntity();
         Vec3 focus = mc != null && mc.player != null ? mc.player.position()
                 : (camEntity != null ? camEntity.position() : Vec3.ZERO);
 

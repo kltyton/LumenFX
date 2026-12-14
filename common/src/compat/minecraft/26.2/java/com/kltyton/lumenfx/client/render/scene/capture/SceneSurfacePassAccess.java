@@ -6,6 +6,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import net.minecraft.resources.Identifier;
+import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 
 /** Configures scene-capture pipeline adaptation directly on a native render-pass backend. */
 public interface SceneSurfacePassAccess {
@@ -22,7 +23,7 @@ public interface SceneSurfacePassAccess {
         return LumenFx.id(path);
     }
 
-    static Identifier derivedPipelineLocation(com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline host, String path) {
+    static Identifier derivedPipelineLocation(LumenRenderPipeline host, String path) {
         if (host != null && host.getLocation().getNamespace().contains("sodium")) {
             return Identifier.fromNamespaceAndPath("lumenfx_sodium", path);
         }

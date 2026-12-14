@@ -31,6 +31,10 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.concurrent.RejectedExecutionException;
+import org.joml.Matrix4fc;
 
 /**
  * Builds a static, texture-space normal map for ordinary Minecraft {@link Model} geometry.
@@ -60,12 +64,10 @@ public final class NativeModelSurfaceNormals {
             };
     private static final LinkedHashMap<ModelBake, Identifier> LIVE_TEXTURES =
             new LinkedHashMap<>(32, 0.75F, true);
-    private static final Set<Identifier> PENDING_RELEASES = new java.util.LinkedHashSet<>();
+    private static final Set<Identifier> PENDING_RELEASES = new LinkedHashSet<>();
     private static final ThreadPoolExecutor BAKER = new ThreadPoolExecutor(
             1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MAX_PENDING_BAKES),
             new DaemonThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
-
-    private NativeModelSurfaceNormals() { }
 
     /**
      * Associates one submitted model root with an entity's selected universal base texture.
@@ -227,7 +229,7 @@ public final class NativeModelSurfaceNormals {
                     }
                 }
             });
-        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        } catch (RejectedExecutionException ignored) {
             // A full queue skips this model rather than performing a potentially expensive bake
             // synchronously on the rendering thread.
             bake.future = null;
@@ -456,7 +458,7 @@ public final class NativeModelSurfaceNormals {
         private int nextComponent = 1;
         private boolean overflow;
 
-        void addPolygon(List<Vertex> vertices, org.joml.Matrix4fc transform, int component) {
+        void addPolygon(List<Vertex> vertices, Matrix4fc transform, int component) {
             if (vertices == null || vertices.size() < 3) {
                 return;
             }
@@ -488,26 +490,26 @@ public final class NativeModelSurfaceNormals {
             }
         }
 
-        float[] positions() { return java.util.Arrays.copyOf(this.positions, this.vertexCount * 3); }
-        float[] uvs() { return java.util.Arrays.copyOf(this.uvs, this.vertexCount * 2); }
-        int[] indices() { return java.util.Arrays.copyOf(this.indices, this.indexCount); }
-        int[] boneIds() { return java.util.Arrays.copyOf(this.boneIds, this.vertexCount); }
+        float[] positions() { return Arrays.copyOf(this.positions, this.vertexCount * 3); }
+        float[] uvs() { return Arrays.copyOf(this.uvs, this.vertexCount * 2); }
+        int[] indices() { return Arrays.copyOf(this.indices, this.indexCount); }
+        int[] boneIds() { return Arrays.copyOf(this.boneIds, this.vertexCount); }
 
         private void ensureVertices(int required) {
             if (this.positions.length < required * 3) {
-                this.positions = java.util.Arrays.copyOf(this.positions, grow(this.positions.length, required * 3));
+                this.positions = Arrays.copyOf(this.positions, grow(this.positions.length, required * 3));
             }
             if (this.uvs.length < required * 2) {
-                this.uvs = java.util.Arrays.copyOf(this.uvs, grow(this.uvs.length, required * 2));
+                this.uvs = Arrays.copyOf(this.uvs, grow(this.uvs.length, required * 2));
             }
             if (this.boneIds.length < required) {
-                this.boneIds = java.util.Arrays.copyOf(this.boneIds, grow(this.boneIds.length, required));
+                this.boneIds = Arrays.copyOf(this.boneIds, grow(this.boneIds.length, required));
             }
         }
 
         private void ensureIndices(int required) {
             if (this.indices.length < required) {
-                this.indices = java.util.Arrays.copyOf(this.indices, grow(this.indices.length, required));
+                this.indices = Arrays.copyOf(this.indices, grow(this.indices.length, required));
             }
         }
 

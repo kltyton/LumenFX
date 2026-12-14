@@ -32,6 +32,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator;
 
 /** Scopes level submissions and schedules Niagara at the native level render boundaries. */
 @Mixin(LevelRenderer.class)
@@ -129,12 +130,12 @@ public abstract class LevelRendererMixin {
 
     @Inject(method = "executeOit", at = @At("HEAD"))
     private void lumenfx$beforeOit(CallbackInfo callback) {
-        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.beginOitPass();
+        LumenOitCoordinator.INSTANCE.beginOitPass();
     }
 
     @Inject(method = "executeOit", at = @At("RETURN"))
     private void lumenfx$afterOit(CallbackInfo callback) {
-        com.kltyton.lumenfx.client.render.oit.LumenOitCoordinator.INSTANCE.endOitPass();
+        LumenOitCoordinator.INSTANCE.endOitPass();
         ClientVfxEvents.onAfterTranslucentFeatures(this.levelRenderState);
         ClientVfxEvents.onAfterTranslucentParticles(this.levelRenderState);
     }

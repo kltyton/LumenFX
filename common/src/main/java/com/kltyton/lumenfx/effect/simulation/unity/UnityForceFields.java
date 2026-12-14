@@ -16,6 +16,7 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Samples exported force fields and wind zones in the owning simulation worker. */
 public final class UnityForceFields {
@@ -211,7 +212,7 @@ public final class UnityForceFields {
             case Cylinder -> (float)Math.sqrt(local.x * local.x + local.z * local.z);
         };
         if (radius < start || radius > end) return -1f;
-        return start == end ? 0f : com.kltyton.lumenfx.compat.LumenMath.clamp((radius - start) / (end - start), 0f, 1f);
+        return start == end ? 0f : LumenMath.clamp((radius - start) / (end - start), 0f, 1f);
     }
 
     private void applyField(Field field, float normalizedDistance, double random, float size, float step, int index) {
@@ -237,7 +238,7 @@ public final class UnityForceFields {
             if (radialX * radialX + radialZ * radialZ > 1e-8f) {
                 scratch.set(-radialZ, 0, radialX);
                 basis.transformDirection(scratch).normalize(rotation);
-                float alpha = com.kltyton.lumenfx.compat.LumenMath.clamp(rotationAttraction * 30f * step, 0f, 1f);
+                float alpha = LumenMath.clamp(rotationAttraction * 30f * step, 0f, 1f);
                 velocity.lerp(scratch, alpha);
             }
         }

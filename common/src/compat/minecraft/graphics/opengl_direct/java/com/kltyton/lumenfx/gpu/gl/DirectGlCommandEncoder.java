@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.opengl.GLCapabilities;
 
 /** Direct LWJGL OpenGL 3.3–4.6 implementation of {@link LumenCommandEncoder}. */
 public final class DirectGlCommandEncoder implements LumenCommandEncoder {
@@ -329,7 +330,7 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
         }
         int srcTarget = source instanceof DirectGlTexture glSrc ? glSrc.glTarget() : GL11C.GL_TEXTURE_2D;
         int dstTarget = destination instanceof DirectGlTexture glDst ? glDst.glTarget() : GL11C.GL_TEXTURE_2D;
-        org.lwjgl.opengl.GLCapabilities caps = GL.getCapabilities();
+        GLCapabilities caps = GL.getCapabilities();
         if (DirectGlDispatch.copyImageRoute(caps) != DirectGlDispatch.Route.FALLBACK) {
             DirectGlDispatch.copyImageSubData(caps, source.glHandle(), srcTarget, mipLevel, srcX, srcY, 0,
                     destination.glHandle(), dstTarget, mipLevel, dstX, dstY, 0, width, height, 1);

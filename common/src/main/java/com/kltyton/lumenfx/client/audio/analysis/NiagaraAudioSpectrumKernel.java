@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.api.client.NiagaraAudioBuses.PcmWindow;
 import com.kltyton.lumenfx.effect.niagara.audio.NiagaraAudioAnalysisDefinition;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The source windowed power FFT and equal-energy pseudo constant-Q bands. */
 final class NiagaraAudioSpectrumKernel {
@@ -46,7 +47,7 @@ final class NiagaraAudioSpectrumKernel {
             cosine[index] = (float)Math.cos(phase);
             sine[index] = (float)Math.sin(phase);
         }
-        float stretch = com.kltyton.lumenfx.compat.LumenMath.clamp((float)sampleRate / fft / spacing, .5f, 2);
+        float stretch = LumenMath.clamp((float)sampleRate / fft / spacing, .5f, 2);
         bands = new Band[settings.resolution()];
         for (int index = 0; index < bands.length; index++) {
             float center = minimum * (float)Math.pow(2, index / perOctave);
@@ -132,8 +133,8 @@ final class NiagaraAudioSpectrumKernel {
         if (center - bandwidth > sampleRate || center > 2f * sampleRate) return new Band(0, new float[0]);
         float span = bandwidth * (float)Math.sqrt(-2 * Math.log(1.e-8));
         float nyquist = sampleRate * .5f;
-        int first = (int)Math.ceil(fft * com.kltyton.lumenfx.compat.LumenMath.clamp(center - span, 0, nyquist) / sampleRate);
-        int last = (int)Math.floor(fft * com.kltyton.lumenfx.compat.LumenMath.clamp(center + span, 0, nyquist) / sampleRate);
+        int first = (int)Math.ceil(fft * LumenMath.clamp(center - span, 0, nyquist) / sampleRate);
+        int last = (int)Math.floor(fft * LumenMath.clamp(center + span, 0, nyquist) / sampleRate);
         if (first >= usefulBins) return new Band(0, new float[0]);
         var weights = new float[Math.min(usefulBins - first, Math.max(1, last - first + 1))];
         float sum = 0, squared = bandwidth * bandwidth;

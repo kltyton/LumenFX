@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Preserves ordered GPU-to-CPU array readbacks without blocking the render thread. */
 final class NiagaraGpuArrayReadback implements AutoCloseable {
@@ -46,7 +47,7 @@ final class NiagaraGpuArrayReadback implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara array readback is closed");
         while (!pending.isEmpty() && pending.peekFirst().fence().awaitCompletion(0L)) {
-            Pending sample = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+            Pending sample = LumenCollections.removeFirst(pending);
             try {
                 if (sample.cacheEpoch() != target.cacheEpoch()) continue;
                 int count;

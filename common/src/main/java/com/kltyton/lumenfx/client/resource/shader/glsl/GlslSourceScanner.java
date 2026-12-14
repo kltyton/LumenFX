@@ -8,8 +8,6 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines;
 import org.jspecify.annotations.Nullable;
 
 public final class GlslSourceScanner {
-    private GlslSourceScanner() {
-    }
 
     public static GlslHeader header(String source) {
         List<GlslToken> tokens = tokenize(source);

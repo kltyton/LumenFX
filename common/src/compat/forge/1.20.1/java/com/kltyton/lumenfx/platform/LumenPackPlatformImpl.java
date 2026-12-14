@@ -17,7 +17,6 @@ import net.minecraftforge.fml.ModList;
 import org.jspecify.annotations.Nullable;
 
 final class LumenPackPlatformImpl {
-    private LumenPackPlatformImpl() { }
 
     static List<PackResources> openInstalledModAssetPacks() {
         List<PackResources> packs = new ArrayList<>();

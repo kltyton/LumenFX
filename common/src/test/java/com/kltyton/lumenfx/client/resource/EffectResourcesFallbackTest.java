@@ -20,6 +20,10 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
 
+import java.io.FileNotFoundException;
+import java.lang.reflect.Modifier;
+import java.util.stream.Collectors;
+import net.minecraft.world.phys.Vec3;
 final class EffectResourcesFallbackTest {
 
     private static Resource utf8Resource(String content) {
@@ -32,7 +36,7 @@ final class EffectResourcesFallbackTest {
         if (EffectResourcesFallbackTest.class.getResource(path) == null) return Optional.empty();
         return Optional.of(new Resource(null, () -> {
             InputStream stream = EffectResourcesFallbackTest.class.getResourceAsStream(path);
-            if (stream == null) throw new java.io.FileNotFoundException(path);
+            if (stream == null) throw new FileNotFoundException(path);
             return stream;
         }));
     }
@@ -52,7 +56,7 @@ final class EffectResourcesFallbackTest {
                         Identifier id = (Identifier) args[0];
                         Resource direct = overlay.get(id);
                         Optional<Resource> resolved = direct != null ? Optional.of(direct) : classpathAsset(id);
-                        yield resolved.orElseThrow(() -> new java.io.FileNotFoundException(id.toString()));
+                        yield resolved.orElseThrow(() -> new FileNotFoundException(id.toString()));
                     }
                     case "listResources" -> {
                         String directory = (String) args[0];
@@ -68,7 +72,7 @@ final class EffectResourcesFallbackTest {
                         yield matched;
                     }
                     case "listResourceStacks" -> Map.of();
-                    case "getNamespaces" -> overlay.keySet().stream().map(Identifier::getNamespace).collect(java.util.stream.Collectors.toSet());
+                    case "getNamespaces" -> overlay.keySet().stream().map(Identifier::getNamespace).collect(Collectors.toSet());
                     case "getResourceStack" -> List.of();
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
@@ -85,7 +89,7 @@ final class EffectResourcesFallbackTest {
         for (Class<?> iface : filter.getClass().getInterfaces()) {
             for (var m : iface.getMethods()) {
                 if (m.getParameterCount() == 1 && (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class)
-                        && !java.lang.reflect.Modifier.isStatic(m.getModifiers())) {
+                        && !Modifier.isStatic(m.getModifiers())) {
                     return Boolean.TRUE.equals(m.invoke(filter, id));
                 }
             }
@@ -192,7 +196,7 @@ final class EffectResourcesFallbackTest {
         try {
             assertFalse(VfxEngine.INSTANCE.hasEffect(rejectedId));
             assertThrows(NullPointerException.class,
-                    () -> VfxEngine.INSTANCE.spawn(null, rejectedId, net.minecraft.world.phys.Vec3.ZERO, 1L));
+                    () -> VfxEngine.INSTANCE.spawn(null, rejectedId, Vec3.ZERO, 1L));
         } finally {
             VfxEngine.INSTANCE.recordRejectedEffects(List.of());
         }

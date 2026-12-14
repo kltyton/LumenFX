@@ -28,8 +28,6 @@ public final class MeshRendererJson {
     private static final MeshRendererSettings.Rotation IDENTITY_ROTATION = new MeshRendererSettings.Rotation(0, 0, 0, 1);
     private static final MeshRendererSettings.IntegerBinding ZERO_INT_BINDING = new MeshRendererSettings.IntegerBinding(null, 0);
 
-    private MeshRendererJson() { }
-
     public static MeshRendererSettings read(JsonObject root, Function<Identifier, StaticMeshAsset> assets) {
         return read(root, assets, Map.of());
     }
@@ -151,7 +149,7 @@ public final class MeshRendererJson {
     }
 
     private static @Nullable StaticMeshAsset asset(JsonObject value, Function<Identifier, StaticMeshAsset> assets,
-            Map<String, MaterialDefinition> definitions, java.util.List<MeshRendererSettings.MaterialBinding> materials) {
+            Map<String, MaterialDefinition> definitions, List<MeshRendererSettings.MaterialBinding> materials) {
         String name = nullable(value, "asset");
         StaticMeshAsset resolved = name == null ? null : assets.apply(Identifier.parse(name));
         if (resolved == null || definitions.isEmpty()) return resolved;

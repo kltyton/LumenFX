@@ -17,6 +17,10 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import com.kltyton.lumenfx.client.surface.adapter.EntitySurfaceRenderContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 /** Splits shared atlas batches into equivalent render types with an entity/sprite draw identity. */
 public final class LegacySpriteRenderTypeAdapter {
@@ -24,15 +28,13 @@ public final class LegacySpriteRenderTypeAdapter {
     private static final Map<Key, RenderType> TYPES = new HashMap<>();
     private static final Map<RenderType, Draw> DRAWS = new WeakHashMap<>();
 
-    private LegacySpriteRenderTypeAdapter() { }
-
     public static synchronized RenderType route(Entity entity, RenderType source, TextureAtlasSprite sprite) {
         ResourceLocation spriteId = sprite.contents().name();
         ResourceLocation baseTexture = textureResource(spriteId);
         if (!isAtlas(sprite.atlasLocation()) || !LegacyEntitySurfaceCoordinator.observeSprite(entity.getId(),
-                net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()), entity.getUUID(),
-                com.kltyton.lumenfx.client.surface.adapter.EntitySurfaceRenderContext.currentPlayerName(),
-                entity.distanceToSqr(net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()),
+                BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()), entity.getUUID(),
+                EntitySurfaceRenderContext.currentPlayerName(),
+                entity.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()),
                 baseTexture)) {
             return source;
         }
@@ -67,7 +69,7 @@ public final class LegacySpriteRenderTypeAdapter {
     public static synchronized Draw drawFor(RenderType type) { return DRAWS.get(type); }
 
     public static VertexConsumer routeConsumer(VertexConsumer consumer,
-            net.minecraft.client.renderer.block.model.BakedQuad quad) {
+            BakedQuad quad) {
         if (consumer instanceof SpriteRoutingVertexConsumer spriteConsumer) return spriteConsumer.forQuad(quad);
         if (consumer instanceof LegacyVertexMultiConsumerDoubleAccess access) {
             return VertexMultiConsumer.create(routeConsumer(access.lumenfx$first(), quad),

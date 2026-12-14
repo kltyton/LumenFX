@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.kltyton.lumenfx.client.simulation.clock.VfxGameClock;
 
 /** Supplies the world-ready, pre-camera frame boundary that NeoForge's render events do not expose. */
 @Mixin(Minecraft.class)
@@ -16,9 +17,9 @@ abstract class MinecraftVfxFrameMixin {
         Minecraft minecraft = (Minecraft) (Object) this;
         var level = minecraft.level;
         if (advanceGameTime && level != null && minecraft.isGameLoadFinished()) {
-            float partialTick = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(
+            float partialTick = VfxGameClock.effectivePartialTick(
                     level, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false));
-            double time = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+            double time = VfxGameClock.sampleGameTimeSeconds(
                     level, level.getGameTime(), partialTick);
             VfxEngine.INSTANCE.simulateBeforeCamera(level, minecraft.gameRenderer.mainCamera(), time);
         }

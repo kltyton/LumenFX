@@ -51,8 +51,6 @@ public final class MaterialSlotOverlayPipelines {
     public static final RenderPipeline TRANSLUCENT_CULL =
             build("pipeline/material_slot_overlay_translucent_cull", BlendFunction.TRANSLUCENT, true);
 
-    private MaterialSlotOverlayPipelines() { }
-
     public static RenderPipeline select(boolean additive, boolean doubleSided) {
         if (additive) {
             return doubleSided ? ADDITIVE_DOUBLE_SIDED : ADDITIVE_CULL;

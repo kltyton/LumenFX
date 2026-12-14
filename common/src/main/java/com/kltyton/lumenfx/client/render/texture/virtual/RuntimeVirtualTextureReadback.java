@@ -17,7 +17,6 @@ final class RuntimeVirtualTextureReadback {
             GL11C.GL_PACK_ALIGNMENT, GL11C.GL_PACK_ROW_LENGTH, GL11C.GL_PACK_SKIP_PIXELS,
             GL11C.GL_PACK_SKIP_ROWS, GL11C.GL_PACK_SWAP_BYTES
     };
-    private RuntimeVirtualTextureReadback() { }
 
     static CompletableFuture<byte[]> copy(LumenCommandEncoder encoder, LumenGpuTexture image, int mip, boolean computeWrites) {
         var device = LumenGpu.getDevice();

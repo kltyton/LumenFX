@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.effect.render.volume.VolumeRendererSettings;
 
 public final class VolumeRendererJson {
-    private VolumeRendererJson() { }
 
     public static VolumeRendererSettings read(JsonObject source) {
         var binding = source.get("material_binding");

@@ -56,6 +56,11 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.effect.render.MaterialDepth;
+import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.textures.GpuTexture;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 public final class GeometryMotionRenderer implements AutoCloseable {
     private static final BindGroupLayout POINT_BINDINGS = BindGroupLayout.builder()
             .withUniform(MotionShaderLayout.ATLAS_BLOCK, UniformType.UNIFORM_BUFFER)
@@ -255,7 +260,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         }
 
         boolean externalGl = WorldHdrCapture.INSTANCE.externalSceneOwner()
-                && RenderSystem.getDevice().backend instanceof com.mojang.blaze3d.opengl.GlDevice;
+                && RenderSystem.getDevice().backend instanceof GlDevice;
         int prevReadFbo = externalGl ? GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING) : 0;
         int prevDrawFbo = externalGl ? GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING) : 0;
         IrisParticleRenderScope.withParticlePrograms(() -> {
@@ -413,8 +418,8 @@ public final class GeometryMotionRenderer implements AutoCloseable {
             LumenCommandEncoder encoder, LumenRenderTarget scene, CoverageTargets targets,
             @Nullable LumenScissorState scissor,
             List<TranslucentMotionReplayLog.DrawSpec> draws, long maxPrimitives,
-            java.util.function.BiConsumer<LumenRenderPass, TranslucentMotionReplayLog.DrawCursor> captureDrawer,
-            java.util.function.Consumer<LumenScissorState> singlePixelOverflowFallback) {
+            BiConsumer<LumenRenderPass, TranslucentMotionReplayLog.DrawCursor> captureDrawer,
+            Consumer<LumenScissorState> singlePixelOverflowFallback) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         return particleDepth.executeTranslucentMotionLog(encoder, scene, targets, scissor, draws,
                 maxPrimitives, captureDrawer, singlePixelOverflowFallback);
@@ -425,10 +430,10 @@ public final class GeometryMotionRenderer implements AutoCloseable {
     }
     public void runTranslucentStepPrimitive(
             LumenCommandEncoder encoder, LumenRenderTarget scene, CoverageTargets targets,
-            com.kltyton.lumenfx.effect.render.MaterialDepth.Compare compare, boolean writesColorDepth,
+            MaterialDepth.Compare compare, boolean writesColorDepth,
             int instanceBase, int indirectOffsetUints, boolean indirectGuard,
             @Nullable LumenScissorState scissor,
-            java.util.function.BiConsumer<LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
+            BiConsumer<LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
         if (!frameOpen) throw new IllegalStateException("Particle velocity frame is not open");
         particleDepth.runTranslucentStepPrimitive(encoder, scene, targets, compare, writesColorDepth,
                 instanceBase, indirectOffsetUints, indirectGuard, scissor, drawPrimitive);
@@ -738,7 +743,7 @@ public final class GeometryMotionRenderer implements AutoCloseable {
         return this.requireColorView(this.emptyClipTarget);
     }
 
-    private com.mojang.blaze3d.textures.GpuTexture requireColorTexture(@Nullable TextureTarget target) {
+    private GpuTexture requireColorTexture(@Nullable TextureTarget target) {
         TextureTarget actual = Objects.requireNonNull(target, "render target");
         return Objects.requireNonNull(actual.getColorTexture(), "render target color texture");
     }

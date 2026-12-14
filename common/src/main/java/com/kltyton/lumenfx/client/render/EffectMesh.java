@@ -9,6 +9,9 @@ import com.kltyton.lumenfx.effect.unity.UnityRendererBinding;
 import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenOffHeapCopy;
+import java.nio.FloatBuffer;
+import java.util.Objects;
 
 /** Frame-owned instance stream, refilled after its owning batch has been uploaded. */
 public final class EffectMesh {
@@ -81,7 +84,6 @@ public final class EffectMesh {
     private com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene;
     /** Opaque ownership token restricting {@link EffectMesh} unfreeze to the snapshot that froze it (C03). */
     public static final class FreezeToken {
-        private FreezeToken() { }
     }
 
     public static FreezeToken newFreezeToken() {
@@ -99,7 +101,7 @@ public final class EffectMesh {
     public boolean isFrozen() { return freezeOwner != null; }
 
     public void freeze(FreezeToken owner) {
-        java.util.Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(owner, "owner");
         FreezeToken current = this.freezeOwner;
         if (current != null && current != owner) {
             throw new IllegalStateException("EffectMesh is already frozen by another snapshot owner");
@@ -108,7 +110,7 @@ public final class EffectMesh {
     }
 
     public void unfreeze(FreezeToken owner) {
-        java.util.Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(owner, "owner");
         FreezeToken current = this.freezeOwner;
         if (current == null) return;
         if (current != owner) {
@@ -156,23 +158,23 @@ public final class EffectMesh {
     float[] extraValues() { checkMutable(); return extraValues; }
 
     /** Read-only view of packed vertex/instance floats safe to inspect while frozen (C03). */
-    public java.nio.FloatBuffer readOnlyValues() {
-        return java.nio.FloatBuffer.wrap(values, 0, size).asReadOnlyBuffer();
+    public FloatBuffer readOnlyValues() {
+        return FloatBuffer.wrap(values, 0, size).asReadOnlyBuffer();
     }
 
     /** Read-only view of packed extra floats safe to inspect while frozen (C03). */
-    public java.nio.FloatBuffer readOnlyExtraValues() {
-        return java.nio.FloatBuffer.wrap(extraValues, 0, extraFloatCount()).asReadOnlyBuffer();
+    public FloatBuffer readOnlyExtraValues() {
+        return FloatBuffer.wrap(extraValues, 0, extraFloatCount()).asReadOnlyBuffer();
     }
 
     /** Zero-copy read-only GPU staging copy safe to invoke on frozen meshes without exposing mutable arrays. */
-    void copyValuesTo(com.kltyton.lumenfx.compat.LumenOffHeapCopy.Target destination,
+    void copyValuesTo(LumenOffHeapCopy.Target destination,
                       int srcFloatOffset, long dstByteOffset, int floatCount) {
         destination.copyFloats(values, srcFloatOffset, dstByteOffset, floatCount);
     }
 
     /** Zero-copy read-only GPU staging copy for extra instance floats safe to invoke on frozen meshes. */
-    void copyExtraValuesTo(com.kltyton.lumenfx.compat.LumenOffHeapCopy.Target destination,
+    void copyExtraValuesTo(LumenOffHeapCopy.Target destination,
                            int srcFloatOffset, long dstByteOffset, int floatCount) {
         destination.copyFloats(extraValues, srcFloatOffset, dstByteOffset, floatCount);
     }
@@ -274,8 +276,8 @@ public final class EffectMesh {
     public void appendInstance(float[] instance, int instanceOffset, float[] extra, int extraOffset) {
         int count = key.kind().floatsPerInstance();
         int extraCount = needsExtra() ? extraFloatsPerInstance() : 0;
-        java.util.Objects.checkFromIndexSize(instanceOffset, count, instance.length);
-        java.util.Objects.checkFromIndexSize(extraOffset, extraCount, extra.length);
+        Objects.checkFromIndexSize(instanceOffset, count, instance.length);
+        Objects.checkFromIndexSize(extraOffset, extraCount, extra.length);
         int start = appendInstance();
         System.arraycopy(instance, instanceOffset, values, start, count);
         if (extraCount != 0) System.arraycopy(extra, extraOffset, extraValues, (instanceCount() - 1) * extraCount, extraCount);

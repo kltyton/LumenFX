@@ -11,6 +11,7 @@ import java.nio.IntBuffer;
 import org.lwjgl.vulkan.VkPipelineRenderingCreateInfoKHR;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 
 /** Resolves physical color formats from the source pipeline before Vulkan compilation. */
 @Mixin(VulkanRenderPipeline.class)
@@ -21,7 +22,7 @@ abstract class VulkanPipelineColorFormatsMixin {
             VkPipelineRenderingCreateInfoKHR info, IntBuffer formats, Operation<VkPipelineRenderingCreateInfoKHR> original,
             @Local(argsOnly = true) BackendRenderPipeline.CreateInfo createInfo) {
         var pipeline = RenderPearlCompat.getSource(createInfo);
-        if (pipeline != null) NativeColorFormats.applyVulkan(com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions.fromNative(pipeline), formats);
+        if (pipeline != null) NativeColorFormats.applyVulkan(Blaze3dConversions.fromNative(pipeline), formats);
         return original.call(info, formats);
     }
 }

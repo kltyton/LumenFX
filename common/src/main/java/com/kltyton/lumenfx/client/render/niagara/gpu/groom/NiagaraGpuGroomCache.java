@@ -14,10 +14,9 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGpuGroomCache {
     private static final Map<String, Resource> RESOURCES = resources();
-
-    private NiagaraGpuGroomCache() { }
 
     public static void apply(LumenCommandEncoder encoder, NiagaraGpuPrograms programs, NiagaraGpuHairBuffers buffers,
                              String identity, HairStrandsFrame frame, NiagaraGpuParticleBuffers particles,
@@ -41,7 +40,7 @@ public final class NiagaraGpuGroomCache {
             bindings.storage(storage.name(), slice, storage.access());
         }
         shader.dispatch(encoder, bindings, name -> uniform(name, frame, size, guides.points(), data.stride(),
-                nodeComponent, restComponent), com.kltyton.lumenfx.compat.LumenMath.ceilDiv(guides.points(), shader.shader().workgroupX()), 1, 1);
+                nodeComponent, restComponent), LumenMath.ceilDiv(guides.points(), shader.shader().workgroupX()), 1, 1);
         entry.synchronizeCacheHistory(encoder, frame);
         entry.publish(encoder, frame);
     }

@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** One request buffer shared by the world's Nanite views and a four-slot asynchronous readback ring. */
 final class NaniteGpuStreamingFeedback implements AutoCloseable {
@@ -85,9 +86,9 @@ final class NaniteGpuStreamingFeedback implements AutoCloseable {
         }
         long unique = latest == null ? -1 : read(latest, resources, authored, useGpuRequests);
 
-        int minimum = com.kltyton.lumenfx.compat.LumenMath.clamp(minElements, MIN_ELEMENTS, MAX_ELEMENTS);
-        int maximum = com.kltyton.lumenfx.compat.LumenMath.clamp(maxElements, minimum, MAX_ELEMENTS);
-        targetElements = com.kltyton.lumenfx.compat.LumenMath.clamp(targetElements, minimum, maximum);
+        int minimum = LumenMath.clamp(minElements, MIN_ELEMENTS, MAX_ELEMENTS);
+        int maximum = LumenMath.clamp(maxElements, minimum, MAX_ELEMENTS);
+        targetElements = LumenMath.clamp(targetElements, minimum, maximum);
         long limit = Math.min(runtime.maxStorageBufferBytes(),
                 LumenGpu.getDevice().getDeviceInfo().limits().maxMemoryAllocationSize());
         int capacity = (int) Math.min(roundSize((int) targetElements), limit / RECORD_BYTES);
@@ -152,7 +153,7 @@ final class NaniteGpuStreamingFeedback implements AutoCloseable {
 
     private static int roundSize(int size) {
         int unit = Integer.highestOneBit(size) >> 1;
-        return com.kltyton.lumenfx.compat.LumenMath.ceilDiv(size, unit) * unit;
+        return LumenMath.ceilDiv(size, unit) * unit;
     }
 
     @Override public void close() {

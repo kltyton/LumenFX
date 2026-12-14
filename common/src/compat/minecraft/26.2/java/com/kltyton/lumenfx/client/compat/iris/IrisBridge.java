@@ -5,9 +5,8 @@ import com.kltyton.lumenfx.client.compat.shaderpack.FrameOwnership;
 import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContextProvider;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackInteropCapabilities;
 
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 public final class IrisBridge {
-    private IrisBridge() {
-    }
 
     public static boolean initialize() {
         return IrisCompat.initialize();
@@ -41,7 +40,7 @@ public final class IrisBridge {
         );
     }
 
-    public static com.kltyton.lumenfx.gpu.texture.LumenGpuTexture activeSceneDepth() {
+    public static LumenGpuTexture activeSceneDepth() {
         return IrisCompat.activeSceneDepth();
     }
 

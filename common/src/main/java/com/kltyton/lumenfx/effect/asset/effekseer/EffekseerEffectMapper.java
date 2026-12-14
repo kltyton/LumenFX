@@ -64,8 +64,6 @@ public final class EffekseerEffectMapper {
         }
     }
 
-    private EffekseerEffectMapper() { }
-
     public static MappedEffect map(EffekseerPackage pkg, String effectIdPath) {
         return map(pkg, effectIdPath, AssetResolver.EMPTY);
     }

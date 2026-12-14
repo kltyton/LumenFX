@@ -3,11 +3,11 @@ package com.kltyton.lumenfx.effect.curve;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Closest-point search on each source interpolation segment. */
 final class SplineNearest {
     record Result(float parameter, float distanceSquared) { }
-    private SplineNearest() { }
 
     static Result constant(Vec3 a, Vec3 b) {
         float first = (float)a.lengthSqr(), second = (float)b.lengthSqr();
@@ -17,7 +17,7 @@ final class SplineNearest {
     static Result linear(Vec3 a, Vec3 b) {
         var direction = b.subtract(a);
         float length = (float)direction.lengthSqr();
-        float alpha = length > 0 ? com.kltyton.lumenfx.compat.LumenMath.clamp(-(float)a.dot(direction) / length, 0, 1) : 0;
+        float alpha = length > 0 ? LumenMath.clamp(-(float)a.dot(direction) / length, 0, 1) : 0;
         return new Result(alpha, (float)a.lerp(b, alpha).lengthSqr());
     }
 

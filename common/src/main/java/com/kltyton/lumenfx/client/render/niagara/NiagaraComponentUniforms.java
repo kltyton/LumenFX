@@ -11,8 +11,6 @@ import org.joml.Matrix4dc;
 public final class NiagaraComponentUniforms {
     public static final int BYTES = 21 * 16;
 
-    private NiagaraComponentUniforms() { }
-
     public static void write(ByteBuffer target, EffectHandle.Pose current, EffectHandle.Pose previous,
                              double originX, double originY, double originZ, Vec3 camera) {
         Matrix4d matrix = NiagaraComponentMatrices.source(current, 0, 0, 0, true, new Matrix4d());

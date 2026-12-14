@@ -12,7 +12,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class FogJson {
-    private FogJson() { }
 
     public static FogSettings read(JsonObject render, SceneIndirectLighting indirect) {
         if (!render.has("fog")) return FogSettings.HOST;

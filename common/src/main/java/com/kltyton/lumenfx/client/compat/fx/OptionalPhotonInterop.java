@@ -10,8 +10,6 @@ import com.kltyton.lumenfx.platform.LumenPlatform;
 public final class OptionalPhotonInterop {
     private static final String PHOTON_MOD_ID = "photon";
 
-    private OptionalPhotonInterop() { }
-
     public static boolean isExternalPhotonInstalled() {
         return LumenPlatform.isModLoaded(PHOTON_MOD_ID);
     }

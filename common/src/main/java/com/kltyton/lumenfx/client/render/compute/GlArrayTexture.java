@@ -13,8 +13,6 @@ import org.lwjgl.opengl.GL42C;
 final class GlArrayTexture {
     static final int TARGET = GL30C.GL_TEXTURE_2D_ARRAY;
 
-    private GlArrayTexture() { }
-
     static LumenGpuTexture create(
             final LumenGpuDevice device,
             final String label,

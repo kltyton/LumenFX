@@ -31,6 +31,8 @@ public interface ShaderpackFrame {
 
     ColourEncoding colourEncoding();
 
+    default @Nullable LumenGpuTexture sceneColorTexture() { return null; }
+
     int sceneColorGlTextureId();
 
     int sceneColorGlTarget();

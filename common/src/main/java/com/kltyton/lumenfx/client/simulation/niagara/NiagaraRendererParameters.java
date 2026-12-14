@@ -12,10 +12,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Reads optional renderer parameters from the current system output, typed stores, or user overrides. */
 public final class NiagaraRendererParameters {
-    private NiagaraRendererParameters() { }
 
     public static @Nullable Integer integer(@Nullable String name, boolean bool, VectorDataSet system,
             Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input, RendererParameterDefaults defaults) {
@@ -88,7 +88,7 @@ public final class NiagaraRendererParameters {
                 throw new IllegalArgumentException("Incompatible Niagara renderer binding " + name);
             long[] words = value.words();
             for (int i = 0; i < output.length; i++) output[i] = value.type().storage() == 3
-                    ? com.kltyton.lumenfx.math.HalfFloat.toFloat((short) words[i]) : Float.intBitsToFloat((int) words[i]);
+                    ? HalfFloat.toFloat((short) words[i]) : Float.intBitsToFloat((int) words[i]);
             return true;
         }
         var variable = variable(variables, name);

@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 
+import com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs;
+import com.kltyton.lumenfx.effect.niagara.NiagaraBounds;
 final class NiagaraGameplayBurstRuntimeTest {
     @Test
     void supportsSystemCollectionsDiAccessContextAutoLinkControlAndAttachedOwnerLifecycle() {
@@ -256,9 +258,9 @@ final class NiagaraGameplayBurstRuntimeTest {
         var state = new NiagaraDataChannelState(def);
 
         EffectHandle speedOwner = new EffectHandle(new Vec3(10.0, 20.0, 30.0));
-        speedOwner.setNiagaraOwnerVelocity(new com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs.Velocity(200.0, 0.0, 0.0));
+        speedOwner.setNiagaraOwnerVelocity(new ActorComponentInputs.Velocity(200.0, 0.0, 0.0));
         speedOwner.setNiagaraOwnerMetadata(
-                new com.kltyton.lumenfx.effect.niagara.NiagaraBounds(-50.0, -50.0, -50.0, 50.0, 50.0, 50.0),
+                new NiagaraBounds(-50.0, -50.0, -50.0, 50.0, 50.0, 50.0),
                 List.of("Status.Burning"), "/Script/Engine.CharacterMovementComponent");
         state.capture(null, false, true, false, Vec3.ZERO, new Vec3(10.0, 20.0, 30.0), speedOwner, idx -> true);
         var builtCtx = NiagaraDataChannels.AccessContext.attached(speedOwner);
@@ -277,12 +279,12 @@ final class NiagaraGameplayBurstRuntimeTest {
 
         // #5: Dual speed check (component dynamic physics velocity vs attach parent root velocity)
         EffectHandle dualSpeedHandle = new EffectHandle(Vec3.ZERO);
-        dualSpeedHandle.setActorComponentInputs(new com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs(
+        dualSpeedHandle.setActorComponentInputs(new ActorComponentInputs(
                 Map.of(),
-                new com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs.Component(
+                new ActorComponentInputs.Component(
                         null, null,
-                        new com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs.Velocity(0.0, 0.0, 0.0),
-                        new com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs.Velocity(200.0, 0.0, 0.0)),
+                        new ActorComponentInputs.Velocity(0.0, 0.0, 0.0),
+                        new ActorComponentInputs.Velocity(200.0, 0.0, 0.0)),
                 Map.of()));
         var dualPhysicsCtx = NiagaraDataChannels.AccessContext.attached(dualSpeedHandle);
         assertTrue(NiagaraDataChannelGameplayBursts.useAttachedPath(dualPhysicsCtx, noDefaultBurst.attachment()),

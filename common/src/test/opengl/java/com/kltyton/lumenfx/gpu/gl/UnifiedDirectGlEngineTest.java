@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.gpu.gl;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField;
 import com.kltyton.lumenfx.api.client.water.NiagaraWaterBody;
@@ -41,6 +39,52 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.client.resource.EffectJson;
+import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader;
+import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerModelLoader;
+import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage;
+import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor;
+import com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction;
+import com.kltyton.lumenfx.gpu.pipeline.LumenIndexType;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderType;
+import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
+import com.kltyton.lumenfx.gpu.texture.LumenAddressMode;
+import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import com.kltyton.lumenfx.host.LumenMcCompat;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.OptionalDouble;
+import net.minecraft.client.Camera;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.junit.jupiter.api.Assumptions;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
+import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL31C;
+import org.lwjgl.opengl.GL32C;
+import org.lwjgl.opengl.GL33C;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unified engine verification suite for all OpenGL-direct targets (26.1.2, 1.21.1, 1.20.1; Java 17/21/25).
@@ -283,12 +327,32 @@ class UnifiedDirectGlEngineTest {
 
     @Test
     void irisBridgeDegradesSafelyWithoutIrisInstalled() {
-        assertFalse(IrisBridge.initialize());
-        assertFalse(IrisBridge.isActive());
-        assertFalse(IrisBridge.isShaderPackInUse());
-        assertFalse(IrisBridge.isRenderingShadowPass());
-        assertNull(IrisBridge.activeSceneDepth());
-        assertEquals(ShaderpackInteropCapabilities.NONE, IrisBridge.capabilities());
+        boolean irisOnClasspath = isClassPresent("net.irisshaders.iris.api.v0.IrisApi")
+                || isClassPresent("net.coderbot.iris.api.v0.IrisApi");
+        if (irisOnClasspath) {
+            assertTrue(IrisBridge.initialize());
+            assertTrue(IrisBridge.isActive());
+            assertFalse(IrisBridge.isShaderPackInUse());
+            assertFalse(IrisBridge.isRenderingShadowPass());
+            assertNull(IrisBridge.activeSceneDepth());
+            assertTrue(IrisBridge.capabilities().modDetected());
+        } else {
+            assertFalse(IrisBridge.initialize());
+            assertFalse(IrisBridge.isActive());
+            assertFalse(IrisBridge.isShaderPackInUse());
+            assertFalse(IrisBridge.isRenderingShadowPass());
+            assertNull(IrisBridge.activeSceneDepth());
+            assertEquals(ShaderpackInteropCapabilities.NONE, IrisBridge.capabilities());
+        }
+    }
+
+    private static boolean isClassPresent(String className) {
+        try {
+            Class.forName(className, false, UnifiedDirectGlEngineTest.class.getClassLoader());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @Test
@@ -303,7 +367,7 @@ class UnifiedDirectGlEngineTest {
         var region = new MinecraftWaterRegionSnapshot(0, 0, 2, 2, 1.0f, 0.2f, 0.0f, hasWater, surfaceY, depth, flowX, flowY, flowZ);
         var waterBody = new MinecraftWaterBody(0, region);
         var sample = assertInstanceOf(NiagaraWaterBody.Surface.class, waterBody.query(
-                new net.minecraft.world.phys.Vec3(100.0, 100.0, 6300.0),
+                new Vec3(100.0, 100.0, 6300.0),
                 new NiagaraWaterBody.Flags(true, true, true, true, true, false)));
         assertFalse(sample.excluded());
         assertEquals(6300.0, sample.planeLocation().z, 1.0);
@@ -312,21 +376,21 @@ class UnifiedDirectGlEngineTest {
 
         // 2. PhysicsField weather + explosion analytic graph
         var imp = new MinecraftPhysicsFieldBridge.TransientImpulse(
-                new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0), 6.0f, 20.0f, 1.0f, 0.5f);
+                new Vec3(0.0, 64.0, 0.0), 6.0f, 20.0f, 1.0f, 0.5f);
         NiagaraPhysicsField field = MinecraftPhysicsFieldBridge.buildField(
-                1.1f, new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0), 0.8f, 0.5f, List.of(imp), List.of());
+                1.1f, new Vec3(0.0, 64.0, 0.0), 0.8f, 0.5f, List.of(imp), List.of());
         assertNotNull(field.gpu());
         assertFalse(field.commands().isEmpty());
 
         // 3. PhysicsModInterop AABB raycast & Chaos scene
         var rb = new PhysicsModInterop.RigidBodySample("ship",
-                new net.minecraft.world.phys.Vec3(5.0, 64.0, 0.0),
-                new net.minecraft.world.phys.Vec3(3.0, 0.0, 0.0),
-                net.minecraft.world.phys.Vec3.ZERO,
-                500.0f, new net.minecraft.world.phys.AABB(4.0, 63.0, -1.0, 6.0, 65.0, 1.0), true, "test:ship");
+                new Vec3(5.0, 64.0, 0.0),
+                new Vec3(3.0, 0.0, 0.0),
+                Vec3.ZERO,
+                500.0f, new AABB(4.0, 63.0, -1.0, 6.0, 65.0, 1.0), true, "test:ship");
         var hit = PhysicsModInterop.raycastRigidBodies(List.of(rb),
-                new net.minecraft.world.phys.Vec3(0.0, 64.0, 0.0),
-                new net.minecraft.world.phys.Vec3(10.0, 64.0, 0.0), true);
+                new Vec3(0.0, 64.0, 0.0),
+                new Vec3(10.0, 64.0, 0.0), true);
         assertNotNull(hit);
         assertEquals(4.0, hit.position().x, 1.0e-4);
         var chaos = MinecraftChaosBridge.buildScene(1.0f, List.of(), List.of(),
@@ -365,20 +429,20 @@ class UnifiedDirectGlEngineTest {
                     .sorted()
                     .forEach(jsonFiles::add);
         }
-        assertEquals(15, jsonFiles.size());
+        assertEquals(27, jsonFiles.size());
         Path finalRoot = showcaseRoot;
-        var meshCache = new java.util.HashMap<String, com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset>();
+        var meshCache = new HashMap<String, StaticMeshAsset>();
         for (Path jsonFile : jsonFiles) {
-            com.google.gson.JsonObject root = com.google.gson.JsonParser
+            JsonObject root = JsonParser
                     .parseString(Files.readString(jsonFile, StandardCharsets.UTF_8)).getAsJsonObject();
-            assertNotNull(com.kltyton.lumenfx.client.resource.EffectJson.read(
+            assertNotNull(EffectJson.read(
                     root, id -> null, id -> meshCache.computeIfAbsent(id.toString(), key -> {
                         try {
                             byte[] bytes = Files.readAllBytes(finalRoot.resolve("meshes").resolve(id.getPath() + ".lfmesh"));
-                            return com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader.fromGeometry(
-                                    com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader.load(bytes, id));
+                            return StaticMeshAssetLoader.fromGeometry(
+                                    StaticMeshGeometryLoader.load(bytes, id));
                         } catch (IOException e) {
-                            throw new java.io.UncheckedIOException(e);
+                            throw new UncheckedIOException(e);
                         }
                     }), id -> null, id -> null, id -> null,
                     id -> null, id -> null, id -> null, id -> null), "Failed on " + jsonFile.getFileName());
@@ -386,7 +450,7 @@ class UnifiedDirectGlEngineTest {
         assertEquals(6, meshCache.size());
 
         // Verify instanced vertex format semantics (stepRate, offsets, vertexSize)
-        var particleFmt = com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat.builder()
+        var particleFmt = LumenVertexFormat.builder()
                 .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
                 .addAttribute("Color", LumenGpuFormat.RGBA8_UNORM)
                 .addAttribute("UV0", LumenGpuFormat.RG32_FLOAT)
@@ -395,7 +459,7 @@ class UnifiedDirectGlEngineTest {
                 .build();
         assertEquals(5, particleFmt.getElements().size());
         assertEquals(32, particleFmt.getVertexSize());
-        var modelInst = com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat.builder(1)
+        var modelInst = LumenVertexFormat.builder(1)
                 .addAttribute("InstanceTransform", LumenGpuFormat.RGBA32_FLOAT, 4)
                 .addAttribute("InstanceColor", LumenGpuFormat.RGBA32_FLOAT)
                 .build();
@@ -404,15 +468,15 @@ class UnifiedDirectGlEngineTest {
         assertTrue(modelInst.getVertexSize() >= 48);
 
         // Verify clean-room .fx NBT archive compilation into native LumenFX EffectDefinition
-        net.minecraft.nbt.CompoundTag legacy = new net.minecraft.nbt.CompoundTag();
+        CompoundTag legacy = new CompoundTag();
         legacy.putString("type", "particle");
         legacy.putString("name", "fx_directgl_test");
         legacy.putFloat("duration", 40f);
         legacy.putBoolean("looping", true);
         legacy.putFloat("emissionRate", 2.5f);
-        var mapped = com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper.mapCompound(legacy, "fx_directgl_test");
+        var mapped = FxEffectMapper.mapCompound(legacy, "fx_directgl_test");
         assertEquals(1, mapped.mappedEmitterCount());
-        var compiled = com.kltyton.lumenfx.client.resource.EffectJson.read(
+        var compiled = EffectJson.read(
                 mapped.effectJson(), id -> null, id -> null, id -> null, id -> null, id -> null,
                 id -> null, id -> null, id -> null, id -> null);
         assertEquals("fx_directgl_test", compiled.emitters().get(0).name());
@@ -423,13 +487,13 @@ class UnifiedDirectGlEngineTest {
     @Test
     void directGlDepthCompareMappingLegacyShadersSceneFormatsAndEffekseerWork() throws IOException {
         // Blocker #5a: DirectGL Standard-Z (reversedZ=false) vs Reversed-Z (reversedZ=true) depth compare mapping
-        assertEquals(org.lwjgl.opengl.GL11C.GL_LEQUAL,
+        assertEquals(GL11C.GL_LEQUAL,
                 DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN_OR_EQUAL, false));
-        assertEquals(org.lwjgl.opengl.GL11C.GL_GEQUAL,
+        assertEquals(GL11C.GL_GEQUAL,
                 DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN_OR_EQUAL, true));
-        assertEquals(org.lwjgl.opengl.GL11C.GL_LESS,
+        assertEquals(GL11C.GL_LESS,
                 DirectGlRenderPass.toGlCompare(LumenCompareOp.GREATER_THAN, false));
-        assertEquals(org.lwjgl.opengl.GL11C.GL_ALWAYS,
+        assertEquals(GL11C.GL_ALWAYS,
                 DirectGlRenderPass.toGlCompare(LumenCompareOp.ALWAYS_PASS, false));
 
         // Blocker #2: Default depthStencilState is null for depthless fullscreen passes
@@ -441,14 +505,14 @@ class UnifiedDirectGlEngineTest {
         assertNull(depthless.getDepthStencilState());
 
         // Blocker #3 & #4: Legacy inline custom_glsl & external showcase .fsh wrapping
-        String wrapped = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(
+        String wrapped = LumenLegacyFragmentShaders.wrapIfLegacySnippet(
                 null, "void main() { float s = lfx_soft_particle_alpha(0.5); fragColor = vColor * vec4(vUv, 1.0, s); }");
         assertTrue(wrapped.contains("#version 330"));
         assertTrue(wrapped.contains("#define vUv effectUV"));
         assertTrue(wrapped.contains("SceneDepthSampler"));
 
         // Blocker #6: Legacy standalone gaussian_splats JSON loads cleanly on DirectGL
-        com.google.gson.JsonObject splatOnly = com.google.gson.JsonParser.parseString("""
+        JsonObject splatOnly = JsonParser.parseString("""
                 {
                   "format_version": 1,
                   "gaussian_splats": [
@@ -456,35 +520,35 @@ class UnifiedDirectGlEngineTest {
                   ]
                 }
                 """).getAsJsonObject();
-        var splatDef = com.kltyton.lumenfx.client.resource.EffectJson.read(splatOnly);
+        var splatDef = EffectJson.read(splatOnly);
         assertEquals(1, splatDef.emitters().size());
 
         // Effekseer pure-Java loader smoke test across Java 17 / 21 / 25
-        var ringAsset = com.kltyton.lumenfx.effect.asset.effekseer.EffekseerModelLoader.buildRingAsset(
+        var ringAsset = EffekseerModelLoader.buildRingAsset(
                 12, 1.5f, 0f, 0.5f, 0f, 0.5f, 270f,
-                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE,
-                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE,
-                com.kltyton.lumenfx.effect.asset.effekseer.EffekseerBinaryReader.ColorRgba.WHITE);
+                EffekseerBinaryReader.ColorRgba.WHITE,
+                EffekseerBinaryReader.ColorRgba.WHITE,
+                EffekseerBinaryReader.ColorRgba.WHITE);
         assertEquals(1, ringAsset.lods().size());
         assertThrows(IllegalArgumentException.class,
-                () -> com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage.parse(new byte[12]));
+                () -> EffekseerPackage.parse(new byte[12]));
     }
 
     @Test
     void directGlRealGpuDeferredBindingsDepthCopyClearSingleMipAndStateIsolation() throws IOException {
-        org.junit.jupiter.api.Assumptions.assumeTrue(org.lwjgl.glfw.GLFW.glfwInit(),
+        Assumptions.assumeTrue(GLFW.glfwInit(),
                 "GLFW unavailable in headless environment");
         long window = 0L;
         try {
-            org.lwjgl.glfw.GLFW.glfwDefaultWindowHints();
-            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_VISIBLE, org.lwjgl.glfw.GLFW.GLFW_FALSE);
-            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
-            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MINOR, 3);
-            org.lwjgl.glfw.GLFW.glfwWindowHint(org.lwjgl.glfw.GLFW.GLFW_OPENGL_PROFILE, org.lwjgl.glfw.GLFW.GLFW_OPENGL_CORE_PROFILE);
-            window = org.lwjgl.glfw.GLFW.glfwCreateWindow(64, 64, "LumenFX-DirectGL-Test", 0L, 0L);
-            org.junit.jupiter.api.Assumptions.assumeTrue(window != 0L, "Unable to create offscreen OpenGL 3.3 context");
-            org.lwjgl.glfw.GLFW.glfwMakeContextCurrent(window);
-            org.lwjgl.opengl.GL.createCapabilities();
+            GLFW.glfwDefaultWindowHints();
+            GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
+            GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
+            GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 3);
+            GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, GLFW.GLFW_OPENGL_CORE_PROFILE);
+            window = GLFW.glfwCreateWindow(64, 64, "LumenFX-DirectGL-Test", 0L, 0L);
+            Assumptions.assumeTrue(window != 0L, "Unable to create offscreen OpenGL 3.3 context");
+            GLFW.glfwMakeContextCurrent(window);
+            GL.createCapabilities();
             drainGlErrors();
 
             String deferredVs = """
@@ -533,7 +597,7 @@ class UnifiedDirectGlEngineTest {
                     }
                     """;
 
-            com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource shaders = (id, type) -> {
+            LumenShaderSource shaders = (id, type) -> {
                 String p = id.getPath();
                 if (p.endsWith("test_deferred_vs")) return deferredVs;
                 if (p.endsWith("test_magenta_fs")) return magentaFs;
@@ -551,9 +615,9 @@ class UnifiedDirectGlEngineTest {
                 LumenVertexFormat posFmt = LumenVertexFormat.builder(0)
                         .addAttribute("Position", LumenGpuFormat.RGB32_FLOAT)
                         .build();
-                var uboLayout = com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.builder()
-                        .withUniform("Projection", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                        .withUniform("DynamicTransforms", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
+                var uboLayout = LumenBindGroupLayout.builder()
+                        .withUniform("Projection", LumenUniformType.UNIFORM_BUFFER)
+                        .withUniform("DynamicTransforms", LumenUniformType.UNIFORM_BUFFER)
                         .build();
                 LumenRenderPipeline pMagenta = LumenRenderPipeline.builder()
                         .withLocation(LumenFx.id("test/deferred_magenta"))
@@ -572,9 +636,9 @@ class UnifiedDirectGlEngineTest {
                         .build();
 
                 var colorTex = device.createTexture(() -> "test_color",
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_SRC
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING,
+                        LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | LumenGpuTexture.USAGE_COPY_SRC
+                                | LumenGpuTexture.USAGE_TEXTURE_BINDING,
                         LumenGpuFormat.RGBA8_UNORM, 32, 32, 1, 1);
                 var colorView = device.createTextureView(colorTex);
 
@@ -582,18 +646,18 @@ class UnifiedDirectGlEngineTest {
                 putQuad(leftQuad, -1f, -1f, 0f, 1f);
                 leftQuad.flip();
                 var leftVb = device.createBuffer(() -> "left_vb",
-                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, leftQuad);
+                        LumenGpuBuffer.USAGE_VERTEX, leftQuad);
 
                 ByteBuffer rightQuad = ByteBuffer.allocateDirect(6 * 12).order(ByteOrder.nativeOrder());
                 putQuad(rightQuad, 0f, -1f, 1f, 1f);
                 rightQuad.flip();
                 var rightVb = device.createBuffer(() -> "right_vb",
-                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, rightQuad);
+                        LumenGpuBuffer.USAGE_VERTEX, rightQuad);
 
                 ByteBuffer projBytes = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
                         .putMat4f(new Matrix4f().identity()).get();
                 var projSlice = device.transientMemory().uploadGpu(projBytes, align,
-                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                        LumenGpuBuffer.USAGE_UNIFORM);
 
                 ByteBuffer dynBytes = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
                         .putMat4f(new Matrix4f().identity())
@@ -602,10 +666,10 @@ class UnifiedDirectGlEngineTest {
                         .putMat4f(new Matrix4f().identity())
                         .get();
                 var dynSlice = device.transientMemory().uploadGpu(dynBytes, align,
-                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                        LumenGpuBuffer.USAGE_UNIFORM);
 
                 try (var pass = encoder.createRenderPass(() -> "deferred_binding_pass", colorView,
-                        Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                        Optional.of(new Vector4f(0f, 0f, 0f, 1f)))) {
                     // Bind uniforms BEFORE setPipeline (Blaze3D/EffectGpuRenderer order)
                     pass.setUniform("Projection", projSlice);
                     pass.setUniform("DynamicTransforms", dynSlice);
@@ -622,58 +686,58 @@ class UnifiedDirectGlEngineTest {
                 int[] rightPx = readRgbaPixel(colorTex.glHandle(), 24, 16);
                 assertArrayEquals(new int[]{255, 0, 255, 255}, leftPx, "Left half must render magenta with pre-pipeline UBOs");
                 assertArrayEquals(new int[]{255, 255, 0, 255}, rightPx, "Right half must render yellow after mid-pass pipeline switch");
-                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
                 // --- 2. copyDepthViaShader followed immediately by clearColorTexture((0,0,0,1)) + translucency composite ---
                 var srcDepth = device.createTexture(() -> "src_d24s8",
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_SRC,
+                        LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | LumenGpuTexture.USAGE_COPY_SRC,
                         LumenGpuFormat.D24_UNORM_S8_UINT, 32, 32, 1, 1);
                 var dstDepth = device.createTexture(() -> "dst_d32f",
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_DST,
+                        LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | LumenGpuTexture.USAGE_COPY_DST,
                         LumenGpuFormat.D32_FLOAT, 32, 32, 1, 1);
                 encoder.clearDepthTexture(srcDepth, 0.75);
                 encoder.copyTextureToTexture(srcDepth, dstDepth, 0, 0, 0, 0, 0, 32, 32);
 
                 var translucencyTex = device.createTexture(() -> "translucency_layer",
-                        com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING
-                                | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_DST,
+                        LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                | LumenGpuTexture.USAGE_TEXTURE_BINDING
+                                | LumenGpuTexture.USAGE_COPY_DST,
                         LumenGpuFormat.RGBA8_UNORM, 32, 32, 1, 1);
                 var translucencyView = device.createTextureView(translucencyTex);
                 // Seed to (0,0,0,0) first, then run copyDepthViaShader -> clearColorTexture((0,0,0,1))
-                encoder.clearColorTexture(translucencyTex, new org.joml.Vector4f(0f, 0f, 0f, 0f));
+                encoder.clearColorTexture(translucencyTex, new Vector4f(0f, 0f, 0f, 0f));
                 encoder.copyTextureToTexture(srcDepth, dstDepth, 0, 0, 0, 0, 0, 32, 32);
-                encoder.clearColorTexture(translucencyTex, new org.joml.Vector4f(0f, 0f, 0f, 1f));
+                encoder.clearColorTexture(translucencyTex, new Vector4f(0f, 0f, 0f, 1f));
                 int[] clearedLayerPx = readRgbaPixel(translucencyTex.glHandle(), 16, 16);
                 assertArrayEquals(new int[]{0, 0, 0, 255}, clearedLayerPx,
                         "clearColorTexture after copyDepthViaShader must write alpha=255 (not silently no-op under GL_NONE)");
 
                 // Composite cleared translucency (0,0,0,1) over sky-blue world with ONE / SRC_ALPHA -> world must stay sky-blue
-                encoder.clearColorTexture(colorTex, new org.joml.Vector4f(0.25f, 0.625f, 1.0f, 1.0f));
+                encoder.clearColorTexture(colorTex, new Vector4f(0.25f, 0.625f, 1.0f, 1.0f));
                 LumenRenderPipeline compositePipe = LumenRenderPipeline.builder()
                         .withLocation(LumenFx.id("test/translucency_composite"))
                         .withVertexShader(LumenFx.id("test_fullscreen_vs"))
                         .withFragmentShader(LumenFx.id("test_sample_fs"))
-                        .withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.builder()
+                        .withBindGroupLayout(LumenBindGroupLayout.builder()
                                 .withSampler("Sampler0").build())
                         .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
                         .withColorTargetState(new LumenColorTargetState(
-                                Optional.of(new com.kltyton.lumenfx.gpu.pipeline.LumenBlendFunction(
-                                        com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor.ONE,
-                                        com.kltyton.lumenfx.gpu.pipeline.LumenBlendFactor.SRC_ALPHA)),
+                                Optional.of(new LumenBlendFunction(
+                                        LumenBlendFactor.ONE,
+                                        LumenBlendFactor.SRC_ALPHA)),
                                 LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
                         .withCull(false)
                         .build();
                 var clampNearest = device.createSampler(
-                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.CLAMP_TO_EDGE,
-                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.CLAMP_TO_EDGE,
-                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.NEAREST,
-                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.NEAREST,
-                        1, java.util.OptionalDouble.of(0.0));
+                        LumenAddressMode.CLAMP_TO_EDGE,
+                        LumenAddressMode.CLAMP_TO_EDGE,
+                        LumenFilterMode.NEAREST,
+                        LumenFilterMode.NEAREST,
+                        1, OptionalDouble.of(0.0));
                 try (var pass = encoder.createRenderPass(() -> "composite_pass", colorView, Optional.empty())) {
                     pass.setPipeline(compositePipe);
                     pass.bindTexture("Sampler0", translucencyView, clampNearest);
@@ -681,39 +745,39 @@ class UnifiedDirectGlEngineTest {
                 }
                 int[] worldPx = readRgbaPixel(colorTex.glHandle(), 16, 16);
                 assertTrue(worldPx[0] >= 60 && worldPx[1] >= 155 && worldPx[2] >= 250,
-                        "World color must remain sky-blue after translucency composite, got " + java.util.Arrays.toString(worldPx));
-                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                        "World color must remain sky-blue after translucency composite, got " + Arrays.toString(worldPx));
+                assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
                 // --- 3. Single-mip external GL_TEXTURE_2D (default GL_TEXTURE_MAX_LEVEL=1000) with mipmapped sampler ---
-                int extTexId = org.lwjgl.opengl.GL11C.glGenTextures();
-                org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, extTexId);
+                int extTexId = GL11C.glGenTextures();
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, extTexId);
                 ByteBuffer cyanPixels = ByteBuffer.allocateDirect(4 * 4 * 4);
                 for (int i = 0; i < 16; i++) {
                     cyanPixels.put((byte) 0).put((byte) 255).put((byte) 200).put((byte) 255);
                 }
                 cyanPixels.flip();
-                org.lwjgl.opengl.GL11C.glTexImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0,
-                        org.lwjgl.opengl.GL11C.GL_RGBA8, 4, 4, 0,
-                        org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, cyanPixels);
-                org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0);
+                GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0,
+                        GL11C.GL_RGBA8, 4, 4, 0,
+                        GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, cyanPixels);
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0);
 
-                DirectGlTexture extAdopted = DirectGlTexture.adopt(extTexId, org.lwjgl.opengl.GL11C.GL_TEXTURE_2D,
-                        "external_single_mip", com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_TEXTURE_BINDING,
+                DirectGlTexture extAdopted = DirectGlTexture.adopt(extTexId, GL11C.GL_TEXTURE_2D,
+                        "external_single_mip", LumenGpuTexture.USAGE_TEXTURE_BINDING,
                         LumenGpuFormat.RGBA8_UNORM, 4, 4, 1, 1, false, null);
                 DirectGlTextureView extView = new DirectGlTextureView(extAdopted, 0, 1);
                 var mipmappedSampler = device.createSampler(
-                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
-                        com.kltyton.lumenfx.gpu.texture.LumenAddressMode.REPEAT,
-                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
-                        com.kltyton.lumenfx.gpu.texture.LumenFilterMode.LINEAR,
-                        1, java.util.OptionalDouble.empty());
+                        LumenAddressMode.REPEAT,
+                        LumenAddressMode.REPEAT,
+                        LumenFilterMode.LINEAR,
+                        LumenFilterMode.LINEAR,
+                        1, OptionalDouble.empty());
                 LumenRenderPipeline samplePipe = compositePipe.toBuilder()
                         .withLocation(LumenFx.id("test/sample_single_mip"))
                         .withColorTargetState(new LumenColorTargetState(
                                 Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
                         .build();
                 try (var pass = encoder.createRenderPass(() -> "single_mip_pass", colorView,
-                        Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                        Optional.of(new Vector4f(0f, 0f, 0f, 1f)))) {
                     pass.bindTexture("Sampler0", extView, mipmappedSampler);
                     pass.setPipeline(samplePipe);
                     pass.draw(3, 1, 0, 0);
@@ -721,28 +785,28 @@ class UnifiedDirectGlEngineTest {
                 int[] sampledPx = readRgbaPixel(colorTex.glHandle(), 16, 16);
                 assertArrayEquals(new int[]{0, 255, 200, 255}, sampledPx,
                         "Single-mip external texture must sample cyan (not mipmap-incomplete black)");
-                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
                 // --- 4. DirectGlStateGuard restores host textures, samplers, indexed UBOs, VAO, and EBO ---
-                int hostVao = org.lwjgl.opengl.GL30C.glGenVertexArrays();
-                int hostEbo = org.lwjgl.opengl.GL15C.glGenBuffers();
-                int hostUbo0 = org.lwjgl.opengl.GL15C.glGenBuffers();
-                int hostUbo1 = org.lwjgl.opengl.GL15C.glGenBuffers();
-                int hostTex0 = org.lwjgl.opengl.GL11C.glGenTextures();
-                int hostSampler0 = org.lwjgl.opengl.GL33C.glGenSamplers();
+                int hostVao = GL30C.glGenVertexArrays();
+                int hostEbo = GL15C.glGenBuffers();
+                int hostUbo0 = GL15C.glGenBuffers();
+                int hostUbo1 = GL15C.glGenBuffers();
+                int hostTex0 = GL11C.glGenTextures();
+                int hostSampler0 = GL33C.glGenSamplers();
                 try {
-                    org.lwjgl.opengl.GL30C.glBindVertexArray(hostVao);
-                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL15C.GL_ELEMENT_ARRAY_BUFFER, hostEbo);
-                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo0);
-                    org.lwjgl.opengl.GL15C.glBufferData(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 512L, org.lwjgl.opengl.GL15C.GL_STATIC_DRAW);
-                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo1);
-                    org.lwjgl.opengl.GL15C.glBufferData(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 512L, org.lwjgl.opengl.GL15C.GL_STATIC_DRAW);
-                    org.lwjgl.opengl.GL30C.glBindBufferBase(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 0, hostUbo0);
-                    org.lwjgl.opengl.GL30C.glBindBufferRange(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, 1, hostUbo1, align, 64L);
-                    org.lwjgl.opengl.GL15C.glBindBuffer(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER, hostUbo0);
-                    org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE0);
-                    org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, hostTex0);
-                    org.lwjgl.opengl.GL33C.glBindSampler(0, hostSampler0);
+                    GL30C.glBindVertexArray(hostVao);
+                    GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, hostEbo);
+                    GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, hostUbo0);
+                    GL15C.glBufferData(GL31C.GL_UNIFORM_BUFFER, 512L, GL15C.GL_STATIC_DRAW);
+                    GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, hostUbo1);
+                    GL15C.glBufferData(GL31C.GL_UNIFORM_BUFFER, 512L, GL15C.GL_STATIC_DRAW);
+                    GL30C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, 0, hostUbo0);
+                    GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, 1, hostUbo1, align, 64L);
+                    GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, hostUbo0);
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+                    GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, hostTex0);
+                    GL33C.glBindSampler(0, hostSampler0);
 
                     try (var pass = encoder.createRenderPass(() -> "isolation_pass", colorView, Optional.empty())) {
                         pass.setUniform("Projection", projSlice);
@@ -755,43 +819,43 @@ class UnifiedDirectGlEngineTest {
                         pass.draw(3, 1, 0, 0);
                     }
 
-                    assertEquals(hostVao, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL30C.GL_VERTEX_ARRAY_BINDING));
-                    assertEquals(hostEbo, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL15C.GL_ELEMENT_ARRAY_BUFFER_BINDING));
-                    assertEquals(hostUbo0, org.lwjgl.opengl.GL30C.glGetIntegeri(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING, 0));
-                    assertEquals(hostUbo1, org.lwjgl.opengl.GL30C.glGetIntegeri(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING, 1));
-                    assertEquals(align, org.lwjgl.opengl.GL32C.glGetInteger64i(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_START, 1));
-                    assertEquals(64L, org.lwjgl.opengl.GL32C.glGetInteger64i(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_SIZE, 1));
-                    assertEquals(hostUbo0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL31C.GL_UNIFORM_BUFFER_BINDING));
-                    org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE0);
-                    assertEquals(hostTex0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL11C.GL_TEXTURE_BINDING_2D));
-                    assertEquals(hostSampler0, org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL33C.GL_SAMPLER_BINDING));
-                    assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                    assertEquals(hostVao, GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING));
+                    assertEquals(hostEbo, GL11C.glGetInteger(GL15C.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+                    assertEquals(hostUbo0, GL30C.glGetIntegeri(GL31C.GL_UNIFORM_BUFFER_BINDING, 0));
+                    assertEquals(hostUbo1, GL30C.glGetIntegeri(GL31C.GL_UNIFORM_BUFFER_BINDING, 1));
+                    assertEquals(align, GL32C.glGetInteger64i(GL31C.GL_UNIFORM_BUFFER_START, 1));
+                    assertEquals(64L, GL32C.glGetInteger64i(GL31C.GL_UNIFORM_BUFFER_SIZE, 1));
+                    assertEquals(hostUbo0, GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_BINDING));
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+                    assertEquals(hostTex0, GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D));
+                    assertEquals(hostSampler0, GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING));
+                    assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
                 } finally {
-                    org.lwjgl.opengl.GL30C.glBindVertexArray(0);
-                    org.lwjgl.opengl.GL30C.glDeleteVertexArrays(hostVao);
-                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostEbo);
-                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostUbo0);
-                    org.lwjgl.opengl.GL15C.glDeleteBuffers(hostUbo1);
-                    org.lwjgl.opengl.GL11C.glDeleteTextures(hostTex0);
-                    org.lwjgl.opengl.GL33C.glDeleteSamplers(hostSampler0);
-                    org.lwjgl.opengl.GL11C.glDeleteTextures(extTexId);
+                    GL30C.glBindVertexArray(0);
+                    GL30C.glDeleteVertexArrays(hostVao);
+                    GL15C.glDeleteBuffers(hostEbo);
+                    GL15C.glDeleteBuffers(hostUbo0);
+                    GL15C.glDeleteBuffers(hostUbo1);
+                    GL11C.glDeleteTextures(hostTex0);
+                    GL33C.glDeleteSamplers(hostSampler0);
+                    GL11C.glDeleteTextures(extTexId);
                 }
 
                 // --- 5. Default billboard orientation (MC 1.20.1 +Z Camera.rotation() normalization) under cull=true ---
-                net.minecraft.client.Camera testCamera = new net.minecraft.client.Camera() {
+                Camera testCamera = new Camera() {
                     { setRotation(0.0f, 0.0f); }
                 };
-                org.joml.Quaternionf camRot = com.kltyton.lumenfx.host.LumenMcCompat.cameraRotation(testCamera);
-                org.joml.Vector3f billboardNormal = camRot.transform(new org.joml.Vector3f(0f, 0f, 1f));
+                Quaternionf camRot = LumenMcCompat.cameraRotation(testCamera);
+                Vector3f billboardNormal = camRot.transform(new Vector3f(0f, 0f, 1f));
                 assertTrue(billboardNormal.z < -0.99f,
                         "Normalized cameraRotation(yRot=0,xRot=0) must orient billboard +Z normal toward viewer (-Z), got " + billboardNormal);
 
                 // Render TileParticleRenderer's exact quad vertices with cull=true and camera-relative view looking +Z
-                org.joml.Vector3f[] tileQuad = {
-                        new org.joml.Vector3f(1f, -1f, 0f),
-                        new org.joml.Vector3f(1f, 1f, 0f),
-                        new org.joml.Vector3f(-1f, 1f, 0f),
-                        new org.joml.Vector3f(-1f, -1f, 0f)
+                Vector3f[] tileQuad = {
+                        new Vector3f(1f, -1f, 0f),
+                        new Vector3f(1f, 1f, 0f),
+                        new Vector3f(-1f, 1f, 0f),
+                        new Vector3f(-1f, -1f, 0f)
                 };
                 for (var v : tileQuad) {
                     v.mul(0.8f);
@@ -804,21 +868,21 @@ class UnifiedDirectGlEngineTest {
                 }
                 bbBuf.flip();
                 var bbVb = device.createBuffer(() -> "billboard_vb",
-                        com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, bbBuf);
+                        LumenGpuBuffer.USAGE_VERTEX, bbBuf);
                 Matrix4f perspMat = new Matrix4f().perspective((float) Math.toRadians(70.0), 1.0f, 0.05f, 100.0f);
                 Matrix4f lookSouthMat = new Matrix4f().lookAt(0f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f);
                 ByteBuffer bbProj = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
                         .putMat4f(perspMat).get();
                 ByteBuffer bbDyn = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
                         .putMat4f(lookSouthMat).putVec4(1f, 1f, 1f, 1f).putVec3(0f, 0f, 0f).putMat4f(new Matrix4f().identity()).get();
-                var bbProjSlice = device.transientMemory().uploadGpu(bbProj, align, com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
-                var bbDynSlice = device.transientMemory().uploadGpu(bbDyn, align, com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                var bbProjSlice = device.transientMemory().uploadGpu(bbProj, align, LumenGpuBuffer.USAGE_UNIFORM);
+                var bbDynSlice = device.transientMemory().uploadGpu(bbDyn, align, LumenGpuBuffer.USAGE_UNIFORM);
                 LumenRenderPipeline culledBillboardPipe = pMagenta.toBuilder()
                         .withLocation(LumenFx.id("test/culled_billboard"))
                         .withCull(true)
                         .build();
                 try (var pass = encoder.createRenderPass(() -> "culled_billboard_pass", colorView,
-                        Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                        Optional.of(new Vector4f(0f, 0f, 0f, 1f)))) {
                     pass.setUniform("Projection", bbProjSlice);
                     pass.setUniform("DynamicTransforms", bbDynSlice);
                     pass.setPipeline(culledBillboardPipe);
@@ -829,7 +893,7 @@ class UnifiedDirectGlEngineTest {
                 assertArrayEquals(new int[]{255, 0, 255, 255}, bbCenterPx,
                         "Default-cull billboard must NOT be back-face culled under normalized cameraRotation");
                 bbVb.close();
-                assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
                 // --- 6. Real-GPU end-to-end hologram_fox.lfmesh render through production instance_mesh.vsh + color.fsh ---
                 Path foxPath = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/hologram_fox.lfmesh");
@@ -837,8 +901,8 @@ class UnifiedDirectGlEngineTest {
                     foxPath = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/hologram_fox.lfmesh");
                 }
                 assertTrue(Files.isRegularFile(foxPath), "Expected hologram_fox.lfmesh");
-                var foxAsset = com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader.fromGeometry(
-                        com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader.load(
+                var foxAsset = StaticMeshAssetLoader.fromGeometry(
+                        StaticMeshGeometryLoader.load(
                                 Files.readAllBytes(foxPath), LumenFx.id("hologram_fox")));
                 assertTrue(foxAsset.extendedBounds().extent().y > 50.0, "Fox extent Y must be in cm");
                 assertTrue(foxAsset.extendedBounds().extent().z > 30.0, "Fox extent Z (height) must be in cm");
@@ -850,14 +914,14 @@ class UnifiedDirectGlEngineTest {
                     shadersDir = Path.of("common/src/main/resources/assets");
                 }
                 Path finalShadersDir = shadersDir;
-                com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource prodShaders = (id, type) -> {
-                    String ext = type == com.kltyton.lumenfx.gpu.pipeline.LumenShaderType.VERTEX ? ".vsh" : ".fsh";
+                LumenShaderSource prodShaders = (id, type) -> {
+                    String ext = type == LumenShaderType.VERTEX ? ".vsh" : ".fsh";
                     String p = id.getPath().startsWith("shaders/") ? id.getPath() : "shaders/" + id.getPath();
                     if (!p.endsWith(ext)) p = p + ext;
                     Path f = finalShadersDir.resolve(id.getNamespace()).resolve(p);
                     if (Files.isRegularFile(f)) {
                         try { return Files.readString(f, StandardCharsets.UTF_8); }
-                        catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+                        catch (IOException e) { throw new UncheckedIOException(e); }
                     }
                     return null;
                 };
@@ -869,7 +933,7 @@ class UnifiedDirectGlEngineTest {
                     Path f = finalShadersDir.resolve(ns).resolve(p);
                     if (Files.isRegularFile(f)) {
                         try { return Files.readString(f, StandardCharsets.UTF_8); }
-                        catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+                        catch (IOException e) { throw new UncheckedIOException(e); }
                     }
                     return null;
                 });
@@ -882,18 +946,18 @@ class UnifiedDirectGlEngineTest {
                     foxGeom.writeVertices(vData);
                     vData.flip();
                     var foxVertBuf = meshDev.createBuffer(() -> "fox_verts",
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, vData);
+                            LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, vData);
                     ByteBuffer iData = ByteBuffer.allocateDirect(foxGeom.indexCount() * 4).order(ByteOrder.nativeOrder());
                     for (int k = 0; k < foxGeom.indexCount(); k++) iData.putInt(foxGeom.index(k));
                     iData.flip();
                     var foxIdxBuf = meshDev.createBuffer(() -> "fox_idx",
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_INDEX, iData);
+                            LumenGpuBuffer.USAGE_INDEX, iData);
                     ByteBuffer infoData = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
                             .putInt(foxGeom.vertexTexels()).putInt(foxGeom.textureCoordinateCount())
                             .putInt(foxGeom.wideTextureCoordinates() ? 1 : 0).putInt(0);
                     infoData.flip();
                     var foxInfoSlice = meshDev.transientMemory().uploadGpu(infoData, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     // Pack 1 fox mesh instance at (0, 0, -2.5) relative to camera, scale 1.8, hot magenta (1.0, 0.11, 0.63, 1.0)
                     ByteBuffer instData = ByteBuffer.allocateDirect(35 * 4).order(ByteOrder.nativeOrder());
@@ -915,18 +979,18 @@ class UnifiedDirectGlEngineTest {
                     instData.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(1f);
                     instData.flip();
                     var instVb = meshDev.createBuffer(() -> "fox_inst",
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_VERTEX, instData);
+                            LumenGpuBuffer.USAGE_VERTEX, instData);
 
                     ByteBuffer extraData = ByteBuffer.allocateDirect(40 * 4).order(ByteOrder.nativeOrder());
                     for (int k = 0; k < 40; k++) extraData.putFloat(k >= 36 ? 1f : (k == 0 || k == 1 ? 1f : 0f));
                     extraData.flip();
                     var extraBuf = meshDev.createBuffer(() -> "fox_extra",
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, extraData);
+                            LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, extraData);
                     ByteBuffer extraInfo = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
                             .putInt(0).putInt(40).putInt(1).putInt(0);
                     extraInfo.flip();
                     var extraInfoSlice = meshDev.transientMemory().uploadGpu(extraInfo, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     ByteBuffer meshData = ByteBuffer.allocateDirect(96).order(ByteOrder.nativeOrder())
                             .putFloat(1f).putFloat(1f).putFloat(1f).putFloat(0f)
@@ -937,7 +1001,7 @@ class UnifiedDirectGlEngineTest {
                             .putFloat(1f).putFloat(1f).putFloat(1f).putFloat(1f);
                     meshData.flip();
                     var meshDataSlice = meshDev.transientMemory().uploadGpu(meshData, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     ByteBuffer viewData = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
                             .putFloat(1f).putFloat(0f).putFloat(0f).putFloat(0f)
@@ -946,14 +1010,14 @@ class UnifiedDirectGlEngineTest {
                             .putFloat(0f).putFloat(0f).putFloat(0f).putFloat(0f);
                     viewData.flip();
                     var viewSlice = meshDev.transientMemory().uploadGpu(viewData, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     ByteBuffer frameData = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
                             .putFloat(1f).putFloat(0f).putFloat(0f).putFloat(0f)
                             .putFloat(0f).putFloat(1f).putFloat(0f).putFloat(0f);
                     frameData.flip();
                     var frameSlice = meshDev.transientMemory().uploadGpu(frameData, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     Matrix4f foxMv = new Matrix4f().lookAt(0f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f);
                     ByteBuffer foxProjBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
@@ -961,9 +1025,9 @@ class UnifiedDirectGlEngineTest {
                     ByteBuffer foxDynBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
                             .putMat4f(foxMv).putVec4(1f, 1f, 1f, 1f).putVec3(0f, 0f, 0f).putMat4f(new Matrix4f().identity()).get();
                     var foxProjSlice = meshDev.transientMemory().uploadGpu(foxProjBuf, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
                     var foxDynSlice = meshDev.transientMemory().uploadGpu(foxDynBuf, mAlign,
-                            com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer.USAGE_UNIFORM);
+                            LumenGpuBuffer.USAGE_UNIFORM);
 
                     LumenVertexFormat meshFmt = LumenVertexFormat.builder(1)
                             .addAttribute("Center", LumenGpuFormat.RGB32_FLOAT).addAttribute("Orientation", LumenGpuFormat.RGBA32_FLOAT)
@@ -971,14 +1035,14 @@ class UnifiedDirectGlEngineTest {
                             .addAttribute("Color", LumenGpuFormat.RGBA32_FLOAT).addAttribute("MaterialData", LumenGpuFormat.RGBA32_FLOAT)
                             .addAttribute("ParticleData", LumenGpuFormat.RGBA32_FLOAT).addAttribute("OwnerPositionScale", LumenGpuFormat.RGBA32_FLOAT)
                             .addAttribute("MeshOwnerRotation", LumenGpuFormat.RGBA32_FLOAT).build();
-                    var meshBindings = com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.builder()
-                            .withUniform("EffectFrame", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                            .withUniform("EffectView", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                            .withUniform("NiagaraExtraInfo", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                            .withUniform("NiagaraExtraData", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.R32_FLOAT)
-                            .withUniform("NiagaraMeshData", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                            .withUniform("NiagaraMeshInfo", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.UNIFORM_BUFFER)
-                            .withUniform("NiagaraMeshVertices", com.kltyton.lumenfx.gpu.pipeline.LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.RGBA32_FLOAT)
+                    var meshBindings = LumenBindGroupLayout.builder()
+                            .withUniform("EffectFrame", LumenUniformType.UNIFORM_BUFFER)
+                            .withUniform("EffectView", LumenUniformType.UNIFORM_BUFFER)
+                            .withUniform("NiagaraExtraInfo", LumenUniformType.UNIFORM_BUFFER)
+                            .withUniform("NiagaraExtraData", LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.R32_FLOAT)
+                            .withUniform("NiagaraMeshData", LumenUniformType.UNIFORM_BUFFER)
+                            .withUniform("NiagaraMeshInfo", LumenUniformType.UNIFORM_BUFFER)
+                            .withUniform("NiagaraMeshVertices", LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.RGBA32_FLOAT)
                             .build();
                     LumenRenderPipeline foxPipe = LumenRenderPipeline.builder()
                             .withLocation(LumenFx.id("test/hologram_fox_mesh"))
@@ -999,7 +1063,7 @@ class UnifiedDirectGlEngineTest {
                             .withShaderDefine("LFX_TRANSLUCENCY_LIGHTING", 0)
                             .withShaderDefine("LFX_TLV_VERTEX", 0)
                             .withShaderDefine("LFX_TRANSLUCENT_MOTION_LOG", 0)
-                            .withBindGroupLayout(com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout.MATRICES_PROJECTION)
+                            .withBindGroupLayout(LumenBindGroupLayout.MATRICES_PROJECTION)
                             .withBindGroupLayout(meshBindings)
                             .withVertexBinding(0, meshFmt)
                             .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
@@ -1007,12 +1071,12 @@ class UnifiedDirectGlEngineTest {
                             .withCull(false)
                             .build();
                     var foxTarget = meshDev.createTexture(() -> "fox_target",
-                            com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_RENDER_ATTACHMENT
-                                    | com.kltyton.lumenfx.gpu.texture.LumenGpuTexture.USAGE_COPY_SRC,
+                            LumenGpuTexture.USAGE_RENDER_ATTACHMENT
+                                    | LumenGpuTexture.USAGE_COPY_SRC,
                             LumenGpuFormat.RGBA8_UNORM, 64, 64, 1, 1);
                     var foxTargetView = meshDev.createTextureView(foxTarget);
                     try (var pass = meshEnc.createRenderPass(() -> "fox_mesh_pass", foxTargetView,
-                            Optional.of(new org.joml.Vector4f(0f, 0f, 0f, 1f)))) {
+                            Optional.of(new Vector4f(0f, 0f, 0f, 1f)))) {
                         pass.setUniform("Projection", foxProjSlice);
                         pass.setUniform("DynamicTransforms", foxDynSlice);
                         pass.setPipeline(foxPipe);
@@ -1024,13 +1088,13 @@ class UnifiedDirectGlEngineTest {
                         pass.setUniform("NiagaraExtraData", extraBuf);
                         pass.setUniform("NiagaraExtraInfo", extraInfoSlice);
                         pass.setVertexBuffer(0, instVb.slice());
-                        pass.setIndexBuffer(foxIdxBuf, com.kltyton.lumenfx.gpu.pipeline.LumenIndexType.INT);
+                        pass.setIndexBuffer(foxIdxBuf, LumenIndexType.INT);
                         pass.drawIndexed(foxGeom.indexCount(), 1, 0, 0, 0);
                     }
                     int magentaPixels = countPixelsMatching(foxTarget.glHandle(), 64, 64, 200, 80, 120);
                     assertTrue(magentaPixels >= 50,
                             "hologram_fox.lfmesh must render visible full-scale fox geometry (>=50 magenta pixels), got " + magentaPixels);
-                    assertEquals(org.lwjgl.opengl.GL11C.GL_NO_ERROR, org.lwjgl.opengl.GL11C.glGetError());
+                    assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
                     foxTargetView.close();
                     foxTarget.close();
@@ -1057,9 +1121,9 @@ class UnifiedDirectGlEngineTest {
             }
         } finally {
             if (window != 0L) {
-                org.lwjgl.glfw.GLFW.glfwDestroyWindow(window);
+                GLFW.glfwDestroyWindow(window);
             }
-            org.lwjgl.glfw.GLFW.glfwTerminate();
+            GLFW.glfwTerminate();
         }
     }
 
@@ -1073,34 +1137,34 @@ class UnifiedDirectGlEngineTest {
     }
 
     private static int[] readRgbaPixel(int glTexId, int x, int y) {
-        int fbo = org.lwjgl.opengl.GL30C.glGenFramebuffers();
-        int prevRead = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER_BINDING);
+        int fbo = GL30C.glGenFramebuffers();
+        int prevRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         try {
-            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, fbo);
-            org.lwjgl.opengl.GL30C.glFramebufferTexture2D(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER,
-                    org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0, org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, glTexId, 0);
-            org.lwjgl.opengl.GL11C.glReadBuffer(org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, fbo);
+            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER,
+                    GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, glTexId, 0);
+            GL11C.glReadBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             ByteBuffer px = ByteBuffer.allocateDirect(4);
-            org.lwjgl.opengl.GL11C.glReadPixels(x, y, 1, 1,
-                    org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, px);
+            GL11C.glReadPixels(x, y, 1, 1,
+                    GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
             return new int[]{px.get(0) & 0xFF, px.get(1) & 0xFF, px.get(2) & 0xFF, px.get(3) & 0xFF};
         } finally {
-            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, prevRead);
-            org.lwjgl.opengl.GL30C.glDeleteFramebuffers(fbo);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, prevRead);
+            GL30C.glDeleteFramebuffers(fbo);
         }
     }
 
     private static int countPixelsMatching(int glTexId, int width, int height, int minR, int maxG, int minB) {
-        int fbo = org.lwjgl.opengl.GL30C.glGenFramebuffers();
-        int prevRead = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER_BINDING);
+        int fbo = GL30C.glGenFramebuffers();
+        int prevRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         try {
-            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, fbo);
-            org.lwjgl.opengl.GL30C.glFramebufferTexture2D(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER,
-                    org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0, org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, glTexId, 0);
-            org.lwjgl.opengl.GL11C.glReadBuffer(org.lwjgl.opengl.GL30C.GL_COLOR_ATTACHMENT0);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, fbo);
+            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER,
+                    GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, glTexId, 0);
+            GL11C.glReadBuffer(GL30C.GL_COLOR_ATTACHMENT0);
             ByteBuffer px = ByteBuffer.allocateDirect(width * height * 4);
-            org.lwjgl.opengl.GL11C.glReadPixels(0, 0, width, height,
-                    org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, px);
+            GL11C.glReadPixels(0, 0, width, height,
+                    GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
             int count = 0;
             for (int i = 0; i < width * height; i++) {
                 int r = px.get(i * 4) & 0xFF;
@@ -1110,13 +1174,13 @@ class UnifiedDirectGlEngineTest {
             }
             return count;
         } finally {
-            org.lwjgl.opengl.GL30C.glBindFramebuffer(org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER, prevRead);
-            org.lwjgl.opengl.GL30C.glDeleteFramebuffers(fbo);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, prevRead);
+            GL30C.glDeleteFramebuffers(fbo);
         }
     }
 
     private static void drainGlErrors() {
-        while (org.lwjgl.opengl.GL11C.glGetError() != org.lwjgl.opengl.GL11C.GL_NO_ERROR) {
+        while (GL11C.glGetError() != GL11C.GL_NO_ERROR) {
             // drain
         }
     }

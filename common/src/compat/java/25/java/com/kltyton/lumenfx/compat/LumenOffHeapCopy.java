@@ -9,7 +9,6 @@ import java.nio.ByteBuffer;
  * Thread-safe across parallel worker partitions.
  */
 public final class LumenOffHeapCopy {
-    private LumenOffHeapCopy() { }
 
     public static final class Target {
         private final MemorySegment segment;

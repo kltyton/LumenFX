@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayDeque;
 
 /**
  * Pure Java 17 GLSL preprocessor handling Mojang {@code #moj_import <ns:path>} / {@code #moj_import "rel"}
@@ -16,8 +17,6 @@ import org.jspecify.annotations.Nullable;
 public final class DirectGlShaderPreprocessor {
     private static final Pattern MOJ_IMPORT = Pattern.compile("^\\s*#moj_import\\s+(?:<([^>]+)>|\"([^\"]+)\")\\s*$");
     private static final Pattern VERSION_LINE = Pattern.compile("^\\s*#version\\b.*$");
-
-    private DirectGlShaderPreprocessor() { }
 
     public static String preprocess(String rawSource, Identifier shaderId, LumenShaderDefines defines,
                                     Function<Identifier, @Nullable String> includeResolver) {
@@ -175,7 +174,7 @@ public final class DirectGlShaderPreprocessor {
     private static String normalizePath(String path) {
         String[] parts = path.split("/");
         StringBuilder sb = new StringBuilder(path.length());
-        java.util.ArrayDeque<String> stack = new java.util.ArrayDeque<>();
+        ArrayDeque<String> stack = new ArrayDeque<>();
         for (String p : parts) {
             if (p.isEmpty() || ".".equals(p)) continue;
             if ("..".equals(p)) {

@@ -15,6 +15,8 @@ import com.kltyton.lumenfx.host.LumenCameraState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Objects;
 
 /** Light-relative shadow views retain the distinct source sampling and host raster conventions. */
 public final class PointShadowMatrices implements ShadowRasterViews {
@@ -123,7 +125,7 @@ public final class PointShadowMatrices implements ShadowRasterViews {
     public long lightIdentity() { return lightIdentity; }
     public float spotDepthRange() { return spotFar - spotNear; }
     public PointShadowProjectionSettings.Spot spotSettings() {
-        return java.util.Objects.requireNonNull(spotSettings, "Spot shadow settings require a projected light");
+        return Objects.requireNonNull(spotSettings, "Spot shadow settings require a projected light");
     }
     public void writeSpotCaster(ByteBuffer destination) {
         var settings = spotSettings();
@@ -141,7 +143,7 @@ public final class PointShadowMatrices implements ShadowRasterViews {
         if (spot()) {
             var view = hostViews[face];
             state.yRot = (float)Math.toDegrees(Math.atan2(view.m02(), -view.m22()));
-            state.xRot = (float)Math.toDegrees(Math.asin(com.kltyton.lumenfx.compat.LumenMath.clamp(view.m12(), -1f, 1f)));
+            state.xRot = (float)Math.toDegrees(Math.asin(LumenMath.clamp(view.m12(), -1f, 1f)));
         } else {
             state.yRot = switch (face) { case 0 -> 90; case 1 -> -90; case 2, 5 -> 180; default -> 0; };
             state.xRot = face == 4 ? 90 : face == 5 ? -90 : 0;

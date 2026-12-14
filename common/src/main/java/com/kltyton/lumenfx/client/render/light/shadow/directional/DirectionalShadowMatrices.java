@@ -15,6 +15,7 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** The camera split sphere defines a stable light-space square and the atlas tile defines its UV transform. */
 public final class DirectionalShadowMatrices implements ShadowRasterViews {
@@ -108,7 +109,7 @@ public final class DirectionalShadowMatrices implements ShadowRasterViews {
         double diagonal = halfX * halfX + halfY * halfY;
         double length = far - near;
         double offset = (near * near - far * far) * diagonal / (2 * length) + length * .5;
-        double centerDepth = com.kltyton.lumenfx.compat.LumenMath.clamp(far - offset, near, far);
+        double centerDepth = LumenMath.clamp(far - offset, near, far);
         double radiusSquared = 0;
         for (double depth : new double[] {near, far}) {
             double x = halfX * depth * (1 + Math.abs(projection.m20()));
@@ -151,7 +152,7 @@ public final class DirectionalShadowMatrices implements ShadowRasterViews {
         state.blockPos = BlockPos.containing(origin);
         state.initialized = true;
         state.yRot = (float) Math.toDegrees(Math.atan2(lightView.m02(), -lightView.m22()));
-        state.xRot = (float) Math.toDegrees(Math.asin(com.kltyton.lumenfx.compat.LumenMath.clamp(lightView.m12(), -1f, 1f)));
+        state.xRot = (float) Math.toDegrees(Math.asin(LumenMath.clamp(lightView.m12(), -1f, 1f)));
         state.viewRotationMatrix.set(lightView);
         state.projectionMatrix.set(hostProjection(index));
         new Matrix4f(lightView).transpose().getNormalizedRotation(state.orientation);

@@ -34,6 +34,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
+import com.kltyton.lumenfx.client.simulation.clock.VfxGameClock;
 
 /**
  * Unified OpenGL direct client host runtime for MC 1.20.1, 1.21.1, and 26.1.2.
@@ -44,8 +45,6 @@ public final class DirectGlHostRuntime {
     private static long directBudgetFrameSequence = 1L;
     private static final EntitySurfaceProfileLoader SURFACE_PROFILES =
             new EntitySurfaceProfileLoader(EntitySurfaceCoordinator::onResourceReload);
-
-    private DirectGlHostRuntime() { }
 
     public static void ensureInitialized() {
         LumenGpuBootstrap.ensureInstalled();
@@ -132,10 +131,10 @@ public final class DirectGlHostRuntime {
         LumenGpuBufferSlice projSlice;
         LumenGpuBufferSlice fogSlice;
         LumenGpuBufferSlice globalsSlice;
-        float effectivePartial = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.effectivePartialTick(level, partialTick);
-        double timeSec = com.kltyton.lumenfx.client.simulation.clock.VfxGameClock.sampleGameTimeSeconds(
+        float effectivePartial = VfxGameClock.effectivePartialTick(level, partialTick);
+        double timeSec = VfxGameClock.sampleGameTimeSeconds(
                 level, level.getGameTime(), effectivePartial);
-        com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager.sampleSocketsForRender(level, effectivePartial);
+        KeyframeEffectManager.sampleSocketsForRender(level, effectivePartial);
         int camBlockX = (int) Math.floor(camX);
         int camBlockY = (int) Math.floor(camY);
         int camBlockZ = (int) Math.floor(camZ);

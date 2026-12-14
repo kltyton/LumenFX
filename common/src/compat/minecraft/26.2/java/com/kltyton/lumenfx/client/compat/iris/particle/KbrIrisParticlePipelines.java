@@ -13,8 +13,6 @@ public final class KbrIrisParticlePipelines {
 
     private static boolean registered;
 
-    private KbrIrisParticlePipelines() { }
-
     public static void register(IrisRenderingPipeline iris) {
         if (registered) return;
         if (KbrCompat.isPresent()) {

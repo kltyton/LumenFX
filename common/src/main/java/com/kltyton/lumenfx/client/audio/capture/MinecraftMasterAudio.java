@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.Platform;
 import org.lwjgl.openal.ALC10;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Shares the current process's real master output among native submix analyzers. */
 public final class MinecraftMasterAudio {
@@ -37,8 +38,6 @@ public final class MinecraftMasterAudio {
     private static boolean failed;
     private static @Nullable PcmWindow published;
 
-    private MinecraftMasterAudio() { }
-
     public static synchronized @Nullable PcmWindow window(ClientLevel world, NiagaraAudioAnalysisDefinition settings) {
         if (Platform.get() != Platform.WINDOWS || !settings.source().isEmpty()) return null;
         USERS.add(world);
@@ -56,7 +55,7 @@ public final class MinecraftMasterAudio {
         try {
             if (outputFormat == null) outputFormat = format(device);
             var format = outputFormat;
-            int frames = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(16384, format.channels());
+            int frames = LumenMath.ceilDiv(16384, format.channels());
             if (!settings.spectrum())
                 frames = Math.max(frames, MixedAudioHistory.scopeFrames(format.sampleRate(), settings.windowMilliseconds()));
             windowFrames = Math.max(windowFrames, frames);

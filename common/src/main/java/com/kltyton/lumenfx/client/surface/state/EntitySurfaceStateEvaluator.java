@@ -17,8 +17,6 @@ import org.jspecify.annotations.Nullable;
 public final class EntitySurfaceStateEvaluator {
     private static final long TIME_ORIGIN_NANOS = System.nanoTime();
 
-    private EntitySurfaceStateEvaluator() { }
-
     public static float currentTimeSeconds() {
         return (float) (((System.nanoTime() - TIME_ORIGIN_NANOS) * 1.0e-9) % 36000.0);
     }

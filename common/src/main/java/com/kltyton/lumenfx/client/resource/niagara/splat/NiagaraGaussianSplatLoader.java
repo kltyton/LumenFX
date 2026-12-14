@@ -7,7 +7,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 public final class NiagaraGaussianSplatLoader {
-    private NiagaraGaussianSplatLoader() { }
 
     public static NiagaraGaussianSplatAsset load(ResourceManager resources, Identifier key) {
         var file = Identifier.fromNamespaceAndPath(key.getNamespace(), "lumenfx/gaussian_splats/" + key.getPath() + ".lfgs");

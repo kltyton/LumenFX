@@ -20,9 +20,6 @@ public final class VulkanShaderPatchState {
     private static final ThreadLocal<Boolean> PRESERVE_FRAGMENT_OUTPUT_LOCATIONS =
             ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    private VulkanShaderPatchState() {
-    }
-
     public static boolean enterFragmentOutputPreservation() {
         boolean previous = Boolean.TRUE.equals(PRESERVE_FRAGMENT_OUTPUT_LOCATIONS.get());
         PRESERVE_FRAGMENT_OUTPUT_LOCATIONS.set(Boolean.TRUE);

@@ -9,7 +9,6 @@ import net.minecraft.server.packs.resources.ResourceProvider;
 
 /** Vector fields are decoded during resource preparation, never during simulation or rendering. */
 public final class VectorFieldLoader {
-    private VectorFieldLoader() { }
 
     public static VectorFieldVolume load(ResourceProvider resources, Identifier id) {
         Identifier path = Identifier.fromNamespaceAndPath(id.getNamespace(), "lumenfx/vector_fields/" + id.getPath() + ".lfvf");

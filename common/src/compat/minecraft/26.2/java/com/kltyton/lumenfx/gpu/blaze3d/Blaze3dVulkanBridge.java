@@ -44,8 +44,6 @@ import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
     public static final Blaze3dVulkanBridge INSTANCE = new Blaze3dVulkanBridge();
 
-    private Blaze3dVulkanBridge() { }
-
     private static GpuDevice nativeDevice(LumenGpuDevice device) {
         return Blaze3dConversions.toNative(device);
     }

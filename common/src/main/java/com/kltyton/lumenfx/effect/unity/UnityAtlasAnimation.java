@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.effect.unity;
 
 /** Coordinate math shared by Shuriken's single-row atlas selection and drawing. */
 public final class UnityAtlasAnimation {
-    private UnityAtlasAnimation() { }
 
     public static int fixedRow(int authoredRow, int columns, int rows) {
         return (int) ((authoredRow * rowExtent(columns, rows)) * rows);

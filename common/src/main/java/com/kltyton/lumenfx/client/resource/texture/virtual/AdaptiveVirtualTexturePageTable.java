@@ -18,6 +18,7 @@ import java.util.function.IntBinaryOperator;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import java.util.Objects;
 
 /** Owns the fine page table and grid indirection for one adaptive producer. */
 final class AdaptiveVirtualTexturePageTable implements AutoCloseable {
@@ -181,7 +182,7 @@ final class AdaptiveVirtualTexturePageTable implements AutoCloseable {
         while (iterator.hasNext()) {
             var cell = iterator.next();
             if (!residency.contains(root(cell))) continue;
-            map(cell, java.util.Objects.requireNonNull(cells.get(cell)), residency);
+            map(cell, Objects.requireNonNull(cells.get(cell)), residency);
             iterator.remove();
         }
         for (var page : changed) {
@@ -193,7 +194,7 @@ final class AdaptiveVirtualTexturePageTable implements AutoCloseable {
     }
 
     private void map(Cell cell, Allocation allocation, VirtualTextureResidency residency) {
-        var table = java.util.Objects.requireNonNull(pages).texture();
+        var table = Objects.requireNonNull(pages).texture();
         var block = allocation.block;
         int mipBias = bias - block.level;
         int root = residency.pageEntry(root(cell), bias, mipBias);
@@ -206,7 +207,7 @@ final class AdaptiveVirtualTexturePageTable implements AutoCloseable {
     }
 
     private void update(Cell cell, Block block, Page changed, VirtualTextureResidency residency) {
-        var table = java.util.Objects.requireNonNull(pages).texture();
+        var table = Objects.requireNonNull(pages).texture();
         int mipBias = bias - block.level;
         int top = changed.mip() - mipBias;
         if (top < 0) return;
@@ -224,7 +225,7 @@ final class AdaptiveVirtualTexturePageTable implements AutoCloseable {
     private Page root(Cell cell) { return new Page(bias, cell.x(), cell.y()); }
 
     private void publish(Cell cell, int value) {
-        write(java.util.Objects.requireNonNull(indirection).texture(), 0, cell.x(), cell.y(), 1, 1, (x, y) -> value);
+        write(Objects.requireNonNull(indirection).texture(), 0, cell.x(), cell.y(), 1, 1, (x, y) -> value);
     }
 
     private void initialize() {

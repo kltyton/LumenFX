@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.effect.asset.unity;
 
-import static com.kltyton.lumenfx.effect.asset.EffectJsonFields.*;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -43,10 +41,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
+
+import static com.kltyton.lumenfx.effect.asset.EffectJsonFields.*;
 
 /** Reads the authored simulation and presentation bindings shared by Unity emitter hosts. */
 public final class UnityEmitterJson {
-    private UnityEmitterJson() { }
 
     public static UnityRendererBinding renderer(JsonObject renderer, Function<Identifier, StaticMeshAsset> meshes) {
         var trail = jsonObject(renderer, "particle_trail");
@@ -220,7 +221,7 @@ public final class UnityEmitterJson {
     private static UnityMeshEmission unityShapeMesh(JsonObject mesh, Function<Identifier, StaticMeshAsset> meshes,
                                                    Function<Identifier, UnityShapeTexture.Pixels> shapeTextures, Vec3 scale) {
         var id = Identifier.parse(mesh.get("asset").getAsString());
-        var geometry = com.kltyton.lumenfx.compat.LumenCollections.first(meshes.apply(id).lods()).geometry();
+        var geometry = LumenCollections.first(meshes.apply(id).lods()).geometry();
         if (geometry == null) throw new JsonParseException("Unity emission mesh needs resident source geometry: " + id);
         var texture = mesh.getAsJsonObject("texture");
         var edge = mesh.getAsJsonObject("edge_traversal");
@@ -310,10 +311,10 @@ public final class UnityEmitterJson {
                 colliders.add(UnityTrigger.Collider.host(name, string(collider, "host_key", name)));
                 continue;
             }
-            com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry triggerMesh = null;
+            StaticMeshGeometry triggerMesh = null;
             if (shape == UnityTrigger.Shape.MESH) {
                 var meshId = Identifier.parse(collider.get("mesh").getAsString());
-                triggerMesh = com.kltyton.lumenfx.compat.LumenCollections.first(meshes.apply(meshId).lods()).geometry();
+                triggerMesh = LumenCollections.first(meshes.apply(meshId).lods()).geometry();
                 if (triggerMesh == null) {
                     throw new JsonParseException("Unity trigger mesh needs resident source geometry: " + meshId);
                 }

@@ -11,6 +11,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGaussianSplatWriter {
     public static final String TYPE = "NiagaraDataInterfaceGaussianSplatWriter";
     public static final String ENABLED = "fx.Niagara.GaussianSplatWriter.Enabled";
@@ -76,11 +77,11 @@ public final class NiagaraGaussianSplatWriter {
         boolean hasAsset = asset.count() > 0;
         boolean quantized = !hasAsset || quantization != null;
         int inheritedDegree = reader != null && hasAsset ? Math.min(asset.degree(), reader.maxShDegree()) : 0;
-        int degree = com.kltyton.lumenfx.compat.LumenMath.clamp(Objects.requireNonNullElse(definition.degree(), inheritedDegree), 0, NiagaraGaussianSplatAsset.MAX_SH_DEGREE);
+        int degree = LumenMath.clamp(Objects.requireNonNullElse(definition.degree(), inheritedDegree), 0, NiagaraGaussianSplatAsset.MAX_SH_DEGREE);
         int coordinate = Objects.requireNonNullElse(definition.coordinateSpace(), asset.coordinateSpace());
         if (coordinate < 0 || coordinate > 2) throw new IllegalArgumentException("Unknown Niagara Gaussian Splat coordinate space " + coordinate);
         var maximum = environment.console(MAX_COUNT);
-        int count = com.kltyton.lumenfx.compat.LumenMath.clamp(Objects.requireNonNullElse(definition.count(), asset.count()), 0,
+        int count = LumenMath.clamp(Objects.requireNonNullElse(definition.count(), asset.count()), 0,
                 maximum == null ? DEFAULT_COUNT_LIMIT : Math.max(0, maximum.bits()));
         var parameters = parameters(quantized, quantization, definition);
         var configured = new Config(count, degree, coordinate, quantized, parameters, definition);

@@ -17,10 +17,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs;
 
 /** Game-side access to Niagara data channels declared by loaded effect assets. */
 public final class NiagaraDataChannels {
-    private NiagaraDataChannels() { }
 
     /** Field components are in source order. Position components are absolute source centimeters. */
     public record Row(Map<String, List<Number>> fields) {
@@ -122,7 +122,7 @@ public final class NiagaraDataChannels {
             return fromOwner(owner, owner.input().pose().position(), true, null, null, "", null, List.of(), false, "");
         }
 
-        private static double velocitySpeed(com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs.@Nullable Velocity vel) {
+        private static double velocitySpeed(ActorComponentInputs.@Nullable Velocity vel) {
             return vel == null ? 0.0 : Math.sqrt(vel.x() * vel.x() + vel.y() * vel.y() + vel.z() * vel.z());
         }
 

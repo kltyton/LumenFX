@@ -11,9 +11,9 @@
 3. On Fabric, install Fabric API for the matching Minecraft version. Minimum Fabric API versions are `0.92.11` (`1.20.1`), `0.116.15` (`1.21.1`), `0.155.3` (`26.1.2`), `0.161.0` (`26.2`), and `0.164.0` (`26.3`).
 4. Launch the game. Iris / Oculus, Sodium, GeckoLib, KBR, PAL, and AnimCue are all optional.
 
-To experience **Entity Dynamic PBR and surface-water simulation capabilities** in `0.4.7`:
+To try **Entity Dynamic PBR and wet surfaces**:
 - **Entity Materials:** Install **Iris (or Oculus on Forge `1.20.1`)** with an entity-material-capable shader pack (such as iterationRP, Photon, Complementary Reimagined, or BSL) and enable the built-in **LumenFX · Vanilla Entity Materials** pack (and optionally **Vanilla Block Surfaces**) in the resource-pack menu. Universal fallback starts disabled; edit `config/lumenfx/entity-surfaces.json` and press `F3+T` to reload.
-- **Client Surface Extension APIs:** LumenFX ships rendering pipelines without built-in weather or gameplay; client mods can drive entity surface states via `EntitySurfaceOverlays.registerStateProvider(...)` or draw world overlays on `LumenGpu` via `WorldSurfaceOverlay`. See the [Entity Dynamic PBR Guide](Entity-Dynamic-PBR-Surface.md).
+- **Rain, Puddles & Client Extensions:** For out-of-the-box rainfall, puddles, wet-entity droplets, and roof drips, install the companion mod **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**. Other mods can also hook into `EntitySurfaceOverlays` and `WorldSurfaceOverlay` to drive custom surface states or world overlays; see the [Entity Dynamic PBR Guide](Entity-Dynamic-PBR-Surface.md).
 
 > On **Minecraft 26.2 & 26.3**, there is no separate "Vulkan edition" or "OpenGL edition". One unified JAR dynamically selects Vulkan when supported and falls back to OpenGL automatically when needed.
 

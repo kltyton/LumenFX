@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Executes each material's authored vertex graph before visibility rasterization. */
 final class NaniteVertexMaterials implements AutoCloseable {
@@ -53,9 +54,9 @@ final class NaniteVertexMaterials implements AutoCloseable {
         int slots = Math.max(1, Math.max(source.asset().materials().size(), source.entry().materials().size()));
         if (slots > NaniteRasterBins.MATERIAL_SLOTS) throw new IllegalArgumentException("Nanite material slot count exceeds raster bins");
         int vertices = Math.multiplyExact(bins.triangleCapacity(), 3);
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(vertices, 64);
+        int groups = LumenMath.ceilDiv(vertices, 64);
         int columns = Math.min(groups, runtime.maxWorkGroups(0));
-        int rows = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, columns);
+        int rows = LumenMath.ceilDiv(groups, columns);
         if (rows > runtime.maxWorkGroups(1)) throw new IllegalArgumentException("Nanite material dispatch exceeds device limits");
         int width = Math.multiplyExact(columns, 64);
         var result = new LinkedHashMap<Integer, NaniteViewRasterization.Interpolants>();

@@ -19,8 +19,6 @@ import net.minecraft.resources.Identifier;
 public final class FullscreenQuadPass {
     public static final Identifier VERTEX_SHADER = LumenFx.id("post/fullscreen");
 
-    private FullscreenQuadPass() { }
-
     public static LumenRenderPipeline.Builder builder(Identifier fragmentShader) {
         return LumenRenderPipeline.builder()
                 .withVertexShader(VERTEX_SHADER)

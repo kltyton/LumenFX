@@ -21,7 +21,6 @@ import org.jspecify.annotations.Nullable;
  * Wavelet-OIT, and Post-OIT/HDR buckets so no batch is ever rendered twice.
  */
 public final class VfxFrameExtractor {
-    private VfxFrameExtractor() { }
 
     public static VfxExtractedFrame extract(
             long frameSequence,

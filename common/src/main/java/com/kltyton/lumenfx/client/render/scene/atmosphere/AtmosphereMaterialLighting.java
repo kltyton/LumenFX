@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** The two atmosphere light slots of a material view in source axes. */
 public record AtmosphereMaterialLighting(Vec3 direction0, Vec3 direction1, Vec3 ground0, Vec3 ground1, boolean supported,
@@ -31,7 +32,7 @@ public record AtmosphereMaterialLighting(Vec3 direction0, Vec3 direction1, Vec3 
         var first = atmosphere.firstLight();
         var second = atmosphere.secondLight();
         var defaultDirection = atmosphere.atmosphereLightDirection();
-        if (defaultDirection == null) defaultDirection = lights.isEmpty() ? UP : com.kltyton.lumenfx.compat.LumenCollections.first(lights).direction();
+        if (defaultDirection == null) defaultDirection = lights.isEmpty() ? UP : LumenCollections.first(lights).direction();
         return new AtmosphereMaterialLighting(first == null ? defaultDirection : first.direction(),
                 second == null ? UP : second.direction(), supported && first != null ? first.groundIlluminance() : Vec3.ZERO,
                 supported && second != null ? second.groundIlluminance() : Vec3.ZERO, supported,

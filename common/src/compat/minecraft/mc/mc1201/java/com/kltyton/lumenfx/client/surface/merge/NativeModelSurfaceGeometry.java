@@ -14,7 +14,6 @@ import net.minecraft.client.model.geom.ModelPart.Cube;
 /** Extracts static cube geometry through Minecraft's public cube compiler on 1.20.1. */
 final class NativeModelSurfaceGeometry {
     private static final int MAX_PARTS = 4_096;
-    private NativeModelSurfaceGeometry() { }
 
     static void capture(ModelPart root, NativeModelSurfaceNormals.MeshBuilder sink) {
         capture(root, new PoseStack(), sink, new int[] {1}, 0,

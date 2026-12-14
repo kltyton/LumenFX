@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.surface;
 
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reusable zero-allocation per-slot surface rendering parameters bound to Iris's patched entity/hand
@@ -26,6 +27,11 @@ public final class DynamicSurfaceRenderBinding {
     private int specGlId;
     private int normalGlId;
     private int flowGlId;
+    private @Nullable Object albedoGpuTexture;
+    private @Nullable Object zonesGpuView;
+    private @Nullable Object specGpuView;
+    private @Nullable Object normalGpuView;
+    private @Nullable Object flowGpuView;
     private double entityWorldX;
     private double entityWorldY;
     private double entityWorldZ;
@@ -117,16 +123,39 @@ public final class DynamicSurfaceRenderBinding {
     public DropletStyle effectiveStyle() { return effectiveStyle; }
     /** Bit layout shared by the Iris backends and lfxSurf_ModeParams.w in the fragment shader. */
     public int irisSurfaceFlags() {
-        return (zonesGlId > 0 ? 1 : 0)
-                | (specGlId > 0 ? 2 : 0)
-                | (normalGlId > 0 ? 4 : 0)
-                | (flowGlId > 0 ? 8 : 0)
-                | (normalGlId > 0 && (profile.shapeNormalLighting() || generatedShapeNormal) ? 16 : 0)
+        boolean hasZones = zonesGlId > 0 || zonesGpuView != null;
+        boolean hasSpec = specGlId > 0 || specGpuView != null;
+        boolean hasNormal = normalGlId > 0 || normalGpuView != null;
+        boolean hasFlow = flowGlId > 0 || flowGpuView != null;
+        return (hasZones ? 1 : 0)
+                | (hasSpec ? 2 : 0)
+                | (hasNormal ? 4 : 0)
+                | (hasFlow ? 8 : 0)
+                | (hasNormal && (profile.shapeNormalLighting() || generatedShapeNormal) ? 16 : 0)
                 | (nativeDryPassthrough ? 32 : 0)
                 | (profile.entitySpacePattern() ? 64 : 0)
                 | (profile.bodyProjectedWater() ? 128 : 0)
                 | (profile.combinedParallaxHeight() ? 256 : 0);
     }
+
+    public void setGpuViews(
+            @Nullable Object albedoGpuTexture,
+            @Nullable Object zonesGpuView,
+            @Nullable Object specGpuView,
+            @Nullable Object normalGpuView,
+            @Nullable Object flowGpuView) {
+        this.albedoGpuTexture = albedoGpuTexture;
+        this.zonesGpuView = zonesGpuView;
+        this.specGpuView = specGpuView;
+        this.normalGpuView = normalGpuView;
+        this.flowGpuView = flowGpuView;
+    }
+
+    public @Nullable Object albedoGpuTexture() { return albedoGpuTexture; }
+    public @Nullable Object zonesGpuView() { return zonesGpuView; }
+    public @Nullable Object specGpuView() { return specGpuView; }
+    public @Nullable Object normalGpuView() { return normalGpuView; }
+    public @Nullable Object flowGpuView() { return flowGpuView; }
 
     public int zonesGlId() { return zonesGlId; }
     public int specGlId() { return specGlId; }

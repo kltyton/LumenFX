@@ -43,6 +43,8 @@ import java.util.function.Supplier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** A cue runs its selected source graph as a group of voices on the client audio surface. */
 public final class NiagaraCueVoice implements Voice {
@@ -459,7 +461,7 @@ public final class NiagaraCueVoice implements Voice {
             float target = Objects.requireNonNull(dopplerMotion).scale(source.intensity());
             float difference = target - tune;
             tune = !initialized || !source.smooth() || source.speed() <= 0 || difference * difference < 1e-8f
-                    ? target : tune + difference * com.kltyton.lumenfx.compat.LumenMath.clamp(elapsed * source.speed(), 0f, 1f);
+                    ? target : tune + difference * LumenMath.clamp(elapsed * source.speed(), 0f, 1f);
             return mix(source.children(), List.of(), elapsed, start, volume, pitch * tune);
         }
 
@@ -528,7 +530,7 @@ public final class NiagaraCueVoice implements Voice {
                 }
             }
             if (children.isEmpty()) return false;
-            var child = com.kltyton.lumenfx.compat.LumenCollections.first(children);
+            var child = LumenCollections.first(children);
             boolean active = child.step(elapsed, start, volume, pitch);
             if (child.hasWave()) {
                 var waves = new ArrayList<Voice>();
@@ -587,7 +589,7 @@ public final class NiagaraCueVoice implements Voice {
                 elapsed = 0;
                 if (initialized) start = 0;
             }
-            return selected >= 0 && !children.isEmpty() && com.kltyton.lumenfx.compat.LumenCollections.first(children).step(elapsed, start, volume, pitch);
+            return selected >= 0 && !children.isEmpty() && LumenCollections.first(children).step(elapsed, start, volume, pitch);
         }
 
         private boolean crossFade(CrossFade source, float elapsed, float start, float volume, float pitch) {

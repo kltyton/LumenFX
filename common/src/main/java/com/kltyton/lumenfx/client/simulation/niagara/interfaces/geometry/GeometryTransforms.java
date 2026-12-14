@@ -12,8 +12,6 @@ import org.joml.Vector3f;
 final class GeometryTransforms {
     static final Transform IDENTITY = new Transform(0, 0, 0, 0, 0, 0, 1, 1, 1, 1);
 
-    private GeometryTransforms() { }
-
     static Transform translated(Transform value, Vec3 offset) {
         return new Transform(value.x() + offset.x, value.y() + offset.y, value.z() + offset.z,
                 value.qx(), value.qy(), value.qz(), value.qw(), value.scaleX(), value.scaleY(), value.scaleZ());

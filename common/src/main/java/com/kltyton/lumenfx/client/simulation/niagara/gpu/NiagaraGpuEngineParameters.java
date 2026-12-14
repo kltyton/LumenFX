@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.simulation.niagara.gpu;
 
 import com.kltyton.lumenfx.client.simulation.niagara.parameter.NiagaraEngineParameters;
 import org.jspecify.annotations.Nullable;
+import java.util.List;
 
 /** Current and previous Niagara engine constants in their source component layout. */
 public final class NiagaraGpuEngineParameters {
@@ -16,7 +17,7 @@ public final class NiagaraGpuEngineParameters {
     }
 
     /** Package-private sibling classes on the cold GPU parameter staging path. */
-    public static java.util.List<Class<?>> packagePrewarmClasses() {
-        return java.util.List.of(NiagaraGpuCombinedParameters.class);
+    public static List<Class<?>> packagePrewarmClasses() {
+        return List.of(NiagaraGpuCombinedParameters.class);
     }
 }

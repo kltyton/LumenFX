@@ -20,8 +20,6 @@ final class LumenClientPlatformImpl {
     private static final RenderStateDataKey<OwnerKey> MOTION_OWNER =
             RenderStateDataKey.create(() -> "lumenfx:motion_owner");
 
-    private LumenClientPlatformImpl() { }
-
     static UnbakedModel parseUnbakedModel(Reader reader) {
         return UnbakedModelDeserializer.deserialize(reader);
     }

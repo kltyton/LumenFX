@@ -1,7 +1,5 @@
 package com.kltyton.lumenfx.effect.asset;
 
-import static com.kltyton.lumenfx.effect.asset.EffectJsonFields.*;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -28,10 +26,12 @@ import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.render.SpriteCutout;
+
+import static com.kltyton.lumenfx.effect.asset.EffectJsonFields.*;
 
 /** Reads emitter settings used by both presentation and gameplay simulation. */
 public final class EffectEmitterJson {
-    private EffectEmitterJson() { }
 
     public record RendererMetadata(@Nullable MeshRendererSettings mesh, @Nullable LightRendererSettings light,
                                    @Nullable DecalRendererSettings decal, @Nullable VolumeRendererSettings volume,
@@ -114,7 +114,7 @@ public final class EffectEmitterJson {
                         ? scalar(value.get("rate_over_distance")) : null);
     }
 
-    private static com.kltyton.lumenfx.effect.render.SpriteCutout spriteCutout(JsonObject value) {
+    private static SpriteCutout spriteCutout(JsonObject value) {
         int vertices = value.get("vertices_per_frame").getAsInt();
         if (vertices != 4 && vertices != 8) throw new JsonParseException("Sprite cutout requires four or eight vertices");
         JsonArray frames = value.getAsJsonArray("frames");
@@ -128,7 +128,7 @@ public final class EffectEmitterJson {
                 coordinates[offset++] = point.getAsJsonArray().get(1).getAsFloat();
             }
         }
-        return new com.kltyton.lumenfx.effect.render.SpriteCutout(vertices, coordinates, bool(value, "custom", false));
+        return new SpriteCutout(vertices, coordinates, bool(value, "custom", false));
     }
 
     private static RibbonSettings ribbon(JsonObject value, int legacyWidthSegments) {

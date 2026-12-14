@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.effect.simulation.unity;
 import com.kltyton.lumenfx.effect.unity.UnityNoise;
 import java.util.Arrays;
 import com.kltyton.lumenfx.effect.noise.ImprovedNoise;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Per-emitter scratch for the Shuriken curl field. The host Perlin sampler provides its analytic gradient. */
 public final class UnityNoiseMotion {
@@ -68,7 +69,7 @@ public final class UnityNoiseMotion {
 
     private double axis(int index, double value, double age, double random) {
         if (!definition.remap().isEmpty())
-            value = definition.remap().get(index).sample(com.kltyton.lumenfx.compat.LumenMath.clamp((value + 1) * .5, 0, 1), random);
+            value = definition.remap().get(index).sample(LumenMath.clamp((value + 1) * .5, 0, 1), random);
         return definition.strength().get(index).sample(age, random) * value;
     }
 

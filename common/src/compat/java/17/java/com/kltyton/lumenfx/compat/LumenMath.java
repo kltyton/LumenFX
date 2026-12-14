@@ -2,7 +2,6 @@ package com.kltyton.lumenfx.compat;
 
 /** Java 17 exact clamp helpers matching JDK 21 Math.clamp semantics. */
 public final class LumenMath {
-    private LumenMath() { }
 
     public static int clamp(long value, int min, int max) {
         if (min > max) throw new IllegalArgumentException(min + " > " + max);

@@ -58,6 +58,8 @@ import org.joml.Vector3d;
 import org.joml.Vector4d;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.function.Function;
 
 /**
  * Renders CPU/GPU Niagara Gaussian Splat proxies using UE5's shading, radix sort,
@@ -114,8 +116,8 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
     ) {
         static SplatConfig read() {
             var env = NiagaraPlatforms.snapshot();
-            int depth = com.kltyton.lumenfx.compat.LumenMath.clamp(consoleInt(env, "r.GaussianSplat.Depth", 0), DEPTH_OFF, DEPTH_EXPECTED);
-            LumenGpuFormat stochasticFormat = switch (com.kltyton.lumenfx.compat.LumenMath.clamp(consoleInt(env, "r.GaussianSplat.StochasticDepthFormat", 1), 0, 3)) {
+            int depth = LumenMath.clamp(consoleInt(env, "r.GaussianSplat.Depth", 0), DEPTH_OFF, DEPTH_EXPECTED);
+            LumenGpuFormat stochasticFormat = switch (LumenMath.clamp(consoleInt(env, "r.GaussianSplat.StochasticDepthFormat", 1), 0, 3)) {
                 case 0 -> LumenGpuFormat.R8_UNORM;
                 case 2 -> LumenGpuFormat.R16_FLOAT;
                 case 3 -> LumenGpuFormat.R32_FLOAT;
@@ -134,9 +136,9 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
                     Math.max(0.0f, consoleFloat(env, "r.GaussianSplat.Shading.OpacityThreshold", 0.0f)),
                     consoleInt(env, "r.GaussianSplat.Debug.FrustumCull", 1) != 0,
                     Math.max(1.0e-4f, consoleFloat(env, "r.GaussianSplat.ExpectedDepthScale", 100.0f)),
-                    com.kltyton.lumenfx.compat.LumenMath.clamp(consoleInt(env, "r.GaussianSplat.SortQuality", 3), 0, 3),
-                    com.kltyton.lumenfx.compat.LumenMath.clamp(consoleInt(env, "r.GaussianSplat.Falloff", 1), 0, 4),
-                    com.kltyton.lumenfx.compat.LumenMath.clamp(consoleInt(env, "r.GaussianSplat.DownsampleFactor", 1), 1, 8),
+                    LumenMath.clamp(consoleInt(env, "r.GaussianSplat.SortQuality", 3), 0, 3),
+                    LumenMath.clamp(consoleInt(env, "r.GaussianSplat.Falloff", 1), 0, 4),
+                    LumenMath.clamp(consoleInt(env, "r.GaussianSplat.DownsampleFactor", 1), 1, 8),
                     consoleInt(env, "r.GaussianSplat.GatherShadedSplats", -1)
             );
         }
@@ -293,8 +295,8 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
         int fullWidth = target.width;
         int fullHeight = target.height;
         int dsFactor = config.downsampleFactor();
-        int rasterWidth = Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(fullWidth, dsFactor));
-        int rasterHeight = Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(fullHeight, dsFactor));
+        int rasterWidth = Math.max(1, LumenMath.ceilDiv(fullWidth, dsFactor));
+        int rasterHeight = Math.max(1, LumenMath.ceilDiv(fullHeight, dsFactor));
 
         float[] viewToClip22_23_32_33 = readViewToClip22_23_32_33(gpuView);
         float[] invDeviceZ = readFloat4(gpuView.value("InvDeviceZToWorldZTransform"));
@@ -367,7 +369,7 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
             sortValueSlice = dummy;
         }
 
-        String shVariant = "sh" + com.kltyton.lumenfx.compat.LumenMath.clamp(draw.degree(), 0, 3);
+        String shVariant = "sh" + LumenMath.clamp(draw.degree(), 0, 3);
         NiagaraGpuComputeStage shadingStage = programs.gaussianSplat("shading", shVariant);
         ComputeBindings.Builder shadingBindings = ComputeBindings.builder()
                 .storage("GaussianSplatBuffer", draw.splats(), ComputeAccess.READ_ONLY)
@@ -542,8 +544,8 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
             float[] falloff, ComputeTexture colorTarget
     ) {
         int tileSize = config.tileSize();
-        int tilesX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(rasterWidth, tileSize);
-        int tilesY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(rasterHeight, tileSize);
+        int tilesX = LumenMath.ceilDiv(rasterWidth, tileSize);
+        int tilesY = LumenMath.ceilDiv(rasterHeight, tileSize);
         int numTiles = Math.max(1, Math.multiplyExact(tilesX, tilesY));
         long tileBytes = (long) numTiles * 4L;
         int maxOverlapCount = Math.multiplyExact(splatCount, config.maxSplatOverlap());
@@ -901,17 +903,17 @@ public final class NiagaraGaussianSplatRenderer implements AutoCloseable {
 
     private void dispatchWrapped1D(
             NiagaraGpuComputeStage stage, LumenCommandEncoder encoder, ComputeBindings.Builder bindings,
-            java.util.function.Function<String, byte[]> values, int count
+            Function<String, byte[]> values, int count
     ) {
         var runtime = programs.runtime();
-        int groupsX = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(Math.max(1, count), THREADS_1D);
+        int groupsX = LumenMath.ceilDiv(Math.max(1, count), THREADS_1D);
         int groupsY = 1, groupsZ = 1;
         if (groupsX > runtime.maxWorkGroups(0)) {
-            groupsY = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
+            groupsY = LumenMath.ceilDiv(groupsX, WRAPPED_STRIDE);
             groupsX = WRAPPED_STRIDE;
         }
         if (groupsY > runtime.maxWorkGroups(1)) {
-            groupsZ = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
+            groupsZ = LumenMath.ceilDiv(groupsY, WRAPPED_STRIDE);
             groupsY = WRAPPED_STRIDE;
         }
         if (groupsZ > runtime.maxWorkGroups(2)) {

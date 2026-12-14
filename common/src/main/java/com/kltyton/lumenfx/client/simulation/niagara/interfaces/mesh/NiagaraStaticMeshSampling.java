@@ -5,7 +5,6 @@ import com.kltyton.lumenfx.api.client.parameter.NiagaraStaticMeshInputs.CpuBuffe
 import com.kltyton.lumenfx.client.render.math.NativeSceneMath;
 import com.kltyton.lumenfx.client.render.math.SourceColorMath;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraExternalRandom;
-
 import com.kltyton.lumenfx.effect.niagara.mesh.NiagaraStaticMeshDefinition;
 import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
@@ -17,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source LOD channels, material section remaps and socket remaps shared by mesh readers. */
 final class NiagaraStaticMeshSampling {
@@ -130,13 +130,13 @@ final class NiagaraStaticMeshSampling {
     }
     int triangleVertex(int triangle, int vertex, CpuBuffers buffers) {
         int count = triangleCount(Selection.ALL, buffers);
-        return count == 0 ? 0 : geometry.index(com.kltyton.lumenfx.compat.LumenMath.clamp(triangle, 0, count - 1) * 3 + vertex);
+        return count == 0 ? 0 : geometry.index(LumenMath.clamp(triangle, 0, count - 1) * 3 + vertex);
     }
     int triangleAt(int index, Selection selection) {
         int count = triangleCount(selection);
         if (count < 2) return 0;
-        if (selection == Selection.ALL) return com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, count - 1);
-        int remaining = com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, count - 1);
+        if (selection == Selection.ALL) return LumenMath.clamp(index, 0, count - 1);
+        int remaining = LumenMath.clamp(index, 0, count - 1);
         for (int section : sections(selection).indices()) {
             var range = geometry.sections().get(section);
             int triangles = range.indexCount() / 3;
@@ -153,7 +153,7 @@ final class NiagaraStaticMeshSampling {
     int sectionAt(int index, Selection selection) {
         int count = sectionCount(selection);
         if (count == 0) return 0;
-        int clamped = com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, count - 1);
+        int clamped = LumenMath.clamp(index, 0, count - 1);
         return selection == Selection.ALL ? clamped : sections(selection).indices().get(clamped);
     }
     int sectionTriangles(int index) { return sectionValid(index) ? geometry.sections().get(index).indexCount() / 3 : 0; }
@@ -179,7 +179,7 @@ final class NiagaraStaticMeshSampling {
             case UNFILTERED -> socketRemap.size() - filteredSocketCount;
         };
         if (count == 0) return -1;
-        int clamped = com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, count - 1);
+        int clamped = LumenMath.clamp(index, 0, count - 1);
         if (selection == Selection.ALL) return clamped;
         return socketRemap.get(selection == Selection.UNFILTERED ? filteredSocketCount + clamped : clamped);
     }
@@ -191,7 +191,7 @@ final class NiagaraStaticMeshSampling {
     Vec3 position(int vertex, CpuBuffers buffers) {
         int count = vertexCount(buffers);
         if (count == 0) return Vec3.ZERO;
-        int index = com.kltyton.lumenfx.compat.LumenMath.clamp(vertex, 0, count - 1);
+        int index = LumenMath.clamp(vertex, 0, count - 1);
         return new Vec3(geometry.position(index, 0), geometry.position(index, 1), geometry.position(index, 2));
     }
     TangentBasis tangentBasis(int vertex, CpuBuffers buffers) {
@@ -200,7 +200,7 @@ final class NiagaraStaticMeshSampling {
     }
     TangentBasis rawTangentBasis(int vertex, CpuBuffers buffers) {
         if (!buffers.tangents() || geometry == null) return DEFAULT_BASIS;
-        int index = com.kltyton.lumenfx.compat.LumenMath.clamp(vertex, 0, geometry.vertexCount() - 1);
+        int index = LumenMath.clamp(vertex, 0, geometry.vertexCount() - 1);
         var normal = new Vec3(geometry.normal(index, 0), geometry.normal(index, 1), geometry.normal(index, 2));
         var tangent = new Vec3(geometry.tangent(index, 0), geometry.tangent(index, 1), geometry.tangent(index, 2));
         return new TangentBasis(normal, normal.cross(tangent).scale(geometry.binormalSign(index)), tangent);
@@ -208,14 +208,14 @@ final class NiagaraStaticMeshSampling {
     float color(int vertex, int component, CpuBuffers buffers) {
         int count = colorVertexCount(buffers);
         if (count == 0) return 1;
-        float packed = geometry.color(com.kltyton.lumenfx.compat.LumenMath.clamp(vertex, 0, count - 1), component);
+        float packed = geometry.color(LumenMath.clamp(vertex, 0, count - 1), component);
         return component < 3 ? SourceColorMath.linear(SourceColorMath.unorm8(packed)) : packed;
     }
     float uv(int vertex, int channel, int component, CpuBuffers buffers) {
         int count = uvVertexCount(buffers);
         if (count == 0) return 0;
-        return geometry.textureCoordinate(com.kltyton.lumenfx.compat.LumenMath.clamp(channel, 0, geometry.textureCoordinateCount() - 1),
-                com.kltyton.lumenfx.compat.LumenMath.clamp(vertex, 0, count - 1), component);
+        return geometry.textureCoordinate(LumenMath.clamp(channel, 0, geometry.textureCoordinateCount() - 1),
+                LumenMath.clamp(vertex, 0, count - 1), component);
     }
     @Nullable Bounds bounds() { return asset == null ? null : asset.extendedBounds(); }
     @Nullable StaticMeshGeometry geometry() { return geometry; }
@@ -265,7 +265,7 @@ final class NiagaraStaticMeshSampling {
     int randomTriangleInSection(NiagaraExternalRandom random, int index) {
         int count = sectionCount(Selection.ALL);
         if (count == 0) return 0;
-        int section = com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, count - 1);
+        int section = LumenMath.clamp(index, 0, count - 1);
         if (allWeights != null) return weightedTriangle(random, section);
         var range = geometry.sections().get(section);
         return range.firstIndex() / 3 + (int)(random.next() * (range.indexCount() / 3));

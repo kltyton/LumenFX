@@ -6,7 +6,6 @@ import java.util.function.BiPredicate;
 
 /** Source unstable sort, including the comparison order used by Niagara's random event predicate. */
 public final class SourceIntroSort {
-    private SourceIntroSort() { }
 
     public static <T> void sort(List<T> values, BiPredicate<T, T> less) {
         if (values.size() < 2) return;

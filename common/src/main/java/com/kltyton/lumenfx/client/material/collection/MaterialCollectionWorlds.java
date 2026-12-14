@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 /** Each client world owns its lazily created MPC instances; frame readers receive immutable snapshots. */
 public final class MaterialCollectionWorlds {
     private static final Map<ClientLevel, Map<String, MaterialCollectionInstance>> WORLDS = new WeakHashMap<>();
-    private MaterialCollectionWorlds() { }
 
     public static synchronized MaterialCollectionInstance instance(ClientLevel world, MaterialCollectionDefinition definition) {
         Objects.requireNonNull(world); Objects.requireNonNull(definition);

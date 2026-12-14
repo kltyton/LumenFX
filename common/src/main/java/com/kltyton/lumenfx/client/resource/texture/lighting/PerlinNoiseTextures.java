@@ -28,8 +28,6 @@ public final class PerlinNoiseTextures {
             0x7f0000, 0x007f00, 0x00007f
     };
 
-    private PerlinNoiseTextures() { }
-
     public static boolean contains(Identifier id) {
         return id.equals(GRADIENT) || id.equals(VOLUME);
     }

@@ -17,6 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.EffectHandle;
 
 /** Owns one authored emitter's shared capacity, parent events, and linked child timelines. */
 public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
@@ -24,7 +25,7 @@ public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
                  @Nullable Vec3 physicsVelocity, @Nullable Level level, UnityCollisionLayers layers,
                  Map<Identifier, StaticMeshGeometry> emissionGeometry, Map<String, List<UnityTrigger.Collider>> triggerColliders,
                  Map<String, Integer> manualRequests, Map<String, FieldState> forceFields,
-                 com.kltyton.lumenfx.api.client.EffectHandle.@Nullable BladeSegment bladeSegment) {
+                 EffectHandle.@Nullable BladeSegment bladeSegment) {
         public Frame {
             forceFields = Map.copyOf(forceFields);
         }

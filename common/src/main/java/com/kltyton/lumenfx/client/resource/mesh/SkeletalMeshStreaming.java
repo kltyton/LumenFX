@@ -25,6 +25,7 @@ import net.minecraft.server.packs.resources.Resource;
 import org.jspecify.annotations.Nullable;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Publishes complete skeletal LOD payloads before reader capture; GPU snapshots retain each published LOD. */
 public final class SkeletalMeshStreaming {
@@ -75,7 +76,7 @@ public final class SkeletalMeshStreaming {
         @Override public ResidentLods resident() { return resident; }
 
         @Override public void request(int firstLod) {
-            int first = com.kltyton.lumenfx.compat.LumenMath.clamp(firstLod, 0, firstInline);
+            int first = LumenMath.clamp(firstLod, 0, firstInline);
             demand.getAndUpdate(old -> Math.min(old, first));
         }
 

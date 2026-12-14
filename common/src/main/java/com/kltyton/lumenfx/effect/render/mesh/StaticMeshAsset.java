@@ -10,6 +10,9 @@ import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry.Section;
 import com.kltyton.lumenfx.effect.render.mesh.nanite.NaniteMeshAsset;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import java.util.Collections;
 
 /** Immutable mesh LODs and source material/LOD selection metadata. */
 public record StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntSetting minimumLod,
@@ -52,7 +55,7 @@ public record StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntS
     public StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntSetting minimumLod,
                            boolean overrideMinimumLod, String lodGroup, boolean automaticLodScreenSizes) {
         this(materials, lods, minimumLod, overrideMinimumLod, lodGroup, automaticLodScreenSizes,
-                com.kltyton.lumenfx.compat.LumenCollections.first(lods).bounds(), com.kltyton.lumenfx.compat.LumenCollections.first(lods).bounds());
+                LumenCollections.first(lods).bounds(), LumenCollections.first(lods).bounds());
     }
     public record MaterialSlot(String name, String importedName, @Nullable MaterialDefinition material) {
         public MaterialSlot(String name, String importedName) { this(name, importedName, null); }
@@ -92,7 +95,7 @@ public record StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntS
                 if (namedFormats.putIfAbsent(entry.getKey(), entry.getValue()) != null)
                     throw new IllegalArgumentException("Duplicate source mesh shader format " + entry.getKey());
             }
-            shaderAccess = java.util.Collections.unmodifiableMap(namedFormats);
+            shaderAccess = Collections.unmodifiableMap(namedFormats);
         }
         public boolean defaultMeshBufferViews(String format) {
             var access = shaderAccess.get(format);
@@ -150,7 +153,7 @@ public record StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntS
                 for (var entry : gpuBufferPolicy.entrySet())
                     if (formats.putIfAbsent(entry.getKey(), entry.getValue()) != null)
                         throw new IllegalArgumentException("Duplicate static mesh shader-buffer format " + entry.getKey());
-                gpuBufferPolicy = java.util.Collections.unmodifiableMap(formats);
+                gpuBufferPolicy = Collections.unmodifiableMap(formats);
             }
             if (vertexCount < 0 || geometry != null && (geometry.vertexCount() != vertexCount || !geometry.sections().equals(sections)))
                 throw new IllegalArgumentException("Static mesh LOD metadata disagrees with geometry");
@@ -189,7 +192,7 @@ public record StaticMeshAsset(List<MaterialSlot> materials, List<Lod> lods, IntS
 
     /** First cooked LOD containing render buffers. */
     public int firstValidLod(int minimum) {
-        for (int index = com.kltyton.lumenfx.compat.LumenMath.clamp(minimum, 0, lods.size() - 1); index < lods.size(); index++) {
+        for (int index = LumenMath.clamp(minimum, 0, lods.size() - 1); index < lods.size(); index++) {
             if (lods.get(index).hasRenderBuffers()) return index;
         }
         return -1;

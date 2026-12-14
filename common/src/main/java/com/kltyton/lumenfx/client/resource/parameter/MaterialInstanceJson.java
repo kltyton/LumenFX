@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.resources.Identifier;
 
 public final class MaterialInstanceJson {
-    private MaterialInstanceJson() { }
     public static MaterialInstanceParameters read(@Nullable JsonArray array) {
         return read(array, null);
     }

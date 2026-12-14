@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import net.minecraft.resources.Identifier;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Combines generated material functions with the renderer's actual vertex program. */
 public final class MaterialVertexShaders implements LumenShaderSource {
@@ -40,7 +41,7 @@ public final class MaterialVertexShaders implements LumenShaderSource {
             GlslSourceScanner.header(base);
             var main = GlslSourceScanner.functions(base, "main");
             if (main.size() != 1) throw new GlslSourceException("Expected one renderer vertex entry point: " + renderer);
-            int insertion = com.kltyton.lumenfx.compat.LumenCollections.first(main).start();
+            int insertion = LumenCollections.first(main).start();
             String source = base.substring(0, insertion) + "\n" + body + "\n" + base.substring(insertion);
             Identifier id = LumenFx.id("vertex_material/" + digest(source));
             sources.put(id, source);

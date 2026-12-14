@@ -17,17 +17,18 @@ import com.kltyton.lumenfx.effect.render.fog.VolumetricFog;
 import com.kltyton.lumenfx.effect.render.light.PrimitiveLighting;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.effect.render.decal.ParticleDecal;
 public record EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes, List<NiagaraGpuSpriteFrame> gpuSprites,
                           List<NiagaraGpuRibbonFrame> gpuRibbons, float deltaTime, List<NiagaraGpuMeshFrame> gpuMeshes,
                           @Nullable Snapshot motionView, List<ParticleLight> lights,
-                          List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals,
+                          List<ParticleDecal> decals,
                           List<ScenePointLight> pointLights, List<NiagaraVolumeInstance> volumes,
                           List<SceneDirectionalLight> directionalLights,
                           List<JsonGpuDrawBatch> jsonGpuBatches) {
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
                        List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
-                       List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals, List<ScenePointLight> pointLights,
+                       List<ParticleDecal> decals, List<ScenePointLight> pointLights,
                        List<NiagaraVolumeInstance> volumes, List<SceneDirectionalLight> directionalLights) {
         this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
                 lights, decals, pointLights, volumes, directionalLights, List.of());
@@ -35,7 +36,7 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
                        List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
-                       List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals, List<ScenePointLight> pointLights,
+                       List<ParticleDecal> decals, List<ScenePointLight> pointLights,
                        List<NiagaraVolumeInstance> volumes) {
         this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
                 lights, decals, pointLights, volumes, List.of(), List.of());
@@ -43,14 +44,14 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
                        List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
-                       List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals, List<ScenePointLight> pointLights) {
+                       List<ParticleDecal> decals, List<ScenePointLight> pointLights) {
         this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
                 lights, decals, pointLights, List.of());
     }
     public EffectFrame(long generation, double time, double engineTime, double realTime, List<EffectMesh> meshes,
                        List<NiagaraGpuSpriteFrame> sprites, List<NiagaraGpuRibbonFrame> ribbons, float deltaTime,
                        List<NiagaraGpuMeshFrame> gpuMeshes, @Nullable Snapshot motionView, List<ParticleLight> lights,
-                       List<com.kltyton.lumenfx.effect.render.decal.ParticleDecal> decals) {
+                       List<ParticleDecal> decals) {
         this(generation, time, engineTime, realTime, meshes, sprites, ribbons, deltaTime, gpuMeshes, motionView,
                 lights, decals, List.of());
     }
@@ -157,14 +158,14 @@ public record EffectFrame(long generation, double time, double engineTime, doubl
 
     public EffectFrame geometryPhase(boolean opaque) {
         return new EffectFrame(generation, time, engineTime, realTime,
-                meshes.stream().filter(mesh -> (mesh.key().material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
-                gpuSprites.stream().filter(mesh -> (mesh.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
-                gpuRibbons.stream().filter(mesh -> (mesh.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
+                meshes.stream().filter(mesh -> (mesh.key().material().blend() == MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
+                gpuSprites.stream().filter(mesh -> (mesh.material().blend() == MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
+                gpuRibbons.stream().filter(mesh -> (mesh.material().blend() == MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
                 deltaTime,
-                gpuMeshes.stream().filter(mesh -> (mesh.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
+                gpuMeshes.stream().filter(mesh -> (mesh.material().blend() == MaterialDefinition.Blend.OPAQUE) == opaque).toList(),
                 motionView, opaque ? lights : List.of(), opaque ? decals : List.of(),
                 opaque ? pointLights : List.of(), opaque ? volumes : List.of(), directionalLights,
-                jsonGpuBatches.stream().filter(batch -> (batch.material().blend() == com.kltyton.lumenfx.effect.MaterialDefinition.Blend.OPAQUE) == opaque).toList());
+                jsonGpuBatches.stream().filter(batch -> (batch.material().blend() == MaterialDefinition.Blend.OPAQUE) == opaque).toList());
     }
 
     public EffectFrame withPointLights(List<ScenePointLight> values) {

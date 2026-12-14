@@ -46,6 +46,7 @@ import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.system.Platform;
 import org.slf4j.Logger;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Plays Niagara wave voices through Minecraft's registered sound events and audio executor. */
 public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
@@ -180,7 +181,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
                 } catch (IOException failure) {
                     throw new CompletionException(failure);
                 }
-            }, com.kltyton.lumenfx.host.LumenMcCompat.nonCriticalIoPool());
+            }, LumenMcCompat.nonCriticalIoPool());
         });
     }
 
@@ -206,7 +207,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
     }
 
     private static Vec3 listener() {
-        var camera = com.kltyton.lumenfx.host.LumenMcCompat.mainCameraPosition();
+        var camera = LumenMcCompat.mainCameraPosition();
         return new Vec3(camera.x * 100, camera.z * 100, camera.y * 100);
     }
 
@@ -219,7 +220,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
     private @Nullable Voice playWave(Playback request) {
         var manager = Minecraft.getInstance().getSoundManager();
         var voice = new SoundVoice(manager, request, soundMixes(request.sound().getNamespace()));
-        if (!com.kltyton.lumenfx.host.LumenMcCompat.playSound(manager, voice)) return null;
+        if (!LumenMcCompat.playSound(manager, voice)) return null;
         voice.channelHandle = manager.soundEngine.instanceToChannel.get(voice);
         if (voice.channelHandle == null) return null;
         liveSounds.add(voice);
@@ -299,8 +300,8 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
 
         @Override public @Nullable WeighedSoundEvents resolve(SoundManager sounds) {
             if (packagedWave) {
-                var id = com.kltyton.lumenfx.host.LumenMcCompat.soundInstanceId(this);
-                var wave = com.kltyton.lumenfx.host.LumenMcCompat.createSound(id, ConstantFloat.of(1), ConstantFloat.of(1), 1, Sound.Type.FILE, true, false, 16);
+                var id = LumenMcCompat.soundInstanceId(this);
+                var wave = LumenMcCompat.createSound(id, ConstantFloat.of(1), ConstantFloat.of(1), 1, Sound.Type.FILE, true, false, 16);
                 var event = subtitle == null || subtitle.isEmpty() ? new WeighedSoundEvents(id, null)
                         : new DialogueSoundEvent(id, subtitle);
                 event.addSound(wave);
@@ -311,7 +312,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
             var selected = this.sound;
             if (start > 0 && event != null && selected != null && !selected.shouldStream()
                     && selected != SoundManager.EMPTY_SOUND && selected != SoundManager.INTENTIONALLY_EMPTY_SOUND) {
-                this.sound = com.kltyton.lumenfx.host.LumenMcCompat.createSound(selected.getLocation(), selected.getVolume(), selected.getPitch(), selected.getWeight(),
+                this.sound = LumenMcCompat.createSound(selected.getLocation(), selected.getVolume(), selected.getPitch(), selected.getWeight(),
                         selected.getType(), true, false, selected.getAttenuationDistance());
             }
             return event;
@@ -329,7 +330,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
 
         private CompletableFuture<AudioStream> openNiagaraStream(SoundBufferLibrary library, Identifier path, boolean loop) {
             if (packagedWave)
-                return withPlaybackFailure(INSTANCE.wave(com.kltyton.lumenfx.host.LumenMcCompat.soundInstanceId(this)).thenApply(wave ->
+                return withPlaybackFailure(INSTANCE.wave(LumenMcCompat.soundInstanceId(this)).thenApply(wave ->
                         outputRate <= 0 ? wave.stream(start, loop) : openMixedWave(wave, loop)));
             var original = library.getStream(path, loop);
             if (start == 0) return withPlaybackFailure(original);
@@ -339,7 +340,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
                     try { stream.close(); } catch (IOException close) { failure.addSuppressed(close); }
                     throw new CompletionException(failure);
                 }
-            }, com.kltyton.lumenfx.host.LumenMcCompat.nonCriticalIoPool()));
+            }, LumenMcCompat.nonCriticalIoPool()));
         }
 
         private synchronized NiagaraWavePlayback openMixedWave(NiagaraPcmWave wave, boolean loop) {
@@ -368,7 +369,7 @@ public enum MinecraftNiagaraAudio implements NiagaraAudioBackend {
         }
 
         private void playbackFailed(Throwable failure) {
-            LOGGER.error("Unable to play Niagara sound {}", com.kltyton.lumenfx.host.LumenMcCompat.soundInstanceId(this), failure);
+            LOGGER.error("Unable to play Niagara sound {}", LumenMcCompat.soundInstanceId(this), failure);
             Minecraft.getInstance().execute(() -> stop(0));
         }
 

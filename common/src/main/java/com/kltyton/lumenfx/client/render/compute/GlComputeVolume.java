@@ -9,7 +9,6 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import org.lwjgl.system.MemoryUtil;
-
 import com.kltyton.lumenfx.client.resource.texture.TextureStorageFormat;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import org.lwjgl.opengl.GL;
@@ -20,6 +19,7 @@ import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
+import java.util.Objects;
 
 /** Native 3D texture on the host OpenGL device. */
 final class GlComputeVolume extends ComputeVolume {
@@ -127,7 +127,7 @@ final class GlComputeVolume extends ComputeVolume {
     }
     @Override LumenGpuSampler samplerObject(int axes) {
         if (isClosed()) throw new IllegalStateException("Volume closed");
-        int index = sampling == null ? java.util.Objects.checkIndex(axes, samplers.length) : 0;
+        int index = sampling == null ? Objects.checkIndex(axes, samplers.length) : 0;
         if (samplers[index] == null) samplers[index] = createSamplerObject(axes);
         return samplers[index];
     }

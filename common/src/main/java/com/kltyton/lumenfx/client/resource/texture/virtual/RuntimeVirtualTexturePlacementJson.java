@@ -11,7 +11,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Reads the authored component transform in Unreal units and publishes the same signed volume in world units. */
 final class RuntimeVirtualTexturePlacementJson {
-    private RuntimeVirtualTexturePlacementJson() { }
 
     static RuntimeVirtualTexturePlacement read(JsonObject json) {
         var matrix = SceneComponentTransform.authored(json.getAsJsonObject("transform")).matrix();

@@ -12,13 +12,12 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
+import java.util.HashMap;
 
 /** Collects each model's independently rendered ModelPart roots before baking static normals. */
 public final class LegacyModelSurfaceContext {
     private static final Object UNTRACKED_MODEL = new Object();
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
-
-    private LegacyModelSurfaceContext() { }
 
     public static void beginEntity(Entity entity) {
         CURRENT.set(new Frame(entity, CURRENT.get()));
@@ -105,7 +104,7 @@ public final class LegacyModelSurfaceContext {
     private static final class Frame {
         final Entity entity;
         final @Nullable Frame previous;
-        final Map<ModelTextureKey, RootGroup> groups = new java.util.HashMap<>();
+        final Map<ModelTextureKey, RootGroup> groups = new HashMap<>();
         @Nullable ResourceLocation baseTexture;
         @Nullable Object currentModel;
         @Nullable RootGroup currentGroup;

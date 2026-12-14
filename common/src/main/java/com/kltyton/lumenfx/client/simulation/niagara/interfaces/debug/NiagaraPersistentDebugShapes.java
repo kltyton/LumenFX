@@ -10,6 +10,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Persistent primitives resolve their script once and read its tags after each simulation step. */
 public final class NiagaraPersistentDebugShapes {
@@ -128,8 +129,8 @@ public final class NiagaraPersistentDebugShapes {
                 Vector3f axis = owner.rotation(tags, "OrientationAxisCoordinateSpace")
                         .transform(tags.vector("Orientation Axis", VEC3, Z_AXIS));
                 // The fixed source reads these two segment tags as int32 payloads of the float type.
-                int major = com.kltyton.lumenfx.compat.LumenMath.clamp(tags.word("MajorRadiusSegments", FLOAT, 16), 3, 32);
-                int minor = com.kltyton.lumenfx.compat.LumenMath.clamp(tags.word("MinorRadiusSegments", FLOAT, 8), 3, 32);
+                int major = LumenMath.clamp(tags.word("MajorRadiusSegments", FLOAT, 16), 3, 32);
+                int minor = LumenMath.clamp(tags.word("MinorRadiusSegments", FLOAT, 8), 3, 32);
                 NiagaraDebugGeometry.torus(lines, center, NiagaraDebugGeometry.normalized(axis),
                         tags.number("MajorRadius", 25), tags.number("MinorRadius", 5), major, minor, color);
             }
@@ -193,7 +194,7 @@ public final class NiagaraPersistentDebugShapes {
             var tag = find("Color", COLOR);
             if (tag == null) return fallback;
             int rgba = 0;
-            for (int index = 0; index < 4; index++) rgba = rgba << 8 | (int)(com.kltyton.lumenfx.compat.LumenMath.clamp(number(tag, index), 0f, 1f) * 255f);
+            for (int index = 0; index < 4; index++) rgba = rgba << 8 | (int)(LumenMath.clamp(number(tag, index), 0f, 1f) * 255f);
             return rgba;
         }
         private float number(NiagaraPersistentDebugShape.Tag tag, int index) { return Float.intBitsToFloat(word(tag, index)); }

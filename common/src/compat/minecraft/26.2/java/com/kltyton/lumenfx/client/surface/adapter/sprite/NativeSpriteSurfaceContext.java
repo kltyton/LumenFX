@@ -14,8 +14,6 @@ import org.jspecify.annotations.Nullable;
 public final class NativeSpriteSurfaceContext {
     private static final ThreadLocal<Draw> CURRENT = new ThreadLocal<>();
 
-    private NativeSpriteSurfaceContext() { }
-
     public static @Nullable Draw currentDraw() {
         return CURRENT.get();
     }

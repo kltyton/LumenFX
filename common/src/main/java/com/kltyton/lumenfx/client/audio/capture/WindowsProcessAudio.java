@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 final class WindowsProcessAudio {
     static { NativeAudio.initialize(); }
 
-    private WindowsProcessAudio() { }
     static native long open(int frames, int sampleRate, int channels, int channelMask);
     static native float @Nullable [] read(long handle, int frames, long[] publication);
     static native void close(long handle);

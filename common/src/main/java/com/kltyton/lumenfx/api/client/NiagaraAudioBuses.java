@@ -39,7 +39,6 @@ public final class NiagaraAudioBuses {
         @Nullable MixedAudioHistory history;
     }
     private static final Map<ClientLevel, Map<String, Bus>> WORLDS = new IdentityHashMap<>();
-    private NiagaraAudioBuses() { }
 
     /** An empty source path refers to the master submix. New windows replace the previous signal for that bus. */
     public static void publish(ClientLevel world, String sourcePath, int sampleRate, int channels, float[] samples) {

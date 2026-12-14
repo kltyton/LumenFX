@@ -5,7 +5,6 @@ import java.util.Comparator;
 /** Native name identity folds ASCII letters and preserves every non-ASCII UTF-16 code unit. */
 public final class SourceNames {
     public static final Comparator<String> ASCII_CASE_INSENSITIVE = SourceNames::compare;
-    private SourceNames() { }
 
     public static boolean equal(String left, String right) { return compare(left, right) == 0; }
 

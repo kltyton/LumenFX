@@ -68,8 +68,10 @@ import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.resource.EffectResources;
+import com.kltyton.lumenfx.client.resource.niagara.renderer.ComponentRendererJson;
+import com.kltyton.lumenfx.effect.render.ParticleMotionSettings;
 public final class NiagaraJson {
-    private NiagaraJson() { }
 
     public static NiagaraDefinition read(JsonObject value, Function<Identifier, VectorFieldVolume> fields) {
         return read(value, fields, id -> { throw new JsonParseException("Static mesh resolver required for " + id); });
@@ -132,9 +134,9 @@ public final class NiagaraJson {
             if (spawnInfo == null && !emitter.has("stateless") && !emitter.has("disabled"))
                 throw new JsonParseException("Missing Niagara SpawnInfo list for " + emitter.get("name"));
             NiagaraDefinition.Simulation simulation;
-            JsonObject disabled = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(emitter, "disabled");
-            JsonObject stateless = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(emitter, "stateless");
-            JsonObject gpu = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(emitter, "gpu_program");
+            JsonObject disabled = EffectResources.jsonObject(emitter, "disabled");
+            JsonObject stateless = EffectResources.jsonObject(emitter, "stateless");
+            JsonObject gpu = EffectResources.jsonObject(emitter, "gpu_program");
             if (disabled != null) {
                 if (gpu != null || emitter.has("spawn") || emitter.has("update") || stateless != null)
                     throw new JsonParseException("Disabled emitter cannot contain simulation contexts");
@@ -145,11 +147,11 @@ public final class NiagaraJson {
                     throw new JsonParseException("Stateless emitter cannot contain stateful simulation programs");
                 simulation = new NiagaraDefinition.StatelessSimulation(string(stateless, "sim_target"), stateless);
             } else if (gpu != null) {
-                JsonObject gpuStore = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(gpu, "execution_store");
+                JsonObject gpuStore = EffectResources.jsonObject(gpu, "execution_store");
                 simulation = new NiagaraDefinition.GpuSimulation(Identifier.parse(string(gpu, "hlsl_source")),
                         string(gpu, "shader_pipeline"), gpu,
                         gpuStore != null ? ScriptParameterStoreJson.read(gpuStore, fields) : null,
-                        GpuHostContextJson.read(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(gpu, "host_contexts"), fields));
+                        GpuHostContextJson.read(EffectResources.jsonArray(gpu, "host_contexts"), fields));
             } else {
                 simulation = new NiagaraDefinition.CpuSimulation(program(emitter.getAsJsonObject("spawn"), fields),
                         program(emitter.getAsJsonObject("update"), fields),
@@ -179,8 +181,8 @@ public final class NiagaraJson {
                     !emitter.has("fixed_bounds") ? NiagaraBounds.DEFAULT
                             : emitter.get("fixed_bounds").isJsonNull() ? null : bounds(emitter.getAsJsonObject("fixed_bounds")),
                     NiagaraScalabilityJson.emitter(stateless != null
-                            ? com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(stateless, "scalability")
-                            : com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(emitter, "scalability")),
+                            ? EffectResources.jsonObject(stateless, "scalability")
+                            : EffectResources.jsonObject(emitter, "scalability")),
                     RendererParameterDefaultsJson.read(emitter.getAsJsonObject("renderer_bindings"))));
         }
         var staticMeshes = new LinkedHashMap<Identifier, StaticMeshAsset>();
@@ -195,7 +197,7 @@ public final class NiagaraJson {
         collectAssetReferences(value, sparseInputs, sparseVolumes, Set.of("sparse_volume_texture", "sparse_volume_asset"));
         collectAssetReferences(value, volumeCacheInputs, volumeCaches, Set.of("volume_cache"));
         collectAssetReferences(value, gaussianSplatInputs, gaussianSplats, Set.of("gaussian_splat_reader"));
-                var instanceStores = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "instance_stores");
+                var instanceStores = EffectResources.jsonObject(value, "instance_stores");
                 return new NiagaraDefinition(program(value.getAsJsonObject("system_spawn"), fields),
                 program(value.getAsJsonObject("system_update"), fields), layout(value.getAsJsonArray("system_layout")),
                 layout(value.getAsJsonArray("spawn_input_layout")), layout(value.getAsJsonArray("update_input_layout")),
@@ -205,26 +207,26 @@ public final class NiagaraJson {
                         && value.get("system_fixed_bounds_enabled").getAsBoolean(),
                 value.has("system_fixed_bounds") && !value.get("system_fixed_bounds").isJsonNull()
                         ? bounds(value.getAsJsonObject("system_fixed_bounds")) : null,
-                timing(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "timing")),
-                renderTargets(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(value, "render_target_instances")),
+                timing(EffectResources.jsonObject(value, "timing")),
+                renderTargets(EffectResources.jsonArray(value, "render_target_instances")),
                 NiagaraScalabilityJson.platform(value.getAsJsonObject("platforms")),
-                NiagaraScalabilityJson.refreshSets(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(value, "platform_refresh_sets")),
+                NiagaraScalabilityJson.refreshSets(EffectResources.jsonArray(value, "platform_refresh_sets")),
                 NumericStoreDefinitionJson.read(value.getAsJsonObject("instance_numeric")),
                 instanceStores != null ? new NiagaraDefinition.InstanceStores(
                         ScriptParameterStoreJson.read(instanceStores.getAsJsonObject("instance"), fields),
                         ScriptParameterStoreJson.read(instanceStores.getAsJsonObject("override"), fields)) : null,
-                mutableInterfaces(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(value, "mutable_interface_instances")),
-                NiagaraGpuInterfaceFunctionsJson.read(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(value, "gpu_interface_functions")),
+                mutableInterfaces(EffectResources.jsonArray(value, "mutable_interface_instances")),
+                NiagaraGpuInterfaceFunctionsJson.read(EffectResources.jsonArray(value, "gpu_interface_functions")),
                 staticMeshes, skeletalMeshes, channels,
-                com.kltyton.lumenfx.client.resource.EffectResources.jsonString(value, "source_system"), cacheInputs, sparseInputs,
-                debugParameters(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "debug_parameters")),
-                persistentDebugShapes(com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(value, "persistent_debug_draw")), volumeCacheInputs,
-                lwc(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "lwc")),
-                component(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "component"), cacheInputs),
+                EffectResources.jsonString(value, "source_system"), cacheInputs, sparseInputs,
+                debugParameters(EffectResources.jsonObject(value, "debug_parameters")),
+                persistentDebugShapes(EffectResources.jsonArray(value, "persistent_debug_draw")), volumeCacheInputs,
+                lwc(EffectResources.jsonObject(value, "lwc")),
+                component(EffectResources.jsonObject(value, "component"), cacheInputs),
                 NiagaraScalabilityJson.system(value.get("system_scalability")),
                 value.has("initial_streaming_bounds") && !value.get("initial_streaming_bounds").isJsonNull()
                         ? bounds(value.getAsJsonObject("initial_streaming_bounds")) : null,
-                componentPool(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "component_pool")), gaussianSplatInputs);
+                componentPool(EffectResources.jsonObject(value, "component_pool")), gaussianSplatInputs);
     }
 
     private static NiagaraComponentPoolSettings componentPool(@Nullable JsonObject value) {
@@ -419,7 +421,7 @@ public final class NiagaraJson {
                 Objects.requireNonNull(loader.apply(id), "Missing Niagara mesh " + id));
     }
 
-    private static List<NiagaraDefinition.MutableInterfaceInstance> mutableInterfaces(com.google.gson.JsonArray values) {
+    private static List<NiagaraDefinition.MutableInterfaceInstance> mutableInterfaces(JsonArray values) {
         if (values == null) return List.of();
         var result = new ArrayList<NiagaraDefinition.MutableInterfaceInstance>();
         for (var item : values) {
@@ -437,9 +439,9 @@ public final class NiagaraJson {
         return List.copyOf(result);
     }
 
-    private static List<NiagaraDefinition.RenderTargetInstance> renderTargets(com.google.gson.JsonArray values) {
+    private static List<NiagaraDefinition.RenderTargetInstance> renderTargets(JsonArray values) {
         if (values == null) return List.of();
-        var result = new java.util.ArrayList<NiagaraDefinition.RenderTargetInstance>();
+        var result = new ArrayList<NiagaraDefinition.RenderTargetInstance>();
         for (var item : values) {
             var value = item.getAsJsonObject();
             if (!"NiagaraDataInterfaceRenderTarget2D".equals(value.get("class").getAsString()))
@@ -589,20 +591,20 @@ public final class NiagaraJson {
                 value.has("enabled_binding") && !value.get("enabled_binding").isJsonNull()
                         ? value.get("enabled_binding").getAsString() : null,
                 value.has("source_mode") ? value.get("source_mode").getAsString() : "Particles",
-                rendererBindings(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "attribute_bindings")),
+                rendererBindings(EffectResources.jsonObject(value, "attribute_bindings")),
                 value.has("alignment") && !value.get("alignment").isJsonNull() ? value.get("alignment").getAsString() : "Unaligned",
                 value.has("facing_mode") && !value.get("facing_mode").isJsonNull() ? value.get("facing_mode").getAsString() : "FaceCamera",
                 floating(value, "pivot_x", .5f),
                 floating(value, "pivot_y", .5f),
                 floating(value, "facing_blend_min", 0),
                 floating(value, "facing_blend_max", 0),
-                com.kltyton.lumenfx.effect.render.ParticleMotionSettings.read(
+                ParticleMotionSettings.read(
                         value.has("motion_vector_setting") && !value.get("motion_vector_setting").isJsonNull()
                                 ? value.get("motion_vector_setting").getAsString() : "AutoDetect",
                         value.has("motion_vector_default") && !value.get("motion_vector_default").isJsonNull()
                                 ? value.get("motion_vector_default").getAsString() : "Precise"),
-                com.kltyton.lumenfx.client.resource.niagara.renderer.ComponentRendererJson.read(
-                        com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "component"), meshes),
+                ComponentRendererJson.read(
+                        EffectResources.jsonObject(value, "component"), meshes),
                 surfaceMaterialBinding(value.get("surface_material_binding")),
                 value.has("gpu_translucent_latency") && !value.get("gpu_translucent_latency").isJsonNull()
                         ? NiagaraDefinition.GpuTranslucentLatency.valueOf(value.get("gpu_translucent_latency").getAsString())
@@ -668,19 +670,19 @@ public final class NiagaraJson {
         List<VectorProgram.External> external = new ArrayList<>();
         for (JsonElement item : value.getAsJsonArray("external")) {
             JsonObject binding = item.getAsJsonObject();
-            JsonArray curveArray = com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(binding, "curves");
+            JsonArray curveArray = EffectResources.jsonArray(binding, "curves");
             List<NiagaraCurve> curves = curveArray != null ? curveDefaults(curveArray) : List.of();
-            String fieldName = com.kltyton.lumenfx.client.resource.EffectResources.jsonString(binding, "field");
+            String fieldName = EffectResources.jsonString(binding, "field");
             VectorFieldVolume field = fieldName != null ? fields.apply(Identifier.parse(fieldName)) : null;
-            JsonArray tile = com.kltyton.lumenfx.client.resource.EffectResources.jsonArray(binding, "tile");
+            JsonArray tile = EffectResources.jsonArray(binding, "tile");
             String name = binding.get("name").getAsString();
             int ins = integer(binding, "inputs"), outs = integer(binding, "outputs");
             String interfaceType = optionalString(binding, "interface_type", "");
             if (interfaceType.isEmpty() && (field == null && (ins != 1 || curves.size() != outs) || field != null && (ins != 3 || outs != 3)))
                 throw new JsonParseException("Invalid Niagara data interface binding " + name);
             validateInterface(binding, interfaceType, name, ins, outs);
-            JsonObject interfaceKey = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(binding, "interface_key");
-            JsonObject instanceKey = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(binding, "instance_key");
+            JsonObject interfaceKey = EffectResources.jsonObject(binding, "interface_key");
+            JsonObject instanceKey = EffectResources.jsonObject(binding, "instance_key");
             external.add(new VectorProgram.External(name, ins, outs, curves, field,
                     tile != null && tile.get(0).getAsBoolean(), tile != null && tile.get(1).getAsBoolean(),
                     tile != null && tile.get(2).getAsBoolean(), interfaceType,
@@ -688,10 +690,10 @@ public final class NiagaraJson {
                     binding.has("controller_index") && !binding.get("controller_index").isJsonNull()
                             ? binding.get("controller_index").getAsInt() : 0,
                     !binding.has("require_current") || binding.get("require_current").getAsBoolean(),
-                    com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(binding, "interface_data"),
+                    EffectResources.jsonObject(binding, "interface_data"),
                     optionalString(binding, "interface_parameter", ""),
                     interfaceKey != null ? ScriptParameterStoreJson.key(interfaceKey) : null,
-                    com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(binding, "binding_info"),
+                    EffectResources.jsonObject(binding, "binding_info"),
                     instanceKey != null ? ScriptParameterStoreJson.key(instanceKey) : null));
         }
         List<VectorProgram.Instruction> instructions = new ArrayList<>();
@@ -704,14 +706,14 @@ public final class NiagaraJson {
                     integers(instruction.getAsJsonArray("registers")),
                     instruction.has("user_ptr_register") ? integer(instruction, "user_ptr_register") : -1));
         }
-        JsonObject executionStore = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "execution_store");
+        JsonObject executionStore = EffectResources.jsonObject(value, "execution_store");
         return new VectorProgram(integer(value, "temporary_registers"), integer(value, "output_registers"),
                 integer(value, "max_output_datasets"), integer(value, "max_external_registers"), integer(value, "dummy_registers"),
                 integer(value, "runtime_bytes"), value.get("interpolated").getAsBoolean(), integer(value, "parameter_bytes"),
                 parameters, Base64.getDecoder().decode(value.get("constant_data").getAsString()),
                 integers(value.getAsJsonArray("constant_slots")), inputs, outputs, external, instructions,
                 executionStore != null ? ScriptParameterStoreJson.read(executionStore, fields) : null,
-                userPointers(com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(value, "user_pointers")));
+                userPointers(EffectResources.jsonObject(value, "user_pointers")));
     }
 
     private static VectorProgram.UserPointerLayout userPointers(@Nullable JsonObject value) {
@@ -957,7 +959,7 @@ public final class NiagaraJson {
             case "emitter_properties" -> binding.has("interface_data")
                     && binding.getAsJsonObject("interface_data").has("emitter")
                     && binding.getAsJsonObject("interface_data").has("mode")
-                    && java.util.Set.of("Self", "Other").contains(binding.getAsJsonObject("interface_data").get("mode").getAsString())
+                    && Set.of("Self", "Other").contains(binding.getAsJsonObject("interface_data").get("mode").getAsString())
                     && switch (name) {
                         case "GetLocalSpace" -> inputs == 0 && outputs == 1;
                         case "GetBounds", "GetFixedBounds" -> inputs == 0 && outputs == 7;
@@ -1209,7 +1211,7 @@ public final class NiagaraJson {
     }
 
     private static String optionalString(JsonObject object, String field, String fallback) {
-        String value = com.kltyton.lumenfx.client.resource.EffectResources.jsonString(object, field);
+        String value = EffectResources.jsonString(object, field);
         return value != null ? value : fallback;
     }
 
@@ -1217,7 +1219,7 @@ public final class NiagaraJson {
         List<NiagaraDefinition.Variable> variables = new ArrayList<>();
         for (JsonElement item : value) {
             JsonObject v = item.getAsJsonObject();
-            JsonObject offsets = com.kltyton.lumenfx.client.resource.EffectResources.jsonObject(v, "component_offsets");
+            JsonObject offsets = EffectResources.jsonObject(v, "component_offsets");
             variables.add(new NiagaraDefinition.Variable(v.get("name").getAsString(), integer(v, "float"), integer(v, "float_count"),
                     integer(v, "int"), integer(v, "int_count"), integer(v, "half"), integer(v, "half_count"),
                     string(v, "source_type"), offsets == null ? null : new NiagaraDefinition.ComponentOffsets(

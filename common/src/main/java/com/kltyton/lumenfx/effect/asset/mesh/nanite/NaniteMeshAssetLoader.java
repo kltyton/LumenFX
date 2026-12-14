@@ -20,8 +20,6 @@ public final class NaniteMeshAssetLoader {
     private static final int PAGE_STATE_BYTES = 20;
     private static final int ASSEMBLY_TRANSFORM_BYTES = 12 * Float.BYTES;
 
-    private NaniteMeshAssetLoader() { }
-
     public static NaniteMeshAsset load(ResourceProvider resources, Identifier indexPath) throws IOException {
         byte[] data;
         try (var stream = resources.getResourceOrThrow(indexPath).open()) { data = stream.readAllBytes(); }

@@ -18,7 +18,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Decodes platform predicates without resolving them against the resource-loading thread's environment. */
 public final class NiagaraScalabilityJson {
-    private NiagaraScalabilityJson() { }
 
     static @Nullable NiagaraSystemScalability system(@Nullable JsonElement value) {
         if (value == null || value.isJsonNull()) return null;

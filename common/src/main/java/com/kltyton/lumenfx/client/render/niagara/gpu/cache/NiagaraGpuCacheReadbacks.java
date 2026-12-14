@@ -42,7 +42,6 @@ public final class NiagaraGpuCacheReadbacks {
     }
 
     private static final List<Pending<?>> PENDING = new ArrayList<>();
-    private NiagaraGpuCacheReadbacks() { }
 
     public static CompletableFuture<Buffer> capture(LumenCommandEncoder encoder, @Nullable ClientLevel world, Layout layout,
                                                      NiagaraGpuDataBuffer data, LumenGpuBufferSlice count, int acquireTag,

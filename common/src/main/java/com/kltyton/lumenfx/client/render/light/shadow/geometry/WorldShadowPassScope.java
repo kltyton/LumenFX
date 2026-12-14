@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Redirects only the declared world depth targets during one native geometry submission. */
 public final class WorldShadowPassScope {
@@ -22,7 +23,6 @@ public final class WorldShadowPassScope {
     private record State(ShadowDepthTarget target, int face, LumenGpuBufferSlice projection, @Nullable LumenGpuBufferSlice spotCaster,
                          @Nullable LumenGpuBufferSlice directionalCaster, Set<LumenGpuTexture> worldDepths, WorldShadowPipelines pipelines) { }
     private static @Nullable State active;
-    private WorldShadowPassScope() { }
 
     public static void draw(ShadowDepthTarget target, int face, LumenGpuBufferSlice projection, @Nullable LumenGpuBufferSlice spotCaster,
                             @Nullable LumenGpuBufferSlice directionalCaster, Set<LumenGpuTexture> worldDepths,
@@ -60,7 +60,7 @@ public final class WorldShadowPassScope {
             List<LumenRenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> attachments) {
         State state = active;
         if (state == null || attachments.isEmpty()) return original;
-        var first = com.kltyton.lumenfx.compat.LumenCollections.first(attachments);
+        var first = LumenCollections.first(attachments);
         return first != null && Objects.equals(first.textureView(), state.target().rasterColorView())
                 ? state.pipelines().get(original, state.spotCaster() != null, state.directionalCaster() != null) : original;
     }

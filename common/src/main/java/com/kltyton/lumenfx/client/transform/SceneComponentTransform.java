@@ -10,6 +10,7 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.math.NativeSceneMath;
 
 /** Source component SRT composition excludes shear and retains the negative-scale matrix branch. */
 public final class SceneComponentTransform {
@@ -52,7 +53,7 @@ public final class SceneComponentTransform {
         translation.set(location.number(0), location.number(1), location.number(2));
         scale.set(relativeScale.number(0), relativeScale.number(1), relativeScale.number(2));
         if (!euler.equals(cachedAngles)) {
-            com.kltyton.lumenfx.client.render.math.NativeSceneMath.rotatorQuaternion(
+            NativeSceneMath.rotatorQuaternion(
                     euler.number(0), euler.number(1), euler.number(2), quaternionScratch);
             relativeRotation.set(quaternionScratch[0], quaternionScratch[1], quaternionScratch[2], quaternionScratch[3]);
             cachedAngles = euler;

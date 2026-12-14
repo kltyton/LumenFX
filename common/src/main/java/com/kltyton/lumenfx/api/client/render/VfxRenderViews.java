@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 /** View identity covers both state extraction and geometry submission without changing the display-frame clock. */
 public final class VfxRenderViews {
     private static final ThreadLocal<Boolean> SHADOW = new ThreadLocal<>();
-    private VfxRenderViews() { }
     public static boolean isShadowView() { return Boolean.TRUE.equals(SHADOW.get()); }
 
     public static Scope shadow() {

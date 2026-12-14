@@ -26,6 +26,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
+import java.util.Locale;
 
 /** Buckets, routes, and spawns handlers matching UE5's UNiagaraDataChannelHandler_GameplayBurst. */
 final class NiagaraDataChannelGameplayBursts {
@@ -163,8 +165,8 @@ final class NiagaraDataChannelGameplayBursts {
     }
 
     static boolean matchesGameplayTag(String ownerTag, String requiredTag) {
-        String actual = ownerTag.trim().toLowerCase(java.util.Locale.ROOT);
-        String required = requiredTag.trim().toLowerCase(java.util.Locale.ROOT);
+        String actual = ownerTag.trim().toLowerCase(Locale.ROOT);
+        String required = requiredTag.trim().toLowerCase(Locale.ROOT);
         if (actual.isEmpty() || required.isEmpty()) return false;
         return actual.equals(required)
                 || (actual.length() > required.length()
@@ -177,9 +179,9 @@ final class NiagaraDataChannelGameplayBursts {
         // Upstream UE5.9 (acf0265dd82938ee7ee971165f14f7bfea7d3808) NiagaraDataChannel_GameplayBurst.cpp:166
         // executes `ComponentTypes.Contains(Component->GetClass())` (exact class equality), even though
         // NiagaraDataChannel_GameplayBurst.h:74 comment says "including a subclass". Match exact class behavior here.
-        String canonActual = com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.canonical(actual);
+        String canonActual = SourceNames.canonical(actual);
         for (String expected : allowed) {
-            if (com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.canonical(expected).equals(canonActual)) {
+            if (SourceNames.canonical(expected).equals(canonActual)) {
                 return true;
             }
         }

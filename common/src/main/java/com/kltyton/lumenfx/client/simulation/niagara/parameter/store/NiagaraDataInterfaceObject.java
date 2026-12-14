@@ -2,8 +2,6 @@ package com.kltyton.lumenfx.client.simulation.niagara.parameter.store;
 
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.splat.NiagaraGaussianSplatWriter;
-
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.distribution.NiagaraIntDistribution;
 import com.kltyton.lumenfx.effect.niagara.water.WaterDefinition;
 import com.kltyton.lumenfx.effect.niagara.geometry.GeometryCollectionDefinition;
@@ -29,7 +27,6 @@ import com.kltyton.lumenfx.client.simulation.niagara.interfaces.grid.NiagaraNeig
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.material.NiagaraDynamicMaterialWriter;
 import com.kltyton.lumenfx.effect.niagara.texture.SparseVolumeInterfaceDefinition;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.memory.NiagaraMemoryBuffer.Operation;
-
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraObjectPropertyReader;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.property.NiagaraPropertyInterface;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraActorComponent;
@@ -63,6 +60,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.google.gson.JsonPrimitive;
 
 /** One source DI identity supplies callable functions while instance data stays with the owning system. */
 public final class NiagaraDataInterfaceObject {
@@ -155,7 +153,7 @@ public final class NiagaraDataInterfaceObject {
             ribbonProperties = value instanceof JsonObject settings ? settings.deepCopy() : new JsonObject();
         }
         String initialization = source.has("initialization") ? source.get("initialization").getAsString() : "";
-        authoredSourcePath = source.get("path") instanceof com.google.gson.JsonPrimitive path && path.isString()
+        authoredSourcePath = source.get("path") instanceof JsonPrimitive path && path.isString()
                 ? path.getAsString() : null;
         loadedSource = initialization.equals("loaded") || initialization.equals("reference");
     }

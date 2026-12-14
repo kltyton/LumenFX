@@ -27,8 +27,8 @@ flowchart LR
     API[Mod Java API: VfxEffects / EffekseerEffects / EntitySurfaceOverlays] --> S
     S --> EX[Decoupled Extract Snapshot & GPU/VRAM Pool]
     EX --> B{LumenGpu HAL Backend}
-    B -->|26.2 / 26.3 Vulkan-Capable| VK[Renderpearl Vulkan + OIT Pipeline]
-    B -->|26.2 / 26.3 Fallback / Iris / 1.20.1–26.1.2| GL[Unified DirectGL / OpenGL + Iris Entity PBR Pipeline]
+    B -->|26.2 / 26.3 Vulkan (incl. 26.3 Iris 1.12+)| VK[Renderpearl Vulkan + OIT + Iris 1.12+ Entity PBR Pipeline]
+    B -->|26.2 Iris / Fallback / 1.20.1–26.1.2| GL[Unified DirectGL / OpenGL + Iris Entity PBR Pipeline]
 ```
 
 ---
@@ -44,6 +44,6 @@ flowchart LR
 | **[[Effect Format Reference\|Effect-Format-Reference]]** | Resource layout, LumenFX JSON v1 schema, curves/ranges, shapes, emitters, renderers, and custom GLSL fragment shaders. |
 | **[[Niagara, Unity, Effekseer & .fx Workflow\|Niagara-and-Unity-Workflow]]** | Unity UPM Editor Plugin, Unreal Engine 5 Editor Plugin / Niagara & DXIL CLI compiler / `.uasset` loader, pure-Java Effekseer `.efkefc` / `.efk` runtime & CLI converter, clean-room `.fx` archive support, and Blockbench authoring via **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)**. |
 | **[[GeckoLib & KBR Particle Keyframes\|GeckoLib-and-KBR-Keyframes]]** | Triggering LumenFX effects from Blockbench `particle_effects` keyframes on GeckoLib 4.x / 5.x, KBR, PAL / PALMore, and AnimCue with 3D locator tracking and `LumenFxKeyframeBridge`. |
-| **[[Graphics Backends & Compatibility\|Graphics-Backends-and-Compatibility]]** | Unified `LumenGpu` HAL (Renderpearl Vulkan/OpenGL + OIT on 26.2/26.3, DirectGL on 1.20.1–26.1.2), startup pipeline prewarming, Iris/Oculus integration (including MC 26.3 Iris 1.11.x vs. 1.12.3 note), Particle Budget & Dynamic LOD, VRAM Pool, Vibrant Visuals, and optional mod compatibility matrix. |
+| **[[Graphics Backends & Compatibility\|Graphics-Backends-and-Compatibility]]** | Unified `LumenGpu` HAL (Renderpearl Vulkan/OpenGL + OIT on 26.2/26.3, DirectGL on 1.20.1–26.1.2), startup pipeline prewarming, Iris/Oculus integration (including MC 26.3 Iris `1.12+` Vulkan & OpenGL), Sodium `0.9.4+`, Particle Budget & Dynamic LOD, VRAM Pool, Vibrant Visuals, and optional mod compatibility matrix. |
 | **[[AI Agent Skill (Experimental)\|AI-Agent-Skill]]** | Open-standard Agent Skill for Codex, Antigravity, Claude Code, and Cursor covering strict VFX JSON/GLSL validation and entity PBR authoring. |
 | **[[Licensing & Clean-Room Notice\|Fork-and-Licensing]]** | MIT licensing summary, clean-room removal of legacy Photon/LDLib2/KilaGraph/`expr` code, and remaining third-party notices. |

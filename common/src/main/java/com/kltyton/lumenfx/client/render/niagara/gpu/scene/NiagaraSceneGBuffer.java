@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import java.util.Objects;
 
 /** Packs the opaque material outputs captured by the host draw for legacy Niagara GBuffer shaders. */
 public final class NiagaraSceneGBuffer implements AutoCloseable {
@@ -183,9 +184,9 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
             pass.bindTexture("SurfaceGeometry", surfaces.positionDepth(), nearest);
             if (particleMaterial != null) {
                 pass.bindTexture("ParticleSourceMaterial", particleMaterial, nearest);
-                pass.bindTexture("ParticleF0Roughness", java.util.Objects.requireNonNull(particle).f0Roughness(), nearest);
+                pass.bindTexture("ParticleF0Roughness", Objects.requireNonNull(particle).f0Roughness(), nearest);
             }
-            if (packedTangent) pass.bindTexture("ParticleTangent", java.util.Objects.requireNonNull(particleTangent), nearest);
+            if (packedTangent) pass.bindTexture("ParticleTangent", Objects.requireNonNull(particleTangent), nearest);
             pass.draw(3, 1, 0, 0);
         }
         return scene.withTextureIfAbsent(Texture.GBUFFER_A, output.a().getColorTextureView())
@@ -255,7 +256,7 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
             pass.bindTexture("SurfaceGeometry", surfaces.geometry(), nearest);
             pass.bindTexture("SurfaceMaterial", surfaces.material(), nearest);
             if (hasParticles) {
-                var pScene = java.util.Objects.requireNonNull(particle).scene();
+                var pScene = Objects.requireNonNull(particle).scene();
                 pass.bindTexture("ParticleAlbedo", pScene.albedo(), nearest);
                 pass.bindTexture("ParticleNormalAmbient", pScene.normalAmbient(), nearest);
                 pass.bindTexture("ParticleGeometry", pScene.positionDepth(), nearest);
@@ -263,9 +264,9 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
                 pass.bindTexture("ParticleF0Roughness", particle.f0Roughness(), nearest);
             }
             if (hasPhotonMask) {
-                pass.bindTexture("PhotonOpaqueMask", java.util.Objects.requireNonNull(photonOpaqueMask), nearest);
+                pass.bindTexture("PhotonOpaqueMask", Objects.requireNonNull(photonOpaqueMask), nearest);
             }
-            if (packedTangent) pass.bindTexture("ParticleTangent", java.util.Objects.requireNonNull(particleTangent), nearest);
+            if (packedTangent) pass.bindTexture("ParticleTangent", Objects.requireNonNull(particleTangent), nearest);
             pass.draw(3, 1, 0, 0);
         }
         return scene.withTextureIfAbsent(Texture.GBUFFER_A, output.a().getColorTextureView())

@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Saved audio submix routing and its authored processing inputs. */
 public record NiagaraSubmix(String path, String type, boolean dynamic, @Nullable NiagaraSubmix parent,
@@ -38,7 +39,7 @@ public record NiagaraSubmix(String path, String type, boolean dynamic, @Nullable
                 db(source, "dry_db", -160), flag(source, "modulated"), effects);
     }
 
-    private static float linear(float db) { return (float)Math.pow(10, com.kltyton.lumenfx.compat.LumenMath.clamp(db, -160, 0) / 20); }
+    private static float linear(float db) { return (float)Math.pow(10, LumenMath.clamp(db, -160, 0) / 20); }
     private static float db(JsonObject source, String key, float fallback) { return source.has(key) ? source.get(key).getAsFloat() : fallback; }
     private static boolean flag(JsonObject source, String key) { return source.has(key) && source.get(key).getAsBoolean(); }
 }

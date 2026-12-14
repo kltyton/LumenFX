@@ -26,6 +26,28 @@ import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import com.google.gson.JsonParseException;
+import com.kltyton.lumenfx.api.client.NiagaraDataChannels;
+import com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues;
+import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonBindings;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms;
+import com.kltyton.lumenfx.client.resource.niagara.NiagaraJson;
+import com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraCachePlayback;
+import com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraCachePlayer;
+import com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import com.kltyton.lumenfx.effect.curve.NiagaraSplineCurves;
+import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import com.kltyton.lumenfx.effect.niagara.VectorProgram;
+import com.kltyton.lumenfx.effect.niagara.channel.NiagaraDataChannelDefinition;
+import com.kltyton.lumenfx.effect.render.SpriteCoverage;
+import com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import org.joml.Matrix4d;
+import org.junit.jupiter.api.Assertions;
 final class NiagaraSimulationAndBindingTest {
     @Test
     void sourceCacheIncludesItsLastQuantizedFrame() {
@@ -233,35 +255,35 @@ final class NiagaraSimulationAndBindingTest {
                   }
                 }
                 """).getAsJsonObject();
-        var dc = com.kltyton.lumenfx.effect.niagara.channel.NiagaraDataChannelDefinition.read(dcJson);
+        var dc = NiagaraDataChannelDefinition.read(dcJson);
         assertNotNull(dc.channel());
         assertNotNull(dc.channel().gameplayBurst());
         assertEquals(2500.0, dc.channel().gameplayBurst().cellSize().x(), 1e-6);
         assertEquals(250.0, dc.channel().gameplayBurst().boundsPadding().x(), 1e-6);
 
         // Runtime #9: same location with different GameplayTags, cellSizeOverride, or speed attachment routes to separate buckets.
-        var vis = new com.kltyton.lumenfx.api.client.NiagaraDataChannels.Visibility(true, true, false);
-        var fireCtx = com.kltyton.lumenfx.api.client.NiagaraDataChannels.AccessContext.withTag(new Vec3(1.0, 2.0, 3.0), "fx.fire");
-        var iceCtx = com.kltyton.lumenfx.api.client.NiagaraDataChannels.AccessContext.withTag(new Vec3(1.0, 2.0, 3.0), "fx.ice");
-        var rowFire = new com.kltyton.lumenfx.api.client.NiagaraDataChannels.Row(Map.of("Intensity", List.of(1.5)));
-        var rowIce = new com.kltyton.lumenfx.api.client.NiagaraDataChannels.Row(Map.of("Intensity", List.of(9.0)));
-        com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.publishGame(
+        var vis = new NiagaraDataChannels.Visibility(true, true, false);
+        var fireCtx = NiagaraDataChannels.AccessContext.withTag(new Vec3(1.0, 2.0, 3.0), "fx.fire");
+        var iceCtx = NiagaraDataChannels.AccessContext.withTag(new Vec3(1.0, 2.0, 3.0), "fx.ice");
+        var rowFire = new NiagaraDataChannels.Row(Map.of("Intensity", List.of(1.5)));
+        var rowIce = new NiagaraDataChannels.Row(Map.of("Intensity", List.of(9.0)));
+        NiagaraDataChannelWorlds.publishGame(
                 null, dc.channel(), fireCtx, List.of(rowFire), vis);
-        com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.publishGame(
+        NiagaraDataChannelWorlds.publishGame(
                 null, dc.channel(), iceCtx, List.of(rowIce), vis);
         // Fast owner exceeds SpeedThreshold=5.0 -> routed to dedicated attached owner bucket separate from world grid!
-        var attachedCtx = com.kltyton.lumenfx.api.client.NiagaraDataChannels.AccessContext.attached(
+        var attachedCtx = NiagaraDataChannels.AccessContext.attached(
                 "owner_entity_42", new Vec3(1.0, 2.0, 3.0), null, false, 8.0, List.of(), null, "fx.fire", null);
-        var rowAttached = new com.kltyton.lumenfx.api.client.NiagaraDataChannels.Row(Map.of("Intensity", List.of(42.0)));
-        com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.publishGame(
+        var rowAttached = new NiagaraDataChannels.Row(Map.of("Intensity", List.of(42.0)));
+        NiagaraDataChannelWorlds.publishGame(
                 null, dc.channel(), attachedCtx, List.of(rowAttached), vis);
-        com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.flush(null);
+        NiagaraDataChannelWorlds.flush(null);
 
-        var readFire = com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.readGame(
+        var readFire = NiagaraDataChannelWorlds.readGame(
                 null, dc.channel(), fireCtx, false);
-        var readIce = com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.readGame(
+        var readIce = NiagaraDataChannelWorlds.readGame(
                 null, dc.channel(), iceCtx, false);
-        var readAttached = com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.readGame(
+        var readAttached = NiagaraDataChannelWorlds.readGame(
                 null, dc.channel(), attachedCtx, false);
         assertEquals(1, readFire.size());
         assertEquals(1.5, readFire.get(0).fields().get("intensity").get(0).doubleValue(), 1e-5);
@@ -269,59 +291,59 @@ final class NiagaraSimulationAndBindingTest {
         assertEquals(9.0, readIce.get(0).fields().get("intensity").get(0).doubleValue(), 1e-5);
         assertEquals(1, readAttached.size());
         assertEquals(42.0, readAttached.get(0).fields().get("intensity").get(0).doubleValue(), 1e-5);
-        com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel.NiagaraDataChannelWorlds.clear();
+        NiagaraDataChannelWorlds.clear();
 
         // #11: NiagaraSplineLut single-point / empty guards and NiagaraSpline singular transform
-        var emptyCurves = com.kltyton.lumenfx.effect.curve.NiagaraSplineCurves.EMPTY;
+        var emptyCurves = NiagaraSplineCurves.EMPTY;
         assertEquals(0.0f, emptyCurves.nearestPositionTime(Vec3.ZERO), 1e-6f);
-        var singular = new org.joml.Matrix4d().scale(0.0, 0.0, 0.0);
-        assertTrue(Double.isFinite(com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices
-                .inverse(singular, new org.joml.Matrix4d()).m00()),
+        var singular = new Matrix4d().scale(0.0, 0.0, 0.0);
+        assertTrue(Double.isFinite(NiagaraComponentMatrices
+                .inverse(singular, new Matrix4d()).m00()),
                 "Singular spline matrix inverse must produce finite fallback without NaN/Infinity");
     }
 
     @Test
     void niagaraDynamicMaterialParametersEncodeDoubleVectorToonProfileAndLifecycleOperations() {
-        var doubleSlot = new com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Slot(
+        var doubleSlot = new MaterialInstanceParameters.Slot(
                 "WorldAnchor",
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Kind.DOUBLE_VECTOR,
+                MaterialInstanceParameters.Kind.DOUBLE_VECTOR,
                 null,
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Source.CONSTANT,
+                MaterialInstanceParameters.Source.CONSTANT,
                 null,
                 null,
                 new float[] { 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f });
-        var scalarSlot = new com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Slot(
+        var scalarSlot = new MaterialInstanceParameters.Slot(
                 "Intensity",
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Kind.SCALAR,
+                MaterialInstanceParameters.Kind.SCALAR,
                 null,
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Source.CONSTANT,
+                MaterialInstanceParameters.Source.CONSTANT,
                 null,
                 null,
                 new float[] { 1.0f, 0f, 0f, 0f });
-        var toonSlot = new com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Slot(
+        var toonSlot = new MaterialInstanceParameters.Slot(
                 "ToonAsset",
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Kind.TOON_PROFILE,
+                MaterialInstanceParameters.Kind.TOON_PROFILE,
                 null,
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Source.CONSTANT,
+                MaterialInstanceParameters.Source.CONSTANT,
                 null,
                 null,
                 new float[] { 0f, 0f, 0f, 0f },
-                com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.Association.GLOBAL,
+                MaterialInstanceParameters.Association.GLOBAL,
                 -1,
                 "/Game/Toon/DefaultToon.DefaultToon",
                 false);
 
-        var definitionParams = com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters.definition(
+        var definitionParams = MaterialInstanceParameters.definition(
                 List.of(doubleSlot, scalarSlot, toonSlot));
-        var midA = new com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues();
-        var midB = new com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues();
-        var midOut = new com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues();
+        var midA = new DynamicMaterialValues();
+        var midB = new DynamicMaterialValues();
+        var midOut = new DynamicMaterialValues();
 
         // Large double coordinate requiring high+low float split to preserve sub-millimeter precision.
         double exactX = 16777216.25;
         double exactY = -33554432.5;
         midA.setDoubleVector("WorldAnchor",
-                new com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues.DoubleVector(exactX, exactY, 1.5, 0.0));
+                new DynamicMaterialValues.DoubleVector(exactX, exactY, 1.5, 0.0));
         midA.setScalar("Intensity", 2.0f);
         midA.setToonProfile("ToonAsset", "/Game/Toon/StylizedAlt:StylizedAlt");
         midB.setScalar("Intensity", 6.0f);
@@ -375,44 +397,44 @@ final class NiagaraSimulationAndBindingTest {
         // ("Position", "SpriteSize", "Previous.Position", ...) while renderer.attributeBindings uses
         // "Particles.Position", "Particles.SpriteSize", etc.
         var attributes = List.of(
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Age", 0, 0, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Color", 0, 1, 4, "/Script/CoreUObject.LinearColor"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Lifetime", 0, 9, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Mass", 0, 10, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("MaterialRandom", 0, 11, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("NormalizedAge", 0, 12, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Position", 0, 13, 3, "/Script/Niagara.NiagaraPosition"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Previous.Position", 0, 16, 3, "/Script/Niagara.NiagaraPosition"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Previous.SpriteRotation", 0, 19, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Previous.SpriteSize", 0, 20, 2, "/Script/CoreUObject.Vector2f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Previous.Velocity", 0, 22, 3, "/Script/CoreUObject.Vector3f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("SpriteRotation", 0, 25, 1, "/Script/Niagara.NiagaraFloat"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("SpriteSize", 0, 26, 2, "/Script/CoreUObject.Vector2f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Velocity", 0, 28, 3, "/Script/CoreUObject.Vector3f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Scale", 0, 31, 3, "/Script/CoreUObject.Vector3f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("MeshOrientation", 0, 34, 4, "/Script/CoreUObject.Quat4f"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("SubImageIndex", 2, 0, 1, "/Script/Niagara.NiagaraHalf"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("RibbonWidth", 0, 38, 1, "/Script/Niagara.NiagaraFloat"));
+                new NiagaraDefinition.Attribute("Age", 0, 0, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("Color", 0, 1, 4, "/Script/CoreUObject.LinearColor"),
+                new NiagaraDefinition.Attribute("Lifetime", 0, 9, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("Mass", 0, 10, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("MaterialRandom", 0, 11, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("NormalizedAge", 0, 12, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("Position", 0, 13, 3, "/Script/Niagara.NiagaraPosition"),
+                new NiagaraDefinition.Attribute("Previous.Position", 0, 16, 3, "/Script/Niagara.NiagaraPosition"),
+                new NiagaraDefinition.Attribute("Previous.SpriteRotation", 0, 19, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("Previous.SpriteSize", 0, 20, 2, "/Script/CoreUObject.Vector2f"),
+                new NiagaraDefinition.Attribute("Previous.Velocity", 0, 22, 3, "/Script/CoreUObject.Vector3f"),
+                new NiagaraDefinition.Attribute("SpriteRotation", 0, 25, 1, "/Script/Niagara.NiagaraFloat"),
+                new NiagaraDefinition.Attribute("SpriteSize", 0, 26, 2, "/Script/CoreUObject.Vector2f"),
+                new NiagaraDefinition.Attribute("Velocity", 0, 28, 3, "/Script/CoreUObject.Vector3f"),
+                new NiagaraDefinition.Attribute("Scale", 0, 31, 3, "/Script/CoreUObject.Vector3f"),
+                new NiagaraDefinition.Attribute("MeshOrientation", 0, 34, 4, "/Script/CoreUObject.Quat4f"),
+                new NiagaraDefinition.Attribute("SubImageIndex", 2, 0, 1, "/Script/Niagara.NiagaraHalf"),
+                new NiagaraDefinition.Attribute("RibbonWidth", 0, 38, 1, "/Script/Niagara.NiagaraFloat"));
 
-        Map<String, com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding> bindings = Map.ofEntries(
-                Map.entry("Position", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Position", true)),
-                Map.entry("SpriteSize", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.SpriteSize", true)),
-                Map.entry("SpriteRotation", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.SpriteRotation", true)),
-                Map.entry("Color", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Color", true)),
-                Map.entry("NormalizedAge", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("particles.normalizedage", true)),
-                Map.entry("MaterialRandom", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.MaterialRandom", true)),
-                Map.entry("Velocity", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Velocity", true)),
-                Map.entry("PreviousPosition", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Previous.Position", true)),
-                Map.entry("PreviousSpriteSize", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Previous.SpriteSize", true)),
-                Map.entry("PreviousSpriteRotation", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Previous.SpriteRotation", true)),
-                Map.entry("PreviousVelocity", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Previous.Velocity", true)),
-                Map.entry("Scale", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.Scale", true)),
-                Map.entry("MeshOrientation", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.MeshOrientation", true)),
-                Map.entry("RibbonWidth", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("Particles.RibbonWidth", true)),
-                Map.entry("CameraOffset", new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.RendererAttributeBinding("User.HostOffset", false)));
+        Map<String, NiagaraDefinition.RendererAttributeBinding> bindings = Map.ofEntries(
+                Map.entry("Position", new NiagaraDefinition.RendererAttributeBinding("Particles.Position", true)),
+                Map.entry("SpriteSize", new NiagaraDefinition.RendererAttributeBinding("Particles.SpriteSize", true)),
+                Map.entry("SpriteRotation", new NiagaraDefinition.RendererAttributeBinding("Particles.SpriteRotation", true)),
+                Map.entry("Color", new NiagaraDefinition.RendererAttributeBinding("Particles.Color", true)),
+                Map.entry("NormalizedAge", new NiagaraDefinition.RendererAttributeBinding("particles.normalizedage", true)),
+                Map.entry("MaterialRandom", new NiagaraDefinition.RendererAttributeBinding("Particles.MaterialRandom", true)),
+                Map.entry("Velocity", new NiagaraDefinition.RendererAttributeBinding("Particles.Velocity", true)),
+                Map.entry("PreviousPosition", new NiagaraDefinition.RendererAttributeBinding("Particles.Previous.Position", true)),
+                Map.entry("PreviousSpriteSize", new NiagaraDefinition.RendererAttributeBinding("Particles.Previous.SpriteSize", true)),
+                Map.entry("PreviousSpriteRotation", new NiagaraDefinition.RendererAttributeBinding("Particles.Previous.SpriteRotation", true)),
+                Map.entry("PreviousVelocity", new NiagaraDefinition.RendererAttributeBinding("Particles.Previous.Velocity", true)),
+                Map.entry("Scale", new NiagaraDefinition.RendererAttributeBinding("Particles.Scale", true)),
+                Map.entry("MeshOrientation", new NiagaraDefinition.RendererAttributeBinding("Particles.MeshOrientation", true)),
+                Map.entry("RibbonWidth", new NiagaraDefinition.RendererAttributeBinding("Particles.RibbonWidth", true)),
+                Map.entry("CameraOffset", new NiagaraDefinition.RendererAttributeBinding("User.HostOffset", false)));
 
-        var renderer = new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Renderer(
-                "fountain", com.kltyton.lumenfx.effect.render.SpriteCoverage.DISABLED,
+        var renderer = new NiagaraDefinition.Renderer(
+                "fountain", SpriteCoverage.DISABLED,
                 1f, 1f, false, "Particles.SubImageIndex", true, 0f,
                 "Particles.UVScale", true, "Particles.DynamicMaterialParameter", true, 15,
                 null, null, false, true, "Particles.NormalizedAge", true, "Default",
@@ -420,30 +442,30 @@ final class NiagaraSimulationAndBindingTest {
                 bindings, "Automatic", "Automatic", 0.5f, 0.5f, 0f, 0f);
 
         // GPU Sprite & Mesh uniform descriptors must resolve every bare attribute (never MISSING=-1).
-        assertEquals(13, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Position", 3, false));
-        assertEquals(26, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "SpriteSize", 2, false));
-        assertEquals(25, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "SpriteRotation", 1, false));
-        assertEquals(1, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Color", 4, false));
-        assertEquals(12, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "NormalizedAge", 1, false));
-        assertEquals(11, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "MaterialRandom", 1, false));
-        assertEquals(28, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Velocity", 3, false));
-        assertEquals(16, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousPosition", 3, false));
-        assertEquals(20, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousSpriteSize", 2, false));
-        assertEquals(19, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousSpriteRotation", 1, false));
-        assertEquals(22, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousVelocity", 3, false));
-        assertEquals(31, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Scale", 3, false));
-        assertEquals(34, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "MeshOrientation", 4, false));
-        assertEquals(Integer.MIN_VALUE, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, "Particles.SubImageIndex", 1));
-        assertEquals(-1, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "CameraOffset", 1, false));
-        assertEquals(-1, com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Position", 3, true));
+        assertEquals(13, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Position", 3, false));
+        assertEquals(26, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "SpriteSize", 2, false));
+        assertEquals(25, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "SpriteRotation", 1, false));
+        assertEquals(1, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Color", 4, false));
+        assertEquals(12, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "NormalizedAge", 1, false));
+        assertEquals(11, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "MaterialRandom", 1, false));
+        assertEquals(28, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Velocity", 3, false));
+        assertEquals(16, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousPosition", 3, false));
+        assertEquals(20, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousSpriteSize", 2, false));
+        assertEquals(19, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousSpriteRotation", 1, false));
+        assertEquals(22, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "PreviousVelocity", 3, false));
+        assertEquals(31, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Scale", 3, false));
+        assertEquals(34, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "MeshOrientation", 4, false));
+        assertEquals(Integer.MIN_VALUE, NiagaraGpuSpriteUniforms.descriptor(attributes, "Particles.SubImageIndex", 1));
+        assertEquals(-1, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "CameraOffset", 1, false));
+        assertEquals(-1, NiagaraGpuSpriteUniforms.descriptor(attributes, renderer, "Position", 3, true));
 
         // GPU Ribbon bindings must also resolve qualified/case-variant bindings against bare attributes.
-        var emitter = new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Emitter(
+        var emitter = new NiagaraDefinition.Emitter(
                 "fountain", "Fountain", 0, false,
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.DisabledSimulation(false, true),
-                attributes, List.of(), com.kltyton.lumenfx.effect.render.SpriteCoverage.DISABLED,
+                new NiagaraDefinition.DisabledSimulation(false, true),
+                attributes, List.of(), SpriteCoverage.DISABLED,
                 1f, 1f, false, null, true, 0f, List.of(renderer), false, 1024);
-        var ribbon = com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonBindings.resolve(emitter, renderer);
+        var ribbon = NiagaraGpuRibbonBindings.resolve(emitter, renderer);
         assertEquals(13, ribbon.position());
         assertEquals(1, ribbon.color());
         assertEquals(38, ribbon.width());
@@ -554,14 +576,14 @@ final class NiagaraSimulationAndBindingTest {
                   }]
                 }
                 """.formatted(emptyProg, emptyProg, keyObj, keyObj, keyObj, keyObj, keyObj, emptyProg)).getAsJsonObject();
-        var def = com.kltyton.lumenfx.client.resource.niagara.NiagaraJson.read(validJson, id -> {
+        var def = NiagaraJson.read(validJson, id -> {
             throw new AssertionError("Unexpected vector field lookup " + id);
         });
         assertEquals(1, def.emitters().size());
 
         var invalidJson = JsonParser.parseString(validJson.toString().replace("\"outputs\":13", "\"outputs\":99")).getAsJsonObject();
-        org.junit.jupiter.api.Assertions.assertThrows(com.google.gson.JsonParseException.class,
-                () -> com.kltyton.lumenfx.client.resource.niagara.NiagaraJson.read(invalidJson, id -> {
+        Assertions.assertThrows(JsonParseException.class,
+                () -> NiagaraJson.read(invalidJson, id -> {
                     throw new AssertionError("Unexpected vector field lookup " + id);
                 }));
     }
@@ -577,10 +599,10 @@ final class NiagaraSimulationAndBindingTest {
         var sysLayout = new NiagaraSimulationCache.Layout("system", true, false, 0, 0, 0, -1, List.of());
         var emLayout = new NiagaraSimulationCache.Layout("gpu", true, false, 3, 1, 1, -1, List.of(posField, tagField, halfField));
         var attrs = List.of(
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("Position", 0, 0, 3, "/Script/Niagara.NiagaraPosition"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("QaIntTag", 1, 0, 1, "/Script/Niagara.NiagaraInt32"),
-                new com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Attribute("QaHalf", 2, 0, 1, "/Script/Niagara.NiagaraHalf"));
-        var playback = com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraCachePlayback.emitter(emLayout, attrs);
+                new NiagaraDefinition.Attribute("Position", 0, 0, 3, "/Script/Niagara.NiagaraPosition"),
+                new NiagaraDefinition.Attribute("QaIntTag", 1, 0, 1, "/Script/Niagara.NiagaraInt32"),
+                new NiagaraDefinition.Attribute("QaHalf", 2, 0, 1, "/Script/Niagara.NiagaraHalf"));
+        var playback = NiagaraCachePlayback.emitter(emLayout, attrs);
         var transform = new NiagaraSimulationCache.Transform(Vec3.ZERO, 0, 0, 0, 1, new Vec3(1, 1, 1), Vec3.ZERO);
         var pose = new EffectHandle.Pose(Vec3.ZERO, 0, 0, 0, 1, 1, 1, 1);
 
@@ -656,10 +678,10 @@ final class NiagaraSimulationAndBindingTest {
                   }]
                 }
                 """.formatted(emptyProg, emptyProg, emptyProg, emptyProg)).getAsJsonObject();
-        var def = com.kltyton.lumenfx.client.resource.niagara.NiagaraJson.read(defJson, id -> {
+        var def = NiagaraJson.read(defJson, id -> {
             throw new AssertionError("Unexpected vector field lookup " + id);
         });
-        var player = new com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraCachePlayer(cache, def);
+        var player = new NiagaraCachePlayer(cache, def);
         int[] remapped = player.particleIndex(0, b1, out);
         assertEquals(1, remapped[0]);  // retained row 1 (< 2) stays accessible
         assertEquals(-1, remapped[1]); // dead gap stays -1
@@ -669,13 +691,13 @@ final class NiagaraSimulationAndBindingTest {
 
     @Test
     void frameExecutorWorkStealingOverlapsOwnerWorkAndPreservesSemantics() {
-        var executor = com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor.INSTANCE;
+        var executor = VfxFrameExecutor.INSTANCE;
         int partitions = Math.min(executor.maximumWorkers(), 4);
         int itemCount = 128;
-        var visited = new java.util.concurrent.atomic.AtomicIntegerArray(itemCount);
+        var visited = new AtomicIntegerArray(itemCount);
         var callerThread = Thread.currentThread();
-        var ownerRanOnCaller = new java.util.concurrent.atomic.AtomicBoolean(false);
-        var callerParticipatedInStealing = new java.util.concurrent.atomic.AtomicBoolean(false);
+        var ownerRanOnCaller = new AtomicBoolean(false);
+        var callerParticipatedInStealing = new AtomicBoolean(false);
         executor.executeIndexed(itemCount, partitions, () -> {
             ownerRanOnCaller.set(Thread.currentThread() == callerThread);
         }, (partition, index) -> {
@@ -697,9 +719,9 @@ final class NiagaraSimulationAndBindingTest {
 
         // Verify executeRanges with OwnerRequests services caller reads without deadlock.
         int rangeCount = 64;
-        var rangeVisited = new java.util.concurrent.atomic.AtomicIntegerArray(rangeCount);
-        var ownerReads = new java.util.concurrent.atomic.AtomicInteger(0);
-        var requests = partitions > 1 ? new com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor.OwnerRequests(partitions) : null;
+        var rangeVisited = new AtomicIntegerArray(rangeCount);
+        var ownerReads = new AtomicInteger(0);
+        var requests = partitions > 1 ? new VfxFrameExecutor.OwnerRequests(partitions) : null;
         executor.executeRanges(0, rangeCount, partitions, requests, (partition, from, to) -> {
             for (int i = from; i < to; i++) {
                 if (requests != null && i == from) {
@@ -720,7 +742,7 @@ final class NiagaraSimulationAndBindingTest {
         }
 
         // Verify failure propagation from worker threads.
-        var thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+        var thrown = Assertions.assertThrows(IllegalStateException.class, () ->
                 executor.executeIndexed(16, partitions, null, (partition, index) -> {
                     if (index == 11) throw new IllegalArgumentException("boom-11");
                 }));
@@ -739,32 +761,32 @@ final class NiagaraSimulationAndBindingTest {
         // inputs (dataset 0): 9 (float[0] = a), 10 (float[1] = b), 11 (int[0] = ia)
         // duplicate input bank: 12, 13, 14
         // outputs (dataset 0): 15 (float[0]), 16 (float[1]), 17 (float[2]), 18 (int[0])
-        var op = com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.class;
-        var program = new com.kltyton.lumenfx.effect.niagara.VectorProgram(
+        var op = VectorProgram.Opcode.class;
+        var program = new VectorProgram(
                 4, 4, 1, 0, 0, 32, false, 0, List.of(),
                 constants, new int[] { 0, 1, 2, 3, 4 },
                 List.of(
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Input(0, 0, 0, false),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Input(0, 0, 1, false),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Input(0, 1, 0, false)
+                        new VectorProgram.Input(0, 0, 0, false),
+                        new VectorProgram.Input(0, 0, 1, false),
+                        new VectorProgram.Input(0, 1, 0, false)
                 ),
                 List.of(
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Output(0, 0, 0),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Output(0, 0, 1),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Output(0, 0, 2),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Output(0, 1, 0)
+                        new VectorProgram.Output(0, 0, 0),
+                        new VectorProgram.Output(0, 0, 1),
+                        new VectorProgram.Output(0, 0, 2),
+                        new VectorProgram.Output(0, 1, 0)
                 ),
                 List.of(),
                 List.of(
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.MAD, 3, 0, 0, new int[] { 9, 4, 10, 0 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.CLAMP, 3, 0, 0, new int[] { 0, 6, 7, 1 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.DIV, 2, 0, 0, new int[] { 9, 5, 2 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.CMPLT, 2, 0, 0, new int[] { 9, 10, 3 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.SELECT, 3, 0, 0, new int[] { 3, 1, 2, 0 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.ADDI, 2, 0, 0, new int[] { 11, 11, 3 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.ACQUIREINDEX, 1, 0, 0, new int[] { 8 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.OUTPUTDATA_FLOAT, 3, 0, 0, new int[] { 0, 1, 2, 15, 16, 17 }),
-                        new com.kltyton.lumenfx.effect.niagara.VectorProgram.Instruction(com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode.OUTPUTDATA_INT32, 1, 0, 0, new int[] { 3, 18 })
+                        new VectorProgram.Instruction(VectorProgram.Opcode.MAD, 3, 0, 0, new int[] { 9, 4, 10, 0 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.CLAMP, 3, 0, 0, new int[] { 0, 6, 7, 1 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.DIV, 2, 0, 0, new int[] { 9, 5, 2 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.CMPLT, 2, 0, 0, new int[] { 9, 10, 3 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.SELECT, 3, 0, 0, new int[] { 3, 1, 2, 0 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.ADDI, 2, 0, 0, new int[] { 11, 11, 3 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.ACQUIREINDEX, 1, 0, 0, new int[] { 8 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.OUTPUTDATA_FLOAT, 3, 0, 0, new int[] { 0, 1, 2, 15, 16, 17 }),
+                        new VectorProgram.Instruction(VectorProgram.Opcode.OUTPUTDATA_INT32, 1, 0, 0, new int[] { 3, 18 })
                 ));
         assertNotNull(op);
         var vm = new VectorMachine(program);

@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.math.SourceRandomStream;
 
 /** Loop and spawn values preserve the source's different random-consumption rules for literals and bindings. */
 public final class StatelessScalarRange {
-    private StatelessScalarRange() { }
 
     public record Floating(float minimum, float maximum, boolean bound, int parameterOffset) {
         public float evaluate(SourceRandomStream random, int[] parameters, float defaultValue) {

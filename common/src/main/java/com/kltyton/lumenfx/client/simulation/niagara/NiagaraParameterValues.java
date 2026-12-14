@@ -12,7 +12,6 @@ import java.util.Map;
 
 /** Writes instance parameter values into a script's typed parameter buffer. */
 public final class NiagaraParameterValues {
-    private NiagaraParameterValues() { }
 
     static void restore(VectorProgram program, byte[] target, byte[] defaults) {
         System.arraycopy(defaults, program.runtimeBytes(), target, program.runtimeBytes(), program.parameterBytes());

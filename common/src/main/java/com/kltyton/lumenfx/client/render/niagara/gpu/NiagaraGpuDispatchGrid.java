@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
 import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuStageSchedule;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Device-specific direct dispatch extents following Niagara's workgroup splitting rules. */
 public final class NiagaraGpuDispatchGrid {
@@ -31,7 +32,7 @@ public final class NiagaraGpuDispatchGrid {
                 if (interfaceElements == null) throw new IllegalArgumentException("Missing Niagara interface iteration dimensions");
                 x = interfaceElements.x(); y = interfaceElements.y(); z = interfaceElements.z();
                 if (x < 0 || y < 0 || z < 0
-                        || z != 0 && (long)x * y >= com.kltyton.lumenfx.compat.LumenMath.ceilDiv((long)Integer.MAX_VALUE, z))
+                        || z != 0 && (long)x * y >= LumenMath.ceilDiv((long)Integer.MAX_VALUE, z))
                     throw new IllegalArgumentException("Invalid Niagara interface iteration dimensions");
                 if (dispatch.equals("OneD")) { x = Math.multiplyExact(Math.multiplyExact(x, y), z); y = 1; z = 1; }
             }
@@ -53,16 +54,16 @@ public final class NiagaraGpuDispatchGrid {
         if (x <= 0 || y <= 0 || z <= 0) return null;
         int logicalCount = Math.multiplyExact(Math.multiplyExact(x, y), z);
         if (dispatch.equals("OneD")) {
-            int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(x, shader.workgroupX());
+            int groups = LumenMath.ceilDiv(x, shader.workgroupX());
             if (groups > maximumGroups[0]) {
-                y = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, maximumGroups[0]);
-                x = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, y), shader.workgroupX());
+                y = LumenMath.ceilDiv(groups, maximumGroups[0]);
+                x = Math.multiplyExact(LumenMath.ceilDiv(groups, y), shader.workgroupX());
             }
         }
         int[] extents = {x, y, z};
         int[] groupSize = {shader.workgroupX(), shader.workgroupY(), shader.workgroupZ()};
         for (int axis = 0; axis < 3; axis++)
-            if (com.kltyton.lumenfx.compat.LumenMath.ceilDiv(extents[axis], groupSize[axis]) > maximumGroups[axis])
+            if (LumenMath.ceilDiv(extents[axis], groupSize[axis]) > maximumGroups[axis])
                 throw new IllegalArgumentException("Niagara dispatch exceeds GPU workgroup limit on axis " + axis);
         return new Plan(new Extent(x, y, z), logicalCount);
     }

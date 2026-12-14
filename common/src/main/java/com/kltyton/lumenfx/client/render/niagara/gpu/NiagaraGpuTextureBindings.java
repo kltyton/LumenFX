@@ -77,7 +77,7 @@ final class NiagaraGpuTextureBindings {
     private TextureParameter.Snapshot snapshot(Binding binding) {
         String id = selections.getOrDefault(binding.key(), binding.id());
         return tickSnapshots == null ? (id.equals(binding.id()) ? binding.state() : registry.get(id)).snapshot()
-                : java.util.Objects.requireNonNull(tickSnapshots.get(id), "Niagara GPU tick has no texture snapshot: " + id);
+                : Objects.requireNonNull(tickSnapshots.get(id), "Niagara GPU tick has no texture snapshot: " + id);
     }
     private static byte[] size(TextureParameter.Snapshot snapshot, Dimension dimension) {
         if (dimension == Dimension.ARRAY || dimension == Dimension.VOLUME)

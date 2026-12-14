@@ -14,8 +14,6 @@ public final class NiagaraParticleExportCallbacks {
     private record Delivery(NiagaraParticleExport callback, List<Particle> particles, Vec3 offset) { }
     private static final Map<ClientLevel, ArrayDeque<Delivery>> PENDING = new IdentityHashMap<>();
 
-    private NiagaraParticleExportCallbacks() { }
-
     static synchronized void enqueue(ClientLevel world, NiagaraParticleExport callback, List<Particle> particles, Vec3 offset) {
         PENDING.computeIfAbsent(world, ignored -> new ArrayDeque<>()).addLast(new Delivery(callback, particles, offset));
     }

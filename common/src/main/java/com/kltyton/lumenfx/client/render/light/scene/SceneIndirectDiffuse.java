@@ -27,8 +27,6 @@ public final class SceneIndirectDiffuse {
         }
     }
 
-    private SceneIndirectDiffuse() { }
-
     public static void layout(LumenBindGroupLayout.Builder bindings, boolean volumetricLightmap) {
         bindings.withUniform(UNIFORM, LumenUniformType.UNIFORM_BUFFER);
         if (volumetricLightmap) VolumetricLightmapBindings.layout(bindings, true);

@@ -18,8 +18,6 @@ public final class NaniteInstanceFloatBindings {
         }
     }
 
-    private NaniteInstanceFloatBindings() { }
-
     public static List<FloatComponent> resolve(NaniteRendererSettings settings, NiagaraDefinition.Emitter emitter,
                                                NiagaraParameterStore parameters, boolean readParticles) {
         var result = new ArrayList<FloatComponent>(settings.instanceFloats().size());

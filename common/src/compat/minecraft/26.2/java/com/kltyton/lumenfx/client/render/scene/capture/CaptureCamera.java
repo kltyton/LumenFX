@@ -10,6 +10,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Source capture projection and its corresponding native world camera. */
 final class CaptureCamera {
@@ -19,8 +20,6 @@ final class CaptureCamera {
             1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
     private static final Matrix4fc SOURCE_TO_VIEW = new Matrix4f(
             0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
-
-    private CaptureCamera() { }
 
     static Matrix4f projection(ManagedSettings settings) {
         float aspect = (float)settings.width() / settings.height();
@@ -53,7 +52,7 @@ final class CaptureCamera {
         new Matrix4f(state.viewRotationMatrix).transpose().getNormalizedRotation(state.orientation);
         var direction = state.orientation.transform(new Vector3f(0, 0, -1));
         state.yRot = (float)Math.toDegrees(Math.atan2(-direction.x, direction.z));
-        state.xRot = (float)Math.toDegrees(Math.asin(-com.kltyton.lumenfx.compat.LumenMath.clamp(direction.y, -1f, 1f)));
+        state.xRot = (float)Math.toDegrees(Math.asin(-LumenMath.clamp(direction.y, -1f, 1f)));
         var fullClip = new Matrix4f().m22(2).m32(-1).mul(reverseZ);
         state.projectionMatrix.set(zeroToOne ? reverseZ : fullClip);
         state.cullFrustum = new Frustum(state.viewRotationMatrix, fullClip);

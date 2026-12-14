@@ -8,8 +8,6 @@ import net.minecraft.world.phys.Vec3;
 public final class UnityConeEmission {
     public record Sample(Vec3 position, Vec3 direction, double outerRadius) { }
 
-    private UnityConeEmission() { }
-
     public static Sample sample(Cone cone, Vec3 scale, double angle, double thickness, double azimuth, SplittableRandom random) {
         double radius = cone.radius(), length = cone.length();
         double cos = Math.cos(azimuth), sin = Math.sin(azimuth);

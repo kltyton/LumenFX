@@ -13,7 +13,6 @@ import net.minecraft.util.Util;
 
 /** Loads a packaged Niagara simulation cache using the current resource snapshot. */
 public final class NiagaraSimCaches {
-    private NiagaraSimCaches() { }
 
     public static CompletableFuture<NiagaraSimulationCache> load(Identifier id) {
         var resources = Minecraft.getInstance().getResourceManager();

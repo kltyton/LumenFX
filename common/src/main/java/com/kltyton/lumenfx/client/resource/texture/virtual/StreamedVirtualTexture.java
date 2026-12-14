@@ -29,6 +29,9 @@ import java.util.concurrent.Semaphore;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** Owns a sparse, bounded resident cache of native tiles for one packaged streaming VT. */
 public final class StreamedVirtualTexture implements NiagaraStreamingVirtualTexture, AutoCloseable {
@@ -76,7 +79,7 @@ public final class StreamedVirtualTexture implements NiagaraStreamingVirtualText
                 || !Double.isFinite(region.maxU()) || !Double.isFinite(region.maxV())
                 || region.minU() > region.maxU() || region.minV() > region.maxV()) return;
         var layout = source.directory().layout();
-        int mip = com.kltyton.lumenfx.compat.LumenMath.clamp(region.mip(), 0, maxMip);
+        int mip = LumenMath.clamp(region.mip(), 0, maxMip);
         int firstX = coordinate(region.minU(), layout.blocksX(), layout.pagesX(), mip);
         int firstY = coordinate(region.minV(), layout.blocksY(), layout.pagesY(), mip);
         int lastX = coordinate(region.maxU(), layout.blocksX(), layout.pagesX(), mip);
@@ -90,7 +93,7 @@ public final class StreamedVirtualTexture implements NiagaraStreamingVirtualText
     }
 
     private static int coordinate(double value, int blocks, int pages, int mip) {
-        return Math.min(pages - 1, (int)(com.kltyton.lumenfx.compat.LumenMath.clamp(value / blocks, 0, 1) * pages)) >> mip;
+        return Math.min(pages - 1, (int)(LumenMath.clamp(value / blocks, 0, 1) * pages)) >> mip;
     }
 
     private @Nullable Page availableAncestor(Page start) {
@@ -141,7 +144,7 @@ public final class StreamedVirtualTexture implements NiagaraStreamingVirtualText
             int maxAnisoLog = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(Math.max(1, layout.maxAnisotropy()));
             var table1 = new Uint4(bits(maxAnisoLog), Integer.numberOfTrailingZeros(layout.tileSize()) << 24, maxMip | 0x100, 0);
             publication = new Snapshot(layout.width(), layout.height(), source.directory().mips(),
-                    com.kltyton.lumenfx.compat.LumenCollections.first(physical), null, table0, table1, sampler, physical, addressCode(layout.addressU()), addressCode(layout.addressV()));
+                    LumenCollections.first(physical), null, table0, table1, sampler, physical, addressCode(layout.addressU()), addressCode(layout.addressV()));
         } catch (RuntimeException | Error failure) {
             destroy();
             throw failure;
@@ -181,7 +184,7 @@ public final class StreamedVirtualTexture implements NiagaraStreamingVirtualText
                 try { return source.readTiles(requests, () -> closed); }
                 catch (IOException failure) { throw new UncheckedIOException("Could not stream " + source.id(), failure); }
                 finally { ioBudget.release(); }
-            }, com.kltyton.lumenfx.host.LumenMcCompat.backgroundExecutor("LumenFX virtual texture tile I/O"));
+            }, LumenMcCompat.backgroundExecutor("LumenFX virtual texture tile I/O"));
         } catch (RuntimeException | Error failure) {
             ioBudget.release();
             pending.addAll(reading);

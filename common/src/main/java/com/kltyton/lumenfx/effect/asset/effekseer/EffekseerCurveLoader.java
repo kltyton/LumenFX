@@ -75,8 +75,6 @@ public final class EffekseerCurveLoader {
         }
     }
 
-    private EffekseerCurveLoader() { }
-
     public static ParsedCurve parse(byte[] bytes) {
         EffekseerBinaryReader r = new EffekseerBinaryReader(bytes);
         int version = r.readInt32();

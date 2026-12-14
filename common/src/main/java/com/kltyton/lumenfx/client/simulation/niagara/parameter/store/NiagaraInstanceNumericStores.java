@@ -18,12 +18,15 @@ import java.util.Map;
 import java.util.Collections;
 import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import java.util.ArrayList;
+import java.util.concurrent.ConcurrentMap;
 
 /** Component overrides feed the instance store before its concurrent parameter Tick. */
 public final class NiagaraInstanceNumericStores implements AutoCloseable {
     // Identity-keyed weak ConcurrentMap: avoids structural InstanceStores record hashCode() on every spawn.
-    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.InstanceStores, NumericStoreDefinition> NUMERIC_OVERRIDE_CACHE =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<NiagaraDefinition.InstanceStores, NumericStoreDefinition> NUMERIC_OVERRIDE_CACHE =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-builds and caches the numeric override layout for {@code full} ahead of first spawn. */
     public static @Nullable NumericStoreDefinition prewarm(NiagaraDefinition.@Nullable InstanceStores full) {
@@ -34,7 +37,7 @@ public final class NiagaraInstanceNumericStores implements AutoCloseable {
         NumericStoreDefinition cached = NUMERIC_OVERRIDE_CACHE.get(full);
         if (cached != null) return cached;
         var overrideLayout = full.override().layout();
-        var numericVariables = new java.util.ArrayList<NiagaraParameterLayout.Variable>();
+        var numericVariables = new ArrayList<NiagaraParameterLayout.Variable>();
         for (var value : overrideLayout.variables()) {
             if (value.key().storage() == NiagaraParameterLayout.Storage.NUMERIC) numericVariables.add(value);
         }

@@ -17,12 +17,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class NiagaraGroomAssetLoader {
     private static final int MAGIC = 0x5247464c;
     private static final int VERSION = 1;
     private static final int GROUP_HEADER_BYTES = 672;
-
-    private NiagaraGroomAssetLoader() { }
 
     public static NiagaraGroomAsset load(ResourceManager resources, Identifier key) {
         Identifier file = Identifier.fromNamespaceAndPath(key.getNamespace(), "lumenfx/grooms/" + key.getPath() + ".lfgr");
@@ -69,7 +68,7 @@ public final class NiagaraGroomAssetLoader {
                 collision, strand, new Scales(scales));
         if (points == 0) return new NiagaraGroomAsset.Group(flag(flags, 1), physics, null);
 
-        int curveChunks = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(points, 8);
+        int curveChunks = LumenMath.ceilDiv(points, 8);
         long bytes = points * 8L + curves * 4L + curveChunks * 4L;
         if (bytes > data.remaining()) throw new IllegalArgumentException("Truncated packed groom guide buffers");
         int[] rest = words(data, points * 2);

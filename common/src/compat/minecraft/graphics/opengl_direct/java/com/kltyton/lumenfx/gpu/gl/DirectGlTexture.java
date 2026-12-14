@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL42C;
+import org.lwjgl.opengl.GLCapabilities;
 
 /** Direct LWJGL OpenGL 3.3–4.6 implementation of {@link LumenGpuTexture} (owned or wrapped external GL texture). */
 public final class DirectGlTexture implements LumenGpuTexture {
@@ -63,7 +64,7 @@ public final class DirectGlTexture implements LumenGpuTexture {
             GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
             GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
 
-            org.lwjgl.opengl.GLCapabilities caps = GL.getCapabilities();
+            GLCapabilities caps = GL.getCapabilities();
             boolean immutable = DirectGlDispatch.textureStorageRoute(caps) != DirectGlDispatch.Route.FALLBACK;
             int internal = format.glInternalFormat();
             if (immutable) {

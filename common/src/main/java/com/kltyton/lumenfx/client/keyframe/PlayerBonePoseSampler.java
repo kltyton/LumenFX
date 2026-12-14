@@ -140,8 +140,6 @@ public final class PlayerBonePoseSampler {
         }
     }
 
-    private PlayerBonePoseSampler() { }
-
     /**
      * Normalizes PAL, legacy {@code playerAnimator}, PAL Bend Player Tools, and DragonCore locator/bone aliases
      * into a canonical locator key.

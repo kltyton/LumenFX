@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayList;
 
 /** Reference skeleton, native render LODs and authored sampling data for a skinned mesh. */
 public record SkeletalMeshAsset(Bounds bounds, List<Bone> bones, List<Socket> sockets, List<Lod> lods,
@@ -21,7 +22,7 @@ public record SkeletalMeshAsset(Bounds bounds, List<Bone> bones, List<Socket> so
         Objects.requireNonNull(bounds);
         bones = List.copyOf(bones);
         sockets = List.copyOf(sockets);
-        var indexedLods = new java.util.ArrayList<Lod>(lods.size());
+        var indexedLods = new ArrayList<Lod>(lods.size());
         for (int index = 0; index < lods.size(); index++) indexedLods.add(lods.get(index).withIndex(index));
         lods = List.copyOf(indexedLods);
         regions = List.copyOf(regions);

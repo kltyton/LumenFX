@@ -31,8 +31,6 @@ public final class DirectionalShadowResources {
         }
     }
 
-    private DirectionalShadowResources() { }
-
     public static void prepare(ResourceManager resources, JsonObject effect, Map<Identifier, Asset> assets) {
         JsonObject niagara = EffectResources.jsonObject(effect, "niagara");
         if (niagara == null) return;

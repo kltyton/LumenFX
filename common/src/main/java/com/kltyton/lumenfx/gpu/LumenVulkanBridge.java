@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
 public interface LumenVulkanBridge {
     final class Holder {
         private static volatile @Nullable LumenVulkanBridge instance;
-        private Holder() { }
         public static void install(@Nullable LumenVulkanBridge bridge) { instance = bridge; }
         public static @Nullable LumenVulkanBridge get() { return instance; }
     }

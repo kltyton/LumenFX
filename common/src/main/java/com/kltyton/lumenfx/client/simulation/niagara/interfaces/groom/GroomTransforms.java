@@ -9,6 +9,7 @@ import org.joml.Matrix4dc;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 final class GroomTransforms {
     record Motion(Vec3 linear, Vec3 angular, Vec3 linearAcceleration, Vec3 angularAcceleration) {
         private static final Motion ZERO = new Motion(Vec3.ZERO, Vec3.ZERO, Vec3.ZERO, Vec3.ZERO);
@@ -71,12 +72,12 @@ final class GroomTransforms {
         var transform = new SceneComponentTransform();
         transform.source(inverse(previous).mul(bone.matrix()));
         var rotation = transform.rotation(new Quaterniond());
-        double w = com.kltyton.lumenfx.compat.LumenMath.clamp(rotation.w, -1, 1);
+        double w = LumenMath.clamp(rotation.w, -1, 1);
         double sine = Math.sqrt(Math.max(0, 1 - w * w));
         var axis = sine >= 1.0e-4 ? new Vector3d(rotation.x, rotation.y, rotation.z).div(sine) : new Vector3d(1, 0, 0);
         double angle = 2 * Math.acos(w);
-        var linear = vector(translation(transform.matrix())).scale(com.kltyton.lumenfx.compat.LumenMath.clamp(group.linearVelocityScale(), 0, 1) / delta);
-        var angular = vector(bone.matrix().transformDirection(axis.mul(angle * com.kltyton.lumenfx.compat.LumenMath.clamp(group.angularVelocityScale(), 0, 1))))
+        var linear = vector(translation(transform.matrix())).scale(LumenMath.clamp(group.linearVelocityScale(), 0, 1) / delta);
+        var angular = vector(bone.matrix().transformDirection(axis.mul(angle * LumenMath.clamp(group.angularVelocityScale(), 0, 1))))
                 .scale(1 / delta);
         return new Motion(linear, angular, linear.subtract(previousLinear).scale(1 / delta),
                 angular.subtract(previousAngular).scale(1 / delta));

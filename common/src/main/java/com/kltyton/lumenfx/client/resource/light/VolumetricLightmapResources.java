@@ -51,8 +51,6 @@ public final class VolumetricLightmapResources {
         }
     }
 
-    private VolumetricLightmapResources() { }
-
     public static Asset read(ResourceManager resources, Identifier id) {
         try (var stream = resources.getResourceOrThrow(id).open(); var channel = Channels.newChannel(stream)) {
             var header = read(channel, ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN));

@@ -27,8 +27,6 @@ import org.jspecify.annotations.Nullable;
 public final class MaterialTextureBindings {
     private static final MaterialSamplerCache SHARED_SAMPLERS = new MaterialSamplerCache();
 
-    private MaterialTextureBindings() { }
-
     public static void clearSharedSamplers() {
         SHARED_SAMPLERS.clear();
     }

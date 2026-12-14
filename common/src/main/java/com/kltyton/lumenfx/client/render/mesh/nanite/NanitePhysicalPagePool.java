@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** A world-owned physical cluster buffer with optional pages followed by persistent root pages. */
 final class NanitePhysicalPagePool implements AutoCloseable {
@@ -105,7 +106,7 @@ final class NanitePhysicalPagePool implements AutoCloseable {
         int maxRoots = (int) Math.min(LAST_PAGE + 1L - streams, (maxBytes - (long) streams * STREAM_BYTES) / ROOT_BYTES);
         if (minimumRoots > maxRoots) throw new IllegalArgumentException("Nanite physical buffer cannot hold its registered roots");
         int granularity = Math.max(1, Integer.highestOneBit(minimumRoots) >> 1);
-        int rounded = minimumRoots <= initialRoots ? initialRoots : com.kltyton.lumenfx.compat.LumenMath.ceilDiv(minimumRoots, granularity) * granularity;
+        int rounded = minimumRoots <= initialRoots ? initialRoots : LumenMath.ceilDiv(minimumRoots, granularity) * granularity;
         int roots = Math.min(maxRoots, Math.max(minimumRoots, rounded));
         long bytes = byteLength(streams, roots);
         var old = buffer;

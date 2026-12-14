@@ -12,7 +12,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Loads the native mesh builder's sparse distance-field exchange. */
 final class StaticMeshDistanceFieldLoader {
-    private StaticMeshDistanceFieldLoader() { }
 
     static StaticMeshDistanceField load(ResourceProvider resources, Identifier path) throws IOException {
         try (var input = new DataInputStream(new BufferedInputStream(resources.getResourceOrThrow(path).open()))) {

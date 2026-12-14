@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Owns the request arena and the previous-render-frame results of each physical trace interface. */
 final class NiagaraGpuAsyncTraces implements AutoCloseable {
@@ -279,9 +280,9 @@ final class NiagaraGpuAsyncTraces implements AutoCloseable {
                 resources.volume(sampled.name(), volume, 0);
             }
         }
-        int groups = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(maximum, THREADS);
+        int groups = LumenMath.ceilDiv(maximum, THREADS);
         int width = Math.min(groups, programs.runtime().maxWorkGroups(0));
-        int height = com.kltyton.lumenfx.compat.LumenMath.ceilDiv(groups, width);
+        int height = LumenMath.ceilDiv(groups, width);
         int rowThreads = Math.multiplyExact(width, THREADS);
         shader.dispatch(encoder, resources, name -> switch (name) {
             case "TracesOffset", "TraceCountsOffset", "ResultsOffset" -> word(0);

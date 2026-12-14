@@ -10,8 +10,6 @@ import org.joml.Vector3fc;
 public final class OrientationAligner {
     private static final float EPS_SQ = 1e-10f;
 
-    private OrientationAligner() { }
-
     public static void alignForward(Vector3fc forward, Vector3fc up, Quaternionf out) {
         float fx = forward.x(), fy = forward.y(), fz = forward.z();
         float fLenSq = fx * fx + fy * fy + fz * fz;

@@ -13,6 +13,11 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
+import com.kltyton.lumenfx.client.render.math.UnrealRendererMath;
+import com.mojang.logging.LogUtils;
+import java.util.Objects;
+import java.util.Set;
 
 /** CPU control state is independent of the render thread's allocation and pending stage writes. */
 public final class NiagaraRenderTarget2DState {
@@ -44,9 +49,9 @@ public final class NiagaraRenderTarget2DState {
         format = overrideFormat >= 0 ? overrideFormat : localFormat;
         filter = definition.get("filter").getAsString(); mipGeneration = definition.get("mip_generation").getAsString();
         mipGenerationType = definition.get("mip_generation_type").getAsString();
-        if (!java.util.Set.of("Disabled", "PostStage", "PostSimulate").contains(mipGeneration))
+        if (!Set.of("Disabled", "PostStage", "PostSimulate").contains(mipGeneration))
             throw new IllegalArgumentException("Invalid render target mip generation mode " + mipGeneration);
-        if (!java.util.Set.of("Unfiltered", "Linear", "Blur1", "Blur2", "Blur3", "Blur4").contains(mipGenerationType))
+        if (!Set.of("Unfiltered", "Linear", "Blur1", "Blur2", "Blur3", "Blur4").contains(mipGenerationType))
             throw new IllegalArgumentException("Invalid render target mip filter " + mipGenerationType);
         inheritUserSettings = definition.get("inherit_user_settings").getAsBoolean();
         userParameter = definition.get("user_parameter").getAsString();
@@ -63,7 +68,7 @@ public final class NiagaraRenderTarget2DState {
 
     static int supportedFormat(int selected, boolean[] supported) {
         int[] next = {4, 5, 6, 6, 7, 8, 9, 9, 9, 9, 9};
-        while (!supported[java.util.Objects.checkIndex(selected, supported.length)]) {
+        while (!supported[Objects.checkIndex(selected, supported.length)]) {
             int replacement = next[selected];
             if (replacement == selected) throw new IllegalStateException("No render target format supports typed image stores");
             selected = replacement;
@@ -82,7 +87,7 @@ public final class NiagaraRenderTarget2DState {
     public synchronized void captureTarget(Map<String, TextureParameter> parameters, @Nullable NiagaraParameterStore instance) {
         if (released) return;
         if (defaultTarget == null && (userParameter.isEmpty() || userParameter.equals("None"))) {
-            if (inheritUserSettings) com.mojang.logging.LogUtils.getLogger().error("RenderTarget user parameter is required but invalid: {}", userParameter);
+            if (inheritUserSettings) LogUtils.getLogger().error("RenderTarget user parameter is required but invalid: {}", userParameter);
             return;
         }
         LumenGpu.assertOnRenderThread();
@@ -105,7 +110,7 @@ public final class NiagaraRenderTarget2DState {
         if (target != null) actualMipLevels = target.settings().mipLevels();
         if (!inheritUserSettings) return;
         if (selected == null) {
-            com.mojang.logging.LogUtils.getLogger().error("RenderTarget user parameter is required but invalid: {}", userParameter);
+            LogUtils.getLogger().error("RenderTarget user parameter is required but invalid: {}", userParameter);
             return;
         }
         var settings = selected.settings();
@@ -149,7 +154,7 @@ public final class NiagaraRenderTarget2DState {
         actualMipLevels = levels;
     }
 
-    public @Nullable RenderTargetTexture applyUserControls(com.kltyton.lumenfx.client.render.compute.ComputeRuntime runtime, Snapshot control) {
+    public @Nullable RenderTargetTexture applyUserControls(ComputeRuntime runtime, Snapshot control) {
         LumenGpu.assertOnRenderThread();
         if (control.released() || control.target() == null) return null;
         var target = control.target();
@@ -160,7 +165,7 @@ public final class NiagaraRenderTarget2DState {
         return target;
     }
     private int dimension(int size) {
-        int scaled = com.kltyton.lumenfx.client.render.math.UnrealRendererMath.truncToInt((float)size * resolutionMultiplier);
+        int scaled = UnrealRendererMath.truncToInt((float)size * resolutionMultiplier);
         return Math.max(1, Math.min(maximum, scaled));
     }
     static int format(String value) {

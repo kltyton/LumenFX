@@ -29,6 +29,8 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import com.google.common.collect.MapMaker;
+import java.util.concurrent.ConcurrentMap;
 
 /** Game-thread emitter constants and spawn requests for one GPU simulation instance. */
 final class NiagaraGpuEmitterState {
@@ -52,8 +54,8 @@ final class NiagaraGpuEmitterState {
             Map<String, String> textureInputs,
             List<NiagaraDefinition.HostExecutionContext> hostDefinitions,
             int maximumFrameSpawns) { }
-    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Emitter, CompiledMetadata> METADATA_CACHE =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<NiagaraDefinition.Emitter, CompiledMetadata> METADATA_CACHE =
+            new MapMaker().weakKeys().makeMap();
 
     static boolean prewarmMetadata(NiagaraDefinition.Emitter source) {
         if (source == null || !(source.simulation() instanceof NiagaraDefinition.GpuSimulation)) return false;

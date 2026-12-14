@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Per-emitter immutable collider snapshot with authoring-order indices. */
 public final class UnityTriggerOverlaps {
@@ -138,7 +139,7 @@ public final class UnityTriggerOverlaps {
 
         @Override public boolean contains(double x, double y, double z, double particleRadius) {
             double dx = x - center.x, dy = y - center.y, dz = z - center.z;
-            double along = com.kltyton.lumenfx.compat.LumenMath.clamp(dx * axis.x + dy * axis.y + dz * axis.z, -halfSegment, halfSegment);
+            double along = LumenMath.clamp(dx * axis.x + dy * axis.y + dz * axis.z, -halfSegment, halfSegment);
             dx -= axis.x * along;
             dy -= axis.y * along;
             dz -= axis.z * along;

@@ -18,7 +18,7 @@ LumenFX 对每个 Minecraft 版本与加载器仅发布**单一统一 JAR**。�
 flowchart TD
     Start[启动 Minecraft 26.2 / 26.3] --> Explicit{用户是否显式指定<br/>--graphicsBackend 或<br/>游戏内图形后端设置？}
     Explicit -->|是| Respect[严格尊重用户设置与<br/>原版崩溃恢复策略]
-    Explicit -->|否| ModCheck{是否安装了仅支持 OpenGL<br/>的渲染模组？（如 Iris）}
+    Explicit -->|否| ModCheck{是否安装了仅支持 OpenGL<br/>的渲染模组？（如 26.2 下的 Iris 1.11）}
     ModCheck -->|是| UseGL[自动选用 OpenGL 后端]
     ModCheck -->|否| DriverCheck{当前系统与显卡驱动<br/>是否支持 Vulkan？}
     DriverCheck -->|是| TryVK[默认选用 Vulkan 后端]
@@ -29,8 +29,8 @@ flowchart TD
 
 ### 核心行为保证
 
-1. **支持时默认启用 Vulkan**：纯独立运行 Minecraft 26.2/26.3 或与支持 Vulkan 的渲染优化模组（如 **Sodium**）共装时，默认自动运行原生 Vulkan 特效管线。
-2. **不可用时自动无缝回退 OpenGL**：若系统无可用 Vulkan 驱动、Vulkan 设备创建失败，或检测到仅支持 OpenGL 的光影模组（如 **Iris**），LumenFX 会自动切换至 OpenGL 特效管线，无需修改配置或更换模组文件。
+1. **支持时默认启用 Vulkan**：独立运行 Minecraft 26.2 / 26.3，或搭配 **Sodium** 及 `26.3` 下的 **Iris `1.12+`** 时，默认直接运行原生 Vulkan 特效管线。
+2. **不可用时自动回退 OpenGL**：若系统无可用 Vulkan 驱动、Vulkan 设备创建失败，或安装了仅支持 OpenGL 的旧版光影模组（如 `26.2` 下的 **Iris `1.11.x`**），LumenFX 会自动切换至 OpenGL 特效管线，无需改配置或换 JAR。
 3. **始终尊重用户显式偏好**：启动参数 `--graphicsBackend`、游戏内视频后端设置及原版启动崩溃恢复始终具有最高优先级。
 
 ---
@@ -63,8 +63,8 @@ Fabric 版需要对应 Minecraft 版本的 Fabric API。渲染优化、光影和
 
 | 模组 | 依赖类型 | 共装表现 |
 | :--- | :---: | :--- |
-| **Iris / Oculus** | 可选（Optional） | 26.2 与 26.3 下自动选择 OpenGL 后端，与活动光影包正确合成场景颜色、深度与曝光，并在全部 10 个目标上驱动实体动态 PBR（Forge `1.20.1` 兼容 Oculus）。注：Minecraft `26.3` 当前实体材质光影适配面向 **Iris `1.11.x`** OpenGL 路径，Iris `1.12.3` 重写后的 Vulkan 后端仍需另行适配。 |
-| **Sodium** | 可选（Optional） | 同时兼容 26.2 / 26.3 Vulkan 与 OpenGL 管线，完整保留区块深度与透明粒子合成。 |
+| **Iris / Oculus** | 可选（Optional） | `26.3` 下兼容 **Iris `1.12+` 的 Vulkan 与 OpenGL 双后端**；`26.2` 下安装 Iris `1.11.x` 时自动选用 OpenGL 后端；全 10 个目标均支持场景颜色/深度/曝光合成与实体动态 PBR（Forge `1.20.1` 兼容 Oculus）。 |
+| **Sodium** | 可选（Optional） | 兼容 `0.9.4+` 及旧版 API，同时支持 26.2 / 26.3 Vulkan 与 OpenGL 管线，完整保留区块深度与透明粒子合成。 |
 | **GeckoLib（4.x / 5.x）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动启用 3D 定位点/骨骼姿态跟随与重置清理（详见 [[动画粒子关键帧集成\|GeckoLib-and-KBR-Keyframes-zh]]）。 |
 | **KBR / KBR-Lite（KltytonBedrockRuntime）** | 可选（Optional） | 共享渲染兼容，并在 KBR 自动关键帧入口自动分流 LumenFX 与 KBR 暴雪/3D 粒子（避免 KBR 对非 KBR ID 报错，且不受 Mixin 顺序影响），并支持完整版 KBR 原生基岩动画回落。 |
 | **PAL / PALMore（PlayerAnimationLibrary / MoreRotation）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动逐帧追踪玩家骨骼（含原生及 PALMore 3 轴 bend 变形）与动画停止清理。 |

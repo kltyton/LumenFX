@@ -16,6 +16,12 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.ShadercIncludeResult;
+import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderPipelineCache;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
 
 /** Links LumenFX GLSL stage interfaces before RenderPearl compiles the pair to SPIR-V. */
 public final class RenderPearlShaderStages implements ShaderSource {
@@ -51,7 +57,7 @@ public final class RenderPearlShaderStages implements ShaderSource {
             String text = resolveStageShader(source, stage.getValue(), stage.getKey());
             if (text == null) return source; // RenderPearl reports a missing stage.
             if (stage.getKey() == ShaderType.FRAGMENT) {
-                text = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(stage.getValue(), text);
+                text = LumenLegacyFragmentShaders.wrapIfLegacySnippet(stage.getValue(), text);
             }
             sources.put(stage.getKey(), text);
             needsAdaptation |= IMPORT.matcher(text).find() || OLD_BUILTINS.matcher(text).find()
@@ -75,7 +81,7 @@ public final class RenderPearlShaderStages implements ShaderSource {
             pairSource.append("/*STAGE:").append(entry.getKey().name()).append("*/\n").append(entry.getValue()).append('\n');
         }
         String combinedKey = pipeline.getLocation().toString();
-        String packedResult = com.kltyton.lumenfx.gpu.pipeline.LumenShaderPipelineCache.INSTANCE.getOrTransformText(
+        String packedResult = LumenShaderPipelineCache.INSTANCE.getOrTransformText(
                 "renderpearl_stages", combinedKey, pairSource.toString(), () -> {
                     var attributes = new Locations();
                     var varyings = new Locations();
@@ -96,10 +102,10 @@ public final class RenderPearlShaderStages implements ShaderSource {
                         String text = entry.getValue();
                         String linked = INTERFACE.matcher(text).replaceAll(decl -> {
                             String declaration = decl.group();
-                            if (decl.group(1) != null) return java.util.regex.Matcher.quoteReplacement(declaration);
+                            if (decl.group(1) != null) return Matcher.quoteReplacement(declaration);
                             int location = locations(stage, decl, attributes, varyings, outputs)
                                     .allocate(decl.group(4), slots(decl));
-                            return java.util.regex.Matcher.quoteReplacement("layout(location = " + location + ") " + declaration);
+                            return Matcher.quoteReplacement("layout(location = " + location + ") " + declaration);
                         });
                         linked = OLD_BUILTINS.matcher(linked).replaceAll("gl_$1Index");
                         if (!linked.contains("GL_ARB_separate_shader_objects")) {
@@ -153,20 +159,20 @@ public final class RenderPearlShaderStages implements ShaderSource {
                 var result = ShadercIncludeResult.create(include.includeResultPtr());
                 long address = MemoryUtil.memGetAddress(result.address() + ShadercIncludeResult.CONTENT);
                 String contents = MemoryUtil.memUTF8(address, Math.toIntExact(result.content_length()));
-                return java.util.regex.Matcher.quoteReplacement(expandImports(contents, id, source, seen));
+                return Matcher.quoteReplacement(expandImports(contents, id, source, seen));
             }
             String classpathInclude = loadIncludeFromClasspath(id);
             if (classpathInclude != null) {
-                return java.util.regex.Matcher.quoteReplacement(expandImports(classpathInclude, id, source, seen));
+                return Matcher.quoteReplacement(expandImports(classpathInclude, id, source, seen));
             }
-            return java.util.regex.Matcher.quoteReplacement("#include <" + id + ">");
+            return Matcher.quoteReplacement("#include <" + id + ">");
         });
     }
 
     private static @Nullable String resolveStageShader(ShaderSource source, Identifier id, ShaderType type) {
         if (type == ShaderType.FRAGMENT
-                && com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.isCustomShader(id)) {
-            String custom = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.getCustomShader(id);
+                && LumenLegacyFragmentShaders.isCustomShader(id)) {
+            String custom = LumenLegacyFragmentShaders.getCustomShader(id);
             if (custom != null) return custom;
         }
         try {
@@ -175,7 +181,7 @@ public final class RenderPearlShaderStages implements ShaderSource {
         } catch (RuntimeException ignored) {
             // Vanilla preload sources (e.g. GameRenderer$1) throw on mod-provided shaders.
         }
-        ShaderSource active = com.kltyton.lumenfx.client.graphics.RenderPearlCompat.activeShaderSource();
+        ShaderSource active = RenderPearlCompat.activeShaderSource();
         if (active != null && active != source) {
             try {
                 String fallback = active.getShader(id, type);
@@ -190,7 +196,7 @@ public final class RenderPearlShaderStages implements ShaderSource {
             var inc = source.getInclude(id);
             if (inc != null) return inc;
         } catch (RuntimeException ignored) { }
-        ShaderSource active = com.kltyton.lumenfx.client.graphics.RenderPearlCompat.activeShaderSource();
+        ShaderSource active = RenderPearlCompat.activeShaderSource();
         if (active != null && active != source) {
             try {
                 return active.getInclude(id);
@@ -214,8 +220,8 @@ public final class RenderPearlShaderStages implements ShaderSource {
     private static @Nullable String readClasspathResource(String resourcePath) {
         try (var in = RenderPearlShaderStages.class.getResourceAsStream(resourcePath)) {
             if (in == null) return null;
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException ignored) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
             return null;
         }
     }

@@ -5,6 +5,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import net.minecraft.util.Util;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /** A render-asset LOD read remains pending until its I/O worker has unwound. */
 public final class MeshLodRead<T> {
@@ -24,7 +25,7 @@ public final class MeshLodRead<T> {
     public void submit(String label, AtomicInteger inFlight, Supplier<Map<Integer, T>> load) {
         inFlight.incrementAndGet();
         try {
-            com.kltyton.lumenfx.host.LumenMcCompat.ioPool(label).execute(() -> {
+            LumenMcCompat.ioPool(label).execute(() -> {
                 try { future.complete(load.get()); }
                 catch (RuntimeException | Error failure) { future.completeExceptionally(failure); }
                 finally { finish(inFlight); }

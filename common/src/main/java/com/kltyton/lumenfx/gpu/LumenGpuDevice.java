@@ -15,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import java.util.List;
 
 /** Backend-agnostic GPU device interface backed by Blaze3D/RenderPearl (26.2/26.3) or LWJGL OpenGL (1.20.1–26.1.2). */
 public interface LumenGpuDevice extends AutoCloseable {
@@ -84,8 +85,8 @@ public interface LumenGpuDevice extends AutoCloseable {
     void clearPipelineCache();
 
     /** Host world-rendering pipelines eligible for surface-capture variant prewarming on this backend. */
-    default java.util.List<LumenRenderPipeline> standardWorldPipelines() {
-        return java.util.List.of();
+    default List<LumenRenderPipeline> standardWorldPipelines() {
+        return List.of();
     }
 
     /** Underlying native device (e.g., Blaze3D/RenderPearl GpuDevice). */

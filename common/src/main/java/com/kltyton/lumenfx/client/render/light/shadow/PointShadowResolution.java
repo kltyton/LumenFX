@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.render.light.shadow;
 import com.kltyton.lumenfx.client.render.light.scene.PointLightProjection;
 import com.kltyton.lumenfx.client.render.math.UnrealRendererMath;
 import com.kltyton.lumenfx.effect.render.light.scene.ScenePointLight;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Selects cube or projected depth sizes after source resolution scaling and fade calculation. */
 public final class PointShadowResolution {
@@ -19,7 +20,7 @@ public final class PointShadowResolution {
         public Settings {
             if (maximumResolution <= 0) throw new IllegalArgumentException("Shadow maximum resolution must be positive");
             minimumResolution = Math.max(0, minimumResolution); fadeResolution = Math.max(0, fadeResolution);
-            quality = com.kltyton.lumenfx.compat.LumenMath.clamp(quality, 0, 5);
+            quality = LumenMath.clamp(quality, 0, 5);
         }
     }
     public record Plan(boolean required, int resolution, float fade, int quality, float desiredResolution) {
@@ -27,7 +28,6 @@ public final class PointShadowResolution {
         public boolean projected() { return resolution > 0; }
         public Plan withResolution(int value) { return new Plan(required, value, fade, quality, desiredResolution); }
     }
-    private PointShadowResolution() { }
 
     public static Plan prepare(ScenePointLight light, PointLightProjection view, Settings settings, int maximumTextureDimension) {
         var authored = light.data().shadowSettings();
@@ -43,7 +43,7 @@ public final class PointShadowResolution {
                 || (authored.nearClipCm() > 0 && light.data().radius() <= near))
             return new Plan(false, 0, 0, quality);
         if (maximumTextureDimension <= 0) throw new IllegalArgumentException("Shadow allocation needs the actual device texture limit");
-        int bufferResolution = com.kltyton.lumenfx.compat.LumenMath.clamp(settings.maximumResolution(), 1, maximumTextureDimension);
+        int bufferResolution = LumenMath.clamp(settings.maximumResolution(), 1, maximumTextureDimension);
         int border = spot ? 2 * SPOT_BORDER : 0;
         int maximumResolution = bufferResolution - border;
         if (maximumResolution <= 0) return new Plan(false, 0, 0, quality);

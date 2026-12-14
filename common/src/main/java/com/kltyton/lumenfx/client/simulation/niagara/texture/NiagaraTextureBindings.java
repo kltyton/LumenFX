@@ -18,6 +18,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import java.util.Locale;
 
 /** Source object bindings are resolved once on their owner thread and published to CPU and GPU consumers. */
 public final class NiagaraTextureBindings {
@@ -132,7 +133,7 @@ public final class NiagaraTextureBindings {
         private static Dimension dimension(JsonObject data) {
             Dimension result = Dimension.D2;
             for (Dimension kind : List.of(Dimension.ARRAY, Dimension.CUBE, Dimension.VOLUME)) {
-                var flag = data.get(kind.name().toLowerCase(java.util.Locale.ROOT));
+                var flag = data.get(kind.name().toLowerCase(Locale.ROOT));
                 if (flag == null || !flag.getAsBoolean()) continue;
                 if (result != Dimension.D2) throw new IllegalArgumentException("Niagara texture has conflicting dimensions");
                 result = kind;
@@ -196,7 +197,7 @@ public final class NiagaraTextureBindings {
     }
 
     public State get(String id) {
-        return java.util.Objects.requireNonNull(definitions.get(id), "Niagara texture was not registered before simulation: " + id);
+        return Objects.requireNonNull(definitions.get(id), "Niagara texture was not registered before simulation: " + id);
     }
 
     public void beginFrame(Map<String, TextureParameter> parameters) {
@@ -231,7 +232,7 @@ public final class NiagaraTextureBindings {
     public void publishCapture() {
         if (definitions.isEmpty()) { snapshots = Map.of(); frameReady = true; return; }
         LumenGpu.assertOnRenderThread();
-        Map<String, TextureParameter.Snapshot> captured = new java.util.LinkedHashMap<>();
+        Map<String, TextureParameter.Snapshot> captured = new LinkedHashMap<>();
         definitions.forEach((id, state) -> {
             if (state.capturedFrame != captureFrame) capture(state);
             captured.put(id, state.snapshot());

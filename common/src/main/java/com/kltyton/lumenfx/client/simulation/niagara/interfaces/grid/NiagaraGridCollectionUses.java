@@ -21,8 +21,6 @@ public final class NiagaraGridCollectionUses {
         }
     }
 
-    private NiagaraGridCollectionUses() { }
-
     static Resolved resolve(List<Use> uses, String definitionField, String functionsField, String widthField) {
         var columns = new HashMap<String, Map<String, Integer>>();
         var emitters = new HashMap<String, Map<String, String>>();

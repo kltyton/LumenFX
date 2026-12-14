@@ -17,7 +17,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Component templates are decoded on resource preparation, before any simulation or scene work. */
 public final class ComponentRendererJson {
-    private ComponentRendererJson() { }
 
     public static @Nullable ComponentRendererSettings read(@Nullable JsonObject value, Function<Identifier, StaticMeshAsset> assets) {
         if (value == null) return null;

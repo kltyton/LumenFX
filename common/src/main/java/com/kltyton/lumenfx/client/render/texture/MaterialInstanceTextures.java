@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Borrowed images are captured before a render pass; unbound inputs restore the base material texture. */
 public final class MaterialInstanceTextures {
-    private MaterialInstanceTextures() { }
     public static void prepare(MaterialDefinition material, MaterialInstanceParameters.Publication state, @Nullable Snapshot edits) {
         var parameters = material.instanceParameters();
         boolean dynamicTextures = parameters.dynamicValues() != null && !parameters.dynamicTextureSamplers().isEmpty();

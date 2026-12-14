@@ -21,6 +21,8 @@ import com.kltyton.lumenfx.effect.render.material.VirtualTextureRead;
 import com.kltyton.lumenfx.api.client.parameter.DynamicMaterialValues;
 import net.minecraft.resources.Identifier;
 
+import java.nio.ByteBuffer;
+import java.util.Objects;
 public record MaterialDefinition(Identifier fragmentShader, Map<String, Identifier> textures, Blend blend,
                                  MaterialDepth depth, boolean cull, float[] parameters, RenderSettings renderSettings,
                                  MaterialFog fog, TranslucencyPass translucencyPass, int dynamicSlots, boolean ribbonParticleData,
@@ -699,9 +701,9 @@ public record MaterialDefinition(Identifier fragmentShader, Map<String, Identifi
             throw new IllegalArgumentException("Invalid automatic sprite coverage for material");
         if (blend == Blend.MODULATE && translucencyPass == TranslucencyPass.AFTER_MOTION_BLUR)
             throw new IllegalArgumentException("Modulate requires a translucency pass before motion blur");
-        java.util.Objects.requireNonNull(instanceParameters);
-        java.util.Objects.requireNonNull(pointShadowCoverage);
-        java.util.Objects.requireNonNull(blendOp);
+        Objects.requireNonNull(instanceParameters);
+        Objects.requireNonNull(pointShadowCoverage);
+        Objects.requireNonNull(blendOp);
         materialCollections = List.copyOf(materialCollections);
         virtualTextureReads = List.copyOf(virtualTextureReads);
         var textureReadNames = new HashSet<String>();
@@ -799,7 +801,7 @@ public record MaterialDefinition(Identifier fragmentShader, Map<String, Identifi
     }
 
     @Override public float[] parameters() { return parameters.clone(); }
-    public void writeParameters(java.nio.ByteBuffer destination) { for (float value : parameters) destination.putFloat(value); }
+    public void writeParameters(ByteBuffer destination) { for (float value : parameters) destination.putFloat(value); }
     public MaterialDefinition instantiateParameters() {
         if (!instanceParameters.hasBindings()) return this;
         return instantiateParameters(instanceParameters.dynamicValues());

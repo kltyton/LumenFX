@@ -2,13 +2,12 @@ package com.kltyton.lumenfx.client.render.niagara.gpu.scene;
 
 import com.kltyton.lumenfx.client.render.niagara.gpu.scene.NiagaraVoxelDistanceFieldAtlas.Atlas;
 import java.util.function.BooleanSupplier;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Builds the coarse R8 clipmaps using the source propagation sequence. */
 final class NiagaraDistanceFieldMip {
     private static final int PROPAGATION_STEPS = 5;
     private static final float STEP = .5f / NiagaraVoxelDistanceFieldAtlas.INFLUENCE_VOXELS;
-
-    private NiagaraDistanceFieldMip() { }
 
     static byte[] compose(Atlas atlas, BooleanSupplier cancelled) {
         int side = atlas.layout().mipResolution();
@@ -56,7 +55,7 @@ final class NiagaraDistanceFieldMip {
                     float center = Math.min(from[at], low + STEP);
                     center = eikonal(center, 2, low + middle, low * low + middle * middle);
                     center = eikonal(center, 3, low + middle + high, low * low + middle * middle + high * high);
-                    into[at] = Math.round(com.kltyton.lumenfx.compat.LumenMath.clamp(center, 0f, 1f) * 255) * (1f / 255);
+                    into[at] = Math.round(LumenMath.clamp(center, 0f, 1f) * 255) * (1f / 255);
                 }
             }
         }

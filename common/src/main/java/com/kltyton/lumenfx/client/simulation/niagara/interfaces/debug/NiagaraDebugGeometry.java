@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.simulation.niagara.interfaces.debug;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** CPU debug shapes in Niagara's source coordinate order. */
 final class NiagaraDebugGeometry {
@@ -16,7 +17,6 @@ final class NiagaraDebugGeometry {
     private static final int[][] BOX_EDGES = {
             {0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}
     };
-    private NiagaraDebugGeometry() { }
 
     static void draw(String function, int[] words, Lines lines) {
         Vector3f location = vector(words, 1);
@@ -25,15 +25,15 @@ final class NiagaraDebugGeometry {
             case "DrawRectangle" -> rectangle(lines, location, vector(words, 4), vector(words, 7),
                     number(words, 10), number(words, 11), words[12], words[13], color(words, 14), words[18] != 0);
             case "DrawCircle" -> circle(lines, location, vector(words, 4), vector(words, 7), number(words, 10),
-                    com.kltyton.lumenfx.compat.LumenMath.clamp(words[11], 4, 16), color(words, 12));
+                    LumenMath.clamp(words[11], 4, 16), color(words, 12));
             case "DrawBox" -> box(lines, location, quaternion(words, 4), vector(words, 8), color(words, 11));
-            case "DrawSphere" -> sphere(lines, location, number(words, 4), com.kltyton.lumenfx.compat.LumenMath.clamp(words[5], 4, 16), color(words, 6));
+            case "DrawSphere" -> sphere(lines, location, number(words, 4), LumenMath.clamp(words[5], 4, 16), color(words, 6));
             case "DrawCylinder" -> cylinder(lines, location, alignUp(vector(words, 4), true), number(words, 7),
                     number(words, 8), words[9], words[10], color(words, 11));
             case "DrawCone" -> cone(lines, location, alignUp(vector(words, 4), false), number(words, 7),
-                    number(words, 8), number(words, 9), com.kltyton.lumenfx.compat.LumenMath.clamp(words[10], 2, 32), com.kltyton.lumenfx.compat.LumenMath.clamp(words[11], 3, 32), color(words, 12));
+                    number(words, 8), number(words, 9), LumenMath.clamp(words[10], 2, 32), LumenMath.clamp(words[11], 3, 32), color(words, 12));
             case "DrawTorus" -> torus(lines, location, normalized(vector(words, 4)), number(words, 7),
-                    number(words, 8), com.kltyton.lumenfx.compat.LumenMath.clamp(words[9], 3, 32), com.kltyton.lumenfx.compat.LumenMath.clamp(words[10], 3, 32), color(words, 11));
+                    number(words, 8), LumenMath.clamp(words[9], 3, 32), LumenMath.clamp(words[10], 3, 32), color(words, 11));
             case "DrawCoordinateSystem" -> coordinates(lines, location, quaternion(words, 4), number(words, 8));
             case "DrawGrid2D" -> grid(lines, location, quaternion(words, 4), new Vector3f(number(words, 8), number(words, 9), 0),
                     words[10], words[11], 0, color(words, 12), false);
@@ -75,8 +75,8 @@ final class NiagaraDebugGeometry {
     static void rectangle(Lines lines, Vector3f center, Vector3f x, Vector3f y, float halfX, float halfY,
                                   int segmentsX, int segmentsY, int rgba, boolean unbounded) {
         int start = unbounded ? 1 : 0;
-        segmentsX = com.kltyton.lumenfx.compat.LumenMath.clamp(segmentsX, unbounded ? 2 : 1, 16);
-        segmentsY = com.kltyton.lumenfx.compat.LumenMath.clamp(segmentsY, unbounded ? 2 : 1, 16);
+        segmentsX = LumenMath.clamp(segmentsX, unbounded ? 2 : 1, 16);
+        segmentsY = LumenMath.clamp(segmentsY, unbounded ? 2 : 1, 16);
         Vector3f lengthX = normalized(x).mul(halfX * 2), lengthY = normalized(y).mul(halfY * 2);
         Vector3f corner = new Vector3f(center).fma(-.5f, lengthX).fma(-.5f, lengthY);
         for (int index = start; index <= segmentsX - start && !lines.full(); index++)
@@ -140,8 +140,8 @@ final class NiagaraDebugGeometry {
 
     static void cone(Lines lines, Vector3f center, Quaternionf rotation, float height, float top, float bottom,
                      int heightSegments, int radialSegments, int rgba, Vector3f scale, boolean centered) {
-        rings(lines, center, rotation, height, top, bottom, com.kltyton.lumenfx.compat.LumenMath.clamp(heightSegments, 2, 32) - 1,
-                com.kltyton.lumenfx.compat.LumenMath.clamp(radialSegments, 3, 32), rgba, false, false, scale, centered ? height * .5f : 0);
+        rings(lines, center, rotation, height, top, bottom, LumenMath.clamp(heightSegments, 2, 32) - 1,
+                LumenMath.clamp(radialSegments, 3, 32), rgba, false, false, scale, centered ? height * .5f : 0);
     }
 
     private static void rings(Lines lines, Vector3f center, Quaternionf rotation, float height, float top, float bottom,
@@ -251,7 +251,7 @@ final class NiagaraDebugGeometry {
     private static int color(int[] words, int at) {
         int rgba = 0;
         for (int component = 0; component < 4; component++)
-            rgba = rgba << 8 | (int)(com.kltyton.lumenfx.compat.LumenMath.clamp(number(words, at + component), 0f, 1f) * 255f);
+            rgba = rgba << 8 | (int)(LumenMath.clamp(number(words, at + component), 0f, 1f) * 255f);
         return rgba;
     }
     private static Quaternionf quaternion(int[] v, int i) { return new Quaternionf(number(v, i), number(v, i + 1), number(v, i + 2), number(v, i + 3)); }

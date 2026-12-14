@@ -19,6 +19,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.api.client.parameter.TextureParameter;
 
 /** Render-thread execution of the saved Niagara GPU simulation stages for one emitter. */
 public final class NiagaraGpuSimulation implements AutoCloseable {
@@ -27,7 +28,7 @@ public final class NiagaraGpuSimulation implements AutoCloseable {
                                      int countOffset) { }
 
     public interface Interfaces {
-        default void textureSnapshots(Map<String, com.kltyton.lumenfx.api.client.parameter.TextureParameter.Snapshot> textures) { }
+        default void textureSnapshots(Map<String, TextureParameter.Snapshot> textures) { }
         void beginTick(LumenCommandEncoder encoder);
         void beforeParticleStage(LumenCommandEncoder encoder, NiagaraGpuParticleBuffers particles,
                                  NiagaraGpuStageSchedule.Invocation stage);
@@ -35,7 +36,7 @@ public final class NiagaraGpuSimulation implements AutoCloseable {
         LumenGpuBufferSlice dummyInput();
         @Nullable InterfaceIteration iteration(LumenCommandEncoder encoder, NiagaraGpuStageSchedule.Invocation stage,
                                                int iteration, int currentParticles,
-                                               com.kltyton.lumenfx.client.render.compute.ShaderProgram shader);
+                                               ShaderProgram shader);
         Map<String, LumenGpuBufferSlice> curveOverrides();
         @Nullable byte[] value(String name);
         void preStage(NiagaraGpuStageSchedule.Invocation stage, int iteration);

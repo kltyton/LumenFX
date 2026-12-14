@@ -31,6 +31,14 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
+import com.kltyton.lumenfx.client.render.mesh.MeshRendererUniforms;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraVelocityPolicy;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 public final class NiagaraGpuMeshCollector implements AutoCloseable {
     public record Task(NiagaraGpuMeshDraw draw, NiagaraGpuParticleView particles,
                        NiagaraDefinition.Emitter emitter, NiagaraDefinition.Renderer renderer,
@@ -97,8 +105,8 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
                                @Nullable NiagaraParameterStore store,
                                Vec3 camera, Quaternionf orientation, double originX, double originY, double originZ,
                                double time, double depth, boolean defaultHighPrecision, boolean stereo, boolean postOpaque,
-                               MeshView view, java.util.function.Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
-                               java.util.function.UnaryOperator<MaterialDefinition> materialInstances,
+                               MeshView view, Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
+                               UnaryOperator<MaterialDefinition> materialInstances,
                                Function<String, @Nullable NiagaraDynamicMeshRenderSource> dynamicMeshes) {
         public RendererTask forPointShadow(NiagaraGpuMeshDraw shadow, PointShadowParticleView shadowView) {
             return new RendererTask(shadow, particles, emitter, renderer, effect, definition, system, variables, input, store,
@@ -112,8 +120,8 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
                             Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input,
                             Vec3 camera, Quaternionf orientation, double originX, double originY, double originZ,
                             double time, double depth, boolean defaultHighPrecision, boolean stereo, boolean postOpaque,
-                            MeshView view, java.util.function.Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
-                            java.util.function.UnaryOperator<MaterialDefinition> materialInstances,
+                            MeshView view, Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
+                            UnaryOperator<MaterialDefinition> materialInstances,
                             Function<String, @Nullable NiagaraDynamicMeshRenderSource> dynamicMeshes) {
             this(draw, particles, emitter, renderer, effect, definition, system, variables, input, null,
                     camera, orientation, originX, originY, originZ, time, depth, defaultHighPrecision, stereo, postOpaque,
@@ -126,8 +134,8 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
                             Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input,
                             Vec3 camera, Quaternionf orientation, double originX, double originY, double originZ,
                             double time, double depth, boolean defaultHighPrecision, boolean stereo, boolean postOpaque,
-                            MeshView view, java.util.function.Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
-                            java.util.function.UnaryOperator<MaterialDefinition> materialInstances) {
+                            MeshView view, Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose,
+                            UnaryOperator<MaterialDefinition> materialInstances) {
             this(draw, particles, emitter, renderer, effect, definition, system, variables, input, camera, orientation,
                     originX, originY, originZ, time, depth, defaultHighPrecision, stereo, postOpaque, view, bounds,
                     previousPose, materialInstances, ignored -> null);
@@ -138,14 +146,14 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
                             Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input,
                             Vec3 camera, Quaternionf orientation, double originX, double originY, double originZ,
                             double time, double depth, boolean defaultHighPrecision, boolean stereo, boolean postOpaque,
-                            MeshView view, java.util.function.Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose) {
+                            MeshView view, Supplier<NiagaraBounds> bounds, EffectHandle.Pose previousPose) {
             this(draw, particles, emitter, renderer, effect, definition, system, variables, input, camera, orientation,
                     originX, originY, originZ, time, depth, defaultHighPrecision, stereo, postOpaque, view, bounds,
-                    previousPose, java.util.function.UnaryOperator.identity());
+                    previousPose, UnaryOperator.identity());
         }
         public RendererTask {
-            java.util.Objects.requireNonNull(materialInstances);
-            java.util.Objects.requireNonNull(dynamicMeshes);
+            Objects.requireNonNull(materialInstances);
+            Objects.requireNonNull(dynamicMeshes);
         }
     }
     private final NiagaraGpuPrograms programs;
@@ -164,7 +172,7 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
 
     /** A renderer has one particle-data selection even when its material slots span multiple LODs. */
     public static boolean usesOnlyMaterials(RendererTask source, Predicate<MaterialDefinition> condition) {
-        var settings = java.util.Objects.requireNonNull(source.definition().meshSettings());
+        var settings = Objects.requireNonNull(source.definition().meshSettings());
         boolean hasMaterial = false;
         for (var configured : MeshDrawSelection.entries(settings, source.input())) {
             String binding = configured.assetBinding();
@@ -201,7 +209,7 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
     public static void append(List<Task> output, RendererTask source) {
         boolean componentVelocity = source.effect().niagara().emitters().stream()
                 .flatMap(emitter -> emitter.renderers().stream()).anyMatch(renderer -> renderer.motion().enabled())
-                || com.kltyton.lumenfx.client.simulation.niagara.NiagaraVelocityPolicy.moved(source.input().pose(), source.previousPose());
+                || NiagaraVelocityPolicy.moved(source.input().pose(), source.previousPose());
         MeshView view = source.view().withLodPolicy(source.effect().materials().get(source.definition().material()).renderSettings().meshLod());
         if (source.renderer().sourceMode().equals("Emitter") && source.renderer().distanceCulling()) {
             float distance = NiagaraComponentDefaults.RENDERER_LOD_DISTANCE_OVERRIDE;
@@ -209,20 +217,20 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
             float minimum = source.renderer().minCameraDistance(), maximum = source.renderer().maxCameraDistance();
             if (squared < minimum * minimum || squared > maximum * maximum) return;
         }
-        var settings = java.util.Objects.requireNonNull(source.definition().meshSettings());
+        var settings = Objects.requireNonNull(source.definition().meshSettings());
         var indexBinding = source.renderer().attributeBindings().get("MeshIndex");
         Integer hostMeshIndex = indexBinding != null && !indexBinding.particle()
                 ? NiagaraRendererParameters.integer(indexBinding.name(), false, source.system(), source.variables(), source.input(),
                     source.store(), source.emitter().rendererBindings()) : null;
         var entries = MeshDrawSelection.entries(settings, source.input());
         boolean rendererTranslucent = MeshDrawSelection.translucent(source.effect(), source.definition(), source.input());
-        var dynamicEntries = new java.util.HashMap<Integer, DynamicDraw>();
+        var dynamicEntries = new HashMap<Integer, DynamicDraw>();
         for (int index = 0; index < entries.size(); index++) {
             String binding = entries.get(index).assetBinding();
             if (settings.nanite() != null || binding == null || MeshDrawSelection.hasStaticOverride(source.input(), binding)) continue;
             var dynamic = source.dynamicMeshes().apply(binding);
             if (dynamic == null) continue;
-            var materials = new java.util.LinkedHashMap<Integer, MaterialDefinition>();
+            var materials = new LinkedHashMap<Integer, MaterialDefinition>();
             for (int section = 0; section < dynamic.geometry().sections().size(); section++) {
                 var sourceSection = dynamic.geometry().sections().get(section);
                 if (sourceSection.indexCount() == 0 || view.shadowPass() && !ParticleShadowGeometry.casts(sourceSection)) continue;
@@ -327,25 +335,25 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
         var visible = tasks.stream().filter(task -> NiagaraGpuSpriteDraw.hostVisible(task.renderer(), task.system(), task.variables(),
                 task.input(), task.store(), task.emitter().rendererBindings())
                 && (!task.renderer().sourceMode().equals("Particles") || task.particles().estimate().current() != 0)).toList();
-        Map<SortSource, Task> representatives = new java.util.LinkedHashMap<>();
+        Map<SortSource, Task> representatives = new LinkedHashMap<>();
         for (var task : visible) representatives.putIfAbsent(sortSource(task), task);
         var sorted = sorting.prepare(encoder, new ArrayList<>(representatives.values()), NiagaraGpuMeshCollector::sortInput, Task::postOpaque);
         if (scenePrograms != null) scenePrograms.beginDraw();
         List<NiagaraGpuMeshFrame> frames = new ArrayList<>(visible.size());
-        Map<EmitterTransformKey, com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData> emitterTransforms = new java.util.HashMap<>();
+        Map<EmitterTransformKey, MeshEmitterSceneData> emitterTransforms = new HashMap<>();
         for (Task task : visible) {
             var order = sorted.get(representatives.get(sortSource(task)));
-            com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData emitterScene = null;
-            if (com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData.applies(task.geometry().renderer(), task.renderer().sourceMode().equals("Emitter")))
+            MeshEmitterSceneData emitterScene = null;
+            if (MeshEmitterSceneData.applies(task.geometry().renderer(), task.renderer().sourceMode().equals("Emitter")))
                 emitterScene = emitterTransforms.computeIfAbsent(new EmitterTransformKey(task.particles(), task.renderer(),
                         task.geometry().mesh(), task.emitter().localSpace()), ignored -> NiagaraMeshEmitterScene.prepare(task));
             var frame = task.draw().prepare(encoder, task, order, emitterScene);
             if (task.geometry().renderer().sceneTransforms() != MeshRendererSettings.SceneTransforms.LEGACY) {
-                var programs = java.util.Objects.requireNonNull(scenePrograms, "GPUScene collection requires its prepared programs");
-                var capturedView = java.util.Objects.requireNonNull(sceneView, "GPUScene collection requires the current and previous camera frame");
+                var programs = Objects.requireNonNull(scenePrograms, "GPUScene collection requires its prepared programs");
+                var capturedView = Objects.requireNonNull(sceneView, "GPUScene collection requires the current and previous camera frame");
                 if (!task.view().shadowPass()) capturedView = capturedView.withView(
-                        java.util.Objects.requireNonNull(nativeView, "GPUScene collection requires its source view history"));
-                var uniforms = com.kltyton.lumenfx.client.render.mesh.MeshRendererUniforms.write(encoder, task.geometry());
+                        Objects.requireNonNull(nativeView, "GPUScene collection requires its source view history"));
+                var uniforms = MeshRendererUniforms.write(encoder, task.geometry());
                 var matrices = programs.prepareGpu(encoder, frame, uniforms, capturedView, MeshDrawSelection.needsPreviousPayload(task.material()));
                 var compacted = programs.culling().prepare(encoder, task, frame, matrices, order, nativeView);
                 frame = frame.withScene(programs.withCompaction(encoder, matrices, compacted), compacted);

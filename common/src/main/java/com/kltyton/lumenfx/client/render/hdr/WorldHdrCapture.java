@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.render.hdr;
+
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.api.client.VfxPostProcesses;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
@@ -67,6 +68,23 @@ import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.render.decal.DecalBuffers;
+import com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy;
+import com.kltyton.lumenfx.client.render.scene.material.FirstPersonMaterialView;
+import com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy;
+import com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture;
+import com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture;
+import com.kltyton.lumenfx.client.render.temporal.geometry.TranslucentMotionReplayLog;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
+import com.kltyton.lumenfx.effect.render.MaterialDepth;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
+import com.kltyton.lumenfx.gpu.LumenRenderPass;
+import com.kltyton.lumenfx.gpu.LumenScissorState;
+import com.mojang.logging.LogUtils;
+import java.util.Locale;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** Captures native world colors before UNORM clipping, then composes effects in linear HDR. */
 public final class WorldHdrCapture {
@@ -75,10 +93,10 @@ public final class WorldHdrCapture {
     private long outputFrameIndex;
     private final GeometryMotionRenderer geometryMotion = new GeometryMotionRenderer();
     private final DecalNormalHistory decalNormals = new DecalNormalHistory();
-    private final com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture surfaceCapture =
-            new com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture();
-    private final com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture photonOpaqueMask =
-            new com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture();
+    private final SceneSurfaceCapture surfaceCapture =
+            new SceneSurfaceCapture();
+    private final PhotonOpaqueMaskCapture photonOpaqueMask =
+            new PhotonOpaqueMaskCapture();
     private final SceneVelocityTarget niagaraVelocityTarget = new SceneVelocityTarget("LumenFX Niagara opaque velocity");
     private final TextureSnapshotCopy niagaraPartialDepth = new TextureSnapshotCopy("Niagara partial opaque depth", 0);
     private @Nullable LumenGpuTextureView partialDepth;
@@ -87,8 +105,8 @@ public final class WorldHdrCapture {
     private @Nullable LumenGpuTextureView photonExternalOpaqueDepthView;
     private @Nullable LumenGpuTextureView externalMotionDepth;
     private boolean externalOpaquePhase;
-    private final com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy materialSceneColor =
-            new com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy();
+    private final SceneColorCopy materialSceneColor =
+            new SceneColorCopy();
     private boolean materialSceneColorReady;
     private boolean linearDepthReady;
     private int translucencyDepthInitialized;
@@ -107,7 +125,7 @@ public final class WorldHdrCapture {
     private Map<ScenePointLight, VolumeShadow> fogLocalShadows = Map.of();
     private @Nullable VolumeMaterial fogDirectionalMaterial;
     private LightFunctionAtlas.@Nullable Frame fogLightFunctions;
-    private com.kltyton.lumenfx.client.render.decal.DecalBuffers.@Nullable Frame sceneDecals;
+    private DecalBuffers.@Nullable Frame sceneDecals;
     private float jitterX, jitterY, previousJitterX, previousJitterY;
     private boolean sourceJitterKnown = true, previousJitterKnown = true;
     private int postVolumeUserFlags;
@@ -123,8 +141,8 @@ public final class WorldHdrCapture {
     private record ColorTransfer(Transfer transfer, int encoding, LumenGpuFormat format) { }
     private final Map<ColorTransfer, LumenRenderPipeline> colorTransfers = new HashMap<>();
     private GlSceneTransfer externalTransfer;
-    private final com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy depthCopy =
-            new com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy();
+    private final DepthTextureCopy depthCopy =
+            new DepthTextureCopy();
     private @Nullable HostSurfaceReconstructor hostSurfaceReconstructor;
     private final Map<LumenGpuFormat, LumenRenderPipeline> modulationComposites = new HashMap<>();
     private final TranslucencyModulationTargets modulationTargets = new TranslucencyModulationTargets();
@@ -172,8 +190,6 @@ public final class WorldHdrCapture {
 
     private static final float[] DEFAULT_TAA_PARAMETERS = {0f, 1f, 0f, 0f};
 
-    private WorldHdrCapture() { }
-
     public void configureFogIntegration(FogIntegration fog) {
         LumenGpu.assertOnRenderThread();
         if (volumeIntegrator != null)
@@ -216,7 +232,7 @@ public final class WorldHdrCapture {
     public float @Nullable [] temporalAAParameters() {
         LumenGpu.assertOnRenderThread();
         if (externalSceneOwner()) {
-            float[] samples = java.util.Objects.requireNonNull(shaderpackFrame,
+            float[] samples = Objects.requireNonNull(shaderpackFrame,
                     "Temporal view requires the current shaderpack frame").temporalAAParameters();
             return samples != null && samples.length == 4 ? samples : null;
         }
@@ -232,7 +248,7 @@ public final class WorldHdrCapture {
 
     public void setPostVolumeUserFlags(int postVolumeUserFlags) { this.postVolumeUserFlags = postVolumeUserFlags; }
 
-    public void writeMaterialView(java.nio.ByteBuffer destination, int inputs) {
+    public void writeMaterialView(ByteBuffer destination, int inputs) {
         LumenGpu.assertOnRenderThread();
         if ((inputs & 1) == 0) destination.putFloat(0).putFloat(0).putFloat(0).putFloat(0);
         else {
@@ -256,7 +272,7 @@ public final class WorldHdrCapture {
         if (capturingNative || composing) throw new IllegalStateException("A world HDR capture is already active");
         surfaceCapture.discardFrame();
         shaderpackFrame = null;
-        sceneLights = java.util.List.of();
+        sceneLights = List.of();
         sceneComponentLights = List.of();
         sceneDirectionalLights = List.of();
         forwardLightFunctions = null;
@@ -287,7 +303,7 @@ public final class WorldHdrCapture {
         capturesSubsurfaceHistory = false;
         sceneDecalAo = null;
         particleGBuffer = null;
-        var effects = com.kltyton.lumenfx.client.VfxEngine.INSTANCE;
+        var effects = VfxEngine.INSTANCE;
         boolean nativeDecalReceivers = profile != null && !externalSceneOwner() && effects.hasActiveDecalRenderers();
         decalNormalReprojection = nativeDecalReceivers && DecalNormalHistory.enabled();
         if (!decalNormalReprojection) decalNormals.close();
@@ -416,7 +432,7 @@ public final class WorldHdrCapture {
     }
 
     public boolean capturingNative() { return capturingNative; }
-    public com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture.@Nullable Surfaces sceneSurfaces() { return surfaceCapture.surfaces(); }
+    public SceneSurfaceCapture.@Nullable Surfaces sceneSurfaces() { return surfaceCapture.surfaces(); }
     public boolean composing() { return composing; }
     public @Nullable ShaderpackFrame shaderpackFrame() { return shaderpackFrame; }
     public @Nullable LumenGpuTextureView nativeEncodedScene() {
@@ -425,8 +441,8 @@ public final class WorldHdrCapture {
     public @Nullable LumenGpuTextureView shaderpackEncodedScene() {
         return composing && shaderpackFrame != null ? encodedWorld.getColorTextureView() : null;
     }
-    public com.kltyton.lumenfx.client.render.decal.DecalBuffers.@Nullable Frame sceneDecals() { return sceneDecals; }
-    public void sceneDecals(com.kltyton.lumenfx.client.render.decal.DecalBuffers.@Nullable Frame value) { sceneDecals = value; }
+    public DecalBuffers.@Nullable Frame sceneDecals() { return sceneDecals; }
+    public void sceneDecals(DecalBuffers.@Nullable Frame value) { sceneDecals = value; }
     public void sceneLights(List<ParticleLight> lights, List<ScenePointLight> components, List<SceneDirectionalLight> directional) {
         if (!volumeFrames.isEmpty()) throw new IllegalStateException("Scene lights must be published before volume preparation");
         sceneLights = List.copyOf(lights);
@@ -486,13 +502,13 @@ public final class WorldHdrCapture {
     public @Nullable LumenGpuTextureView particleMotionVectorWorldOffset() {
         return particleMotionActive() ? geometryMotion.motionOffset() : null;
     }
-    public LumenGpuTextureView particleMotionDepth(com.kltyton.lumenfx.gpu.LumenCommandEncoder encoder, LumenRenderTarget scene) {
+    public LumenGpuTextureView particleMotionDepth(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (!particleMotionActive()) throw new IllegalStateException("Particle velocity frame is not prepared");
         return geometryMotion.particleDepth(encoder, scene);
     }
 
     public boolean hasParticleMotionDepth() { return particleMotionActive() && geometryMotion.hasParticleDepth(); }
-    public void snapshotTranslucentMotionPreColorDepth(com.kltyton.lumenfx.gpu.LumenCommandEncoder encoder, LumenRenderTarget scene) {
+    public void snapshotTranslucentMotionPreColorDepth(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (hasParticleMotionDepth()) geometryMotion.snapshotTranslucentPreColorDepth(encoder, scene);
     }
     public @Nullable LumenGpuTextureView translucentMotionPreColorDepth() {
@@ -500,29 +516,29 @@ public final class WorldHdrCapture {
     }
     public void clearTranslucentMotionPreColorDepth() { geometryMotion.clearTranslucentPreColorDepth(); }
     public boolean executeTranslucentMotionLog(
-            com.kltyton.lumenfx.gpu.LumenCommandEncoder encoder, LumenRenderTarget scene,
+            LumenCommandEncoder encoder, LumenRenderTarget scene,
             CoverageTargets targets,
             com.kltyton.lumenfx.gpu.@Nullable LumenScissorState scissor,
-            List<com.kltyton.lumenfx.client.render.temporal.geometry.TranslucentMotionReplayLog.DrawSpec> draws,
+            List<TranslucentMotionReplayLog.DrawSpec> draws,
             long maxPrimitives,
-            java.util.function.BiConsumer<com.kltyton.lumenfx.gpu.LumenRenderPass,
-                    com.kltyton.lumenfx.client.render.temporal.geometry.TranslucentMotionReplayLog.DrawCursor> captureDrawer,
-            java.util.function.Consumer<com.kltyton.lumenfx.gpu.LumenScissorState> singlePixelOverflowFallback) {
+            BiConsumer<LumenRenderPass,
+                    TranslucentMotionReplayLog.DrawCursor> captureDrawer,
+            Consumer<LumenScissorState> singlePixelOverflowFallback) {
         if (!particleMotionActive()) throw new IllegalStateException("Particle velocity frame is not prepared");
         return geometryMotion.executeTranslucentMotionLog(encoder, scene, targets, scissor, draws,
                 maxPrimitives, captureDrawer, singlePixelOverflowFallback);
     }
-    public void beginTranslucentStepReplay(com.kltyton.lumenfx.gpu.LumenCommandEncoder encoder, LumenRenderTarget scene) {
+    public void beginTranslucentStepReplay(LumenCommandEncoder encoder, LumenRenderTarget scene) {
         if (!particleMotionActive()) throw new IllegalStateException("Particle velocity frame is not prepared");
         geometryMotion.beginTranslucentStepReplay(encoder, scene);
     }
     public void runTranslucentStepPrimitive(
-            com.kltyton.lumenfx.gpu.LumenCommandEncoder encoder, LumenRenderTarget scene,
+            LumenCommandEncoder encoder, LumenRenderTarget scene,
             CoverageTargets targets,
-            com.kltyton.lumenfx.effect.render.MaterialDepth.Compare compare, boolean writesColorDepth,
+            MaterialDepth.Compare compare, boolean writesColorDepth,
             int instanceBase, int indirectOffsetUints, boolean indirectGuard,
             com.kltyton.lumenfx.gpu.@Nullable LumenScissorState scissor,
-            java.util.function.BiConsumer<com.kltyton.lumenfx.gpu.LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
+            BiConsumer<LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
         if (!particleMotionActive()) throw new IllegalStateException("Particle velocity frame is not prepared");
         geometryMotion.runTranslucentStepPrimitive(encoder, scene, targets, compare, writesColorDepth,
                 instanceBase, indirectOffsetUints, indirectGuard, scissor, drawPrimitive);
@@ -651,13 +667,13 @@ public final class WorldHdrCapture {
         LumenGpu.assertOnRenderThread();
         firstPersonProjectionMatrix.setPerspective((float) Math.toRadians(hudFov),
                 (float) Math.max(1, width) / Math.max(1, height), 0.05f, 100.0f);
-        firstPersonMaterialView = com.kltyton.lumenfx.client.render.scene.material.FirstPersonMaterialView.fromProjections(
+        firstPersonMaterialView = FirstPersonMaterialView.fromProjections(
                 projectionMatrix, firstPersonProjectionMatrix, viewRotationMatrix, 1, firstPersonActive);
     }
 
-    public void captureFirstPersonView(com.kltyton.lumenfx.client.render.scene.material.FirstPersonMaterialView view) {
+    public void captureFirstPersonView(FirstPersonMaterialView view) {
         LumenGpu.assertOnRenderThread();
-        firstPersonMaterialView = java.util.Objects.requireNonNull(view, "view");
+        firstPersonMaterialView = Objects.requireNonNull(view, "view");
     }
 
     public com.kltyton.lumenfx.client.render.scene.material.@Nullable FirstPersonMaterialView firstPersonMaterialView() {
@@ -838,7 +854,7 @@ public final class WorldHdrCapture {
     private @Nullable LumenGpuTextureView ensurePhotonExternalOpaqueDepth(@Nullable LumenGpuTextureView source) {
         if (source == null) return null;
         LumenGpuTexture sourceTexture = source.texture();
-        if (!requiresPhotonOpaqueDepthCopy(sourceTexture.usage(), java.util.Objects.equals(source, shaderpackOpaqueDepth))) {
+        if (!requiresPhotonOpaqueDepthCopy(sourceTexture.usage(), Objects.equals(source, shaderpackOpaqueDepth))) {
             return source;
         }
         int width = sourceTexture.getWidth(0);
@@ -968,9 +984,15 @@ public final class WorldHdrCapture {
         int colorWidth = frame.sceneColorWidth(), colorHeight = frame.sceneColorHeight();
         LumenGpuFormat transferFormat = resolveShaderpackTransferFormat(frame);
         ensureShaderpackTransfer(sceneWidth, sceneHeight, transferFormat);
-        if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
-        externalTransfer.importColor(frame.sceneColorGlTextureId(), frame.sceneColorGlTarget(),
-                colorWidth, colorHeight, encodedWorld.getColorTexture(), sceneWidth, sceneHeight);
+        LumenGpuTexture externalColor = frame.sceneColorTexture();
+        if (externalColor != null && (frame.sceneColorGlTextureId() <= 0 || !LumenGpu.getDevice().isOpenGl())) {
+            copyExternalColorTexture(externalColor, colorWidth, colorHeight,
+                    encodedWorld.getColorTexture(), sceneWidth, sceneHeight);
+        } else {
+            if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
+            externalTransfer.importColor(frame.sceneColorGlTextureId(), frame.sceneColorGlTarget(),
+                    colorWidth, colorHeight, encodedWorld.getColorTexture(), sceneWidth, sceneHeight);
+        }
         int encoding = frame.colourEncoding().orDefaultForFormat(isFloatingPointFormat(transferFormat)).shaderCode();
         decodeWorld(encodedWorld, encoding);
         if (importDepth) {
@@ -995,12 +1017,47 @@ public final class WorldHdrCapture {
         } else {
             transferColor(scene, encodedWorld, encoding, Transfer.ENCODE);
         }
-        if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
-        externalTransfer.exportColor(encodedWorld.getColorTexture(), encodedWorld.width, encodedWorld.height,
-                frame.sceneColorGlTextureId(), frame.sceneColorGlTarget(),
-                frame.sceneColorWidth(), frame.sceneColorHeight());
+        LumenGpuTexture externalColor = frame.sceneColorTexture();
+        if (externalColor != null && (frame.sceneColorGlTextureId() <= 0 || !LumenGpu.getDevice().isOpenGl())) {
+            copyExternalColorTexture(encodedWorld.getColorTexture(), encodedWorld.width, encodedWorld.height,
+                    externalColor, frame.sceneColorWidth(), frame.sceneColorHeight());
+        } else {
+            if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
+            externalTransfer.exportColor(encodedWorld.getColorTexture(), encodedWorld.width, encodedWorld.height,
+                    frame.sceneColorGlTextureId(), frame.sceneColorGlTarget(),
+                    frame.sceneColorWidth(), frame.sceneColorHeight());
+        }
         if (depthSource != null) {
             copyDepth(depthSource.getDepthTexture(), frame.depth0());
+        }
+    }
+
+    private void copyExternalColorTexture(
+            LumenGpuTexture source, int sourceWidth, int sourceHeight,
+            LumenGpuTexture destination, int destinationWidth, int destinationHeight) {
+        var device = LumenGpu.getDevice();
+        if (source.getFormat() == destination.getFormat()
+                && sourceWidth == destinationWidth
+                && sourceHeight == destinationHeight
+                && (source.usage() & LumenGpuTexture.USAGE_COPY_SRC) != 0
+                && (destination.usage() & LumenGpuTexture.USAGE_COPY_DST) != 0) {
+            device.createCommandEncoder().copyTextureToTexture(
+                    source, destination, 0, 0, 0, 0, 0, destinationWidth, destinationHeight);
+            return;
+        }
+        var key = new ColorTransfer(Transfer.DECODE, 0, destination.getFormat());
+        var pipeline = colorTransfers.computeIfAbsent(key, WorldHdrCapture::colorTransferPipeline);
+        var filter = (sourceWidth != destinationWidth || sourceHeight != destinationHeight)
+                ? LumenFilterMode.LINEAR : LumenFilterMode.NEAREST;
+        var sampler = LumenGpu.getSamplerCache().getClampToEdge(filter);
+        LumenGpuTextureView srcView = device.createTextureView(source);
+        LumenGpuTextureView dstView = device.createTextureView(destination);
+        try {
+            FullscreenQuadPass.draw("LumenFX external scene color copy", pipeline, dstView,
+                    pass -> pass.bindTexture("WorldSampler", srcView, sampler));
+        } finally {
+            FrameResourceReleaser.closeAtFrameEnd(srcView);
+            FrameResourceReleaser.closeAtFrameEnd(dstView);
         }
     }
 
@@ -1121,7 +1178,7 @@ public final class WorldHdrCapture {
             translucencyDepthInitialized &= ~stageBit;
         }
         if (layer == null) {
-            long allocStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
+            long allocStart = NiagaraRuntimeProfiler.begin();
             layer = new LumenTextureTarget("LumenFX " + stage + " translucency", linearWorld.width, linearWorld.height,
                     true, format);
             switch (stage) {
@@ -1129,8 +1186,8 @@ public final class WorldHdrCapture {
                 case AFTER_DOF -> translucency = layer;
                 case AFTER_MOTION_BLUR -> afterMotionBlurTranslucency = layer;
             }
-            if (com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.ENABLED) {
-                com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.recordEvent(
+            if (NiagaraRuntimeProfiler.ENABLED) {
+                NiagaraRuntimeProfiler.recordEvent(
                         "WorldHdrCapture.translucencyAlloc", stage.name(),
                         linearWorld.width + "x" + linearWorld.height,
                         System.nanoTime() - allocStart, false);
@@ -1278,7 +1335,7 @@ public final class WorldHdrCapture {
 
     private static LumenRenderPipeline createModulationComposite(LumenGpuFormat format) {
         return FullscreenQuadPass.builder(LumenFx.id("post/translucency_composite"))
-                .withLocation(LumenFx.id("pipeline/translucency_modulation_" + format.name().toLowerCase(java.util.Locale.ROOT)))
+                .withLocation(LumenFx.id("pipeline/translucency_modulation_" + format.name().toLowerCase(Locale.ROOT)))
                 .withBindGroupLayout(LumenBindGroupLayout.builder().withSampler("SceneSampler")
                         .withSampler("TranslucencySampler").withSampler("ModulationSampler").build())
                 .withColorTargetState(FullscreenQuadPass.opaqueTarget(format)).build();
@@ -1378,7 +1435,7 @@ public final class WorldHdrCapture {
             externalMotionDepth = null;
         }
         depthCopy.endFrame();
-        sceneLights = java.util.List.of();
+        sceneLights = List.of();
         sceneComponentLights = List.of();
         sceneDirectionalLights = List.of();
         forwardLightFunctions = null;
@@ -1392,7 +1449,7 @@ public final class WorldHdrCapture {
         materialSceneColorReady = false;
     }
 
-    private int prewarmColorTransfer(com.kltyton.lumenfx.gpu.LumenGpuDevice device, Transfer transfer, int encoding,
+    private int prewarmColorTransfer(LumenGpuDevice device, Transfer transfer, int encoding,
                                      LumenGpuFormat format) {
         var key = new ColorTransfer(transfer, encoding, format);
         boolean existed = colorTransfers.containsKey(key);
@@ -1630,10 +1687,10 @@ public final class WorldHdrCapture {
         prewarmedGeneration = generation;
         prewarmedDevice = deviceId;
         double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
-        com.mojang.logging.LogUtils.getLogger().info(
+        LogUtils.getLogger().info(
                 "LumenFX pipeline prewarm [world_hdr]: generation={} backend={} transfers={} surfaceVariants={} in {} ms",
                 generation, device.getDeviceInfo().backendName(), transferCount, surfaceCount,
-                String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+                String.format(Locale.ROOT, "%.2f", elapsedMs));
     }
 
     public void release() {

@@ -2,13 +2,13 @@ package com.kltyton.lumenfx.common.collision;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import com.kltyton.lumenfx.host.LumenServerCompat;
 
 /** Maintains server collision caches over chunk replacement and level shutdown. */
 public final class ServerCollisionWorldEvents {
-    private ServerCollisionWorldEvents() { }
 
     public static void onChunkChanged(ServerLevel level, ChunkPos position) {
-        VoxelWorldIndex.chunkChanged(level, com.kltyton.lumenfx.host.LumenServerCompat.chunkX(position), com.kltyton.lumenfx.host.LumenServerCompat.chunkZ(position));
+        VoxelWorldIndex.chunkChanged(level, LumenServerCompat.chunkX(position), LumenServerCompat.chunkZ(position));
     }
 
     public static void onLevelUnload(ServerLevel level) {

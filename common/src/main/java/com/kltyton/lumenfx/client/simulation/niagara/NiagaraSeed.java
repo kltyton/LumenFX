@@ -3,7 +3,6 @@ package com.kltyton.lumenfx.client.simulation.niagara;
 import java.util.concurrent.ThreadLocalRandom;
 
 final class NiagaraSeed {
-    private NiagaraSeed() { }
 
     static int next() { return ThreadLocalRandom.current().nextInt() & 0x7fff; }
 

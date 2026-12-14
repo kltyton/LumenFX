@@ -33,6 +33,13 @@ import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
+import com.kltyton.lumenfx.api.client.EffectHandle;
+import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
+import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues;
+import java.util.Base64;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Assertions;
 final class NiagaraHotPathReuseTest {
     @Test
     void gpuSimulationMetadataViewAvoidsDeepCopyWhileMetadataPreservesDefensiveCopy() {
@@ -119,7 +126,7 @@ final class NiagaraHotPathReuseTest {
         data2.floating(8, 0, 40f);
 
         var sys = new VectorDataSet(0, 0, 0);
-        var handle = new com.kltyton.lumenfx.api.client.EffectHandle(net.minecraft.world.phys.Vec3.ZERO);
+        var handle = new EffectHandle(Vec3.ZERO);
         p1.bind(data1, 0, 0, 0, sys, Map.of(), handle.input());
         p2.bind(data2, 0, 0, 0, sys, Map.of(), handle.input());
 
@@ -355,20 +362,20 @@ final class NiagaraHotPathReuseTest {
 
     @Test
     void vfxFrameExecutorCancelsUnscheduledWorkersWithoutDroppingOrDuplicatingWork() {
-        var exec = com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor.INSTANCE;
+        var exec = VfxFrameExecutor.INSTANCE;
         exec.prewarm();
         int partitions = Math.min(exec.maximumWorkers(), 6);
         // 200 rapid small batches where the caller frequently completes all items before all OS workers wake.
         for (int round = 0; round < 200; round++) {
             int items = 12;
-            var hits = new java.util.concurrent.atomic.AtomicIntegerArray(items);
+            var hits = new AtomicIntegerArray(items);
             exec.executeIndexed(items, partitions, null, (part, idx) -> hits.incrementAndGet(idx));
             for (int i = 0; i < items; i++) {
                 assertEquals(1, hits.get(i), "Item " + i + " count mismatch on round " + round);
             }
         }
         // Verify range execution still completes every element cleanly across all partitions.
-        var rangeHits = new java.util.concurrent.atomic.AtomicIntegerArray(64);
+        var rangeHits = new AtomicIntegerArray(64);
         exec.executeRanges(0, 64, partitions, (part, from, to) -> {
             for (int i = from; i < to; i++) rangeHits.incrementAndGet(i);
         });
@@ -383,35 +390,35 @@ final class NiagaraHotPathReuseTest {
 
     @Test
     void gpuParameterValuesPrewarmCachesCompiledPlanAndPreservesDefaults() {
-        var meta = new com.google.gson.JsonObject();
-        meta.add("interfaces", new com.google.gson.JsonArray());
-        var bindings = new com.google.gson.JsonArray();
-        var param = new com.google.gson.JsonObject();
+        var meta = new JsonObject();
+        meta.add("interfaces", new JsonArray());
+        var bindings = new JsonArray();
+        var param = new JsonObject();
         param.addProperty("name", "User.TestScalar");
         param.addProperty("source_type", "/Script/Niagara.NiagaraFloat");
         param.addProperty("shader_symbol", "User_TestScalar");
         param.addProperty("underlying", 2);
         param.addProperty("type_flags", 0);
         byte[] raw = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(3.75f).array();
-        param.addProperty("data", java.util.Base64.getEncoder().encodeToString(raw));
+        param.addProperty("data", Base64.getEncoder().encodeToString(raw));
         bindings.add(param);
         meta.add("parameter_bindings", bindings);
 
-        assertTrue(com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues.prewarm(meta, false));
-        assertFalse(com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues.prewarm(meta, false));
-        assertTrue(com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues.prewarm(meta, true));
-        assertFalse(com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues.prewarm(meta, true));
+        assertTrue(NiagaraGpuParameterValues.prewarm(meta, false));
+        assertFalse(NiagaraGpuParameterValues.prewarm(meta, false));
+        assertTrue(NiagaraGpuParameterValues.prewarm(meta, true));
+        assertFalse(NiagaraGpuParameterValues.prewarm(meta, true));
 
-        var valuesA = new com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues(meta);
-        var valuesB = new com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuParameterValues(meta);
+        var valuesA = new NiagaraGpuParameterValues(meta);
+        var valuesB = new NiagaraGpuParameterValues(meta);
         var ds = new VectorDataSet(0, 0, 0);
         ds.count(1);
         var snapA = valuesA.snapshot(ds, Map.of(), Map.of());
         var snapB = valuesB.snapshot(ds, Map.of(), Map.of());
         byte[] valA = snapA.value("User_TestScalar");
         byte[] valB = snapB.value("User_TestScalar");
-        org.junit.jupiter.api.Assertions.assertNotNull(valA);
-        org.junit.jupiter.api.Assertions.assertNotNull(valB);
+        Assertions.assertNotNull(valA);
+        Assertions.assertNotNull(valB);
         assertEquals(3.75f, ByteBuffer.wrap(valA).order(ByteOrder.LITTLE_ENDIAN).getFloat(), 1e-6f);
         assertEquals(3.75f, ByteBuffer.wrap(valB).order(ByteOrder.LITTLE_ENDIAN).getFloat(), 1e-6f);
         // Mutating caller's returned array must not corrupt cached defaults.

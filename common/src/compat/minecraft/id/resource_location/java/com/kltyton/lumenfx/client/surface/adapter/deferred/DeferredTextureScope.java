@@ -11,8 +11,6 @@ public final class DeferredTextureScope {
     private static Entity[] owners = new Entity[4];
     private static int depth;
 
-    private DeferredTextureScope() { }
-
     static void push(@Nullable Entity owner) {
         if (depth == owners.length) owners = Arrays.copyOf(owners, depth * 2);
         owners[depth++] = owner;

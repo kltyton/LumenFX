@@ -4,7 +4,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 /** MC 26.2+ bridge between Minecraft's CameraRenderState and cross-version LumenCameraState. */
 public final class LumenCameraBridge {
-    private LumenCameraBridge() { }
 
     public static LumenCameraState fromNative(CameraRenderState src) {
         LumenCameraState dst = new LumenCameraState();

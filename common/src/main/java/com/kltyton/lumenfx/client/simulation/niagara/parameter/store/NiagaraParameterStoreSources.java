@@ -8,15 +8,12 @@ import com.kltyton.lumenfx.client.resource.material.MaterialCollectionJson;
 import com.kltyton.lumenfx.effect.material.collection.MaterialCollectionDefinition;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
 import com.kltyton.lumenfx.effect.render.volume.SparseVolumeTextureAsset;
-
 import com.kltyton.lumenfx.api.client.parameter.NiagaraAudioBackend.Overrides;
 import com.kltyton.lumenfx.client.resource.niagara.NiagaraJson;
 import com.kltyton.lumenfx.effect.niagara.audio.NiagaraAudioPlayerDefinition;
-
 import com.kltyton.lumenfx.effect.niagara.collision.NiagaraAsyncGpuTraceDefinition;
 import java.util.function.Function;
 import com.kltyton.lumenfx.effect.niagara.table.NiagaraDataTableAsset;
-
 import com.kltyton.lumenfx.api.client.parameter.ObjectPropertyInputs;
 import com.kltyton.lumenfx.api.client.parameter.ActorComponentInputs;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraActorComponent;
@@ -52,6 +49,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.function.BiConsumer;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
 
 /** Template sources stay bound to templates; execution instances clone values before their own bindings are added. */
 public final class NiagaraParameterStoreSources implements AutoCloseable {
@@ -214,7 +212,7 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
     private NiagaraParameterStore template(ScriptParameterStoreDefinition definition) {
         var existing = templates.get(definition);
         if (existing != null) return existing;
-        long profStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
+        long profStart = NiagaraRuntimeProfiler.begin();
         var result = new NiagaraParameterStore(definition.layout());
         result.setNumericData(definition.data());
         for (int index = 0; index < definition.interfaceValues().size(); index++)
@@ -228,7 +226,7 @@ public final class NiagaraParameterStoreSources implements AutoCloseable {
         }
         templates.put(definition, result);
         bind(definition.initialSources(), result);
-        com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.record(
+        NiagaraRuntimeProfiler.record(
                 "NiagaraParameterStoreSources.template", "store", "template", profStart, false);
         return result;
     }

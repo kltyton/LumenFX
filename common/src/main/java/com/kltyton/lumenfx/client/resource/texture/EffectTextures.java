@@ -9,24 +9,24 @@ import com.kltyton.lumenfx.client.VfxEngine;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTexture;
 
 /**
  * Immutable render-thread snapshot. EffectResources owns the lifecycle; the
  * GPU renderer only looks up and binds the prepared texture and sampler.
  */
 public final class EffectTextures {
-    private EffectTextures() { }
 
     public static EffectTexture get(Identifier id) {
         return VfxEngine.INSTANCE.texture(id);
     }
 
-    public static com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTexture target(Identifier id) {
+    public static RenderTargetTexture target(Identifier id) {
         LumenGpu.assertOnRenderThread();
         return VfxEngine.INSTANCE.textureTarget(id);
     }
 
-    public static com.kltyton.lumenfx.api.client.parameter.TextureParameter.Snapshot snapshot(Identifier id) {
+    public static TextureParameter.Snapshot snapshot(Identifier id) {
         LumenGpu.assertOnRenderThread();
         EffectTexture image = get(id);
         if (image != null) return image.snapshot();

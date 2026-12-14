@@ -35,6 +35,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.niagara.ParticleSceneDepth;
 
 /** Current view resources for Nanite vertex graphs, shared with the regular material path. */
 final class NaniteMaterialFrameBindings implements NaniteVertexMaterials.MaterialBindings {
@@ -118,7 +119,7 @@ final class NaniteMaterialFrameBindings implements NaniteVertexMaterials.Materia
     }
 
     private ParticleMotionView.Snapshot motionWithoutHistory() {
-        var firstPerson = com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.firstPersonMaterialView();
+        var firstPerson = WorldHdrCapture.INSTANCE.firstPersonMaterialView();
         var current = new ParticleMotionView.Frame(frame.camera(), orientation,
                 new Matrix4f(view.projection()).mul(view.modelView()), Double.NaN, Double.NaN,
                 view.projection(), view.modelView(), firstPerson);
@@ -170,7 +171,7 @@ final class NaniteMaterialFrameBindings implements NaniteVertexMaterials.Materia
             data.putFloat(0).putFloat(0).putFloat(0).putFloat(1f / view.width());
             if (material.macroUV()) data.putFloat(.5f).putFloat(.5f).putFloat(0).putFloat(0);
             if (material.depthProjection()) {
-                for (float component : com.kltyton.lumenfx.client.render.niagara.ParticleSceneDepth.depthTransform(
+                for (float component : ParticleSceneDepth.depthTransform(
                         view.baseProjection(), LumenGpu.getDevice().getDeviceInfo().isZZeroToOne())) data.putFloat(component);
             }
             return upload.slice();

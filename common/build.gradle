@@ -91,8 +91,7 @@ def packageName = identity.getProperty('mod_java_package', identity.getProperty(
 def constants = new File(layout.buildDirectory.get().asFile, 'generated/sources/temple')
 def constantFile = new File(constants, "${packageName.replace('.', '/')}/BuildInfo.java")
 def constantText = "package ${packageName};\n\npublic final class BuildInfo {\n" +
-        "    public static final String MOD_ID = ${JsonOutput.toJson(identity.getProperty('mod_id'))};\n" +
-        "    private BuildInfo() {}\n}\n"
+        "    public static final String MOD_ID = ${JsonOutput.toJson(identity.getProperty('mod_id'))};\n}\n"
 def generateBuildInfo = tasks.register('generateBuildInfo') {
     inputs.property('source', constantText)
     outputs.file(constantFile)
@@ -132,6 +131,30 @@ def prepareRenderPearlSources = tasks.register('prepareRenderPearlSources') {
                 'com/kltyton/lumenfx/client/graphics/mixin/GlBooleanStateMixin.java',
                 'com/kltyton/lumenfx/client/graphics/mixin/GlStateManagerBlendMixin.java',
                 'com/kltyton/lumenfx/client/graphics/mixin/GlCommandEncoderBlendMixin.java',
+                // MC 26.3 targets Iris 1.12+ (dual Vulkan/OpenGL RenderBackend) and replaces the 26.2 Iris 1.11 GL-only hooks.
+                'com/kltyton/lumenfx/client/compat/iris/material/IrisDecalReceiverTargets.java',
+                'com/kltyton/lumenfx/client/compat/iris/material/IrisMaterialCapture.java',
+                'com/kltyton/lumenfx/client/compat/iris/material/IrisMaterialPrograms.java',
+                'com/kltyton/lumenfx/client/compat/iris/material/IrisSurfaceInputs.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisCustomUniformsAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisCustomUniformsMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisDepthCopyMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisExtendedShaderAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisGlProgramAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisGlRenderPassAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisGlRenderPassSamplerMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisMaterialDrawMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisPartialShaderMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisProgramDeletionMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisProgramSamplersAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisSamplerBindingAccessor.java',
+                'com/kltyton/lumenfx/client/compat/iris/mixin/IrisShaderCreatorMixin.java',
+                'com/kltyton/lumenfx/client/compat/iris/motion/IrisMotionBindings.java',
+                'com/kltyton/lumenfx/client/compat/iris/motion/IrisMotionShaderClone.java',
+                'com/kltyton/lumenfx/client/compat/iris/motion/IrisShaderSources.java',
+                'com/kltyton/lumenfx/client/compat/iris/particle/KbrIrisParticleCoverage.java',
+                'com/kltyton/lumenfx/client/compat/iris/surface/IrisGlRenderPassSamplerAccess.java',
+                'com/kltyton/lumenfx/client/compat/iris/surface/IrisSurfaceUniforms.java',
         ])
         native263Dirs.each { File d ->
             if (d.isDirectory()) {
@@ -246,7 +269,11 @@ tasks.named('test', Test) {
     }
 }
 
-def namespacedSodiumSources = new File(commonRoot, 'src/compat/sodium/26.3/namespaced/java')
+def legacySodiumSources = (minecraft == '26.2' || usesRenderPearl)
+        ? new File(commonRoot, "src/compat/sodium/${usesRenderPearl ? '26.3' : '26.2'}/legacy/java")
+        : null
+def legacySodiumCoord = usesRenderPearl ? 'maven.modrinth:AANobbMI:bAZQdGpg'
+        : (minecraft == '26.2' ? 'maven.modrinth:AANobbMI:xJZxADzI' : null)
 def commonPath = path
 def commonSourceSets = sourceSets
 rootProject.afterEvaluate {
@@ -256,20 +283,21 @@ rootProject.afterEvaluate {
     def sdkRuntime = rootProject.configurations.runtimeClasspath.copyRecursive { dependency ->
         !(dependency instanceof ProjectDependency && dependency.path == commonPath)
     }
-    if (usesRenderPearl) {
-        // Sodium 0.9.3 renamed its public writer methods. Compile the small adapter against that API.
+    if (legacySodiumSources != null && legacySodiumCoord != null) {
+        // Sodium 0.9.3+/0.9.4 renamed VertexBufferWriter methods (sodium$push / sodium$of).
+        // Compile the small fallback adapter against the pre-rename Fabric Sodium JAR (which exposes API classes at root).
         def sodiumApi = rootProject.configurations.detachedConfiguration(
-                rootProject.dependencies.create('maven.modrinth:AANobbMI:tFcTKXDx'))
+                rootProject.dependencies.create(legacySodiumCoord))
         sodiumApi.transitive = false
-        def classesDir = layout.buildDirectory.dir('classes/sodium/namespaced')
-        def compileWriter = tasks.register('compileNamespacedSodiumWriter', JavaCompile) {
-            source namespacedSodiumSources
-            classpath = files(sodiumApi, sdk)
+        def classesDir = layout.buildDirectory.dir('classes/sodium/legacy')
+        def compileWriter = tasks.register('compileLegacySodiumWriter', JavaCompile) {
+            source legacySodiumSources
+            classpath = files(sodiumApi, sdk.filter { File f -> !f.name.contains('sodium') && !f.name.contains('AANobbMI') })
             destinationDirectory.set(classesDir)
         }
         commonSourceSets.main.compileClasspath += files(classesDir) { builtBy compileWriter }
         commonSourceSets.main.output.dir([builtBy: compileWriter], classesDir)
-        tasks.named('sourcesJar', Jar) { from namespacedSodiumSources }
+        tasks.named('sourcesJar', Jar) { from legacySodiumSources }
     }
     commonSourceSets.main.compileClasspath += sdk
     commonSourceSets.test.compileClasspath += sdk
@@ -281,6 +309,7 @@ tasks.named('test', Test) {
 }
 ext.templeResourceDirectories = resourceDirectories
 ext.templeSourceDirectories = javaDirectories + [constants]
-ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants, namespacedSodiumSources]
-        : (!usesIdentifier ? [files(legacyIdOutDir) { builtBy prepareLegacyIdSources }, constants] : javaSourceTrees + [constants])
+ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants, legacySodiumSources]
+        : (!usesIdentifier ? [files(legacyIdOutDir) { builtBy prepareLegacyIdSources }, constants]
+        : (legacySodiumSources != null ? javaSourceTrees + [constants, legacySodiumSources] : javaSourceTrees + [constants]))
 apply from: new File(templeRoot, 'gradle/target-conventions/ide-sources.gradle')

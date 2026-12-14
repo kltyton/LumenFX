@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** Bound stores copy immediately once, then propagate only the source's dirty categories at Tick. */
 public final class NiagaraParameterStore implements AutoCloseable {
@@ -33,17 +37,17 @@ public final class NiagaraParameterStore implements AutoCloseable {
         final Map<ExactKey, Slot> byExactKey;
         final Map<String, Slot> byCanonicalName;
         final Map<String, Slot> byRawName;
-        final java.util.concurrent.ConcurrentHashMap<String, Integer> dataSetNumericOffsets =
-                new java.util.concurrent.ConcurrentHashMap<>();
+        final ConcurrentHashMap<String, Integer> dataSetNumericOffsets =
+                new ConcurrentHashMap<>();
         final Map<Key, Key> userRedirects;
         final Map<String, Key> userRedirectsByCanonicalName;
         final int numericBytes;
         final int interfaceCount;
         final int objectCount;
-        final java.util.concurrent.ConcurrentMap<PreparedLayout, List<BoundOffset>> bindingPairs =
-                new com.google.common.collect.MapMaker().weakKeys().makeMap();
-        final java.util.concurrent.ConcurrentMap<List<com.kltyton.lumenfx.effect.niagara.NiagaraDefinition.Variable>, List<NiagaraDataSetStoreBinding.Component>> dataSetBindings =
-                new com.google.common.collect.MapMaker().weakKeys().makeMap();
+        final ConcurrentMap<PreparedLayout, List<BoundOffset>> bindingPairs =
+                new MapMaker().weakKeys().makeMap();
+        final ConcurrentMap<List<NiagaraDefinition.Variable>, List<NiagaraDataSetStoreBinding.Component>> dataSetBindings =
+                new MapMaker().weakKeys().makeMap();
 
         private PreparedLayout(NiagaraParameterLayout sourceLayout, boolean redirectUsers) {
             var sortedSlots = new ArrayList<Slot>(sourceLayout.variables().size());
@@ -234,8 +238,8 @@ public final class NiagaraParameterStore implements AutoCloseable {
     }
 
     // Identity-keyed weak ConcurrentMap: avoids structural NiagaraParameterLayout record hashCode() on every spawn.
-    private static final java.util.concurrent.ConcurrentMap<NiagaraParameterLayout, PreparedPair> PREPARED_LAYOUTS =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<NiagaraParameterLayout, PreparedPair> PREPARED_LAYOUTS =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-compiles and caches the immutable store layout ahead of first spawn. */
     public static boolean prewarm(@Nullable NiagaraParameterLayout layout, boolean redirectUsers) {

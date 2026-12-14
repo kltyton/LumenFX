@@ -43,8 +43,6 @@ public final class VibrantVisualsCompat {
     private static volatile boolean hostVibrantModeDetected;
     private static final List<Probe> PROBES = new CopyOnWriteArrayList<>();
 
-    private VibrantVisualsCompat() { }
-
     public static void registerProbe(Probe probe) {
         PROBES.add(Objects.requireNonNull(probe, "probe"));
     }

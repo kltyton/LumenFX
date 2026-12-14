@@ -9,6 +9,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Nonblocking particle-count snapshots; the GPU count remains authoritative for dispatch. */
 public final class NiagaraGpuCountReadback implements AutoCloseable {
@@ -79,7 +80,7 @@ public final class NiagaraGpuCountReadback implements AutoCloseable {
         if (closed) throw new IllegalStateException("Niagara count readback is closed");
         Slot slot = pending.peekFirst();
         if (slot == null || !slot.fence.awaitCompletion(0L)) return null;
-        com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+        LumenCollections.removeFirst(pending);
         int count;
         try (var mapped = slot.buffer.map(true, false)) {
             count = mapped.data().order(ByteOrder.nativeOrder()).getInt(0);

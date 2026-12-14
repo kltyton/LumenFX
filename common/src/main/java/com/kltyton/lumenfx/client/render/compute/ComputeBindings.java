@@ -236,9 +236,6 @@ public final class ComputeBindings {
         private final Map<String, CubeImage> cubeImages = new LinkedHashMap<>();
         private final Map<String, Storage> storage = new LinkedHashMap<>();
 
-        private Builder() {
-        }
-
         public Builder uniform(final String name, final LumenGpuBufferSlice slice) {
             final String checked = claim(name);
             this.uniforms.put(checked, new Uniform(checked, slice));

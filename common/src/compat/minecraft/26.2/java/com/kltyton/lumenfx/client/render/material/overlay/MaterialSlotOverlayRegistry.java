@@ -24,6 +24,7 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.gpu.LumenGpu;
 
 /**
  * Manages cached per-target and per-frame {@link RenderType} handles and GPU {@code std140}
@@ -39,8 +40,6 @@ public final class MaterialSlotOverlayRegistry {
     private static final Set<BindingKey> REGISTERED_BINDING_KEYS = new LinkedHashSet<>();
 
     private static @Nullable DynamicUniformStorage<OverlayUniform> uniformStorage;
-
-    private MaterialSlotOverlayRegistry() { }
 
     public static synchronized @Nullable RenderType resolveForTarget(
             Object targetKey, MaterialSlotOverlayProfile profile) {
@@ -103,7 +102,7 @@ public final class MaterialSlotOverlayRegistry {
      * on the render thread so the first active entity/item overlay draw avoids synchronous stalls.
      */
     public static synchronized void prewarm() {
-        if (!RenderSystem.isOnRenderThread() || com.kltyton.lumenfx.gpu.LumenGpu.tryGetDevice() == null) {
+        if (!RenderSystem.isOnRenderThread() || LumenGpu.tryGetDevice() == null) {
             return;
         }
         ensureUniformStorage();

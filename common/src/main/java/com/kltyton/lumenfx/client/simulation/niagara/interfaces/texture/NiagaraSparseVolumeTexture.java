@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Keeps the requested frame separate from the last frame published to simulation. */
 public final class NiagaraSparseVolumeTexture {
@@ -57,7 +58,7 @@ public final class NiagaraSparseVolumeTexture {
     public int dimension(int axis, int mip) {
         var source = snapshot.asset();
         if (source == null) return 1;
-        var extent = source.resolution().mip(com.kltyton.lumenfx.compat.LumenMath.clamp(mip, 0, 31));
+        var extent = source.resolution().mip(LumenMath.clamp(mip, 0, 31));
         return switch (axis) {
             case 0 -> extent.x(); case 1 -> extent.y(); case 2 -> extent.z();
             default -> throw new IllegalArgumentException("Invalid sparse volume dimension axis");

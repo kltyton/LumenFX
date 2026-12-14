@@ -8,6 +8,7 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import net.minecraft.world.phys.AABB;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Composes the source page-table and narrow-band atlas from immutable scene geometry. */
 final class NiagaraVoxelDistanceFieldAtlas {
@@ -29,19 +30,17 @@ final class NiagaraVoxelDistanceFieldAtlas {
 
     record Layout(int resolution, int pages, int mipFactor, List<Clipmap> clips) {
         Layout { clips = List.copyOf(clips); }
-        int mipResolution() { return com.kltyton.lumenfx.compat.LumenMath.ceilDiv(resolution, mipFactor); }
+        int mipResolution() { return LumenMath.ceilDiv(resolution, mipFactor); }
     }
 
     record Atlas(Layout layout, int depth, byte[] distance, int[] pageTable) { }
     private record Page(Clipmap clip, double x, double y, double z) { }
 
-    private NiagaraVoxelDistanceFieldAtlas() { }
-
     static Layout layout(double x, double y, double z, double viewDistance, int resolution, int clipmaps, float exponent, int mipFactor) {
         if (resolution <= 0 || clipmaps < 1 || clipmaps > 6 || !Float.isFinite(exponent) || exponent <= 0
                 || !Double.isFinite(viewDistance) || viewDistance <= 0 || mipFactor < 1 || mipFactor > 8)
             throw new IllegalArgumentException("Invalid source global distance field settings");
-        int snappedResolution = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(resolution, 4 * PAGE_VOXELS), 4 * PAGE_VOXELS);
+        int snappedResolution = Math.multiplyExact(LumenMath.ceilDiv(resolution, 4 * PAGE_VOXELS), 4 * PAGE_VOXELS);
         int pages = snappedResolution / PAGE_VOXELS;
         double extent = viewDistance / Math.pow(exponent, 3);
         var clips = new ArrayList<Clipmap>(clipmaps);
@@ -84,7 +83,7 @@ final class NiagaraVoxelDistanceFieldAtlas {
                 }
             }
         }
-        int depth = Math.multiplyExact(STORED_PAGE_VOXELS, Math.max(1, com.kltyton.lumenfx.compat.LumenMath.ceilDiv(pages.size(), PAGES_PER_LAYER)));
+        int depth = Math.multiplyExact(STORED_PAGE_VOXELS, Math.max(1, LumenMath.ceilDiv(pages.size(), PAGES_PER_LAYER)));
         var atlas = new byte[Math.multiplyExact(ATLAS_SIZE * ATLAS_SIZE, depth)];
         for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
             checkCancellation(cancelled);
@@ -106,7 +105,7 @@ final class NiagaraVoxelDistanceFieldAtlas {
                 int start = ((atlasZ + z) * ATLAS_SIZE + atlasY + y) * ATLAS_SIZE + atlasX;
                 for (int x = 0; x < STORED_PAGE_VOXELS; x++) {
                     double distance = geometry.distance(page.x() + x * step, worldY, worldZ, influence);
-                    atlas[start + x] = (byte)Math.round(com.kltyton.lumenfx.compat.LumenMath.clamp(distance / (2 * influence) + .5, 0, 1) * 255);
+                    atlas[start + x] = (byte)Math.round(LumenMath.clamp(distance / (2 * influence) + .5, 0, 1) * 255);
                 }
             }
         }

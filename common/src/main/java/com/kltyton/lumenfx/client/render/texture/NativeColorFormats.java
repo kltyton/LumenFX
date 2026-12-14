@@ -12,7 +12,6 @@ import org.jspecify.annotations.Nullable;
 /** Physical attachment formats follow their pipeline through native compilation and cache lifetime. */
 public final class NativeColorFormats {
     private static final Map<Identifier, int[]> FORMATS = new ConcurrentHashMap<>();
-    private NativeColorFormats() { }
 
     public static void register(LumenRenderPipeline pipeline, @Nullable NativeTextureStorage... storage) {
         var targets = pipeline.getColorTargetStates();

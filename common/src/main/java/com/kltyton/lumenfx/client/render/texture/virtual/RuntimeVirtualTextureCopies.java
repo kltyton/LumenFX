@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Copies the blended material channels into their final uncompressed page storage. */
 final class RuntimeVirtualTextureCopies {
@@ -32,7 +33,7 @@ final class RuntimeVirtualTextureCopies {
         var material = request.definition().material();
         if (inputs.size() != RuntimeVirtualTextureWriterLayout.rasterLayers(material))
             throw new IllegalArgumentException("RVT source MRT count does not match " + material);
-        if (com.kltyton.lumenfx.compat.LumenCollections.first(request.layers()).format() == Format.G16) return new Raster(inputs, () -> { });
+        if (LumenCollections.first(request.layers()).format() == Format.G16) return new Raster(inputs, () -> { });
         var views = new ArrayList<LumenGpuTextureView>(request.layers().size());
         Runnable release = () -> views.forEach(view -> {
             var texture = view.texture();

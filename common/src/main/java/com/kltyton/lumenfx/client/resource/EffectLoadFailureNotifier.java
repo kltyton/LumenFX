@@ -5,6 +5,7 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /**
  * Surfaces rejected LumenFX effect assets via a vanilla-style SystemToast
@@ -15,8 +16,6 @@ public final class EffectLoadFailureNotifier {
     private static volatile @Nullable List<Failure> pendingFailures;
 
     public record Failure(Identifier effectId, Identifier resourcePath, String reason) { }
-
-    private EffectLoadFailureNotifier() { }
 
     public static String summarize(Throwable error) {
         Throwable cursor = error;
@@ -60,7 +59,7 @@ public final class EffectLoadFailureNotifier {
         Component title = Component.translatableWithFallback(
                 "lumenfx.toast.effect_load_failed.title",
                 "LumenFX Effect Load Failed");
-        Failure first = com.kltyton.lumenfx.compat.LumenCollections.first(pending);
+        Failure first = LumenCollections.first(pending);
         Component description;
         if (pending.size() == 1) {
             description = Component.translatableWithFallback(

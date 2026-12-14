@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Evaluates one command over its lane set before advancing to the next graph branch. */
 public final class PhysicsFieldBatch {
-    private PhysicsFieldBatch() { }
 
     public static void evaluate(VectorNode node, Vec3[] positions, float age, Vec3[] output) {
         new Lanes(positions, age, null, positions.length, null).vector(node, output);

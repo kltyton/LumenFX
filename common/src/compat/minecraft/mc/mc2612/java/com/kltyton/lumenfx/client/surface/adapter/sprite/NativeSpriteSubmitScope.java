@@ -8,8 +8,6 @@ import org.jspecify.annotations.Nullable;
 public final class NativeSpriteSubmitScope {
     private static final ThreadLocal<Deque<Object>> SUBMITS = new ThreadLocal<>();
 
-    private NativeSpriteSubmitScope() { }
-
     public static void push(Object submit) {
         Deque<Object> submits = SUBMITS.get();
         if (submits == null) {

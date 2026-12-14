@@ -14,8 +14,6 @@ public final class CustomGeometryMaterials {
     private static final int CAPACITY = 512;
     private static final LinkedHashMap<Variant, RenderType> VARIANTS = new LinkedHashMap<>(64, 0.75F, true);
 
-    private CustomGeometryMaterials() { }
-
     public static RenderType resolve(RenderType source) {
         if (!EntitySurfaceRenderContext.hasActiveEntity() || source == null || source.isOutline()
                 || !EntitySurfaceCoordinator.isEnabled()) return source;

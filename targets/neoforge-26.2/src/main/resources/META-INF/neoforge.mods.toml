@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[4,)"
+loaderVersion="${fml_version_range}"
 license="${mod_license}"
 
 [[mods]]
@@ -66,7 +66,7 @@ config="lumenfx.keyframe.mixins.json"
 [[dependencies.lumenfx]]
 modId="neoforge"
 type="required"
-versionRange="[26.2.0.88,26.3)"
+versionRange="${loader_version_range}"
 ordering="NONE"
 side="BOTH"
 
@@ -87,6 +87,6 @@ side="CLIENT"
 [[dependencies.lumenfx]]
 modId="minecraft"
 type="required"
-versionRange="[26.2.0,26.3)"
+versionRange="${minecraft_version_range}"
 ordering="NONE"
 side="BOTH"

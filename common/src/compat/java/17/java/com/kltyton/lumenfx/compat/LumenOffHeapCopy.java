@@ -10,7 +10,6 @@ import org.lwjgl.system.MemoryUtil;
  * backed by HotSpot's {@code Unsafe.copyMemory} bulk intrinsic without mutating shared buffer cursors.
  */
 public final class LumenOffHeapCopy {
-    private LumenOffHeapCopy() { }
 
     public static final class Target {
         private final long baseAddress;

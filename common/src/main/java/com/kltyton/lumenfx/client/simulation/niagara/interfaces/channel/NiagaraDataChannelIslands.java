@@ -16,12 +16,14 @@ import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import net.minecraft.resources.Identifier;
 
 /** The active islands and handler systems of one spatial data channel. */
 final class NiagaraDataChannelIslands {
     @FunctionalInterface
     interface Spawner { EffectHandle spawn(net.minecraft.client.multiplayer.@Nullable ClientLevel level,
-                                           net.minecraft.resources.Identifier id, Vec3 position, long seed); }
+                                           Identifier id, Vec3 position, long seed); }
 
     private final World world;
     private final Channel channel;
@@ -65,7 +67,7 @@ final class NiagaraDataChannelIslands {
             var island = active.get(index);
             if (island.inUse()) continue;
             island.release();
-            var last = com.kltyton.lumenfx.compat.LumenCollections.removeLast(active);
+            var last = LumenCollections.removeLast(active);
             if (last != island) active.set(index, last);
             pool.addLast(island);
         }

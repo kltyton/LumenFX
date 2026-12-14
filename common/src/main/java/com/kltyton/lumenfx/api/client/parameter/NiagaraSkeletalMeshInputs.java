@@ -127,13 +127,13 @@ public record NiagaraSkeletalMeshInputs(Map<String, Component> components, Map<S
             var override = skinWeightOverrides.get(lod);
             if (override != null) return override.buffer();
             if (mesh == null) throw new IllegalStateException("The skeletal component has no mesh");
-            return java.util.Objects.requireNonNull(mesh.lods().get(lod).skinWeightBuffer(),
+            return Objects.requireNonNull(mesh.lods().get(lod).skinWeightBuffer(),
                     "The requested skeletal LOD is not resident");
         }
 
         public SkinWeightBuffer activeSkinWeights(int lod, Lod residentLod) {
             var override = skinWeightOverrides.get(lod);
-            if (override == null) return java.util.Objects.requireNonNull(residentLod.skinWeightBuffer(),
+            if (override == null) return Objects.requireNonNull(residentLod.skinWeightBuffer(),
                     "The requested skeletal LOD is not resident");
             residentLod.validateWeights(override.buffer());
             return override.buffer();

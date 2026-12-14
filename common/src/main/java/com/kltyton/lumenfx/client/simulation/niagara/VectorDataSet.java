@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import java.util.Arrays;
+import com.kltyton.lumenfx.math.HalfFloat;
 
 /** Typed component arrays store floats as raw 32-bit words throughout VM execution. */
 public final class VectorDataSet {
@@ -28,12 +29,12 @@ public final class VectorDataSet {
     public void floating(int component, int row, float value) { components[0][component][row] = Float.floatToRawIntBits(value); }
     public int integer(int component, int row) { return components[1][component][row]; }
     public void integer(int component, int row, int value) { components[1][component][row] = value; }
-    public float half(int component, int row) { return com.kltyton.lumenfx.math.HalfFloat.toFloat((short)components[2][component][row]); }
+    public float half(int component, int row) { return HalfFloat.toFloat((short)components[2][component][row]); }
     public void half(int component, int row, float value) {
         int bits = Float.floatToRawIntBits(value);
         components[2][component][row] = Float.isNaN(value)
                 ? (bits >>> 16 & 0x8000) | 0x7e00
-                : Short.toUnsignedInt(com.kltyton.lumenfx.math.HalfFloat.fromFloat(value));
+                : Short.toUnsignedInt(HalfFloat.fromFloat(value));
     }
 
     public void clear() {

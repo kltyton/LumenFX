@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.effect.curve.ScalarFunction;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** One renderer of an exported Shuriken system. A secondary renderer reads its source's live particles. */
 public record UnityRendererBinding(@Nullable String source, Color tint, @Nullable UnityParticleTrail particleTrail,
@@ -48,7 +49,7 @@ public record UnityRendererBinding(@Nullable String source, Color tint, @Nullabl
 
         public boolean grouped() { return !groups.isEmpty(); }
 
-        public @Nullable SortingGroup rootGroup() { return groups.isEmpty() ? null : com.kltyton.lumenfx.compat.LumenCollections.first(groups); }
+        public @Nullable SortingGroup rootGroup() { return groups.isEmpty() ? null : LumenCollections.first(groups); }
 
         public double applyDistanceBias(double squaredDistance) {
             if (distanceBias == 0 || !groups.isEmpty()) return squaredDistance;

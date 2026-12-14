@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.compat.sodium.mixin;
 
 import com.kltyton.lumenfx.client.compat.kbr.KbrSodiumBillboardBridge;
+import com.kltyton.lumenfx.client.compat.sodium.SodiumVertexWriters;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.caffeinemc.mods.sodium.api.util.ColorARGB;
 import net.caffeinemc.mods.sodium.api.vertex.buffer.VertexBufferWriter;
@@ -43,7 +44,7 @@ abstract class KbrBillboardSodiumCompatMixin {
         if (!KbrSodiumBillboardBridge.isActive()) {
             return;
         }
-        VertexBufferWriter writer = VertexBufferWriter.tryOf(builder);
+        VertexBufferWriter writer = SodiumVertexWriters.tryOf(builder);
         if (writer == null) {
             return;
         }
@@ -65,7 +66,7 @@ abstract class KbrBillboardSodiumCompatMixin {
             ptr += ParticleVertex.STRIDE;
             lumenfx$putCorner(ptr, x, y, z, -1.0F, -1.0F, width, u0, v1, abgr, lightCoords);
 
-            writer.push(stack, base, 4, ParticleVertex.FORMAT);
+            SodiumVertexWriters.push(writer, stack, base, 4, ParticleVertex.FORMAT);
         }
     }
 

@@ -19,6 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.world.phys.Vec3;
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.service.IClassBytecodeProvider;
 class KeyframeCompatRuntimeTest {
 
     @AfterEach
@@ -597,9 +600,9 @@ class KeyframeCompatRuntimeTest {
 
         // Non-ClientLevel (null / server) or unknown effect returns false cleanly without throwing.
         assertFalse(AnimCueKeyframeBridge.onSpawnParticleFallback(
-                null, null, new net.minecraft.world.phys.Vec3(1, 2, 3), "demo:animcue_hit", null));
+                null, null, new Vec3(1, 2, 3), "demo:animcue_hit", null));
         assertFalse(AnimCueKeyframeBridge.onSpawnParticleFallback(
-                null, null, new net.minecraft.world.phys.Vec3(1, 2, 3), "minecraft:crit", null));
+                null, null, new Vec3(1, 2, 3), "minecraft:crit", null));
 
         // Per-scene finish cleanup closes all effects bound to that scene controller key while leaving other scenes alive.
         Object sceneA = new Object();
@@ -624,28 +627,28 @@ class KeyframeCompatRuntimeTest {
         assertTrue(LumenFxKeyframeMixinPlugin.classExists(AnimCueKeyframeBridge.class.getName()));
         assertFalse(LumenFxKeyframeMixinPlugin.classExists("com.example.nonexistent.AbsentKeyframeTarget"));
 
-        org.spongepowered.asm.service.IClassBytecodeProvider fmlProvider =
-                new org.spongepowered.asm.service.IClassBytecodeProvider() {
+        IClassBytecodeProvider fmlProvider =
+                new IClassBytecodeProvider() {
                     @Override
-                    public org.objectweb.asm.tree.ClassNode getClassNode(String name) throws ClassNotFoundException {
+                    public ClassNode getClassNode(String name) throws ClassNotFoundException {
                         return getClassNode(name, true, 0);
                     }
 
                     @Override
-                    public org.objectweb.asm.tree.ClassNode getClassNode(String name, boolean runTransformers)
+                    public ClassNode getClassNode(String name, boolean runTransformers)
                             throws ClassNotFoundException {
                         return getClassNode(name, runTransformers, 0);
                     }
 
                     // Mixin 0.8.7 adds 3-arg overload; omit @Override so Mixin 0.8.5 (Forge 1.20.1) compiles cleanly.
-                    public org.objectweb.asm.tree.ClassNode getClassNode(String name, boolean runTransformers, int readerFlags)
+                    public ClassNode getClassNode(String name, boolean runTransformers, int readerFlags)
                             throws ClassNotFoundException {
                         if (!runTransformers) {
                             throw new IllegalArgumentException(
                                     "FML service does not currently support retrieval of untransformed bytecode");
                         }
                         if ("com.kltyton.interactiveanimation.client.playback.ClientScene".equals(name)) {
-                            return new org.objectweb.asm.tree.ClassNode();
+                            return new ClassNode();
                         }
                         throw new ClassNotFoundException(name);
                     }

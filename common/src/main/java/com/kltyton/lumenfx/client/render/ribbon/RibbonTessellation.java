@@ -2,6 +2,8 @@ package com.kltyton.lumenfx.client.render.ribbon;
 
 import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraRibbonScalability;
 import com.kltyton.lumenfx.effect.render.RibbonSettings;
+import com.kltyton.lumenfx.client.render.math.UnrealRendererMath;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Emitter-owned curvature history; numeric workers never share it between emitters. */
 public final class RibbonTessellation {
@@ -43,12 +45,12 @@ public final class RibbonTessellation {
         float screenPercentage = !custom || settings.screenSpace() ? scalability.screenPercentage() : 0f;
         float error = Math.max(scalability.minimumDisplacementCm(), screenPercentage * (float)Math.sqrt(viewDistanceSquared) / lodDistanceFactor);
         float tessellation = sourceAngle / Math.max(.002f,
-                com.kltyton.lumenfx.client.render.math.UnrealRendererMath.acosFast(sourceCurvature / (sourceCurvature + error)));
+                UnrealRendererMath.acosFast(sourceCurvature / (sourceCurvature + error)));
         if (sourceTwistAngle > 0 && sourceTwistCurvature > 0)
             tessellation = Math.max(tessellation, sourceTwistAngle / Math.max(.002f,
-                    com.kltyton.lumenfx.client.render.math.UnrealRendererMath.acosFast(sourceTwistCurvature / (sourceTwistCurvature + error))));
-        int rounded = com.kltyton.lumenfx.client.render.math.UnrealRendererMath.roundToInt(tessellation);
-        int roundedMinimum = com.kltyton.lumenfx.client.render.math.UnrealRendererMath.roundToInt(minimum);
+                    UnrealRendererMath.acosFast(sourceTwistCurvature / (sourceTwistCurvature + error))));
+        int rounded = UnrealRendererMath.roundToInt(tessellation);
+        int roundedMinimum = UnrealRendererMath.roundToInt(minimum);
         return rounded < roundedMinimum ? roundedMinimum : rounded > maximum ? maximum : rounded;
     }
 
@@ -96,11 +98,11 @@ public final class RibbonTessellation {
         double tessellation = angle / Math.max(.002, acosFast(curvature / (curvature + error)));
         if (twistAngle > 0 && twistCurvature > 0)
             tessellation = Math.max(tessellation, twistAngle / Math.max(.002, acosFast(twistCurvature / (twistCurvature + error))));
-        return (int)com.kltyton.lumenfx.compat.LumenMath.clamp(Math.floor(tessellation + .5), Math.floor(minimum + .5), settings.maximumTessellation());
+        return (int)LumenMath.clamp(Math.floor(tessellation + .5), Math.floor(minimum + .5), settings.maximumTessellation());
     }
 
     public static double acosFast(double value) {
-        double x = com.kltyton.lumenfx.compat.LumenMath.clamp(Math.abs(value), 0, 1);
+        double x = LumenMath.clamp(Math.abs(value), 0, 1);
         double result = (-.156583 * x + Math.PI * .5) * Math.sqrt(1 - x);
         return value >= 0 ? result : Math.PI - result;
     }

@@ -30,6 +30,7 @@ import java.util.function.BiConsumer;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
+import java.util.function.Supplier;
 
 /**
  * Pure OpenGL 3.3 / baseline-Vulkan exact per-primitive translucent depth & velocity replay engine.
@@ -72,7 +73,7 @@ public final class TranslucentMotionStepReplay implements AutoCloseable {
     public void runPrimitiveStep(LumenCommandEncoder encoder, LumenRenderTarget scene,
                                  GeometryMotionRenderer.CoverageTargets targets,
                                  LumenGpuTextureView motionDepth,
-                                 java.util.function.Supplier<@Nullable LumenGpuTextureView> snapshotExistingMotionDepth,
+                                 Supplier<@Nullable LumenGpuTextureView> snapshotExistingMotionDepth,
                                  MaterialDepth.Compare compare, boolean writesColorDepth,
                                  int instanceBase, int indirectOffsetUints, boolean indirectGuard,
                                  @Nullable LumenScissorState scissor,

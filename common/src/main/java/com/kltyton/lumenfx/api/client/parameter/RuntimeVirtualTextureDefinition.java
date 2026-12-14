@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraRuntimeVirtualTexture.Material;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Authored RVT asset settings and the producer geometry derived for a placed volume. */
 public record RuntimeVirtualTextureDefinition(Material material, int tileCount, int tileSize, int tileBorder,
@@ -97,14 +98,14 @@ public record RuntimeVirtualTextureDefinition(Material material, int tileCount, 
 
     /** LOD biases are the effective texture-group and component settings of the current host. */
     public ProducerLayout layout(Volume volume, int tileSizeBias, int tileCountBias, int componentBias) {
-        int logCount = (int)com.kltyton.lumenfx.compat.LumenMath.clamp((long)tileCount + tileCountBias + componentBias, 0, adaptive ? MAX_ADAPTIVE_LOG2 : MAX_TABLE_LOG2);
-        int size = 1 << (int)com.kltyton.lumenfx.compat.LumenMath.clamp((long)tileSize + 6 + tileSizeBias, 6, 10);
-        int border = com.kltyton.lumenfx.compat.LumenMath.clamp(tileBorder, 0, 4) * 2;
+        int logCount = (int)LumenMath.clamp((long)tileCount + tileCountBias + componentBias, 0, adaptive ? MAX_ADAPTIVE_LOG2 : MAX_TABLE_LOG2);
+        int size = 1 << (int)LumenMath.clamp((long)tileSize + 6 + tileSizeBias, 6, 10);
+        int border = LumenMath.clamp(tileBorder, 0, 4) * 2;
         float logAspect = (float)(Math.log(Math.max(volume.xAxis().length(), 0.0001f)
                 / Math.max(volume.yAxis().length(), 0.0001f)) / Math.log(2));
         int widthLog = logAspect < 0 ? Math.max(0, logCount - Math.round(-logAspect)) : logCount;
         int heightLog = logAspect > 0 ? Math.max(0, logCount - Math.round(logAspect)) : logCount;
-        int producerMaxMip = (int)com.kltyton.lumenfx.compat.LumenMath.clamp((long)logCount - removeLowMips, 0, logCount);
+        int producerMaxMip = (int)LumenMath.clamp((long)logCount - removeLowMips, 0, logCount);
         return producerLayout(1 << widthLog, 1 << heightLog, size, border, producerMaxMip, logCount);
     }
 

@@ -21,6 +21,7 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Projects the authored directional function into a fog-frustum texture when an atlas tile is unavailable. */
 final class FogDirectionalLightFunction implements AutoCloseable {
@@ -37,7 +38,7 @@ final class FogDirectionalLightFunction implements AutoCloseable {
         float estimate = Math.max(Math.abs(viewDirection.x) * grid.x(),
                 Math.max(Math.abs(viewDirection.y) * grid.y(), Math.abs(viewDirection.z) * grid.z()));
         var limits = LumenGpu.getDevice().getDeviceInfo().limits();
-        int size = (int) com.kltyton.lumenfx.compat.LumenMath.clamp(com.kltyton.lumenfx.compat.LumenMath.ceilDiv((long) (estimate * supersample), 32L) * 32L,
+        int size = (int) LumenMath.clamp(LumenMath.ceilDiv((long) (estimate * supersample), 32L) * 32L,
                 1L, (long) limits.maxTextureSizeForFormat(FORMAT));
         if (texture == null || texture.width != size) {
             var old = texture;

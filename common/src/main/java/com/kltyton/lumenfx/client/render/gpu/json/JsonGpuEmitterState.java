@@ -4,6 +4,8 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import java.util.SplittableRandom;
 import net.minecraft.world.phys.Vec3;
+import com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy;
+import com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget;
 
 /**
  * Lightweight CPU-side emission clock and GPU slot lease for a single GPU-simulated JSON emitter.
@@ -223,10 +225,10 @@ public final class JsonGpuEmitterState {
         int maxP = definition.maximumParticles();
         if (spawnCount > maxP) spawnCount = maxP;
         if (spawnCount > 1) {
-            var budget = com.kltyton.lumenfx.client.simulation.budget.LumenGlobalFxBudget.INSTANCE;
+            var budget = LumenGlobalFxBudget.INSTANCE;
             if (budget.combinedPressure() > 0.85f) {
                 spawnCount = budget.scaleSpawnCount(spawnCount,
-                        com.kltyton.lumenfx.client.simulation.budget.LumenDynamicLodPolicy.Tier.FULL);
+                        LumenDynamicLodPolicy.Tier.FULL);
             }
         }
 

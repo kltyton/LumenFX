@@ -17,6 +17,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Pooled Niagara scene primitive with an independently authored mesh and material slots. */
 public final class StaticMeshEffectComponent extends SceneEffectComponent implements EffectComponent.Primitive {
@@ -80,7 +82,7 @@ public final class StaticMeshEffectComponent extends SceneEffectComponent implem
 
     public @Nullable StaticMeshComponentDraw capture(EffectDefinition effect, @Nullable UUID viewActor) {
         if (!alive() || fallbackMaterial == null) return null;
-        var entry = com.kltyton.lumenfx.compat.LumenCollections.first(renderer.entries());
+        var entry = LumenCollections.first(renderer.entries());
         if (entry.asset() == null) return null;
         var visibility = new PrimitiveOwnerVisibility(flag("bOnlyOwnerSee"), flag("bOwnerNoSee"));
         boolean draw = visible() && visibility.visibleTo(context.owner().viewActors(), viewActor);
@@ -97,7 +99,7 @@ public final class StaticMeshEffectComponent extends SceneEffectComponent implem
                 pose(oldPosition, previous.rotation(rotation), previous.scale(scale)), context.input().actorPosition(),
                 new PrimitiveLighting(lightingChannels, cast, flag("CastShadow") && flag("bCastContactShadow")),
                 new CustomDepthStencil(flag("bRenderCustomDepth"),
-                        com.kltyton.lumenfx.compat.LumenMath.clamp((int)value("CustomDepthStencilValue").number(0), 0, 255), stencilMask),
+                        LumenMath.clamp((int)value("CustomDepthStencilValue").number(0), 0, 255), stencilMask),
                 flag("bReceivesDecals"), draw, Math.max(0, (int)value("ForcedLodModel").number(0)),
                 flag("bOverrideMinLOD") ? Math.max(0, (int)value("MinLOD").number(0)) : -1);
     }

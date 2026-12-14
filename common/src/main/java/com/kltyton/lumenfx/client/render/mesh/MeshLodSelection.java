@@ -5,8 +5,8 @@ import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import net.minecraft.world.phys.Vec3;
 
+import com.kltyton.lumenfx.compat.LumenMath;
 public final class MeshLodSelection {
-    private MeshLodSelection() { }
 
     public static int minimum(StaticMeshAsset asset, MeshView view) {
         if (view.lodPolicy().perQuality()) return Math.max(0, asset.qualityMinimumLod().at(view.lodPolicy().qualityLevel()));
@@ -44,7 +44,7 @@ public final class MeshLodSelection {
             for (int value : quality.overrides().values()) minimum = Math.min(minimum, value);
         }
         int firstInline = asset.sampling().firstInlineLod();
-        int floor = com.kltyton.lumenfx.compat.LumenMath.clamp(minimum, Math.min(firstInline, asset.sampling().firstAvailableLod()), firstInline);
+        int floor = LumenMath.clamp(minimum, Math.min(firstInline, asset.sampling().firstAvailableLod()), firstInline);
         double hiddenSize = normalizedSize * platform.hiddenPrimitiveStreamingScale();
         streaming.request(streamingLod(asset, view, floor, firstInline, hiddenSize), false);
         if (recentlyRendered) streaming.request(streamingLod(asset, view, floor, firstInline, normalizedSize), true);

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
+import java.util.LinkedHashSet;
 
 /** Generation-owned static mesh-information buffers shared by emitter instances. */
 public final class NiagaraGpuMeshInfo implements AutoCloseable {
@@ -28,7 +29,7 @@ public final class NiagaraGpuMeshInfo implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         var uploaded = new LinkedHashMap<String, LumenGpuBuffer>();
         var constants = new LinkedHashMap<String, byte[]>();
-        var bindings = new java.util.LinkedHashSet<String>();
+        var bindings = new LinkedHashSet<String>();
         try {
             prepared.interfaces().forEach((symbol, info) -> {
                 constants.put(symbol + "_bSubImageBlend", words(info.subImageBlend() ? 1 : 0));

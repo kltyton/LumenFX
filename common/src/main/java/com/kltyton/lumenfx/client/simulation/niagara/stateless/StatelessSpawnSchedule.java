@@ -21,7 +21,6 @@ public final class StatelessSpawnSchedule {
         }
     }
     private record Active(long count, long offset, float time, float interval) { }
-    private StatelessSpawnSchedule() { }
 
     public static Plan plan(List<Info> infos, float age) {
         var windows = new ArrayList<StatelessParticleSimulation.SpawnWindow>(8);

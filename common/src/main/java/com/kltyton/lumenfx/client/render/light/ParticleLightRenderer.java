@@ -58,6 +58,13 @@ import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.render.light.shadow.PointShadowResolution;
+import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.mojang.logging.LogUtils;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
 
 /** Particle-light shading using native diffuse or the shaderpack's captured material response. */
 public final class ParticleLightRenderer implements AutoCloseable {
@@ -118,16 +125,16 @@ public final class ParticleLightRenderer implements AutoCloseable {
     }
     public record PointDraw(ScenePointLight light, @Nullable LumenGpuTextureView attenuation,
                             boolean shadowsPrepared, boolean functionPrepared, @Nullable Runnable prepareAttenuation,
-                            com.kltyton.lumenfx.client.render.light.shadow.PointShadowResolution.@Nullable Plan shadowPlan, float colorFade,
+                            PointShadowResolution.@Nullable Plan shadowPlan, float colorFade,
                             LightFunctionAtlas.@Nullable Sample lightFunctionAtlas) {
         public PointDraw(ScenePointLight light, @Nullable LumenGpuTextureView attenuation, boolean shadowsPrepared,
                          boolean functionPrepared, @Nullable Runnable prepareAttenuation,
-                         com.kltyton.lumenfx.client.render.light.shadow.PointShadowResolution.@Nullable Plan shadowPlan, float colorFade) {
+                         PointShadowResolution.@Nullable Plan shadowPlan, float colorFade) {
             this(light, attenuation, shadowsPrepared, functionPrepared, prepareAttenuation, shadowPlan, colorFade, null);
         }
         public PointDraw(ScenePointLight light, @Nullable LumenGpuTextureView attenuation, boolean shadowsPrepared,
                          boolean functionPrepared, @Nullable Runnable prepareAttenuation,
-                         com.kltyton.lumenfx.client.render.light.shadow.PointShadowResolution.@Nullable Plan shadowPlan) {
+                         PointShadowResolution.@Nullable Plan shadowPlan) {
             this(light, attenuation, shadowsPrepared, functionPrepared, prepareAttenuation, shadowPlan, 1);
         }
         public PointDraw(ScenePointLight light, @Nullable LumenGpuTextureView attenuation,
@@ -153,8 +160,8 @@ public final class ParticleLightRenderer implements AutoCloseable {
             return materialFrame == null || materialFrame.adaptive() == null ? null : materialFrame.adaptive().sampled();
         }
     }
-    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
-    private static final java.util.concurrent.atomic.AtomicLong NEXT = new java.util.concurrent.atomic.AtomicLong();
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final AtomicLong NEXT = new AtomicLong();
     private final ParticleLightBuffers buffers = new ParticleLightBuffers();
     private final ParticleLightBuffers pointBuffers = new ParticleLightBuffers();
     private final ToonDiffuseAccumulation toonDiffuse = new ToonDiffuseAccumulation();
@@ -226,7 +233,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
         double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
         LOGGER.info("LumenFX pipeline prewarm [particle_light]: precompiled {} pipelines (cached={}, generation={}, backend={}) in {} ms",
                 compiled, pipelines.size(), resourceGeneration, device.getDeviceInfo().backendName(),
-                String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
+                String.format(Locale.ROOT, "%.2f", elapsedMs));
         return compiled;
     }
 
@@ -240,7 +247,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
             LOGGER.info("LumenFX pipeline bind [particle_light]: lazy pipeline {} (format={}, encoding={}, host={}, point={}, decals={}, particleMat={}, sceneAo={}, contact={}) built in {} ms",
                     created.getLocation(), key.format(), key.encoding(), key.host(), key.point(), key.decals(),
                     key.particleMaterial(), key.sceneAo(), key.contact(),
-                    String.format(java.util.Locale.ROOT, "%.2f", ms));
+                    String.format(Locale.ROOT, "%.2f", ms));
         }
         return created;
     }
@@ -283,7 +290,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
                      @Nullable LumenGpuTextureView anisotropy, OpaqueParticleSurfaces.@Nullable Frame materialFrame,
                      @Nullable LumenGpuTextureView sceneAo) {
         draw(lights, new Inputs(surface.albedo(), surface.normalAmbient(), surface.positionDepth(), particleLighting, null, null,
-                surface.width(), surface.height(), decals, decals == null ? null : java.util.Objects.requireNonNull(surface.materialResponse(),
+                surface.width(), surface.height(), decals, decals == null ? null : Objects.requireNonNull(surface.materialResponse(),
                         "Native decal lighting requires captured material responses").base(), anisotropy, materialFrame, sceneAo),
                 target, projection, modelView, camera, eyeExposure, preExposure, encoding);
     }
@@ -387,7 +394,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
         var encoder = device.createCommandEncoder();
         var batches = pointBuffers.uploadView(encoder, common, camera, modelView);
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
-        int stride = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(PointLightUniforms.BYTES, alignment), alignment);
+        int stride = Math.multiplyExact(LumenMath.ceilDiv(PointLightUniforms.BYTES, alignment), alignment);
         var pointWriter = new PointLightUniforms(viewToSourceWorld, camera, contactControls);
         LumenGpuBufferSlice pointUniforms;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(Math.multiplyExact(stride, drawing.size()), alignment, LumenGpuBuffer.USAGE_UNIFORM)) {
@@ -406,9 +413,9 @@ public final class ParticleLightRenderer implements AutoCloseable {
         LumenGpuBufferSlice contactView = drawing.stream().anyMatch(draw -> tracesContact(draw.light(), hair, legacyProfile))
                 ? ContactShadowView.write(encoder, host ? Objects.requireNonNull(surface.materialProjection()) : projection,
                         viewToSourceWorld, host, device.getDeviceInfo().isZZeroToOne(),
-                        com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture.INSTANCE.outputFrameIndex()) : null;
+                        WorldHdrCapture.INSTANCE.outputFrameIndex()) : null;
         var decals = surface.decals();
-        int materialOffset = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(LIGHT_VIEW_BYTES, alignment), alignment);
+        int materialOffset = Math.multiplyExact(LumenMath.ceilDiv(LIGHT_VIEW_BYTES, alignment), alignment);
         var substrate = SubstrateLighting.forSurface(surface);
         boolean nativeBasis = !host && (decals != null || surface.anisotropy() != null || surface.bottomNormal()
                 || substrate != null && (substrate.eye() || substrate.adaptive()));
@@ -526,7 +533,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
                 device.getDeviceInfo().isZZeroToOne(), WorldHdrCapture.INSTANCE.outputFrameIndex()) : null;
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         boolean host = surface.materialProjection() != null;
-        int materialOffset = Math.multiplyExact(com.kltyton.lumenfx.compat.LumenMath.ceilDiv(LIGHT_VIEW_BYTES, alignment), alignment);
+        int materialOffset = Math.multiplyExact(LumenMath.ceilDiv(LIGHT_VIEW_BYTES, alignment), alignment);
         boolean nativeBasis = key.nativeBasis();
         int receiverBytes = host ? 64 : nativeBasis ? DecalReceiverView.UNIFORM_BYTES : 0;
         LumenGpuBufferSlice uniforms;
@@ -564,7 +571,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
             if (decals != null) {
                 pass.bindTexture("LfxDBufferColor", decals.color(), sampler);
                 pass.bindTexture("LfxDBufferNormal", decals.normal(), sampler);
-                pass.bindTexture("NativeMaterialBase", java.util.Objects.requireNonNull(surface.materialBase()), sampler);
+                pass.bindTexture("NativeMaterialBase", Objects.requireNonNull(surface.materialBase()), sampler);
             }
             for (var batch : batches) { pass.setUniform("ParticleLights", batch.buffer()); pass.draw(6, batch.lights(), 0, 0); }
         }
@@ -627,7 +634,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
         projection.get(0, data);
         data.position(64);
         data.putFloat(target.width).putFloat(target.height).putFloat(eyeExposure).putFloat(preExposure);
-        data.putFloat(com.kltyton.lumenfx.compat.LumenMath.clamp(distance, 0.05f, 1f)).putFloat(0).putFloat(0).putFloat(0);
+        data.putFloat(LumenMath.clamp(distance, 0.05f, 1f)).putFloat(0).putFloat(0).putFloat(0);
     }
 
     private static void bindPreintegratedSkin(LumenRenderPass pass) {
@@ -757,7 +764,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
             var manager = LumenGpu.defaultShaderSource();
             String fragment = manager.get(pipeline.getFragmentShader(), LumenShaderType.FRAGMENT);
             if (fragment == null) throw new IllegalArgumentException("Missing particle light fragment source");
-            int insertion = com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner.header(fragment).insertionIndex();
+            int insertion = GlslSourceScanner.header(fragment).insertionIndex();
             String resolved = fragment.substring(0, insertion) + "\n" + key.specular() + "\n" + fragment.substring(insertion);
             if (!LumenGpu.getDevice().precompilePipeline(pipeline, (id, type) ->
                     id.equals(pipeline.getFragmentShader()) && type == LumenShaderType.FRAGMENT ? resolved : manager.get(id, type)).isValid())

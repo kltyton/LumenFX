@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.effect.render.RibbonSettings;
 import java.util.LinkedHashMap;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.effect.niagara.parameter.SourceNames;
 
 /** Resolves ribbon attributes against the compiled GPU dataset layout. */
 public record NiagaraGpuRibbonBindings(int position, int color, int width, int twist, int facing,
@@ -136,7 +137,7 @@ public record NiagaraGpuRibbonBindings(int position, int color, int width, int t
         for (var value : attrs) {
             String attrBare = value.name().regionMatches(true, 0, "Particles.", 0, "Particles.".length())
                     ? value.name().substring("Particles.".length()) : value.name();
-            if (com.kltyton.lumenfx.effect.niagara.parameter.SourceNames.equal(attrBare, bare)) return value;
+            if (SourceNames.equal(attrBare, bare)) return value;
         }
         return null;
     }

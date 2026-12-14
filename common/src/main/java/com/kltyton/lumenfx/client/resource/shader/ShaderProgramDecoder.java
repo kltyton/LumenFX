@@ -9,7 +9,6 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 
 /** Decodes the offline descriptor ABI without reading resources or creating GPU objects. */
 final class ShaderProgramDecoder {
-    private ShaderProgramDecoder() { }
 
     static ShaderProgram decode(JsonObject metadata, byte[] vulkan, byte[] opengl) {
         return decodeStage(text(metadata, "name") + "/" + text(metadata.getAsJsonObject("permutation"), "id"),

@@ -28,8 +28,6 @@ import net.minecraft.resources.Identifier;
 public final class FxEffectMapper {
     public record MappedEffect(JsonObject effectJson, List<String> warnings, int mappedEmitterCount) { }
 
-    private FxEffectMapper() { }
-
     public static MappedEffect mapStream(InputStream in, String effectPath) throws IOException {
         return map(FxNbtArchive.readStream(in, effectPath), effectPath);
     }

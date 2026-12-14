@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.client.simulation.niagara.gpu.NiagaraGpuSpawnInfo;
-
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentDraw;
 import com.kltyton.lumenfx.client.simulation.niagara.cache.NiagaraCachePlayer;
@@ -43,6 +42,15 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import org.jspecify.annotations.Nullable;
+import com.google.common.collect.MapMaker;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import com.kltyton.lumenfx.compat.LumenCollections;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentMap;
+import org.joml.Matrix4d;
+import org.joml.Vector3d;
 
 /** One worker owns this emitter's typed buffers and both VM execution contexts. */
 public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleReadSource {
@@ -50,8 +58,8 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
     private static final int DEFAULT_SOURCE_CPU_LIMIT = 1_000_000;
     // Identity-keyed weak map: each parsed Emitter record instance belongs to one resource generation,
     // avoiding deep structural record/JsonObject hashCode() traversals on every spawn.
-    private static final java.util.concurrent.ConcurrentMap<NiagaraDefinition.Emitter, NiagaraAllocationHistory> ALLOCATION_HISTORIES =
-            new com.google.common.collect.MapMaker().weakKeys().makeMap();
+    private static final ConcurrentMap<NiagaraDefinition.Emitter, NiagaraAllocationHistory> ALLOCATION_HISTORIES =
+            new MapMaker().weakKeys().makeMap();
 
     /** Pre-seeds the per-emitter allocation history entry ahead of first spawn. */
     public static boolean prewarmAllocationHistory(NiagaraDefinition.Emitter source) {
@@ -162,16 +170,16 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
         platformAllowed = source.scalability().platforms().active(platform);
         spawnCountScale = source.scalability().spawnScale(platform);
         if (interfaces.emitterBounds(source.sourceName()) == null) interfaces.registerEmitterBounds(source, null);
-        emitterBounds = java.util.Objects.requireNonNull(interfaces.emitterBounds(source.sourceName()));
+        emitterBounds = Objects.requireNonNull(interfaces.emitterBounds(source.sourceName()));
         this.eventData = eventData;
         spawnEvents = source.spawnEvents().stream().map(generator -> eventData.generator(source, generator)).toList();
         updateEvents = source.updateEvents().stream().map(generator -> eventData.generator(source, generator)).toList();
-        var uniqueEvents = new java.util.LinkedHashSet<NiagaraEventData.Stream>();
+        var uniqueEvents = new LinkedHashSet<NiagaraEventData.Stream>();
         uniqueEvents.addAll(spawnEvents);
         uniqueEvents.addAll(updateEvents);
         allEvents = List.copyOf(uniqueEvents);
         eventContexts = source.eventHandlers().stream().map(value -> new EventContext(value, interfaces, source.sourceName(), sources)).toArray(EventContext[]::new);
-        var legacy = source.maximumParticles() <= 0 && !renderers.isEmpty() ? com.kltyton.lumenfx.compat.LumenCollections.first(renderers) : null;
+        var legacy = source.maximumParticles() <= 0 && !renderers.isEmpty() ? LumenCollections.first(renderers) : null;
         localSpace = legacy == null ? source.localSpace() : legacy.localSpace();
         int storageLimit = legacy == null ? Math.max(0, source.maximumParticles()) : legacy.maximumParticles();
         var simulation = (NiagaraDefinition.CpuSimulation) source.simulation();
@@ -652,7 +660,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
                 invKind = ParameterBindingPlan.INV_SPAWN_GROUP;
             }
             if (invKind >= 0) {
-                if (invCount == invTmp.length) invTmp = java.util.Arrays.copyOf(invTmp, Math.max(4, invTmp.length * 2));
+                if (invCount == invTmp.length) invTmp = Arrays.copyOf(invTmp, Math.max(4, invTmp.length * 2));
                 invTmp[invCount++] = (offset << 2) | invKind;
             } else if (!modern) {
                 NiagaraDefinition.Variable variable = variables.get(name);
@@ -687,7 +695,7 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
             }
         }
         return new ParameterBindingPlan(variables, modern,
-                invCount == 0 ? new int[0] : java.util.Arrays.copyOf(invTmp, invCount),
+                invCount == 0 ? new int[0] : Arrays.copyOf(invTmp, invCount),
                 legacyList.isEmpty() ? new LegacyParameterBinding[0] : legacyList.toArray(LegacyParameterBinding[]::new));
     }
 
@@ -855,8 +863,8 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
         Vec3 expansion = new Vec3(radius, radius, radius);
         if (!meshBounds.isEmpty()) {
             var pose = input.pose();
-            var component = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new org.joml.Matrix4d());
-            if (localSpace) com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(component, component);
+            var component = NiagaraComponentMatrices.source(pose, 0, 0, 0, true, new Matrix4d());
+            if (localSpace) NiagaraComponentMatrices.inverse(component, component);
             Vec3 particleScale = new Vec3(maxScaleX, maxScaleY, maxScaleZ);
             for (var mesh : meshBounds)
                 expansion = NiagaraMeshBounds.maximum(expansion, mesh.expansion(particleScale, localSpace, component));
@@ -868,13 +876,13 @@ public final class NiagaraEmitter implements NiagaraCpuEmitter, NiagaraParticleR
     private NiagaraBounds boundsToLocal(NiagaraBounds bounds, NiagaraFrame frame, EffectHandle.Input input) {
         if (localSpace) return bounds;
         var pose = input.pose();
-        var inverse = com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.source(pose, frame.originX(), frame.originY(),
-                frame.originZ(), true, new org.joml.Matrix4d());
-        com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.inverse(inverse, inverse);
+        var inverse = NiagaraComponentMatrices.source(pose, frame.originX(), frame.originY(),
+                frame.originZ(), true, new Matrix4d());
+        NiagaraComponentMatrices.inverse(inverse, inverse);
         double lx = Double.POSITIVE_INFINITY, ly = lx, lz = lx;
         double hx = Double.NEGATIVE_INFINITY, hy = hx, hz = hx;
         for (int corner = 0; corner < 8; corner++) {
-            var v = new org.joml.Vector3d((corner & 1) == 0 ? bounds.minX() : bounds.maxX(),
+            var v = new Vector3d((corner & 1) == 0 ? bounds.minX() : bounds.maxX(),
                     (corner & 2) == 0 ? bounds.minY() : bounds.maxY(), (corner & 4) == 0 ? bounds.minZ() : bounds.maxZ());
             inverse.transformPosition(v);
             lx = Math.min(lx, v.x); ly = Math.min(ly, v.y); lz = Math.min(lz, v.z);

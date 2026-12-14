@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Reconstructs the saved MPC hierarchy without flattening CPU and GPU defaults together. */
 public final class MaterialCollectionJson {
-    private MaterialCollectionJson() { }
 
     public static List<MaterialCollectionBinding> bindings(@Nullable JsonArray values) {
         if (values == null) return List.of();

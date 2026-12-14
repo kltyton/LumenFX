@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.compat.sodium.mixin;
 
+import com.kltyton.lumenfx.client.compat.sodium.SodiumVertexWriters;
 import com.kltyton.lumenfx.client.render.motion.MotionIntrinsicTarget;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.caffeinemc.mods.sodium.api.vertex.buffer.VertexBufferWriter;
@@ -7,18 +8,26 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Preserves Sodium's fast intrinsic vertex-buffer writes when motion capture wraps particle or entity consumers. */
+/** Preserves Sodium's fast intrinsic vertex-buffer writes across both 0.9.2 and 0.9.4+ ABIs on MC 26.2. */
 @Mixin(targets = "com.kltyton.lumenfx.client.render.motion.MotionVertexConsumer", remap = false)
 abstract class MotionVertexConsumerMixin implements VertexBufferWriter {
     @Override
+    public boolean sodium$canUseIntrinsics() {
+        return canUseIntrinsics();
+    }
+
     public boolean canUseIntrinsics() {
-        return VertexBufferWriter.tryOf(((MotionIntrinsicTarget) this).lumenfx$delegate()) != null;
+        return SodiumVertexWriters.tryOf(((MotionIntrinsicTarget) this).lumenfx$delegate()) != null;
     }
 
     @Override
+    public void sodium$push(MemoryStack stack, long ptr, int count, VertexFormat format) {
+        push(stack, ptr, count, format);
+    }
+
     public void push(MemoryStack stack, long ptr, int count, VertexFormat format) {
         var self = (MotionIntrinsicTarget) this;
-        var writer = VertexBufferWriter.of(self.lumenfx$delegate());
+        var writer = SodiumVertexWriters.of(self.lumenfx$delegate());
         var pos = format.getElement("Position");
         if (pos != null) {
             int offset = pos.offset();
@@ -31,6 +40,6 @@ abstract class MotionVertexConsumerMixin implements VertexBufferWriter {
                         MemoryUtil.memGetFloat(addr + 8L));
             }
         }
-        writer.push(stack, ptr, count, format);
+        SodiumVertexWriters.push(writer, stack, ptr, count, format);
     }
 }

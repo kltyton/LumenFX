@@ -46,8 +46,6 @@ public final class NaniteMaterialGeometry {
             .withUniform(VIEW, LumenUniformType.UNIFORM_BUFFER).build();
     }
 
-    private NaniteMaterialGeometry() { }
-
     static LumenGpuBufferSlice write(LumenCommandEncoder encoder, NaniteViewRasterization.Draw draw,
                                 NaniteViewProjection current, NaniteViewProjection previous, int slot, int frameFlags) {
         return write(encoder, draw.shading(), draw.scene(), current, previous, slot, frameFlags);

@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.api.client.parameter.NiagaraWeightedInt;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import com.kltyton.lumenfx.compat.LumenMath;
 
 /** Immutable CPU/GPU publication of the native probability, alias, value and weight words. */
 public final class NiagaraIntDistribution {
@@ -60,7 +61,7 @@ public final class NiagaraIntDistribution {
     public void write(ByteBuffer buffer) { for (int word : words) buffer.putInt(word); }
 
     public boolean validIndex(int index) { return index >= 0 && index < length(); }
-    public int get(int index, int field) { return words[com.kltyton.lumenfx.compat.LumenMath.clamp(index, 0, length() - 1) * 4 + field]; }
+    public int get(int index, int field) { return words[LumenMath.clamp(index, 0, length() - 1) * 4 + field]; }
     public int sample(float indexRandom, float probabilityRandom) {
         int index = (int)(indexRandom * length());
         return get(probabilityRandom > Float.intBitsToFloat(get(index, 0)) ? get(index, 1) : index, 2);

@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Source component box transformed to world space; distances remain in centimetres. */
 public final class NiagaraComponentBounds {
-    private NiagaraComponentBounds() { }
 
     public static NiagaraBounds world(EffectHandle.Pose pose, NiagaraBounds bounds) {
         return relative(pose, bounds, Vec3.ZERO);

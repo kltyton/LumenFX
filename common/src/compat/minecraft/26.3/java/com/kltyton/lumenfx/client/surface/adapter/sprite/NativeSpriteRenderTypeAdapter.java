@@ -34,8 +34,6 @@ public final class NativeSpriteRenderTypeAdapter {
                 }
             };
 
-    private NativeSpriteRenderTypeAdapter() { }
-
     public static synchronized RenderType getOrCreate(int entityId, RenderType source, Draw draw) {
         SpriteRenderTypeKey key = new SpriteRenderTypeKey(entityId, source, draw.spriteId(), draw.atlasId());
         RenderType cached = CACHED_TYPES.get(key);

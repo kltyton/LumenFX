@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import net.minecraft.resources.Identifier;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Preserves the host color shader and appends material outputs to the same draw. */
 public final class SceneSurfaceShaderAdapter {
@@ -56,7 +57,7 @@ public final class SceneSurfaceShaderAdapter {
         String helper = "";
         String responseHelper = "";
         if (captureMaterial) {
-            var main = com.kltyton.lumenfx.compat.LumenCollections.first(parsed.mains());
+            var main = LumenCollections.first(parsed.mains());
             int bodyStart = fragment.indexOf('{', main.start()) + 1;
             String body = fragment.substring(bodyStart, main.end() - 1);
             var sample = Pattern.compile(normals || sodiumTerrain ? "vec4\\s+color\\s*=\\s*([^;]+);"
@@ -96,12 +97,12 @@ public final class SceneSurfaceShaderAdapter {
                     + (materialResponse ? NativeSurfaceResponseShader.fragmentGlobals() : "");
             helper = "void " + PREFIX + "material() {\n" + body + "\n}\n";
         }
-        String hostOutput = parsed.outputs().size() == 1 && com.kltyton.lumenfx.compat.LumenCollections.first(parsed.outputs()).type().equals("vec4")
-                && !com.kltyton.lumenfx.compat.LumenCollections.first(parsed.outputs()).array() ? com.kltyton.lumenfx.compat.LumenCollections.first(parsed.outputs()).name() : null;
+        String hostOutput = parsed.outputs().size() == 1 && LumenCollections.first(parsed.outputs()).type().equals("vec4")
+                && !LumenCollections.first(parsed.outputs()).array() ? LumenCollections.first(parsed.outputs()).name() : null;
         if (captureMaterial && !"fragColor".equals(hostOutput))
             throw new GlslSourceException("Host surface color output changed: " + fragmentId);
         if (hostOutput != null) {
-            var output = com.kltyton.lumenfx.compat.LumenCollections.first(parsed.outputs());
+            var output = LumenCollections.first(parsed.outputs());
             if (output.declarators() != 1 || output.conditionalDepth() != 0)
                 throw new GlslSourceException("Host surface color declaration changed: " + fragmentId);
             String declaration = "layout(location=0) out " + (output.precision() == null ? "" : output.precision() + " ")

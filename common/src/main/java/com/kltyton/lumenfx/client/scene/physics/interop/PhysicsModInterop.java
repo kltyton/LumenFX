@@ -124,8 +124,6 @@ public final class PhysicsModInterop {
     private static final CopyOnWriteArrayList<PhysicsWorldProvider> PROVIDERS = new CopyOnWriteArrayList<>();
     private static volatile boolean builtinsRegistered;
 
-    private PhysicsModInterop() { }
-
     public static void ensureInitialized() {
         if (builtinsRegistered) return;
         synchronized (PhysicsModInterop.class) {

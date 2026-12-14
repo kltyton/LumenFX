@@ -9,12 +9,11 @@ import java.util.List;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** The packed 4D directional albedo lookup, exposed as slice rows to graphics samplers. */
 public final class SimpleVolumeLookup {
     public static final Identifier PUNCTUAL = LumenFx.id("textures/lumenfx/shading_energy/simple_volume_punctual.lftex.json");
-
-    private SimpleVolumeLookup() { }
 
     public static @Nullable PreparedTexture prepare(Identifier id, ResourceManager resources, int depth) {
         PreparedTexture volume = EffectTextureLoader.prepare(id, resources);
@@ -31,6 +30,6 @@ public final class SimpleVolumeLookup {
                 TextureMetadata.FilterMode.LINEAR, TextureMetadata.FilterMode.POINT, 1,
                 source.lodGroup(), source.compression(), source.cookedFormat(), source.pngSha256(), source.mipData(),
                 source.legacyGamma(), source.sourceInput());
-        return new PreparedTexture(id, metadata, List.of(com.kltyton.lumenfx.compat.LumenCollections.first(volume.mips())));
+        return new PreparedTexture(id, metadata, List.of(LumenCollections.first(volume.mips())));
     }
 }

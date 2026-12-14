@@ -19,10 +19,13 @@ import java.util.function.ToIntFunction;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
+import java.util.List;
+import java.util.Objects;
+import org.joml.Matrix3f;
 
 /** Shared CPU/GPU material slots and component-level LOD policy. */
 public final class MeshDrawSelection {
-    private MeshDrawSelection() { }
 
     /** The regular mesh renderer's host index addresses the expanded draw records. */
     public static boolean selectsDraw(@Nullable Integer selection, int drawIndex) {
@@ -43,13 +46,13 @@ public final class MeshDrawSelection {
         return material.writesVelocity();
     }
 
-    public static java.util.List<MeshRendererSettings.Entry> entries(MeshRendererSettings settings, EffectHandle.Input input) {
+    public static List<MeshRendererSettings.Entry> entries(MeshRendererSettings settings, EffectHandle.Input input) {
         var value = parameter(input, settings.meshesBinding());
         return value instanceof RendererParameter.Meshes meshes ? meshes.values() : settings.entries();
     }
 
     public static boolean translucent(EffectDefinition effect, EmitterDefinition definition, EffectHandle.Input input) {
-        var settings = java.util.Objects.requireNonNull(definition.meshSettings());
+        var settings = Objects.requireNonNull(definition.meshSettings());
         for (var configured : entries(settings, input)) {
             var mesh = entry(configured, input, settings);
             var asset = mesh.asset();
@@ -95,7 +98,7 @@ public final class MeshDrawSelection {
 
     public static void requestStreamingLods(EffectDefinition effect, EmitterDefinition renderer, EffectHandle.Input input,
                                             MeshView view, Vec3 camera, Vec3 ownerCentre, boolean recentlyRendered) {
-        var settings = java.util.Objects.requireNonNull(renderer.meshSettings());
+        var settings = Objects.requireNonNull(renderer.meshSettings());
         var lodView = view.withLodPolicy(effect.materials().get(renderer.material()).renderSettings().meshLod());
         for (var configured : entries(settings, input)) {
             var mesh = entry(configured, input, settings);
@@ -121,12 +124,12 @@ public final class MeshDrawSelection {
                         (bounds.minZ() + bounds.maxZ()) * .005, (bounds.minY() + bounds.maxY()) * .005);
                 float radius = (float)(new Vec3(bounds.maxX() - bounds.minX(), bounds.maxY() - bounds.minY(),
                         bounds.maxZ() - bounds.minZ()).length() * .5
-                        * com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices.maximumScale(pose));
+                        * NiagaraComponentMatrices.maximumScale(pose));
                 selectedLod = MeshLodSelection.component(asset, meshView,
                         pose.transformPosition(boundsCentre).distanceToSqr(camera) * 10000, radius, entry.lodDistanceFactor());
             } else if (entry.lodMode() == MeshRendererSettings.LodMode.COMPONENT_ORIGIN) {
                 Vec3 worldCentre = pose.transformPosition(new Vec3(centre.x * .01, centre.z * .01, centre.y * .01));
-                var rotation = new org.joml.Matrix3f().rotation(ownerRotation);
+                var rotation = new Matrix3f().rotation(ownerRotation);
                 double ex = Math.abs(rotation.m00() * extent.x * pose.scaleX()) + Math.abs(rotation.m10() * extent.y * pose.scaleZ()) + Math.abs(rotation.m20() * extent.z * pose.scaleY());
                 double ey = Math.abs(rotation.m01() * extent.x * pose.scaleX()) + Math.abs(rotation.m11() * extent.y * pose.scaleZ()) + Math.abs(rotation.m21() * extent.z * pose.scaleY());
                 double ez = Math.abs(rotation.m02() * extent.x * pose.scaleX()) + Math.abs(rotation.m12() * extent.y * pose.scaleZ()) + Math.abs(rotation.m22() * extent.z * pose.scaleY());
@@ -145,7 +148,7 @@ public final class MeshDrawSelection {
     public static MaterialDefinition material(EffectDefinition effect, EmitterDefinition definition, StaticMeshAsset asset,
                                                MeshRendererSettings.Entry entry, StaticMeshGeometry.Section sourceSection,
                                                @Nullable Input input) {
-        return material(effect, definition.material(), java.util.Objects.requireNonNull(definition.meshSettings()),
+        return material(effect, definition.material(), Objects.requireNonNull(definition.meshSettings()),
                 asset, entry, sourceSection, input);
     }
 
@@ -163,7 +166,7 @@ public final class MeshDrawSelection {
 
     public static MaterialDefinition materialAtSlot(EffectDefinition effect, EmitterDefinition definition, StaticMeshAsset asset,
                                                      MeshRendererSettings.Entry entry, int index, @Nullable Input input) {
-        return materialAtSlot(effect, definition.material(), java.util.Objects.requireNonNull(definition.meshSettings()),
+        return materialAtSlot(effect, definition.material(), Objects.requireNonNull(definition.meshSettings()),
                 asset, entry, index, input);
     }
 
@@ -188,7 +191,7 @@ public final class MeshDrawSelection {
     }
 
     private static MaterialDefinition requiredMaterial(EffectDefinition effect, String name) {
-        return java.util.Objects.requireNonNull(effect.materials().get(name), "Missing mesh material " + name);
+        return Objects.requireNonNull(effect.materials().get(name), "Missing mesh material " + name);
     }
 
     public static boolean hasStaticOverride(EffectHandle.Input input, String name) {
@@ -202,7 +205,7 @@ public final class MeshDrawSelection {
 
     public static MaterialDefinition dynamicMaterial(EffectDefinition effect, EmitterDefinition definition,
                                                       NiagaraDynamicMeshRenderSource source, int section, EffectHandle.Input input) {
-        var settings = java.util.Objects.requireNonNull(definition.meshSettings());
+        var settings = Objects.requireNonNull(definition.meshSettings());
         String path = SourceNames.canonical(source.materialSources().get(section));
         if (path.equals("none")) path = "";
         var selected = RendererParameter.material(parameter(input, source.materialParameters().get(section)), settings.materialVariant());

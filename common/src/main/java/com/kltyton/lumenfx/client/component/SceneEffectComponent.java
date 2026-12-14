@@ -17,6 +17,9 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
 import org.jspecify.annotations.Nullable;
+import java.util.Objects;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 
 /** Non-visual scene component and shared transform/lifecycle implementation for host component types. */
 public class SceneEffectComponent implements EffectComponent {
@@ -163,11 +166,11 @@ public class SceneEffectComponent implements EffectComponent {
     public final boolean visible() { return alive && value("bVisible").number(0) != 0 && value("bHiddenInGame").number(0) == 0; }
     public final Matrix4dc sourceTransform() { return world.matrix(); }
     public final Matrix4d sourceTransformNoScale(Matrix4d output) { return world.matrixNoScale(output); }
-    protected final org.joml.Vector3d sourceScale(org.joml.Vector3d output) { return world.scale(output); }
-    protected final org.joml.Quaterniond sourceRotation(org.joml.Quaterniond output) { return world.rotation(output); }
+    protected final Vector3d sourceScale(Vector3d output) { return world.scale(output); }
+    protected final Quaterniond sourceRotation(Quaterniond output) { return world.rotation(output); }
     public final Matrix4dc previousSourceTransform() { return previousWorld; }
     public final Vec3 position() { var matrix = world.matrix(); return new Vec3(matrix.m30() * .01, matrix.m32() * .01, matrix.m31() * .01); }
-    public final void onChange(Consumer<Change> listener) { requireAlive(); listeners.add(java.util.Objects.requireNonNull(listener)); }
+    public final void onChange(Consumer<Change> listener) { requireAlive(); listeners.add(Objects.requireNonNull(listener)); }
 
     public final void attach(SceneEffectComponent child) {
         requireAlive(); child.requireAlive();

@@ -11,7 +11,6 @@ import java.nio.ByteOrder;
 
 /** Dispatches the original Niagara mip shader over consecutive subresources of one image. */
 public final class NiagaraRenderTargetMipGenerator {
-    private NiagaraRenderTargetMipGenerator() { }
 
     public static void generate(NiagaraGpuPrograms programs, LumenCommandEncoder encoder, ComputeTexture texture, String type) {
         generate(programs, encoder, texture, type, texture.srgb());

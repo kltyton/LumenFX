@@ -8,6 +8,7 @@ import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import com.kltyton.lumenfx.compat.LumenCollections;
 
 /** Ordered nonblocking counter readbacks for one system data-interface instance. */
 final class NiagaraGpuCounterReadback implements AutoCloseable {
@@ -39,7 +40,7 @@ final class NiagaraGpuCounterReadback implements AutoCloseable {
 
     void poll() {
         while (!pending.isEmpty() && pending.peekFirst().fence().awaitCompletion(0L)) {
-            Pending readback = com.kltyton.lumenfx.compat.LumenCollections.removeFirst(pending);
+            Pending readback = LumenCollections.removeFirst(pending);
             try (var mapped = readback.buffer().map(true, false)) {
                 target.fromGpu(mapped.data().order(ByteOrder.nativeOrder()).getInt(0), readback.cacheEpoch());
             } finally {

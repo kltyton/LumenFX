@@ -9,8 +9,6 @@ public final class VulkanEnabledFeatures {
     private static volatile boolean fragmentStoresAndAtomics;
     private static volatile boolean geometryShader;
 
-    private VulkanEnabledFeatures() { }
-
     public static void record(boolean fragmentStoresAndAtomicsEnabled, boolean geometryShaderEnabled) {
         fragmentStoresAndAtomics = fragmentStoresAndAtomicsEnabled;
         geometryShader = geometryShaderEnabled;

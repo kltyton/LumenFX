@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
 
 import com.kltyton.lumenfx.client.resource.shader.NiagaraEmitterShaderAbi;
-
 import com.kltyton.lumenfx.client.render.depth.SceneDepthDefaults;
 import com.kltyton.lumenfx.client.render.compute.ComputeKernel;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
@@ -42,6 +41,15 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.multiplayer.ClientLevel;
+import com.kltyton.lumenfx.client.render.compute.ComputeBindings;
+import com.kltyton.lumenfx.client.render.compute.ComputeTexture;
+import com.kltyton.lumenfx.client.render.compute.ShaderBinding;
+import com.kltyton.lumenfx.client.render.texture.cube.CubeColorTarget;
+import com.kltyton.lumenfx.client.resource.texture.EffectSamplerFactory;
+import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
+import com.kltyton.lumenfx.gpu.texture.LumenTextureTarget;
 
 /** Render-thread compute programs shared by instances in one resource generation. */
 public final class NiagaraGpuPrograms implements AutoCloseable {
@@ -72,14 +80,14 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     private @Nullable NiagaraStatelessDataCache statelessData;
     private final Map<NiagaraDefinition.Emitter, LumenGpuBuffer> statelessStatic = new IdentityHashMap<>();
     private final LumenGpuBuffer dummy;
-    private com.kltyton.lumenfx.client.render.texture.NativeColorTarget blackTexture;
+    private NativeColorTarget blackTexture;
     private @Nullable NativeColorTarget blackAlphaOneTexture;
-    private com.kltyton.lumenfx.client.render.texture.NativeColorTarget whiteSceneTexture;
-    private com.kltyton.lumenfx.gpu.texture.LumenTextureTarget graySceneTexture;
+    private NativeColorTarget whiteSceneTexture;
+    private LumenTextureTarget graySceneTexture;
     private final SceneDepthDefaults sceneDepthDefaults = new SceneDepthDefaults();
-    private com.kltyton.lumenfx.client.render.compute.ComputeTexture blackArrayTexture;
-    private com.kltyton.lumenfx.client.render.texture.cube.CubeColorTarget blackCubeTexture;
-    private com.kltyton.lumenfx.client.render.compute.ComputeVolume blackVolumeTexture;
+    private ComputeTexture blackArrayTexture;
+    private CubeColorTarget blackCubeTexture;
+    private ComputeVolume blackVolumeTexture;
     private @Nullable ComputeVolume blackIntegerVolumeTexture;
     private final PreparedNiagaraSortShaders sortShaders;
     private final PreparedNiagaraIdShaders idShaders;
@@ -87,7 +95,7 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     private final Map<String, Stage> sortStages = new LinkedHashMap<>();
     private final Map<String, Stage> gaussianSplatStages = new LinkedHashMap<>();
     private final Map<String, Stage> targetMipStages = new LinkedHashMap<>();
-    private com.kltyton.lumenfx.gpu.texture.LumenGpuSampler targetPointSampler, targetLinearSampler;
+    private LumenGpuSampler targetPointSampler, targetLinearSampler;
     private final Map<Identifier, NiagaraAllocationHistory> allocationEstimates = new LinkedHashMap<>();
     private final NiagaraGpuBufferPool bufferPool;
     private boolean closed;
@@ -367,17 +375,17 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         LumenGpuBuffer task = bufferPool.acquireIndirectTask("Niagara.Prewarm.DrawTask");
         LumenGpuBuffer command = bufferPool.acquireIndirectCommand("Niagara.Prewarm.DrawCommand");
         try {
-            com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice taskUpload;
+            LumenGpuBufferSlice taskUpload;
             try (var upload = encoder.transientMemory().allocateGpuMapped(
                     NiagaraGpuBufferPool.INDIRECT_BUFFER_BYTES, Integer.BYTES, LumenGpuBuffer.USAGE_COPY_SRC)) {
                 upload.data().order(ByteOrder.nativeOrder()).putInt(0).putInt(0).putInt(6).putInt(0).putInt(0);
                 taskUpload = upload.slice();
             }
             encoder.copyToBuffer(taskUpload, task.slice());
-            var bindings = com.kltyton.lumenfx.client.render.compute.ComputeBindings.builder();
+            var bindings = ComputeBindings.builder();
             var stage = drawIndirect.dispatch();
             for (var binding : stage.shader().bindings()) {
-                if (!(binding instanceof com.kltyton.lumenfx.client.render.compute.ShaderBinding.StorageBuffer storage)) continue;
+                if (!(binding instanceof ShaderBinding.StorageBuffer storage)) continue;
                 var slice = switch (storage.name()) {
                     case "TaskInfos" -> task.slice();
                     case "CulledInstanceCounts", "RWInstanceCounts" -> dummy.slice();
@@ -395,12 +403,12 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         }
     }
 
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView blackTexture() {
+    public LumenGpuTextureView blackTexture() {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
         if (blackTexture == null) {
-            var candidate = new com.kltyton.lumenfx.client.render.texture.NativeColorTarget("Niagara.UnboundTexture", 1, 1, false);
-            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.texture(), new org.joml.Vector4f()); }
+            var candidate = new NativeColorTarget("Niagara.UnboundTexture", 1, 1, false);
+            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.texture(), new Vector4f()); }
             catch (RuntimeException | Error error) { candidate.close(); throw error; }
             blackTexture = candidate;
         }
@@ -411,8 +419,8 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
         if (whiteSceneTexture == null) {
-            var candidate = new com.kltyton.lumenfx.client.render.texture.NativeColorTarget("Niagara.WhiteSceneTexture", 1, 1, false);
-            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.texture(), new org.joml.Vector4f(1, 1, 1, 1)); }
+            var candidate = new NativeColorTarget("Niagara.WhiteSceneTexture", 1, 1, false);
+            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.texture(), new Vector4f(1, 1, 1, 1)); }
             catch (RuntimeException | Error failure) { candidate.close(); throw failure; }
             whiteSceneTexture = candidate;
         }
@@ -435,8 +443,8 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
         if (graySceneTexture == null) {
-            var candidate = new com.kltyton.lumenfx.gpu.texture.LumenTextureTarget("Niagara.MidGraySceneTexture", 1, 1, false, LumenGpuFormat.RGBA16_FLOAT);
-            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.getColorTexture(), new org.joml.Vector4f(.5f)); }
+            var candidate = new LumenTextureTarget("Niagara.MidGraySceneTexture", 1, 1, false, LumenGpuFormat.RGBA16_FLOAT);
+            try { LumenGpu.getDevice().createCommandEncoder().clearColorTexture(candidate.getColorTexture(), new Vector4f(.5f)); }
             catch (RuntimeException | Error failure) { candidate.destroyBuffers(); throw failure; }
             graySceneTexture = candidate;
         }
@@ -449,7 +457,7 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         return sceneDepthDefaults.stencil();
     }
 
-    public com.kltyton.lumenfx.client.render.compute.ComputeTexture blackArrayTexture() {
+    public ComputeTexture blackArrayTexture() {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
         if (blackArrayTexture == null)
@@ -460,23 +468,23 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
     public LumenGpuTextureView blackCubeTexture() {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
-        if (blackCubeTexture == null) blackCubeTexture = new com.kltyton.lumenfx.client.render.texture.cube.CubeColorTarget(
-                "Niagara.UnboundCubeTexture", LumenGpuFormat.RGBA8_UNORM, 1, new org.joml.Vector4f(0, 0, 0, 1));
+        if (blackCubeTexture == null) blackCubeTexture = new CubeColorTarget(
+                "Niagara.UnboundCubeTexture", LumenGpuFormat.RGBA8_UNORM, 1, new Vector4f(0, 0, 0, 1));
         return blackCubeTexture.view();
     }
 
-    public com.kltyton.lumenfx.client.render.compute.ComputeVolume blackVolumeTexture() {
+    public ComputeVolume blackVolumeTexture() {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs have been released");
         if (blackVolumeTexture == null) {
-            var address = com.kltyton.lumenfx.client.resource.texture.TextureMetadata.Address.CLAMP;
-            var filter = com.kltyton.lumenfx.client.resource.texture.TextureMetadata.FilterMode.POINT;
-            var sampler = new com.kltyton.lumenfx.client.resource.texture.EffectSamplerFactory.Settings(address, address, filter, filter, 1);
-            var storage = new com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage(
-                    com.kltyton.lumenfx.client.resource.texture.TextureStorageFormat.BGRA8, false);
-            blackVolumeTexture = com.kltyton.lumenfx.client.render.compute.ComputeVolume.createSampled("Niagara.UnboundVolumeTexture",
-                    1, 1, 1, java.util.List.of(java.nio.ByteBuffer.allocateDirect(4)), storage,
-                    new com.kltyton.lumenfx.client.render.compute.ComputeVolume.Sampling(sampler, address));
+            var address = TextureMetadata.Address.CLAMP;
+            var filter = TextureMetadata.FilterMode.POINT;
+            var sampler = new EffectSamplerFactory.Settings(address, address, filter, filter, 1);
+            var storage = new NativeTextureStorage(
+                    TextureStorageFormat.BGRA8, false);
+            blackVolumeTexture = ComputeVolume.createSampled("Niagara.UnboundVolumeTexture",
+                    1, 1, 1, List.of(ByteBuffer.allocateDirect(4)), storage,
+                    new ComputeVolume.Sampling(sampler, address));
         }
         return blackVolumeTexture;
     }
@@ -692,18 +700,18 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
         return stage.dispatch();
     }
 
-    public com.kltyton.lumenfx.gpu.texture.LumenGpuSampler targetMipSampler(boolean point) {
+    public LumenGpuSampler targetMipSampler(boolean point) {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara GPU programs are closed");
         var existing = point ? targetPointSampler : targetLinearSampler;
         if (existing != null) return existing;
-        var settings = new com.kltyton.lumenfx.client.resource.texture.EffectSamplerFactory.Settings(
-                com.kltyton.lumenfx.client.resource.texture.TextureMetadata.Address.CLAMP,
-                com.kltyton.lumenfx.client.resource.texture.TextureMetadata.Address.CLAMP,
-                point ? com.kltyton.lumenfx.client.resource.texture.TextureMetadata.FilterMode.POINT
-                        : com.kltyton.lumenfx.client.resource.texture.TextureMetadata.FilterMode.LINEAR,
-                com.kltyton.lumenfx.client.resource.texture.TextureMetadata.FilterMode.POINT, 1);
-        var created = com.kltyton.lumenfx.client.resource.texture.EffectSamplerFactory.create(settings, 1);
+        var settings = new EffectSamplerFactory.Settings(
+                TextureMetadata.Address.CLAMP,
+                TextureMetadata.Address.CLAMP,
+                point ? TextureMetadata.FilterMode.POINT
+                        : TextureMetadata.FilterMode.LINEAR,
+                TextureMetadata.FilterMode.POINT, 1);
+        var created = EffectSamplerFactory.create(settings, 1);
         if (point) targetPointSampler = created; else targetLinearSampler = created;
         return created;
     }

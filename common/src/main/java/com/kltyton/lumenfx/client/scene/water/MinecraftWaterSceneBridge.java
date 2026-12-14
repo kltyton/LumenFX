@@ -10,6 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 
 /**
  * Automatically maps nearby Minecraft water fluids into a {@link NiagaraWaterScene} on demand.
@@ -35,8 +37,6 @@ public final class MinecraftWaterSceneBridge {
     }
 
     private static final Map<ClientLevel, WorldState> STATES = new ConcurrentHashMap<>();
-
-    private MinecraftWaterSceneBridge() { }
 
     public static void markDemand(ClientLevel level) {
         WorldState state = STATES.computeIfAbsent(level, ignored -> new WorldState());
@@ -108,10 +108,10 @@ public final class MinecraftWaterSceneBridge {
         int cx = (int) Math.floor(focus.x);
         int cz = (int) Math.floor(focus.z);
         float seconds = nowTick * 0.05f;
-        long profStart = com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.begin();
+        long profStart = NiagaraRuntimeProfiler.begin();
         MinecraftWaterRegionSnapshot region = MinecraftWaterRegionSnapshot.capture(level, cx, cz, DEFAULT_RADIUS, seconds);
-        if (com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.ENABLED) {
-            com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler.recordEvent(
+        if (NiagaraRuntimeProfiler.ENABLED) {
+            NiagaraRuntimeProfiler.recordEvent(
                     "MinecraftWaterRegionSnapshot.capture", "water_bridge",
                     "r=" + DEFAULT_RADIUS + ",hasWater=" + region.hasAnyWater(),
                     System.nanoTime() - profStart, false);
@@ -134,7 +134,7 @@ public final class MinecraftWaterSceneBridge {
     private static @Nullable Vec3 focusPoint(@Nullable Minecraft mc) {
         if (mc == null) return null;
         if (mc.player != null) return mc.player.position();
-        var camEntity = com.kltyton.lumenfx.host.LumenMcCompat.mainCameraEntity();
+        var camEntity = LumenMcCompat.mainCameraEntity();
         if (camEntity != null) return camEntity.position();
         return null;
     }
