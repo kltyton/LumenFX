@@ -57,22 +57,25 @@
       "lifetime": { "min": 2.4, "max": 4.2 },
       "width": { "min": 0.14, "max": 0.26 },
       "height": { "min": 0.14, "max": 0.26 },
-      "start_speed": { "min": 3.0, "max": 5.2 },
-      "start_direction": [0.0, 0.42, 0.90],
-      "gravity": [0.0, -9.8, 0.0],
-      "drag": 0.06,
+      "start_speed": { "min": 2.4, "max": 4.2 },
+      "start_direction": [0.0, 0.18, 0.98],
+      "acceleration": [0.0, -9.8, 0.0],
+      "drag": 0.05,
       "shape": {
         "type": "cone",
-        "angle": 28.0,
+        "angle": 24.0,
         "radius": 0.22,
-        "unity": { "position": [0.0, 2.3, -0.4], "rotation": [0, 0, 0, 1] }
+        "unity": { "position": [0.0, 2.2, -0.6], "rotation": [0, 0, 0, 1] }
       },
-      "collision": {
-        "enabled": true,
-        "bounce": 0.56,
-        "dampen": 0.16,
-        "radius": 0.08,
-        "lifetime_loss": 0.12
+      "unity_renderer": {
+        "world_collision": {
+          "quality": "high",
+          "bounce": 0.58,
+          "dampen": 0.14,
+          "lifetime_loss": 0.08,
+          "radius_scale": 0.55,
+          "send_collision_messages": true
+        }
       },
       "color": {
         "stops": [
