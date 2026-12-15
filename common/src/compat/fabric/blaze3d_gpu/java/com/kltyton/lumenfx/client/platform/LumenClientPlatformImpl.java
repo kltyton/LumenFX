@@ -6,15 +6,10 @@ import com.mojang.blaze3d.pipeline.BindGroupLayout;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import java.io.Reader;
 import java.util.Optional;
-import net.fabricmc.fabric.api.client.model.loading.v1.UnbakedModelDeserializer;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
-import net.minecraft.client.resources.model.UnbakedModel;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
-import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 final class LumenClientPlatformImpl {
@@ -22,16 +17,6 @@ final class LumenClientPlatformImpl {
             RenderStateDataKey.create(() -> "lumenfx:effect_frame");
     private static final RenderStateDataKey<OwnerKey> MOTION_OWNER =
             RenderStateDataKey.create(() -> "lumenfx:motion_owner");
-
-    static UnbakedModel parseUnbakedModel(Reader reader) {
-        return UnbakedModelDeserializer.deserialize(reader);
-    }
-
-    static void readCornerNormal(BakedQuad quad, int cornerIndex, Vector3fc faceNormal, float[] corner) {
-        corner[5] = faceNormal.x();
-        corner[6] = faceNormal.y();
-        corner[7] = faceNormal.z();
-    }
 
     static VfxEngine.@Nullable FrameInput getFrameInput(LevelRenderState state) {
         return state.getData(FRAME);

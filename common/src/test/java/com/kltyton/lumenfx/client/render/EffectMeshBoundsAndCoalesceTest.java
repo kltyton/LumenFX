@@ -1,13 +1,24 @@
 package com.kltyton.lumenfx.client.render;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import com.kltyton.lumenfx.api.client.VfxEffects;
 import com.kltyton.lumenfx.client.resource.EffectJson;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
@@ -148,5 +159,128 @@ final class EffectMeshBoundsAndCoalesceTest {
 
         var result = EffectGpuRenderer.coalesceForTest(List.of(farAdd, midAlpha, nearAdd), vp);
         assertEquals(3, result.size(), "Additive batch must NOT cross an overlapping alpha batch in the same pass");
+    }
+
+    @Test
+    void prewarmMaterialCollectionIncludesOverridesMeshEntriesAndVertexMaterialsWithoutDuplicates() {
+        var effect = EffectJson.read(JsonParser.parseString("""
+                {
+                  "format_version": 1,
+                  "materials": {
+                    "base_mat": { "blend": "alpha" },
+                    "override_vertex_mat": { "blend": "additive", "vertex_material": "lumenfx:core/test_vertex_mod" },
+                    "entry_mat": { "blend": "alpha" },
+                    "entry_default_mat": { "blend": "alpha" },
+                    "array_entry_mat": { "blend": "additive" },
+                    "dynamic_mat": { "blend": "alpha" },
+                    "remapped_mat": { "blend": "additive" },
+                    "decal_mat": { "blend": "alpha", "decal": { "outputs": 1, "blend": "translucent" } },
+                    "light_fn_mat": { "blend": "opaque", "light_function": true }
+                  },
+                  "emitters": [
+                    {
+                      "name": "mesh_emitter",
+                      "renderer": "mesh",
+                      "integrator": "niagara",
+                      "material": "base_mat",
+                      "rate": 0,
+                      "lifetime": 1,
+                      "mesh": {
+                        "override_materials": [
+                          { "material": "override_vertex_mat" },
+                          { "material": "base_mat" },
+                          { "material": "decal_mat" },
+                          { "material": "light_fn_mat" }
+                        ],
+                        "entries": [
+                          {
+                            "materials": [
+                              { "material": "entry_mat", "default_material": "entry_default_mat" },
+                              { "material": "override_vertex_mat" }
+                            ]
+                          }
+                        ],
+                        "mesh_array": {
+                          "slot": {
+                            "name": "User.MeshArray",
+                            "source_type": "/Script/Niagara.NiagaraStaticMeshArray",
+                            "underlying": 1,
+                            "flags": 0,
+                            "storage": "object"
+                          },
+                          "values": {
+                            "default": [
+                              {
+                                "materials": [
+                                  { "material": "array_entry_mat" },
+                                  { "material": "entry_mat" }
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "dynamic_materials": {
+                          "/Game/Dyn/M_Dyn": "dynamic_mat"
+                        },
+                        "material_remap": {
+                          "/Game/Src/M_Base": "remapped_mat"
+                        }
+                      }
+                    }
+                  ]
+                }
+                """).getAsJsonObject());
+
+        var meshEmitter = effect.emitters().get(0);
+        Set<MaterialDefinition> collected = EffectGpuRenderer.collectEmitterMaterials(effect, meshEmitter);
+
+        assertEquals(7, collected.size(), "Must collect all unique geometry materials without duplicates");
+        assertTrue(collected.contains(effect.materials().get("base_mat")));
+        MaterialDefinition overrideVertex = effect.materials().get("override_vertex_mat");
+        assertNotNull(overrideVertex.vertexMaterial(), "Override material must preserve vertex_material settings");
+        assertTrue(collected.contains(overrideVertex));
+        assertTrue(collected.contains(effect.materials().get("entry_mat")));
+        assertTrue(collected.contains(effect.materials().get("entry_default_mat")));
+        assertTrue(collected.contains(effect.materials().get("array_entry_mat")));
+        assertTrue(collected.contains(effect.materials().get("dynamic_mat")));
+        assertTrue(collected.contains(effect.materials().get("remapped_mat")));
+        assertFalse(collected.contains(effect.materials().get("decal_mat")), "Decal materials must not enter geometry prewarm");
+        assertFalse(collected.contains(effect.materials().get("light_fn_mat")), "Light function materials must not enter geometry prewarm");
+    }
+
+    @Test
+    void publicVfxEffectsPrewarmApiSignaturesAndHeadlessEdgeCases() throws Exception {
+        Method prewarmAll = VfxEffects.class.getMethod("prewarmRenderPipelines");
+        assertTrue(Modifier.isPublic(prewarmAll.getModifiers()) && Modifier.isStatic(prewarmAll.getModifiers()));
+        assertEquals(boolean.class, prewarmAll.getReturnType());
+
+        Method registerHook = VfxEffects.class.getMethod("registerPrewarmHook", Runnable.class);
+        assertTrue(Modifier.isPublic(registerHook.getModifiers()) && Modifier.isStatic(registerHook.getModifiers()));
+        assertEquals(void.class, registerHook.getReturnType());
+
+        Method prewarmEffect = VfxEffects.class.getMethod("prewarmEffect", Identifier.class);
+        assertTrue(Modifier.isPublic(prewarmEffect.getModifiers()) && Modifier.isStatic(prewarmEffect.getModifiers()));
+        assertEquals(int.class, prewarmEffect.getReturnType());
+
+        Method prewarmEffects = VfxEffects.class.getMethod("prewarmEffects", Collection.class);
+        assertTrue(Modifier.isPublic(prewarmEffects.getModifiers()) && Modifier.isStatic(prewarmEffects.getModifiers()));
+        assertEquals(int.class, prewarmEffects.getReturnType());
+
+        Method prewarmMaterial = VfxEffects.class.getMethod("prewarmMaterial", Identifier.class, String.class);
+        assertTrue(Modifier.isPublic(prewarmMaterial.getModifiers()) && Modifier.isStatic(prewarmMaterial.getModifiers()));
+        assertEquals(boolean.class, prewarmMaterial.getReturnType());
+
+        Identifier unknownId = Identifier.fromNamespaceAndPath("lumenfx", "nonexistent_prewarm_probe");
+        assertFalse(assertDoesNotThrow(VfxEffects::prewarmRenderPipelines));
+        assertEquals(0, assertDoesNotThrow(() -> VfxEffects.prewarmEffect(unknownId)));
+        assertEquals(0, assertDoesNotThrow(() -> VfxEffects.prewarmEffect(null)));
+        assertEquals(0, assertDoesNotThrow(() -> VfxEffects.prewarmEffects(Collections.<Identifier>emptyList())));
+        assertEquals(0, assertDoesNotThrow(() -> VfxEffects.prewarmEffects(List.of(unknownId))));
+        assertEquals(0, assertDoesNotThrow(() -> VfxEffects.prewarmEffects(null)));
+        assertFalse(assertDoesNotThrow(() -> VfxEffects.prewarmMaterial(unknownId, "base")));
+        assertFalse(assertDoesNotThrow(() -> VfxEffects.prewarmMaterial(null, "base")));
+        assertFalse(assertDoesNotThrow(() -> VfxEffects.prewarmMaterial(unknownId, null)));
+        assertThrows(NullPointerException.class, () -> VfxEffects.registerPrewarmHook(null));
+        assertDoesNotThrow(() -> VfxEffects.registerPrewarmHook(() -> { }));
     }
 }

@@ -8,7 +8,7 @@ import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
-/** Auto-growing sequential index buffer for QUADS and LINES topologies across all GPU backends. */
+/** Auto-growing sequential index buffer across all GPU backends (quad triangulation for QUADS, identity indices otherwise). */
 public final class LumenAutoIndexBuffer implements AutoCloseable {
     private final LumenPrimitiveTopology topology;
     private @Nullable LumenGpuBuffer buffer;
@@ -27,18 +27,16 @@ public final class LumenAutoIndexBuffer implements AutoCloseable {
         return type;
     }
 
-    public LumenGpuBuffer getBuffer(int requiredIndices) {
-        if (hasStorage(requiredIndices)) {
-            return buffer;
+    public static void fillIndices(LumenPrimitiveTopology topology, ByteBuffer data, int indexCount, LumenIndexType indexType) {
+        if (indexCount < 0) {
+            throw new IllegalArgumentException("indexCount must be non-negative: " + indexCount);
         }
-        int primitives = Math.max(16, (requiredIndices + 5) / 6);
-        int nextCount = primitives * 6;
-        int maxVertex = primitives * 4 - 1;
-        LumenIndexType nextType = LumenIndexType.least(maxVertex);
-        int bytes = nextCount * nextType.bytes;
-        ByteBuffer data = MemoryUtil.memAlloc(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        try {
-            if (nextType == LumenIndexType.SHORT) {
+        if (topology == LumenPrimitiveTopology.QUADS) {
+            if (indexCount % 6 != 0) {
+                throw new IllegalArgumentException("QUADS indexCount must be a multiple of 6: " + indexCount);
+            }
+            int primitives = indexCount / 6;
+            if (indexType == LumenIndexType.SHORT) {
                 for (int p = 0; p < primitives; p++) {
                     int base = p * 4;
                     data.putShort((short) base).putShort((short) (base + 1)).putShort((short) (base + 2));
@@ -51,6 +49,39 @@ public final class LumenAutoIndexBuffer implements AutoCloseable {
                     data.putInt(base + 2).putInt(base + 3).putInt(base);
                 }
             }
+            return;
+        }
+        if (indexType == LumenIndexType.SHORT) {
+            for (int i = 0; i < indexCount; i++) {
+                data.putShort((short) i);
+            }
+        } else {
+            for (int i = 0; i < indexCount; i++) {
+                data.putInt(i);
+            }
+        }
+    }
+
+    public LumenGpuBuffer getBuffer(int requiredIndices) {
+        if (hasStorage(requiredIndices)) {
+            return buffer;
+        }
+        int nextCount;
+        int maxVertex;
+        if (topology == LumenPrimitiveTopology.QUADS) {
+            int primitives = Math.max(16, (requiredIndices + 5) / 6);
+            nextCount = primitives * 6;
+            maxVertex = primitives * 4 - 1;
+        } else {
+            int groups = Math.max(16, (Math.max(1, requiredIndices) + 5) / 6);
+            nextCount = groups * 6;
+            maxVertex = nextCount - 1;
+        }
+        LumenIndexType nextType = LumenIndexType.least(maxVertex);
+        int bytes = nextCount * nextType.bytes;
+        ByteBuffer data = MemoryUtil.memAlloc(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        try {
+            fillIndices(topology, data, nextCount, nextType);
             data.flip();
             LumenGpuBuffer replacement = LumenGpu.getDevice().createBuffer(
                     () -> "LumenFX sequential indices (" + topology + ")",

@@ -42,7 +42,7 @@ public final class NiagaraGpuMeshDraw implements AutoCloseable {
 
     public NiagaraGpuMeshFrame prepare(LumenCommandEncoder encoder, NiagaraGpuMeshCollector.Task task,
                                         NiagaraGpuSortCollector.@Nullable Sorted sorted,
-                                        com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene) {
+                                        @Nullable MeshEmitterSceneData emitterScene) {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara mesh draw is closed");
         NiagaraGpuDataBuffer data = task.particles().current();

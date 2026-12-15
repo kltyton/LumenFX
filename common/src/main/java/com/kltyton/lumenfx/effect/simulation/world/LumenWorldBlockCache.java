@@ -42,8 +42,6 @@ public final class LumenWorldBlockCache {
     private static final Map<Level, LevelState> LEVEL_STATES =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    private LumenWorldBlockCache() { }
-
     private static LevelState stateFor(Level level) {
         synchronized (LEVEL_STATES) {
             return LEVEL_STATES.computeIfAbsent(level, ignored -> new LevelState());

@@ -287,6 +287,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
             while (!queue.isEmpty()) {
                 TileRect tile = queue.pop();
                 LumenScissorState tileScissor = tile.toScissor();
+                var tileClip = LumenFramePipeline.ViewportClip.fromScissor(tileScissor);
                 int tileCapacity = computeNodeCapacity((int) tile.area(), storageByteSize);
                 if (tileCapacity <= 0) {
                     if (tile.width() > 1 || tile.height() > 1) {
@@ -309,7 +310,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                 var clearDescriptor = LumenRenderPassDescriptor.create(() -> "LumenFX translucent motion log clear")
                         .withColorAttachment(targets.previousNdc())
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = LumenFramePipeline.beginPass(encoder, clearDescriptor, tileScissor)) {
+                try (var pass = tileClip.openPass(encoder, clearDescriptor)) {
                     pass.setPipeline(clearPipeline());
                     pass.setUniform(CLEAR_UNIFORM, Objects.requireNonNull(clearUniformBuffer).slice(0, CLEAR_UNIFORM_BYTES));
                     pass.setUniform(TranslucentMotionLogLayout.NAME, logRange);
@@ -323,7 +324,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                 var captureDescriptor = LumenRenderPassDescriptor.create(() -> "LumenFX translucent motion log capture")
                         .withColorAttachment(targets.previousNdc())
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = LumenFramePipeline.beginPass(encoder, captureDescriptor, tileScissor)) {
+                try (var pass = tileClip.openPass(encoder, captureDescriptor)) {
                     captureDrawer.accept(pass, cursor);
                 }
                 cursor.verifyConsumed();
@@ -360,7 +361,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                         .withColorAttachment(targets.depthCoverage())
                         .withDepthAttachment(motionDepth)
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = LumenFramePipeline.beginPass(encoder, resolveDescriptor, tileScissor)) {
+                try (var pass = tileClip.openPass(encoder, resolveDescriptor)) {
                     pass.setPipeline(resolvePipeline());
                     pass.setUniform(TranslucentMotionLogLayout.NAME, logRange);
                     pass.bindTexture("PreColorDepthSampler", preColorView, sampler);

@@ -94,7 +94,7 @@ All captures below run natively on LumenFX (Vulkan 1.4 / OpenGL, no shader pack)
 
 ---
 
-## Supported Versions (`0.4.8`)
+## Supported Versions (`0.4.8.1`)
 
 | Minecraft | Loaders | Rendering Backend | Entity PBR Shader Note |
 | :---: | :---: | :--- | :--- |
@@ -110,7 +110,7 @@ All captures below run natively on LumenFX (Vulkan 1.4 / OpenGL, no shader pack)
 
 - GitHub: [github.com/kltyton/LumenFX](https://github.com/kltyton/LumenFX)
 - Wiki: [github.com/kltyton/LumenFX/wiki](https://github.com/kltyton/LumenFX/wiki)
-- Maven: `https://maven.sighs.cc/repository/maven-public/` (`com.kltyton.lumenfx:lumenfx-<loader>-<mc_version>:0.4.8`)
+- Maven: `https://maven.sighs.cc/repository/maven-public/` (`com.kltyton.lumenfx:lumenfx-<loader>-<mc_version>:0.4.8.1`)
 - License: Original code & offline tools under **MIT**; bundled Unreal shader compatibility code under Unreal Engine EULA (see `NOTICE`).
 - Showcase credits: YSM models by [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click) (`Tu_tou` / `sheng_zi`); external LabPBR pack by [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click); Riverlight source Niagara assets by [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9) (MIT). None of these third-party models or external shader/block packs are included in LumenFX downloads.
 

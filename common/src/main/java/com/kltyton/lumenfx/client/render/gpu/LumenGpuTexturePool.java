@@ -73,8 +73,6 @@ public final class LumenGpuTexturePool {
 
     private static final FrameDepthSlot SCENE_DEPTH = new FrameDepthSlot();
 
-    private LumenGpuTexturePool() { }
-
     public static void requestSceneDepth() { SCENE_DEPTH.markPending(); }
     public static boolean isSceneDepthRequested() { return SCENE_DEPTH.isPendingOrReady(); }
     public static void captureMainSceneDepth() { SCENE_DEPTH.populateFromMainTarget(); }

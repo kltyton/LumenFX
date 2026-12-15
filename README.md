@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README_zh.md">简体中文</a> | <a href="docs/publishing/releases/0.4.8.md">0.4.8 Changelog</a> | <a href="https://github.com/kltyton/LumenFX/wiki">Wiki</a> | <a href="examples/showcase-pack/README.md">Showcase Pack (27)</a> | <a href="examples/vanilla-entity-surfaces/README.md">Vanilla Entity Materials</a> | <a href="examples/riverlight-pack/README.md">Riverlight</a> | <a href="docs/wiki/AI-Agent-Skill.md">AI Skill</a>
+  <strong>English</strong> | <a href="README_zh.md">简体中文</a> | <a href="docs/publishing/releases/0.4.8.1.md">0.4.8.1 Changelog</a> | <a href="https://github.com/kltyton/LumenFX/wiki">Wiki</a> | <a href="examples/showcase-pack/README.md">Showcase Pack (27)</a> | <a href="examples/vanilla-entity-surfaces/README.md">Vanilla Entity Materials</a> | <a href="examples/riverlight-pack/README.md">Riverlight</a> | <a href="docs/wiki/AI-Agent-Skill.md">AI Skill</a>
 </p>
 
 ---
@@ -124,7 +124,7 @@ Noise-driven cherry petals, HDR warm fireflies, localized lighting, and moonlit 
 
 ---
 
-## Supported Versions & Loaders (`0.4.8`)
+## Supported Versions & Loaders (`0.4.8.1`)
 
 | Minecraft | Loader | Maven Artifact ID | Java | Graphics Backend |
 | :---: | :---: | :--- | :---: | :--- |
@@ -154,7 +154,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.8'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.8.1'
 }
 ```
 
@@ -210,7 +210,7 @@ LumenFX/
 
 ## Docs & Offline Authoring Tools
 
-- [0.4.8 Release Notes](docs/publishing/releases/0.4.8.md) · [0.4.7 Release Notes](docs/publishing/releases/0.4.7.md)
+- [0.4.8.1 Release Notes](docs/publishing/releases/0.4.8.1.md) · [0.4.8 Release Notes](docs/publishing/releases/0.4.8.md) · [0.4.7 Release Notes](docs/publishing/releases/0.4.7.md)
 - [Showcase Pack](examples/showcase-pack/README.md) · [Riverlight Pack](examples/riverlight-pack/README.md) · [Vanilla Entity Materials](examples/vanilla-entity-surfaces/README.md) · [Vanilla Block Surfaces](examples/vanilla-block-surfaces/README.md)
 - [AI Agent Skill (`lumenfx-vfx`)](docs/wiki/AI-Agent-Skill.md)
 - Wiki: [Home](docs/wiki/Home.md) · [Getting Started](docs/wiki/Getting-Started.md) · [Entity Dynamic PBR](docs/wiki/Entity-Dynamic-PBR-Surface.md) · [UE Baking](docs/wiki/UE-Entity-Material-Baking.md) · [Effect JSON / GLSL](docs/wiki/Effect-Format-Reference.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow.md) · [GeckoLib / KBR Keyframes](docs/wiki/GeckoLib-and-KBR-Keyframes.md) · [Graphics Backends](docs/wiki/Graphics-Backends-and-Compatibility.md) · [Licensing](docs/wiki/Licensing.md)

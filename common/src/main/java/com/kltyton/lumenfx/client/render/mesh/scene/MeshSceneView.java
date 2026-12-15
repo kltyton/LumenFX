@@ -15,7 +15,7 @@ import java.nio.ByteBuffer;
 
 /** Camera inputs for source mesh preparation, expressed in source axes and centimetres. */
 public record MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotionView.@Nullable Snapshot motion, float delta,
-                            com.kltyton.lumenfx.client.render.niagara.gpu.@Nullable NiagaraGpuView nativeView) {
+                            @Nullable NiagaraGpuView nativeView) {
     public MeshSceneView(Quaternionfc orientation, Vec3 camera, ParticleMotionView.@Nullable Snapshot motion, float delta) {
         this(orientation, camera, motion, delta, null);
     }

@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.render.mesh.nanite;
+import java.util.function.Consumer;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
@@ -88,7 +89,7 @@ final class NaniteVisibilityTarget implements AutoCloseable {
 
     View rasterize(LumenCommandEncoder encoder, LumenGpuTextureView opaqueDepth, NaniteTriangleRaster.Output draws,
                    NaniteTriangleRaster.RasterView view, boolean ignoreOpaqueDepth,
-                   java.util.function.@Nullable Consumer<HardwarePass> programmable) {
+                   @Nullable Consumer<HardwarePass> programmable) {
         LumenGpu.assertOnRenderThread();
         if (!opaqueDepth.texture().getFormat().hasDepthAspect() || opaqueDepth.baseMipLevel() != 0)
             throw new IllegalArgumentException("Nanite requires the full opaque depth target");

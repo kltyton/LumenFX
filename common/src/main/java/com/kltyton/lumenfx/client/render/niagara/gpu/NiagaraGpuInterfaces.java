@@ -259,7 +259,7 @@ public final class NiagaraGpuInterfaces implements NiagaraGpuSimulation.Interfac
     private final NiagaraPlatformSetProxies platformSets;
     private final Map<String, String> platformSetSymbols;
     private final Map<String, String> platformOriginals;
-    private final com.kltyton.lumenfx.client.render.niagara.gpu.texture.target.@Nullable NiagaraGpuRenderTargets renderTargets;
+    private final @Nullable NiagaraGpuRenderTargets renderTargets;
     private final boolean ownsRenderTargets;
     private final List<JsonObject> targetBindings;
     private final Map<String, String> targetSymbols, targetNames;

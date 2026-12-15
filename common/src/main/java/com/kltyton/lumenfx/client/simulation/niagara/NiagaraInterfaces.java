@@ -584,7 +584,7 @@ public final class NiagaraInterfaces {
     private Set<String> collectionArrayParameters = Set.of();
 
     void registerEmitterBounds(NiagaraDefinition.Emitter emitter,
-                               com.kltyton.lumenfx.effect.niagara.@Nullable NiagaraBounds systemFixedBounds) {
+                               @Nullable NiagaraBounds systemFixedBounds) {
         String name = SourceNames.canonical(emitter.sourceName());
         if (emitterBounds.putIfAbsent(name, new NiagaraEmitterBounds(emitter, systemFixedBounds)) != null)
             throw new IllegalArgumentException("Duplicate Niagara emitter bounds " + emitter.sourceName());

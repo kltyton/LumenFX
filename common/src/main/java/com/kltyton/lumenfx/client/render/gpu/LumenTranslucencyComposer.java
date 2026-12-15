@@ -27,8 +27,6 @@ public final class LumenTranslucencyComposer {
 
     private static final Map<LumenGpuFormat, LumenRenderPipeline> PIPELINE_CACHE = new ConcurrentHashMap<>();
 
-    private LumenTranslucencyComposer() { }
-
     public static boolean supportsOffscreenLayer(@Nullable LumenBlendFunction blend) {
         if (blend == null) return false;
         if (blend.color().op() != LumenBlendOp.ADD || blend.alpha().op() != LumenBlendOp.ADD) {

@@ -1,4 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData;
 
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
@@ -14,19 +16,19 @@ public record NiagaraGpuMeshFrame(MaterialDefinition material, int sortOrder, do
                                   LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData, LumenGpuBuffer sortedIndices,
                                   NiagaraGpuParticleView particles, @Nullable LumenGpuBufferSlice culledCounts, int culledOffset,
                                    boolean emitterSource, boolean stereo, boolean postOpaque, NiagaraGpuMeshDraw.Commands commands, boolean receivesDecals,
-                                   com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive,
+                                   @Nullable MaterialPrimitiveFrame materialPrimitive,
                                    boolean firstPerson,
                                    NiagaraDefinition.@Nullable Renderer sceneRenderer,
-                                   com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene,
+                                   @Nullable MeshEmitterSceneData emitterScene,
                                    MeshScenePrograms.@Nullable Output preparedScene,
                                    boolean readsPartialDepth) {
     public NiagaraGpuMeshFrame(MaterialDefinition material, int sortOrder, double depth, MeshBatchGeometry geometry,
                                LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData, LumenGpuBuffer sortedIndices,
                                NiagaraGpuParticleView particles, @Nullable LumenGpuBufferSlice culledCounts, int culledOffset,
                                boolean emitterSource, boolean stereo, boolean postOpaque, NiagaraGpuMeshDraw.Commands commands,
-                               boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive,
+                               boolean receivesDecals, @Nullable MaterialPrimitiveFrame primitive,
                                boolean firstPerson, NiagaraDefinition.@Nullable Renderer sceneRenderer,
-                               com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene) {
+                               @Nullable MeshEmitterSceneData emitterScene) {
         this(material, sortOrder, depth, geometry, uniforms, floatData, halfData, sortedIndices, particles,
                 culledCounts, culledOffset, emitterSource, stereo, postOpaque, commands, receivesDecals, primitive,
                 firstPerson, sceneRenderer, emitterScene, null, false);
@@ -35,7 +37,7 @@ public record NiagaraGpuMeshFrame(MaterialDefinition material, int sortOrder, do
                                LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData, LumenGpuBuffer sortedIndices,
                                NiagaraGpuParticleView particles, @Nullable LumenGpuBufferSlice culledCounts, int culledOffset,
                                boolean emitterSource, boolean stereo, boolean postOpaque, NiagaraGpuMeshDraw.Commands commands,
-                               boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive,
+                               boolean receivesDecals, @Nullable MaterialPrimitiveFrame primitive,
                                boolean firstPerson, NiagaraDefinition.@Nullable Renderer sceneRenderer) {
         this(material, sortOrder, depth, geometry, uniforms, floatData, halfData, sortedIndices, particles,
                 culledCounts, culledOffset, emitterSource, stereo, postOpaque, commands, receivesDecals, primitive, firstPerson, sceneRenderer, null);
@@ -44,7 +46,7 @@ public record NiagaraGpuMeshFrame(MaterialDefinition material, int sortOrder, do
                                LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData, LumenGpuBuffer sortedIndices,
                                NiagaraGpuParticleView particles, @Nullable LumenGpuBufferSlice culledCounts, int culledOffset,
                                boolean emitterSource, boolean stereo, boolean postOpaque, NiagaraGpuMeshDraw.Commands commands,
-                               boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive,
+                               boolean receivesDecals, @Nullable MaterialPrimitiveFrame primitive,
                                boolean firstPerson) {
         this(material, sortOrder, depth, geometry, uniforms, floatData, halfData, sortedIndices, particles,
                 culledCounts, culledOffset, emitterSource, stereo, postOpaque, commands, receivesDecals, primitive, firstPerson, null);
@@ -53,7 +55,7 @@ public record NiagaraGpuMeshFrame(MaterialDefinition material, int sortOrder, do
                                LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData, LumenGpuBuffer sortedIndices,
                                NiagaraGpuParticleView particles, @Nullable LumenGpuBufferSlice culledCounts, int culledOffset,
                                boolean emitterSource, boolean stereo, boolean postOpaque, NiagaraGpuMeshDraw.Commands commands,
-                               boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive) {
+                               boolean receivesDecals, @Nullable MaterialPrimitiveFrame primitive) {
         this(material, sortOrder, depth, geometry, uniforms, floatData, halfData, sortedIndices, particles,
                 culledCounts, culledOffset, emitterSource, stereo, postOpaque, commands, receivesDecals, primitive, false);
     }

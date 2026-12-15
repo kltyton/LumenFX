@@ -133,9 +133,7 @@ public final class TranslucentMotionStepReplay implements AutoCloseable {
 
     private static LumenRenderPass openPass(LumenCommandEncoder encoder, LumenRenderPassDescriptor descriptor,
                                        @Nullable LumenScissorState scissor) {
-        return scissor != null
-                ? LumenFramePipeline.beginPass(encoder, descriptor, scissor)
-                : encoder.createRenderPass(descriptor);
+        return LumenFramePipeline.ViewportClip.fromScissor(scissor).openPass(encoder, descriptor);
     }
 
     private void ensureTargets(LumenGpuTexture preColorTexture, int width, int height) {

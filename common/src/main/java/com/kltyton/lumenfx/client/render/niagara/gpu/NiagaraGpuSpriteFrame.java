@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame;
 
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
@@ -14,13 +15,13 @@ public record NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, 
                                     LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData,
                                     LumenGpuBuffer sortedIndices, @Nullable LumenGpuBufferSlice command,
                                     Vec3 actorPosition, double macroUVRadius, @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                    com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive,
+                                    @Nullable MaterialPrimitiveFrame materialPrimitive,
                                     boolean firstPerson, boolean readsPartialDepth, int maxInstances) {
     public NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, SpriteCoverage coverage, double depth,
                                  LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData,
                                  LumenGpuBuffer sortedIndices, @Nullable LumenGpuBufferSlice command,
                                  Vec3 actorPosition, double macroUVRadius, @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                 com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive,
+                                 @Nullable MaterialPrimitiveFrame materialPrimitive,
                                  boolean firstPerson, boolean readsPartialDepth) {
         this(material, sortOrder, coverage, depth, uniforms, floatData, halfData, sortedIndices, command,
                 actorPosition, macroUVRadius, cutout, receivesDecals, materialPrimitive, firstPerson, readsPartialDepth,
@@ -30,7 +31,7 @@ public record NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, 
                                  LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData,
                                  LumenGpuBuffer sortedIndices, @Nullable LumenGpuBufferSlice command,
                                  Vec3 actorPosition, double macroUVRadius, @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                 com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive) {
+                                 @Nullable MaterialPrimitiveFrame primitive) {
         this(material, sortOrder, coverage, depth, uniforms, floatData, halfData, sortedIndices, command,
                 actorPosition, macroUVRadius, cutout, receivesDecals, primitive, false, false);
     }
@@ -106,7 +107,7 @@ public record NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, 
                                                NiagaraGpuPrograms programs, boolean sorted, @Nullable LumenGpuBuffer sortedIndices,
                                                @Nullable LumenGpuBufferSlice command, Vec3 actorPosition, double macroUVRadius,
                                                @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                               com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive) {
+                                               @Nullable MaterialPrimitiveFrame primitive) {
         return create(material, sortOrder, coverage, depth, uniforms, particles, programs, sorted, sortedIndices,
                 command, actorPosition, macroUVRadius, cutout, receivesDecals, primitive, false);
     }
@@ -116,7 +117,7 @@ public record NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, 
                                                NiagaraGpuPrograms programs, boolean sorted, @Nullable LumenGpuBuffer sortedIndices,
                                                @Nullable LumenGpuBufferSlice command, Vec3 actorPosition, double macroUVRadius,
                                                @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                               com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive,
+                                               @Nullable MaterialPrimitiveFrame primitive,
                                                boolean firstPerson) {
         return create(material, sortOrder, coverage, depth, uniforms, particles, programs, sorted, sortedIndices,
                 command, actorPosition, macroUVRadius, cutout, receivesDecals, primitive, firstPerson, false);
@@ -127,7 +128,7 @@ public record NiagaraGpuSpriteFrame(MaterialDefinition material, int sortOrder, 
                                                NiagaraGpuPrograms programs, boolean sorted, @Nullable LumenGpuBuffer sortedIndices,
                                                @Nullable LumenGpuBufferSlice command, Vec3 actorPosition, double macroUVRadius,
                                                @Nullable SpriteCutout cutout, boolean receivesDecals,
-                                               com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive,
+                                               @Nullable MaterialPrimitiveFrame primitive,
                                                boolean firstPerson, boolean readsPartialDepth) {
         if (sorted && sortedIndices == null) throw new IllegalArgumentException("Sorted Niagara sprites require GPU indices");
         LumenGpuBuffer dummy = programs.dummyBuffer();
