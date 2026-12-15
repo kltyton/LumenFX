@@ -51,7 +51,22 @@ Wet on the left, dry on the right — keeping iron plates, normals, and vines fr
 
 ## Particle VFX Captures (No Shaders Required)
 
-All captures below run on LumenFX's native renderer with no shader pack. All 27 open-source showcase effects are in [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack).
+All captures below run natively on LumenFX (Vulkan 1.4 / OpenGL, no shader pack). Captures `01`–`02` feature MIT-licensed UE5.9 Niagara 64-frame flipbooks by [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library) from [`examples/riverlight-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/riverlight-pack); captures `03`–`10` and all 27 open-source showcase effects live in [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack).
+
+### UE5.9 Niagara · Celestial Tide
+![UE5.9 Niagara Celestial Tide](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/01_ue5_celestial_tide.gif)
+
+### UE5.9 Niagara · Ink Moon Vista
+![UE5.9 Niagara Ink Moon Vista](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/02_ue5_ink_moon.gif)
+
+### Aether · Ember Wings
+![Aether Ember Wings](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/03_aether_ember_wings.gif)
+
+### Cinema · Polar Veil Aurora
+![Cinema Polar Veil Aurora](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/04_cinema_polar_veil.gif)
+
+### Cinema · Tempest Gate
+![Cinema Tempest Gate](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/05_cinema_tempest_gate.gif)
 
 ### Black Hole & Accretion Disk
 ![Black Hole & Accretion Disk](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/06_supernova_black_hole.gif)

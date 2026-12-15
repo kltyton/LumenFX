@@ -48,36 +48,65 @@ LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染�
 
 ## 实机特效展示（无需光影）
 
-以下均为 LumenFX 原生粒子引擎无光影实录，全部 27 组开源示例特效（含覆盖动态光照、体积雾光柱、自定义 GLSL 着色器、真实方块碰撞与 3D `.lfmesh` 网格群的 5 组 `core/*` 场景）均收录在 [`examples/showcase-pack/`](examples/showcase-pack/README.md)。
+以下均为 LumenFX 原生粒子引擎无光影实录（Vulkan 1.4 / OpenGL）。其中 `01`–`02` 展示 [`examples/riverlight-pack/`](examples/riverlight-pack/README.md) 中基于 [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library) MIT 开源 UE5.9 Niagara 素材（`FX_Star_01`、`FX_Mat_DissolveRing`、`FX_Aura_01`、`T_Star_01`）离屏烘焙 64 帧序列并实时 GLSL 合成的效果；`03`–`10` 及全部 27 组原创示例场景均收录在 [`examples/showcase-pack/`](examples/showcase-pack/README.md)。
 
 <table>
 <tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/01_ue5_celestial_tide.gif" alt="UE5 Niagara 江上星潮" /><br/>
+<strong>UE5.9 Niagara · 江上星潮</strong><br/>
+64 帧 UE5 Niagara 烘焙序列与双层倾斜消散光环、实时星潮 GLSL 及星芒粒子合成（<code>riverlight:celestial_tide</code>）。
+</td>
+<td width="50%">
+<img src="docs/publishing/screenshots/02_ue5_ink_moon.gif" alt="UE5 Niagara 水墨明月" /><br/>
+<strong>UE5.9 Niagara · 水墨明月</strong><br/>
+UE5 Niagara 青绿流岚序列在程序化水墨远山与金色残月之间缓缓流转（<code>riverlight:ink_moon</code>）。
+</td>
+</tr>
+<tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/03_aether_ember_wings.gif" alt="Aether 余烬之翼" /><br/>
+<strong>Aether · 余烬之翼</strong><br/>
+多层 HDR 炽焰光羽完整舒展与收拢振翅，边缘呈现金红渐层辉光（<code>aether/ember_wings</code>）。
+</td>
+<td width="50%">
+<img src="docs/publishing/screenshots/04_cinema_polar_veil.gif" alt="Cinema 极光帷幕" /><br/>
+<strong>Cinema · 极光帷幕</strong><br/>
+三层不同相速起伏的青紫极光帷幕、垂直光丝与微芒星点（<code>cinema/polar_veil</code>）。
+</td>
+</tr>
+<tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/05_cinema_tempest_gate.gif" alt="Cinema 雷暴之门" /><br/>
+<strong>Cinema · 雷暴之门</strong><br/>
+双股紫蓝高压电弧持续跃动，外圈伴随电离脉冲光环与零星电火（<code>cinema/tempest_gate</code>）。
+</td>
 <td width="50%">
 <img src="docs/publishing/screenshots/06_supernova_black_hole.gif" alt="黑洞与吸积盘" /><br/>
 <strong>黑洞与吸积盘</strong><br/>
 事件视界黑核、光子环、倾斜吸积盘着色器、双极喷流与环绕星尘。
 </td>
+</tr>
+<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/07_arcane_prism_ribbons.gif" alt="奥术法阵与三色丝带" /><br/>
 <strong>奥术法阵与三色丝带拖尾</strong><br/>
 双层旋转法阵与青、品红、金三色螺旋丝带。
 </td>
-</tr>
-<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/08_orbital_plasma_beam.gif" alt="轨道等离子光束" /><br/>
 <strong>轨道等离子光束与冲击波</strong><br/>
 HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积雾与火星。
 </td>
+</tr>
+<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/09_frost_nova_shatter.gif" alt="3D 冰霜晶体新星" /><br/>
 <strong>3D 冰霜晶体与低温雾</strong><br/>
 半透明 3D 冰晶尖刺、雪花法阵与低温体积雾。
 </td>
-</tr>
-<tr>
-<td colspan="2" align="center">
-<img src="docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif" width="780" alt="月夜樱花与萤火" /><br/>
+<td width="50%">
+<img src="docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif" alt="月夜樱花与萤火" /><br/>
 <strong>月夜樱花与萤火</strong><br/>
 噪声风场花瓣、HDR 暖金萤火虫、多色局部动态光与月夜薄雾。
 </td>

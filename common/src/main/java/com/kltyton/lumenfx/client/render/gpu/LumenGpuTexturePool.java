@@ -8,72 +8,97 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reusable GPU texture staging buffers and on-demand main-scene opaque depth snapshot management.
+ * Manages reusable offscreen staging textures and the per-frame opaque scene depth slot.
  */
 public final class LumenGpuTexturePool {
-    private static final StagingTexture MAIN_SCENE_DEPTH = new StagingTexture(
-            "LumenFX opaque scene depth snapshot",
-            LumenGpuTexture.USAGE_RENDER_ATTACHMENT | LumenGpuTexture.USAGE_COPY_SRC);
-    private static boolean sceneDepthRequested;
-    private static boolean sceneDepthReady;
+    private enum DepthPhase { IDLE, PENDING, READY }
+
+    private record TextureSpec(int width, int height, LumenGpuFormat format) {
+        static TextureSpec of(LumenGpuTexture tex) {
+            return new TextureSpec(Math.max(1, tex.getWidth(0)), Math.max(1, tex.getHeight(0)), tex.getFormat());
+        }
+    }
+
+    private static final class FrameDepthSlot {
+        private final StagingTexture buffer = new StagingTexture(
+                "LumenFX scene depth slot",
+                LumenGpuTexture.USAGE_RENDER_ATTACHMENT | LumenGpuTexture.USAGE_COPY_SRC);
+        private DepthPhase phase = DepthPhase.IDLE;
+
+        void markPending() {
+            if (phase == DepthPhase.IDLE) {
+                phase = DepthPhase.PENDING;
+            }
+        }
+
+        boolean isPendingOrReady() {
+            return phase != DepthPhase.IDLE;
+        }
+
+        void populateFromMainTarget() {
+            if (phase != DepthPhase.PENDING) return;
+            LumenGpu.assertOnRenderThread();
+            var target = LumenGpu.mainRenderTarget();
+            var liveDepth = target == null ? null : target.getDepthTextureView();
+            if (liveDepth == null || liveDepth.isClosed()) return;
+            var encoder = LumenGpu.getDevice().createCommandEncoder();
+            if (buffer.stageFull(encoder, liveDepth) != null) {
+                phase = DepthPhase.READY;
+            }
+        }
+
+        @Nullable LumenGpuTextureView resolveIfMatching(@Nullable LumenGpuTextureView referenceDepth) {
+            if (phase != DepthPhase.READY) return null;
+            var stored = buffer.currentView();
+            if (stored == null) return null;
+            if (referenceDepth != null && !referenceDepth.isClosed()) {
+                TextureSpec expected = TextureSpec.of(referenceDepth.texture());
+                TextureSpec actual = TextureSpec.of(stored.texture());
+                if (expected.width() != actual.width() || expected.height() != actual.height()) {
+                    return null;
+                }
+            }
+            return stored;
+        }
+
+        void clearFrameState() {
+            phase = DepthPhase.IDLE;
+        }
+
+        void destroy() {
+            phase = DepthPhase.IDLE;
+            buffer.close();
+        }
+    }
+
+    private static final FrameDepthSlot SCENE_DEPTH = new FrameDepthSlot();
 
     private LumenGpuTexturePool() { }
 
-    public static void requestSceneDepth() {
-        sceneDepthRequested = true;
-    }
-
-    public static boolean isSceneDepthRequested() {
-        return sceneDepthRequested;
-    }
-
-    public static void captureMainSceneDepth() {
-        if (!sceneDepthRequested || sceneDepthReady) return;
-        LumenGpu.assertOnRenderThread();
-        var main = LumenGpu.mainRenderTarget();
-        if (main == null) return;
-        var depthView = main.getDepthTextureView();
-        if (depthView == null || depthView.isClosed()) return;
-        if (MAIN_SCENE_DEPTH.stageFull(LumenGpu.getDevice().createCommandEncoder(), depthView) != null) {
-            sceneDepthReady = true;
-        }
-    }
-
+    public static void requestSceneDepth() { SCENE_DEPTH.markPending(); }
+    public static boolean isSceneDepthRequested() { return SCENE_DEPTH.isPendingOrReady(); }
+    public static void captureMainSceneDepth() { SCENE_DEPTH.populateFromMainTarget(); }
     public static @Nullable LumenGpuTextureView currentSceneDepth(@Nullable LumenGpuTextureView expectedDepth) {
-        if (!sceneDepthReady) return null;
-        var captured = MAIN_SCENE_DEPTH.currentView();
-        if (captured == null || expectedDepth == null || expectedDepth.isClosed()) return captured;
-        if (captured.texture().getWidth(0) != expectedDepth.texture().getWidth(0)
-                || captured.texture().getHeight(0) != expectedDepth.texture().getHeight(0)) {
-            return null;
-        }
-        return captured;
+        return SCENE_DEPTH.resolveIfMatching(expectedDepth);
     }
+    public static void resetFrameDepth() { SCENE_DEPTH.clearFrameState(); }
+    public static void disposeSceneDepth() { SCENE_DEPTH.destroy(); }
 
-    public static void resetFrameDepth() {
-        sceneDepthRequested = false;
-        sceneDepthReady = false;
-    }
-
-    public static void disposeSceneDepth() {
-        resetFrameDepth();
-        MAIN_SCENE_DEPTH.close();
-    }
-
-    /** Owned GPU texture buffer that dynamically matches source dimensions and format for safe sampling. */
+    /** Owned GPU staging buffer resized lazily whenever source dimensions or format change. */
     public static final class StagingTexture implements AutoCloseable {
-        private final String debugName;
-        private final int additionalUsage;
-        private @Nullable LumenGpuTexture backingTexture;
-        private @Nullable LumenGpuTextureView backingView;
+        private final String label;
+        private final int usageFlags;
+        private @Nullable TextureSpec spec;
+        private @Nullable LumenGpuTexture texture;
+        private @Nullable LumenGpuTextureView view;
 
-        public StagingTexture(String debugName) {
-            this(debugName, 0);
+        public StagingTexture(String label) {
+            this(label, 0);
         }
 
-        public StagingTexture(String debugName, int additionalUsage) {
-            this.debugName = debugName;
-            this.additionalUsage = additionalUsage;
+        public StagingTexture(String label, int extraUsageFlags) {
+            this.label = label;
+            this.usageFlags = LumenGpuTexture.USAGE_COPY_DST | LumenGpuTexture.USAGE_TEXTURE_BINDING | extraUsageFlags;
         }
 
         public @Nullable LumenGpuTextureView stageFull(LumenCommandEncoder encoder,
@@ -87,39 +112,39 @@ public final class LumenGpuTexturePool {
             if (source == null || source.isClosed()) return null;
             LumenGpuTexture src = source.texture();
             if (src.isClosed()) return null;
-            int width = Math.max(1, src.getWidth(0));
-            int height = Math.max(1, src.getHeight(0));
-            LumenGpuFormat format = src.getFormat();
+            TextureSpec desired = TextureSpec.of(src);
+            ensureAllocated(desired);
 
-            if (backingTexture == null || backingTexture.isClosed()
-                    || backingTexture.getWidth(0) != width
-                    || backingTexture.getHeight(0) != height
-                    || backingTexture.getFormat() != format) {
-                if (backingView != null && !backingView.isClosed()) LumenFramePipeline.deferRelease(backingView);
-                if (backingTexture != null && !backingTexture.isClosed()) LumenFramePipeline.deferRelease(backingTexture);
-                var device = LumenGpu.getDevice();
-                int usage = LumenGpuTexture.USAGE_COPY_DST | LumenGpuTexture.USAGE_TEXTURE_BINDING | additionalUsage;
-                backingTexture = device.createTexture(() -> debugName, usage, format, width, height, 1, 1);
-                backingView = device.createTextureView(backingTexture);
+            int copyW = Math.min(desired.width(), x1) - x0;
+            int copyH = Math.min(desired.height(), y1) - y0;
+            if (x0 < 0 || y0 < 0 || copyW <= 0 || copyH <= 0 || texture == null) return null;
+            encoder.copyTextureToTexture(src, texture, 0, x0, y0, x0, y0, copyW, copyH);
+            return view;
+        }
+
+        private void ensureAllocated(TextureSpec desired) {
+            if (texture != null && !texture.isClosed() && desired.equals(spec)) {
+                return;
             }
-
-            int copyW = Math.min(width, x1) - x0;
-            int copyH = Math.min(height, y1) - y0;
-            if (x0 < 0 || y0 < 0 || copyW <= 0 || copyH <= 0) return null;
-            encoder.copyTextureToTexture(src, backingTexture, 0, x0, y0, x0, y0, copyW, copyH);
-            return backingView;
+            if (view != null && !view.isClosed()) LumenFramePipeline.deferRelease(view);
+            if (texture != null && !texture.isClosed()) LumenFramePipeline.deferRelease(texture);
+            var device = LumenGpu.getDevice();
+            texture = device.createTexture(() -> label, usageFlags, desired.format(), desired.width(), desired.height(), 1, 1);
+            view = device.createTextureView(texture);
+            spec = desired;
         }
 
         public @Nullable LumenGpuTextureView currentView() {
-            return backingView != null && !backingView.isClosed() ? backingView : null;
+            return (view != null && !view.isClosed()) ? view : null;
         }
 
         @Override
         public void close() {
-            if (backingView != null && !backingView.isClosed()) backingView.close();
-            backingView = null;
-            if (backingTexture != null && !backingTexture.isClosed()) backingTexture.close();
-            backingTexture = null;
+            if (view != null && !view.isClosed()) view.close();
+            if (texture != null && !texture.isClosed()) texture.close();
+            view = null;
+            texture = null;
+            spec = null;
         }
     }
 }

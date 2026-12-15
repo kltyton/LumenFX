@@ -48,36 +48,65 @@ With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shade
 
 ## Visual Showcase (No Shader Pack Required)
 
-All captures below run on LumenFX's native particle renderer with no shader pack. All 27 open-source showcase effects—including the 5 `core/*` scenes covering dynamic lights, volumetric fog shafts, custom GLSL shaders, real-time block collision, and 3D `.lfmesh` swarms—live in [`examples/showcase-pack/`](examples/showcase-pack/README.md).
+All captures below run natively on LumenFX (Vulkan 1.4 / OpenGL, no shader pack). Captures `01`–`02` showcase MIT-licensed UE5.9 Niagara flipbooks (`FX_Star_01`, `FX_Mat_DissolveRing`, `FX_Aura_01`, `T_Star_01` by [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library)) composited in real time from [`examples/riverlight-pack/`](examples/riverlight-pack/README.md); captures `03`–`10` and all 27 open-source original scenes live in [`examples/showcase-pack/`](examples/showcase-pack/README.md).
 
 <table>
 <tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/01_ue5_celestial_tide.gif" alt="UE5 Niagara Celestial Tide" /><br/>
+<strong>UE5.9 Niagara · Celestial Tide</strong><br/>
+64-frame baked UE5 Niagara star tide &amp; twin tilted dissolve rings composited with real-time GLSL waves and sparkles (<code>riverlight:celestial_tide</code>).
+</td>
+<td width="50%">
+<img src="docs/publishing/screenshots/02_ue5_ink_moon.gif" alt="UE5 Niagara Ink Moon" /><br/>
+<strong>UE5.9 Niagara · Ink Moon Vista</strong><br/>
+Baked UE5 Niagara emerald mist drifting over procedural ink-wash mountain ridges and a golden crescent moon (<code>riverlight:ink_moon</code>).
+</td>
+</tr>
+<tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/03_aether_ember_wings.gif" alt="Aether Ember Wings" /><br/>
+<strong>Aether · Ember Wings</strong><br/>
+Procedural HDR flame wings beating across layered flight feathers and glowing ember plumes (<code>aether/ember_wings</code>).
+</td>
+<td width="50%">
+<img src="docs/publishing/screenshots/04_cinema_polar_veil.gif" alt="Cinema Polar Veil" /><br/>
+<strong>Cinema · Polar Veil Aurora</strong><br/>
+Three independently drifting aurora curtains with shimmering vertical filaments and floating glints (<code>cinema/polar_veil</code>).
+</td>
+</tr>
+<tr>
+<td width="50%">
+<img src="docs/publishing/screenshots/05_cinema_tempest_gate.gif" alt="Cinema Tempest Gate" /><br/>
+<strong>Cinema · Tempest Gate</strong><br/>
+Crackling twin storm lightning arcs framed inside a pulsing ionized plasma halo (<code>cinema/tempest_gate</code>).
+</td>
 <td width="50%">
 <img src="docs/publishing/screenshots/06_supernova_black_hole.gif" alt="Black Hole" /><br/>
 <strong>Black Hole &amp; Accretion Disk</strong><br/>
 Event horizon, photon ring, tilted accretion disk shader, polar jets, and orbiting star dust.
 </td>
+</tr>
+<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/07_arcane_prism_ribbons.gif" alt="Arcane Mandala &amp; Ribbons" /><br/>
 <strong>Arcane Mandala &amp; Tri-Color Ribbons</strong><br/>
 Dual rotating seals weaving cyan, magenta, and gold helical ribbons.
 </td>
-</tr>
-<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/08_orbital_plasma_beam.gif" alt="Orbital Plasma Beam" /><br/>
 <strong>Orbital Plasma Beam &amp; Shockwave</strong><br/>
 HDR plasma pillar, rising charge rings, ground shockwave, deferred scorch decal, fog, and sparks.
 </td>
+</tr>
+<tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/09_frost_nova_shatter.gif" alt="3D Frost Crystal Nova" /><br/>
 <strong>3D Frost Crystal Nova</strong><br/>
 Faceted 3D ice crystal spires, snowflake seal, and cryogenic volumetric fog.
 </td>
-</tr>
-<tr>
-<td colspan="2" align="center">
-<img src="docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif" width="780" alt="Moonlit Sakura and Fireflies" /><br/>
+<td width="50%">
+<img src="docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif" alt="Moonlit Sakura and Fireflies" /><br/>
 <strong>Moonlit Sakura &amp; Fireflies</strong><br/>
 Noise-driven cherry petals, HDR warm fireflies, localized lighting, and moonlit mist.
 </td>

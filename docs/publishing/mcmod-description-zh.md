@@ -51,7 +51,22 @@ Minecraft `1.20.1`–`26.3` 的客户端特效与实体动态 PBR 运行库。�
 
 ## 粒子特效实机画面（无需光影）
 
-以下均为 LumenFX 原生粒子渲染器无光影实录，全部 27 组开源示例特效资产位于 [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack)。
+以下均为 LumenFX 原生粒子渲染器无光影实录（Vulkan 1.4 / OpenGL）。其中 `01`–`02` 来自 [`examples/riverlight-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/riverlight-pack)（基于 [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library) MIT 开源 UE5.9 Niagara 素材烘焙 64 帧序列实时合成），`03`–`10` 及全部 27 组原创示例特效位于 [`examples/showcase-pack`](https://github.com/kltyton/LumenFX/tree/main/examples/showcase-pack)。
+
+### UE5.9 Niagara · 江上星潮
+![UE5.9 Niagara 江上星潮](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/01_ue5_celestial_tide.gif)
+
+### UE5.9 Niagara · 水墨明月
+![UE5.9 Niagara 水墨明月](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/02_ue5_ink_moon.gif)
+
+### Aether · 余烬之翼
+![Aether 余烬之翼](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/03_aether_ember_wings.gif)
+
+### Cinema · 极光帷幕
+![Cinema 极光帷幕](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/04_cinema_polar_veil.gif)
+
+### Cinema · 雷暴之门
+![Cinema 雷暴之门](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/05_cinema_tempest_gate.gif)
 
 ### 黑洞与吸积盘
 ![黑洞与吸积盘](https://raw.githubusercontent.com/kltyton/LumenFX/main/docs/publishing/screenshots/06_supernova_black_hole.gif)
