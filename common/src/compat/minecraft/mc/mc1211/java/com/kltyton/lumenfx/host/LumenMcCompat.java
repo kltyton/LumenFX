@@ -41,7 +41,6 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.FiniteAudioStream;
@@ -245,19 +244,6 @@ public final class LumenMcCompat {
 
     public static void setNativePixelRgba(NativeImage pixels, int x, int y, int r, int g, int b, int a) {
         pixels.setPixelRGBA(x, y, ((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF));
-    }
-
-    public static int readTextureBlurClamp(ResourceLocation location) {
-        try {
-            var res = Minecraft.getInstance().getResourceManager().getResource(location);
-            if (res.isPresent()) {
-                var sec = res.get().metadata().getSection(TextureMetadataSection.SERIALIZER);
-                if (sec.isPresent()) {
-                    return (sec.get().isBlur() ? 1 : 0) | (sec.get().isClamp() ? 2 : 0);
-                }
-            }
-        } catch (Exception ignored) { }
-        return 0;
     }
 
     public static @Nullable AutoCloseable decodeTexture(ResourceManager resources,
