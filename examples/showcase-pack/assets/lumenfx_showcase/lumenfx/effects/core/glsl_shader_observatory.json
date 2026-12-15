@@ -106,7 +106,7 @@
       "width": 6.4,
       "height": 6.4,
       "start_speed": 0.0,
-      "angular_velocity": -12.0,
+      "rotation": 0.0,
       "shape": {
         "type": "point",
         "unity": { "position": [0.0, 0.08, 0.0], "rotation": [0, 0, 0, 1] }
