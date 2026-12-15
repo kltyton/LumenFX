@@ -1,6 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara;
 
-import com.kltyton.lumenfx.client.render.pass.TextureSnapshotCopy;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
@@ -8,7 +8,7 @@ import org.joml.Matrix4fc;
 
 /** A sampleable snapshot of the scene depth preceding a particle draw. */
 public final class ParticleSceneDepth implements AutoCloseable {
-    private final TextureSnapshotCopy snapshot = new TextureSnapshotCopy("Niagara.SceneDepth", 0);
+    private final LumenGpuTexturePool.StagingTexture snapshot = new LumenGpuTexturePool.StagingTexture("Niagara.SceneDepth", 0);
     private long lastReadOnlyFrame = Long.MIN_VALUE;
     private LumenGpuTextureView lastReadOnlySource;
 
@@ -17,7 +17,7 @@ public final class ParticleSceneDepth implements AutoCloseable {
         if (depth == null) throw new IllegalStateException("Particle material requires scene depth");
         lastReadOnlyFrame = Long.MIN_VALUE;
         lastReadOnlySource = null;
-        if (snapshot.copyOf(encoder, depth) == null) {
+        if (snapshot.stageFull(encoder, depth) == null) {
             throw new IllegalStateException("Particle material cannot sample the current scene depth");
         }
     }
@@ -25,10 +25,10 @@ public final class ParticleSceneDepth implements AutoCloseable {
     /** Captures a read-only depth attachment once per frame/source across non-depth-writing translucency stages. */
     public void captureReadOnly(LumenCommandEncoder encoder, LumenGpuTextureView depth, long frameSequence) {
         if (depth == null) throw new IllegalStateException("Particle material requires scene depth");
-        if (lastReadOnlyFrame == frameSequence && lastReadOnlySource == depth && snapshot.view() != null) {
+        if (lastReadOnlyFrame == frameSequence && lastReadOnlySource == depth && snapshot.currentView() != null) {
             return;
         }
-        if (snapshot.copyOf(encoder, depth) == null) {
+        if (snapshot.stageFull(encoder, depth) == null) {
             throw new IllegalStateException("Particle material cannot sample the current scene depth");
         }
         lastReadOnlyFrame = frameSequence;
@@ -36,7 +36,7 @@ public final class ParticleSceneDepth implements AutoCloseable {
     }
 
     public LumenGpuTextureView view() {
-        var view = snapshot.view();
+        var view = snapshot.currentView();
         if (view == null) throw new IllegalStateException("Particle scene depth has not been captured");
         return view;
     }

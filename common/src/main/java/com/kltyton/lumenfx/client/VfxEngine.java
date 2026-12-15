@@ -83,7 +83,6 @@ import com.kltyton.lumenfx.client.render.scene.view.SourceViewLod;
 import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
 import com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds;
 import com.kltyton.lumenfx.client.playback.EffectTeardown;
-import com.kltyton.lumenfx.client.playback.ParticleWorldClock;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.FrameEffect;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.Scope;
@@ -2058,7 +2057,7 @@ public final class VfxEngine {
     private boolean hasActiveSceneRenderers(int mask) {
         var level = Minecraft.getInstance().level;
         long generation = resources.generation();
-        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
+        int particleGeneration = WorldEffectPlayback.worldResetEpoch();
         if (playback.hasFrameEffects() && activeScope != null && activeScope.current(level, generation, particleGeneration)) {
             for (var value : playback.activeEffects()) {
                 if (value instanceof FrameEffect effect && effect.handle().isAlive()
@@ -2344,7 +2343,7 @@ public final class VfxEngine {
         var views = snapshot.particleViews();
         if (!views.isEmpty()) {
             long generation = snapshot.generation();
-            int particleGeneration = ParticleWorldClock.INSTANCE.generation();
+            int particleGeneration = WorldEffectPlayback.worldResetEpoch();
             if (activeScope != null && activeScope.current(level, generation, particleGeneration)) {
                 for (var active : playback.activeEffects()) {
                     if (active instanceof FrameEffect effect && effect.handle().isAlive()) {
@@ -2378,7 +2377,7 @@ public final class VfxEngine {
         var level = Minecraft.getInstance().level;
         if (level == null || snapshot.particleViews().isEmpty()) return false;
         long generation = snapshot.generation();
-        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
+        int particleGeneration = WorldEffectPlayback.worldResetEpoch();
         if (activeScope != null && activeScope.current(level, generation, particleGeneration)) {
             for (var active : playback.activeEffects()) {
                 if (active instanceof FrameEffect effect && effect.handle().isAlive()
@@ -2537,7 +2536,7 @@ public final class VfxEngine {
                 Set<EffectInstance> simulated = host == null ? Set.of() : host.simulated();
                 Supplier<@Nullable NiagaraCameraFrame> snapshot = () -> captureInterfaceCamera(input, cameraProjection);
                 NiagaraDataChannelWorlds.flush(level);
-                if (activeScope != null && activeScope.current(level, clock.generation(), ParticleWorldClock.INSTANCE.generation())) {
+                if (activeScope != null && activeScope.current(level, clock.generation(), WorldEffectPlayback.worldResetEpoch())) {
                     niagaraScalability.view(scalabilityView);
                     simulated = simulateHostInstances(input, NiagaraWorldSystemSimulation.Phase.AfterCamera, simulated,
                             snapshot, boundary, false, null);
@@ -3928,7 +3927,7 @@ public final class VfxEngine {
                 var encoding = hostSurfaces.surfaceEncoding() != null
                         ? hostSurfaces.surfaceEncoding() : shaderpack.colourEncoding();
                 return niagaraSceneGBuffer.resolveShaderpack(encoder, hostSurfaces, modelView, encoding,
-                        inputs, hdr.particleGBuffer(), hdr.externalPhotonOpaqueMask());
+                        inputs, hdr.particleGBuffer());
             }
         }
         return inputs;
@@ -4038,7 +4037,7 @@ public final class VfxEngine {
 
     private void prepareInstances(ClientLevel level) {
         long currentGeneration = resources.generation();
-        int particleGeneration = ParticleWorldClock.INSTANCE.generation();
+        int particleGeneration = WorldEffectPlayback.worldResetEpoch();
         double worldTime = clockLevel == level ? simulationTime - gameClockStart : 0;
         boolean prime = componentPool.update(NiagaraPlatforms.snapshot());
         if (activeScope == null || !activeScope.current(level, currentGeneration, particleGeneration)) {

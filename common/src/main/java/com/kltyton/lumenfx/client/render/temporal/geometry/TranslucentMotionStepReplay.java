@@ -3,7 +3,7 @@ package com.kltyton.lumenfx.client.render.temporal.geometry;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderLayout;
 import com.kltyton.lumenfx.effect.render.MaterialDepth;
-import com.kltyton.lumenfx.client.render.pass.RasterPassOpener;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
@@ -134,7 +134,7 @@ public final class TranslucentMotionStepReplay implements AutoCloseable {
     private static LumenRenderPass openPass(LumenCommandEncoder encoder, LumenRenderPassDescriptor descriptor,
                                        @Nullable LumenScissorState scissor) {
         return scissor != null
-                ? RasterPassOpener.open(encoder, descriptor, scissor)
+                ? LumenFramePipeline.beginPass(encoder, descriptor, scissor)
                 : encoder.createRenderPass(descriptor);
     }
 

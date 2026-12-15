@@ -22,9 +22,9 @@ examples/showcase-pack/
     │   │   ├── aether/           # 8 original Aether showcase scenes with companion GLSL shaders
     │   │   ├── cinema/           # 4 cinematic world-space + camera-field scenes
     │   │   ├── classic/          # 5 focused single-feature starter effects
-    │   │   ├── photon/           # 5 core architectural, lighting, shader & mesh scenes
+    │   │   ├── core/             # 5 core architectural, lighting, shader & mesh scenes
     │   │   └── bonus/            # 5 advanced multi-layer next-gen showcase scenes
-    │   └── meshes/               # 6 custom 3D .lfmesh models (quads, discs, beam, fan, fox, crystal)
+    │   └── meshes/               # 6 custom 3D .lfmesh models (quads, discs, beam, fan, prism sentinel, crystal)
     ├── shaders/vfx/              # 28 GLSL 330 Core custom fragment shaders (.fsh)
     └── textures/vfx/             # 6 procedural PNG textures (glow, sparkle, pentagram, frost, scorch, petal)
 ```
@@ -70,16 +70,16 @@ Minimal, easy-to-read JSON templates ideal for copying into your own mod or reso
 | `lumenfx_showcase:classic/emerald_plasma_comet` | Cellular dissolve shader core paired with noise-modulated emerald `ribbon` trail | [`emerald_plasma_comet.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/classic/emerald_plasma_comet.json) |
 | `lumenfx_showcase:classic/luminous_physics_fountain` | Cone emitter with `gravity`, `drag`, and real-time block `collision` (`bounce`, `dampen`, `lifetime_loss`) | [`luminous_physics_fountain.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/classic/luminous_physics_fountain.json) |
 
-### 2. Photon-Parity Showcase (`lumenfx_showcase:photon/*`)
-Full scenes demonstrating dynamic lights, volumetric fog volumes, procedural GLSL materials, stair/slab collision, and 3D hologram mesh swarms:
+### 2. Core Rendering Showcase (`lumenfx_showcase:core/*`)
+Full original LumenFX scenes demonstrating dynamic lights, volumetric fog volumes, procedural GLSL materials, real-time block collision, and 3D `.lfmesh` sentinel swarms:
 
 | Effect ID | Highlights | Source File |
 | :--- | :--- | :--- |
-| `lumenfx_showcase:photon/dynamic_lights_plaza` | Multi-color `lights` (`point`), `volumes` halos, Fresnel orb, vertical pillar beam, and rotating pentagram sigil | [`dynamic_lights_plaza.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/dynamic_lights_plaza.json) |
-| `lumenfx_showcase:photon/volumetric_temple_shafts` | Raymarched `volumes` fog, directional `spot` + `point` lights, depth-soft (`soft_particles`) volumetric god-rays, and floating dust motes | [`volumetric_temple_shafts.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/volumetric_temple_shafts.json) |
-| `lumenfx_showcase:photon/kila_material_gallery` | 7 procedural GLSL fragment shaders (toon fire, HDR ring, lightning arcs, Fresnel orb, polar swirl, cellular dissolve, organic flame) + ground pentagram | [`kila_material_gallery.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/kila_material_gallery.json) |
-| `lumenfx_showcase:photon/particle_collision_stairs` | Real-time world collision with gravity, restitution, and velocity damping across stairs, slabs, and walls | [`particle_collision_stairs.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/particle_collision_stairs.json) |
-| `lumenfx_showcase:photon/hologram_fox_swarm` | Custom 3D `.lfmesh` low-poly fox pack rendered with animated horizontal scanlines (`hologram_scanline.fsh`) and localized ground light | [`hologram_fox_swarm.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/hologram_fox_swarm.json) |
+| `lumenfx_showcase:core/beacon_light_sanctum` | Multi-color `lights` (`point`), localized `volumes` mist, helical beacon spire column, geodesic shield orbs, and rotating arcane seal | [`beacon_light_sanctum.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/beacon_light_sanctum.json) |
+| `lumenfx_showcase:core/sunwell_volumetric_atrium` | Raymarched `volumes` fog, zenith `spot` + `point` lights, depth-soft (`soft_particles`) sunwell shafts, and floating dust motes | [`sunwell_volumetric_atrium.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/sunwell_volumetric_atrium.json) |
+| `lumenfx_showcase:core/glsl_shader_observatory` | Orbital observatory showcasing 7 original GLSL shaders (`cel_ember_bloom`, `shockwave_halo`, `tesla_corona_arc`, `aether_shield_shell`, `nebula_vortex`, `chromatic_shatter`, `solar_corona_plume`) | [`glsl_shader_observatory.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/glsl_shader_observatory.json) |
+| `lumenfx_showcase:core/cascade_collision_foundry` | Molten spark waterfall with real-time world block collision (`bounce`, `dampen`, `lifetime_loss`) and warm foundry point lights | [`cascade_collision_foundry.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/cascade_collision_foundry.json) |
+| `lumenfx_showcase:core/prism_sentinel_swarm` | Original 3D `.lfmesh` faceted prism sentinels rendered with `prism_lattice_scan.fsh`, orbital ribbons, and cyan ground illumination | [`prism_sentinel_swarm.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/prism_sentinel_swarm.json) |
 
 ### 3. Next-Gen Multi-Layer Showcase (`lumenfx_showcase:bonus/*`)
 Production-scale composite VFX combining multiple renderers, shaders, decals, fog volumes, and dynamic lighting:

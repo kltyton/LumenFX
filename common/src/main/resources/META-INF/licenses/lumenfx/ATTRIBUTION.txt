@@ -12,10 +12,3 @@ LumenFX Attribution & Third-Party License Notice
    Portions of Niagara sorting and offline shader compatibility utilities retain:
    Copyright Epic Games, Inc. All Rights Reserved.
    Governed by the Unreal Engine EULA.
-
-3. Non-Affiliation & Clean-Room Status
-   All previously bundled Photon (`com.lowdragmc.photon.*`, `assets/photon/**`),
-   relocated LDLib2 (`internal/photon/**`), KilaGraph (`compat/kilagraph/**`), and `expr`
-   source code and assets have been completely removed from LumenFX.
-   LumenFX is an independent project with no affiliation with or code derived from
-   Low-Drag-MC, KilaBash, Photon, LDLib2, or KilaGraph.

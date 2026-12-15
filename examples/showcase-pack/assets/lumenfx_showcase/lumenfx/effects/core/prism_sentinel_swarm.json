@@ -1,0 +1,263 @@
+{
+  "format_version": 1,
+  "materials": {
+    "prism_sentinel": {
+      "fragment_shader": "lumenfx_showcase:vfx/prism_lattice_scan",
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.12,
+      "bloom_intensity": 0.32
+    },
+    "sentinel_ribbon": {
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.18,
+      "bloom_intensity": 0.40
+    },
+    "sentinel_mote": {
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/sparkle_star.png"
+      },
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.16,
+      "bloom_intensity": 0.36
+    }
+  },
+  "lights": [
+    {
+      "position": [0.0, 1.4, 0.0],
+      "color": [0.24, 0.88, 1.0],
+      "radius": 9.5,
+      "intensity": 0.52,
+      "type": "point"
+    }
+  ],
+  "emitters": [
+    {
+      "name": "sentinel_0",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.25,
+      "height": 1.25,
+      "start_speed": 0.0,
+      "angular_velocity": 28.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.0, 1.65, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.46, 0.96, 1.0, 0.94],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_1",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 0.78,
+      "height": 0.78,
+      "start_speed": 0.0,
+      "angular_velocity": -36.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [2.2, 1.35, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.36, 0.88, 1.0, 0.88],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_2",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 0.78,
+      "height": 0.78,
+      "start_speed": 0.0,
+      "angular_velocity": -36.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.68, 1.55, 2.09], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.52, 0.82, 1.0, 0.88],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_3",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 0.78,
+      "height": 0.78,
+      "start_speed": 0.0,
+      "angular_velocity": -36.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-1.78, 1.25, 1.29], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.62, 0.76, 1.0, 0.88],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_4",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 0.78,
+      "height": 0.78,
+      "start_speed": 0.0,
+      "angular_velocity": -36.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-1.78, 1.55, -1.29], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.46, 0.92, 1.0, 0.88],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_5",
+      "renderer": "mesh",
+      "material": "prism_sentinel",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 0.78,
+      "height": 0.78,
+      "start_speed": 0.0,
+      "angular_velocity": -36.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.68, 1.35, -2.09], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.36, 0.96, 0.94, 0.88],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:prism_sentinel" }
+        ]
+      }
+    },
+    {
+      "name": "sentinel_orbit_ribbon",
+      "renderer": "ribbon",
+      "material": "sentinel_ribbon",
+      "local_space": true,
+      "duration": 10.0,
+      "loop": true,
+      "max_particles": 90,
+      "rate": 24.0,
+      "lifetime": 1.6,
+      "width": 0.14,
+      "start_speed": 0.35,
+      "start_direction": [0.0, 1.0, 0.0],
+      "orbital_velocity": [0.0, 2.6, 0.0],
+      "shape": {
+        "type": "circle",
+        "radius": 2.25,
+        "unity": { "position": [0.0, 1.1, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": {
+        "stops": [
+          { "time": 0.0, "color": [0.32, 0.92, 1.0, 0.0] },
+          { "time": 0.3, "color": [0.46, 0.96, 1.0, 0.85] },
+          { "time": 0.8, "color": [0.58, 0.62, 1.0, 0.65] },
+          { "time": 1.0, "color": [0.42, 0.48, 1.0, 0.0] }
+        ]
+      }
+    },
+    {
+      "name": "prism_ambient_motes",
+      "renderer": "sprite",
+      "material": "sentinel_mote",
+      "local_space": false,
+      "duration": 10.0,
+      "loop": true,
+      "max_particles": 100,
+      "rate": 20.0,
+      "lifetime": { "min": 2.0, "max": 3.6 },
+      "width": { "min": 0.08, "max": 0.16 },
+      "height": { "min": 0.08, "max": 0.16 },
+      "start_speed": { "min": 0.15, "max": 0.45 },
+      "start_direction": [0.0, 1.0, 0.0],
+      "shape": {
+        "type": "circle",
+        "radius": 2.8,
+        "unity": { "position": [0.0, 0.35, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": {
+        "stops": [
+          { "time": 0.0, "color": [0.46, 0.96, 1.0, 0.0] },
+          { "time": 0.4, "color": [0.46, 0.96, 1.0, 0.88] },
+          { "time": 1.0, "color": [0.62, 0.68, 1.0, 0.0] }
+        ]
+      }
+    }
+  ]
+}

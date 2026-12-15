@@ -3,7 +3,6 @@ package com.kltyton.lumenfx.effect.simulation.unity;
 import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
 import com.kltyton.lumenfx.effect.unity.UnityTrigger;
-import com.kltyton.lumenfx.common.collision.OrientedCollider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -92,11 +91,7 @@ public final class UnityTriggerOverlaps {
                     return dx * dx + dy * dy + dz * dz <= reach * reach;
                 };
             }
-            case BOX -> {
-                var box = OrientedCollider.box(index, null, true, center.x, center.y, center.z,
-                        new double[]{ x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z }, width, height, depth);
-                yield box == null ? null : box::overlapsSphere;
-            }
+            case BOX -> OrientedBox.fromAxes(center, x, y, z, width, height, depth);
             case CAPSULE -> switch (source.direction()) {
                 case 0 -> Capsule.fromExtent(center, x, width, Math.max(height, depth));
                 case 1 -> Capsule.fromExtent(center, y, height, Math.max(width, depth));
@@ -128,6 +123,27 @@ public final class UnityTriggerOverlaps {
             mask &= mask - 1;
         }
         return List.copyOf(names);
+    }
+
+    private record OrientedBox(Vec3 center, Vec3 axisX, Vec3 axisY, Vec3 axisZ,
+                               double halfX, double halfY, double halfZ) implements SphereOverlap {
+        static @Nullable OrientedBox fromAxes(Vec3 center, Vec3 x, Vec3 y, Vec3 z,
+                                              double halfX, double halfY, double halfZ) {
+            if (!(halfX > 0.0) || !(halfY > 0.0) || !(halfZ > 0.0)) return null;
+            double lx = x.length(), ly = y.length(), lz = z.length();
+            if (!(lx > 1e-12) || !(ly > 1e-12) || !(lz > 1e-12)) return null;
+            return new OrientedBox(center, x.scale(1.0 / lx), y.scale(1.0 / ly), z.scale(1.0 / lz),
+                    halfX, halfY, halfZ);
+        }
+
+        @Override public boolean contains(double x, double y, double z, double particleRadius) {
+            double r = Math.max(0.0, particleRadius);
+            double dx = x - center.x, dy = y - center.y, dz = z - center.z;
+            double ex = Math.max(0.0, Math.abs(dx * axisX.x + dy * axisX.y + dz * axisX.z) - halfX);
+            double ey = Math.max(0.0, Math.abs(dx * axisY.x + dy * axisY.y + dz * axisY.z) - halfY);
+            double ez = Math.max(0.0, Math.abs(dx * axisZ.x + dy * axisZ.y + dz * axisZ.z) - halfZ);
+            return ex * ex + ey * ey + ez * ez <= r * r;
+        }
     }
 
     private record Capsule(Vec3 center, Vec3 axis, double halfSegment, double radius) implements SphereOverlap {

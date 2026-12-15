@@ -12,7 +12,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.gpu.texture.LumenTextureTarget;
-import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HashMap;
@@ -84,7 +84,7 @@ final class PostProcessVolumePass implements AutoCloseable {
             paramsSlice = uniform.slice();
         }
         var linearSampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.LINEAR);
-        FullscreenQuadPass.draw("LumenFX post-process volume", pipeline, target, pass -> {
+        LumenFramePipeline.runFullscreen("LumenFX post-process volume", pipeline, target, pass -> {
             pass.setUniform("PostProcessVolumeParams", paramsSlice);
             pass.bindTexture("WorldSampler", input, linearSampler);
         });
@@ -159,14 +159,14 @@ final class PostProcessVolumePass implements AutoCloseable {
     }
 
     private static LumenRenderPipeline createPipeline(PipelineKey key) {
-        return FullscreenQuadPass.builder(LumenFx.id("post/post_process_volume"))
+        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/post_process_volume"))
                 .withLocation(LumenFx.id("pipeline/post_process_volume/" + key.encoding() + "/" + key.format().ordinal()))
                 .withShaderDefine("LFX_WORLD_ENCODING", key.encoding())
                 .withBindGroupLayout(LumenBindGroupLayout.builder()
                         .withUniform("PostProcessVolumeParams", LumenUniformType.UNIFORM_BUFFER)
                         .withSampler("WorldSampler")
                         .build())
-                .withColorTargetState(FullscreenQuadPass.opaqueTarget(key.format()))
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()))
                 .build();
     }
 

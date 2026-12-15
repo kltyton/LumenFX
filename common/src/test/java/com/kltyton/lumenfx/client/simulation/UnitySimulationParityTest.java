@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.simulation;
 
 import com.kltyton.lumenfx.effect.simulation.ParticleState;
+import com.kltyton.lumenfx.effect.simulation.SpawnSchedule;
 import com.kltyton.lumenfx.effect.simulation.UnityEmitterCapacity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -17,8 +18,6 @@ import com.kltyton.lumenfx.effect.simulation.unity.UnityBirthRandom;
 import com.kltyton.lumenfx.effect.unity.UnityAtlasAnimation;
 import com.kltyton.lumenfx.effect.unity.UnityConeEmission;
 import com.kltyton.lumenfx.effect.unity.UnityShapeSettings;
-import com.kltyton.lumenfx.effect.simulation.emission.EmissionClock;
-import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,18 +31,16 @@ import com.kltyton.lumenfx.api.client.VfxEffects;
 import com.kltyton.lumenfx.api.client.parameter.UnityCollisionLayers;
 import com.kltyton.lumenfx.api.server.LumenFxServerEffects;
 import com.kltyton.lumenfx.client.VfxEngine;
-import com.kltyton.lumenfx.common.collision.AabbList;
-import com.kltyton.lumenfx.common.collision.BlockSelectorFilter;
-import com.kltyton.lumenfx.common.collision.CollisionHit;
-import com.kltyton.lumenfx.common.collision.EntityCollider;
-import com.kltyton.lumenfx.common.collision.WorldBoxQuery;
 import com.kltyton.lumenfx.common.force.ServerColliderForceSpecs;
 import com.kltyton.lumenfx.effect.curve.ColorFunction;
 import com.kltyton.lumenfx.effect.noise.ImprovedNoise;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
-import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
 import com.kltyton.lumenfx.effect.simulation.unity.UnityForceFields;
 import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts;
+import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.BlockBoxCollector;
+import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.EntityVolumeSource;
+import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.MovingEntityBox;
+import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.SolidBox;
 import com.kltyton.lumenfx.effect.simulation.unity.UnitySubEmitterEvent;
 import com.kltyton.lumenfx.effect.simulation.unity.UnityTriggerOverlaps;
 import com.kltyton.lumenfx.effect.unity.UnityCollision;
@@ -54,8 +51,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaternionf;
 final class UnitySimulationParityTest {
     private static final double EPS = 1e-4;
@@ -202,7 +201,7 @@ final class UnitySimulationParityTest {
 
     @Test
     void shurikenBurstSpreadIncludesOnlyDistinctPathEndpoints() {
-        var spread = new UnityShapeSettings.Traversal(EmissionArcMode.BurstSpread, 0, ScalarFunction.constant(1));
+        var spread = new UnityShapeSettings.Traversal(UnityShapeSettings.ArcMode.BURST_SPREAD, 0, ScalarFunction.constant(1));
         assertEquals(0, spread.sample(0, 0, 1, 0, true), EPS);
         assertEquals(1, spread.sample(0, 1, 2, 0, true), EPS);
         assertEquals(1.0 / 3, spread.sample(0, 1, 4, 0, true), EPS);
@@ -212,7 +211,7 @@ final class UnitySimulationParityTest {
 
     @Test
     void shurikenPingPongSpreadMeasuresTravelFromEachTurnaround() {
-        var traversal = new UnityShapeSettings.Traversal(EmissionArcMode.PingPong, 0.25f, ScalarFunction.constant(1));
+        var traversal = new UnityShapeSettings.Traversal(UnityShapeSettings.ArcMode.PING_PONG, 0.25f, ScalarFunction.constant(1));
         assertEquals(0.75, traversal.sample(0.95f, 0, 1, 0, true), EPS);
         assertEquals(1, traversal.sample(1, 0, 1, 0, true), EPS);
         assertEquals(1, traversal.sample(1.125f, 0, 1, 0, true), EPS);
@@ -469,10 +468,10 @@ final class UnitySimulationParityTest {
 
     @Test
     void rateOverDistanceCurvesAndContinuousEmissionEmitDistanceWorkAcrossNonConstantCurves() {
-        // 1) Direct EmissionClock non-linear RateIntegral test: integral(a, b) = (b^2 - a^2) * 10
-        EmissionClock emission = new EmissionClock(2.0, false, (a, b) -> (b * b - a * a) * 10.0);
+        // 1) Direct SpawnSchedule non-linear rate integral test: integral(a, b) = (b^2 - a^2) * 10
+        SpawnSchedule emission = new SpawnSchedule(2.0, false, (a, b) -> (b * b - a * a) * 10.0);
         List<Double> birthFractions = new ArrayList<>();
-        emission.emitDistance(1.0, 0.0, 2.0, (a, b) -> (b * b - a * a) * 10.0, () -> true, birthFractions::add);
+        emission.stepTravelWindow(1.0, 0.0, 2.0, (a, b) -> (b * b - a * a) * 10.0, () -> true, birthFractions::add);
         // Total integral across full [0, duration=2] (normalized [0, 1]) is 10 -> 10 particles with quadratically accelerating density (later gaps smaller)
         assertEquals(10, birthFractions.size());
         assertTrue(birthFractions.get(0) < birthFractions.get(birthFractions.size() - 1));
@@ -734,31 +733,28 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(0.0), ScalarFunction.constant(1.0), ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         var mode2dContacts = new UnityParticleContacts(mode2dSettings, false);
         // Solid wall at voxel (1, 0, 0) plus Z wall along [0,2]x[0,1]x[1,2]: in 2D mode, X bounces off (1,0,0) and Z passes Z=[1,2] unobstructed!
-        WorldBoxQuery wallAndFloor = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            boolean added = false;
-            if (maxX > 1.0 && minX < 2.0 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(1.0, 0.0, 0.0, 2.0, 1.0, 1.0, AabbList.BLOCK, 1L, null);
-                added = true;
+        BlockBoxCollector wallAndFloor = (region, rule, out) -> {
+            if (region.maxX > 1.0 && region.minX < 2.0 && region.maxY > 0.0 && region.minY < 1.0 && region.maxZ > 0.0 && region.minZ < 1.0) {
+                out.add(new SolidBox(1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 1L));
             }
-            if (maxX > 0.0 && minX < 2.0 && maxY > 0.0 && minY < 1.0 && maxZ > 1.0 && minZ < 2.0) {
-                out.add(0.0, 0.0, 1.0, 2.0, 1.0, 2.0, AabbList.BLOCK, 2L, null);
-                added = true;
+            if (region.maxX > 0.0 && region.minX < 2.0 && region.maxY > 0.0 && region.minY < 1.0 && region.maxZ > 1.0 && region.minZ < 2.0) {
+                out.add(new SolidBox(0.0, 0.0, 1.0, 2.0, 1.0, 2.0, 2L));
             }
-            return added;
+            return true;
         };
         var identityPose = EffectHandle.Pose.at(Vec3.ZERO);
         mode2dContacts.prepareBlockSource(wallAndFloor, 1, identityPose, 0.0, 0.1);
         var body2d = mode2dContacts.move(0.5, 0.5, 0.5, 1.0, 0.0, 0.8, 10.0, 0.0, 8.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null);
-        assertTrue(body2d.touched, "2D mode must collide against XY wall at x=1");
-        assertTrue(body2d.svx < 0.0, "2D mode must reflect X velocity off XY wall");
-        assertEquals(0.8, body2d.moveZ, 1e-6, "2D mode must preserve Z movement unobstructed past Z=[1,2] blocker");
-        assertEquals(8.0, body2d.svz, 1e-6, "2D mode must preserve Z velocity");
+        assertTrue(body2d.collided(), "2D mode must collide against XY wall at x=1");
+        assertTrue(body2d.velocityX() < 0.0, "2D mode must reflect X velocity off XY wall");
+        assertEquals(0.8, body2d.dz(), 1e-6, "2D mode must preserve Z movement unobstructed past Z=[1,2] blocker");
+        assertEquals(8.0, body2d.velocityZ(), 1e-6, "2D mode must preserve Z velocity");
 
         // #4b: Real runtime quality query budget (Low=1 cell/step vs Medium=4 vs High=unthrottled).
         var blockCalls = new int[1];
-        WorldBoxQuery meteredWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        BlockBoxCollector meteredWall = (region, rule, out) -> {
             blockCalls[0]++;
-            return false;
+            return true;
         };
         var lowSettings = new UnityCollision(
                 List.of(),
@@ -834,14 +830,14 @@ final class UnitySimulationParityTest {
 
         // #1: MEDIUM spatial entity cache must NOT let particle B overwrite particle A's entities on even steps.
         var entityCollectCalls = new int[1];
-        var ent1 = new EntityCollider("e1", 1, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
-        var ent2 = new EntityCollider("e2", 2, 101.0, 0.0, 0.0, 102.0, 1.0, 1.0, 0, 0, 0, false);
-        UnityParticleContacts.EntityBoxSource spatialEntities = (bounds, max, now, s) -> {
+        var ent1 = new MovingEntityBox(1, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0);
+        var ent2 = new MovingEntityBox(2, 101.0, 0.0, 0.0, 102.0, 1.0, 1.0, 0, 0, 0);
+        EntityVolumeSource spatialEntities = (bounds, max, now, s) -> {
             entityCollectCalls[0]++;
-            var out = new ArrayList<EntityCollider>();
+            var out = new ArrayList<MovingEntityBox>();
             if (bounds.intersects(ent1.minX(), ent1.minY(), ent1.minZ(), ent1.maxX(), ent1.maxY(), ent1.maxZ())) out.add(ent1);
             if (bounds.intersects(ent2.minX(), ent2.minY(), ent2.minZ(), ent2.maxX(), ent2.maxY(), ent2.maxZ())) out.add(ent2);
-            return out.toArray(EntityCollider[]::new);
+            return out;
         };
         var mediumEntitySettings = new UnityCollision(
                 List.of(),
@@ -854,8 +850,8 @@ final class UnitySimulationParityTest {
         mediumContacts.prepareSources(null, spatialEntities, 1, identityPose, 0.0, 0.1,
                 UnityCollisionLayers.EMPTY);
         // Odd step 1: Particle A at x=0.5, Particle B at x=100.5 in separate cells.
-        assertTrue(mediumContacts.move(0.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null).touched);
-        assertTrue(mediumContacts.move(100.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null).touched);
+        assertTrue(mediumContacts.move(0.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null).collided());
+        assertTrue(mediumContacts.move(100.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null).collided());
         int oddCalls = entityCollectCalls[0];
         assertTrue(oddCalls >= 2);
         // Even step 2: MUST reuse both spatial cells without querying again and MUST still hit e1 for particle A!
@@ -864,14 +860,13 @@ final class UnitySimulationParityTest {
         var evenA = mediumContacts.move(0.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1, 0.9, 1.0, 0.0, null);
         var evenB = mediumContacts.move(100.5, 0.5, 0.5, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1, 0.9, 1.0, 0.0, null);
         assertEquals(oddCalls, entityCollectCalls[0], "Even step should reuse cached spatial entity cells");
-        assertTrue(evenA.touched, "Particle A must still hit entity 1 on even step despite Particle B in another cell");
-        assertTrue(evenB.touched, "Particle B must still hit entity 2 on even step");
+        assertTrue(evenA.collided(), "Particle A must still hit entity 1 on even step despite Particle B in another cell");
+        assertTrue(evenB.collided(), "Particle B must still hit entity 2 on even step");
 
         // #2: Dynamic entities in mode_2d MUST NOT revert sphericalBody=true (which expands thin Z slice to 3D radius!).
-        var xyEnt = new EntityCollider("xy", 10, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0, false);
-        var zOffsetEnt = new EntityCollider("zOff", 11, 0.0, 0.0, 0.55, 2.0, 1.0, 1.5, 0, 0, 0, false);
-        UnityParticleContacts.EntityBoxSource entities2d = (b, max, now, s) ->
-                new EntityCollider[] { xyEnt, zOffsetEnt };
+        var xyEnt = new MovingEntityBox(10, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0, 0, 0);
+        var zOffsetEnt = new MovingEntityBox(11, 0.0, 0.0, 0.55, 2.0, 1.0, 1.5, 0, 0, 0);
+        EntityVolumeSource entities2d = (b, max, now, s) -> List.of(xyEnt, zOffsetEnt);
         var dynamic2dSettings = new UnityCollision(
                 List.of(),
                 new UnityCollision.World(true, 4, -1,
@@ -884,13 +879,13 @@ final class UnitySimulationParityTest {
                 UnityCollisionLayers.EMPTY);
         // Particle at z=0.5, radius=0.1, dz=0.8: if sphericalBody were true, radius 0.1 would hit zOffsetEnt at z=0.55!
         var dyn2d = dynamic2dContacts.move(0.5, 0.5, 0.5, 1.0, 0.0, 0.8, 10.0, 0.0, 8.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null);
-        assertTrue(dyn2d.touched, "Dynamic 2D mode must collide with XY dynamic entity at x=1");
-        assertTrue(dyn2d.svx < 0.0, "Dynamic 2D mode must reflect X velocity off XY entity");
-        assertEquals(0.8, dyn2d.moveZ, 1e-6, "Dynamic 2D mode must keep Z free past offset Z entity");
+        assertTrue(dyn2d.collided(), "Dynamic 2D mode must collide with XY dynamic entity at x=1");
+        assertTrue(dyn2d.velocityX() < 0.0, "Dynamic 2D mode must reflect X velocity off XY entity");
+        assertEquals(0.8, dyn2d.dz(), 1e-6, "Dynamic 2D mode must keep Z free past offset Z entity");
 
         // #3: MEDIUM voxelCache must invalidate when layer inputs or tag generation change even if worldVersion stays identical.
         var layerWallCalls = new int[1];
-        WorldBoxQuery layerWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        BlockBoxCollector layerWall = (region, rule, out) -> {
             layerWallCalls[0]++;
             return true;
         };
@@ -906,7 +901,7 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(0.0),
                 ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         var layerContacts = new UnityParticleContacts(layerSettings, false);
-        Function<List<String>, BlockSelectorFilter> noopFilter = b -> null;
+        Function<List<String>, Predicate<BlockState>> noopFilter = b -> null;
         layerContacts.prepareSources(layerWall, null, 7, identityPose, 0.0, 0.1, layerSetA, noopFilter);
         layerContacts.move(0.25, 0.25, 0.25, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.1, 0.02, 0.0, 1.0, 1.0, 0.0, null);
         int cachedCalls = layerWallCalls[0];
@@ -922,7 +917,7 @@ final class UnitySimulationParityTest {
         assertTrue(layerWallCalls[0] > beforeRequery, "Layer input change must invalidate voxelCache with unchanged worldVersion");
         // Tag generation bump with same layer object & same worldVersion must also invalidate voxelCache!
         int beforeTagChange = layerWallCalls[0];
-        BlockSelectorFilter.tagsChanged();
+        UnityParticleContacts.notifyBlockTagsReloaded();
         layerContacts.prepareSources(layerWall, null, 7, identityPose, 0.2, 0.3, layerSetB, noopFilter);
         layerContacts.move(0.25, 0.25, 0.25, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2, 0.1, 0.02, 0.2, 0.8, 1.0, 0.0, null);
         assertTrue(layerWallCalls[0] > beforeTagChange, "Tag generation change must invalidate voxelCache");
@@ -963,19 +958,18 @@ final class UnitySimulationParityTest {
         var coneCollision = cone2dDef.unityRenderers().get("cone2d").collision();
         assertEquals(UnityCollision.Plane2D.XZ, coneCollision.world().plane2d());
         var xzContacts = new UnityParticleContacts(coneCollision, false);
-        WorldBoxQuery xzWall = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            if (maxZ > 1.0 && minZ < 2.0 && maxX > 0.0 && minX < 1.0 && maxY > 0.0 && minY < 1.0) {
-                out.add(0.0, 0.0, 1.0, 1.0, 1.0, 2.0, AabbList.BLOCK, 3L, null);
-                return true;
+        BlockBoxCollector xzWall = (region, rule, out) -> {
+            if (region.maxZ > 1.0 && region.minZ < 2.0 && region.maxX > 0.0 && region.minX < 1.0 && region.maxY > 0.0 && region.minY < 1.0) {
+                out.add(new SolidBox(0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 3L));
             }
-            return false;
+            return true;
         };
         xzContacts.prepareBlockSource(xzWall, 1, identityPose, 0.0, 0.1);
         var xzHit = xzContacts.move(0.5, 0.5, 0.5, 0.0, 0.8, 1.0, 0.0, 8.0, 10.0, 0.0, 0.1, 0.1, 0.0, 1.0, 1.0, 0.0, null);
-        assertTrue(xzHit.touched, "ConeVolume Plane2D.XZ must collide against Z wall (mapped from Unity Y)");
-        assertTrue(xzHit.svz < 0.0, "ConeVolume Plane2D.XZ must reflect Z velocity");
-        assertEquals(0.8, xzHit.moveY, 1e-6, "ConeVolume Plane2D.XZ free axis is Y, keeping Y displacement");
-        assertEquals(8.0, xzHit.svy, 1e-6, "ConeVolume Plane2D.XZ free axis is Y, keeping Y velocity");
+        assertTrue(xzHit.collided(), "ConeVolume Plane2D.XZ must collide against Z wall (mapped from Unity Y)");
+        assertTrue(xzHit.velocityZ() < 0.0, "ConeVolume Plane2D.XZ must reflect Z velocity");
+        assertEquals(0.8, xzHit.dy(), 1e-6, "ConeVolume Plane2D.XZ free axis is Y, keeping Y displacement");
+        assertEquals(8.0, xzHit.velocityY(), 1e-6, "ConeVolume Plane2D.XZ free axis is Y, keeping Y velocity");
 
         // #5 exact counterexample: cap=1, host 0 (delay 0.04 -> child born 0.04) updated BEFORE host 0.02 (delay 0.0 -> child born 0.02)!
         String counterexampleRingJson = """
@@ -1081,7 +1075,7 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(1.0),
                 ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         int[] blockProbeCount = { 0 };
-        WorldBoxQuery meteredAirSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
+        BlockBoxCollector meteredAirSource = (region, rule, out) -> {
             blockProbeCount[0]++;
             return true; // Loaded empty air
         };
@@ -1092,7 +1086,7 @@ final class UnitySimulationParityTest {
         var movedAir = lowContacts.move(0.5, 0.5, 0.5, 4.0, 0.0, 0.0, 4.0, 0.0, 0.0,
                 1.0, 1.0, 0.1, 1.0, 4.0, 5.0, 0.5, null);
         assertEquals(1, blockProbeCount[0], "LOW quality should cap uncached voxel probes to 1 per frame");
-        assertEquals(4.0, movedAir.moveX, 1e-4, "Exhausting LOW voxel budget in loaded air must NOT freeze particle displacement");
+        assertEquals(4.0, movedAir.dx(), 1e-4, "Exhausting LOW voxel budget in loaded air must NOT freeze particle displacement");
 
         // #2: MEDIUM entityCellCache must not truncate cell entities around cell center before particle bounds filtering!
         var medCollision = new UnityCollision(
@@ -1105,11 +1099,11 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
         // 2 irrelevant entities near cell center (8,8,8), plus Enear on cell edge (0.55, 0.0, 0.0).
         // MEDIUM sets maxContacts=2 -> querying cell with maximum=2 sorted by cellBounds.getCenter() would drop Enear!
-        var eCenter1 = new EntityCollider("c1", 1, 7.5, 7.5, 7.5, 8.5, 8.5, 8.5, 0, 0, 0, false);
-        var eCenter2 = new EntityCollider("c2", 2, 7.6, 7.6, 7.6, 8.6, 8.6, 8.6, 0, 0, 0, false);
-        var eNear = new EntityCollider("near", 3, 0.55, 0.0, 0.0, 0.95, 1.0, 1.0, 0, 0, 0, false);
-        UnityParticleContacts.EntityBoxSource cellCenterSortedSource = (bounds, maximum, time, speed) -> {
-            var all = new ArrayList<EntityCollider>(List.of(eCenter1, eCenter2, eNear));
+        var eCenter1 = new MovingEntityBox(1, 7.5, 7.5, 7.5, 8.5, 8.5, 8.5, 0, 0, 0);
+        var eCenter2 = new MovingEntityBox(2, 7.6, 7.6, 7.6, 8.6, 8.6, 8.6, 0, 0, 0);
+        var eNear = new MovingEntityBox(3, 0.55, 0.0, 0.0, 0.95, 1.0, 1.0, 0, 0, 0);
+        EntityVolumeSource cellCenterSortedSource = (bounds, maximum, time, speed) -> {
+            var all = new ArrayList<MovingEntityBox>(List.of(eCenter1, eCenter2, eNear));
             var c = bounds.getCenter();
             all.sort(Comparator.comparingDouble(t -> {
                 double dx = (t.minX() + t.maxX()) * 0.5 - c.x;
@@ -1117,15 +1111,14 @@ final class UnitySimulationParityTest {
                 double dz = (t.minZ() + t.maxZ()) * 0.5 - c.z;
                 return dx * dx + dy * dy + dz * dz;
             }));
-            return all.subList(0, Math.min(maximum, all.size()))
-                    .toArray(EntityCollider[]::new);
+            return all.subList(0, Math.min(maximum, all.size()));
         };
         var medContacts = new UnityParticleContacts(medCollision, false);
         medContacts.prepareSources(null, cellCenterSortedSource, 1, airPose, 0.0, 1.0,
                 UnityCollisionLayers.EMPTY);
         var medHit = medContacts.move(0.1, 0.5, 0.5, 0.9, 0.0, 0.0, 0.9, 0.0, 0.0, 1.0, 1.0, 0.05, 1.0, 4.0, 5.0, 0.5, null);
-        assertTrue(medHit.touched, "Edge entity inside particle sweep must NOT be lost due to cell-center truncation");
-        assertTrue(medHit.svx < 0.0, "Edge entity collision must deflect particle velocity");
+        assertTrue(medHit.collided(), "Edge entity inside particle sweep must NOT be lost due to cell-center truncation");
+        assertTrue(medHit.velocityX() < 0.0, "Edge entity collision must deflect particle velocity");
 
         // #3: Two sibling sub-emitter instances sharing PauseUntilReplaced ring capacity=1 in EffectInstance
         // Sibling A emits at host 0.00 AND host 0.04; Sibling B emits at host 0.02 -> stepping EffectInstance to 0.05
@@ -1455,9 +1448,9 @@ final class UnitySimulationParityTest {
         assertTrue(voxelCollision.world().multiplyForceByParticleSize());
         assertFalse(voxelCollision.sendCollisionMessages());
 
-        WorldBoxQuery narrowWallSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            if (maxX > 0.6 && minX < 0.7 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(0.6, 0.0, 0.0, 0.7, 1.0, 1.0, CollisionHit.BLOCK, 1L, 0L);
+        BlockBoxCollector narrowWallSource = (region, rule, out) -> {
+            if (region.maxX > 0.6 && region.minX < 0.7 && region.maxY > 0.0 && region.minY < 1.0 && region.maxZ > 0.0 && region.minZ < 1.0) {
+                out.add(new SolidBox(0.6, 0.0, 0.0, 0.7, 1.0, 1.0, 1L));
             }
             return true;
         };
@@ -1467,7 +1460,7 @@ final class UnitySimulationParityTest {
                 UnityCollisionLayers.EMPTY);
         var fineLowHit = fineLowContacts.move(0.1, 0.5, 0.5, 0.8, 0.0, 0.0, 8.0, 0.0, 0.0,
                 0.1, 0.1, 0.05, 0.0, 1.0, 1.0, 0.5, null);
-        assertFalse(fineLowHit.touched, "With voxelSize=0.25 and LOW 1-voxel budget, probe at (0.1,0.5,0.5) covers [0..0.25] and must not hit x=[0.6..0.7]");
+        assertFalse(fineLowHit.collided(), "With voxelSize=0.25 and LOW 1-voxel budget, probe at (0.1,0.5,0.5) covers [0..0.25] and must not hit x=[0.6..0.7]");
 
         var fineMedCollision = new UnityCollision(
                 List.of(),
@@ -1481,7 +1474,7 @@ final class UnitySimulationParityTest {
                 UnityCollisionLayers.EMPTY);
         var fineMedHit = fineMedContacts.move(0.58, 0.375, 0.375, 0.06, 0.0, 0.0, 0.6, 0.0, 0.0,
                 0.1, 0.1, 0.02, 0.0, 1.0, 1.0, 0.5, null);
-        assertTrue(fineMedHit.touched, "With voxelSize=0.25 in MEDIUM mode, swept voxel (2,2,2)=[0.5..0.75] must detect block at x=[0.6..0.7]");
+        assertTrue(fineMedHit.collided(), "With voxelSize=0.25 in MEDIUM mode, swept voxel (2,2,2)=[0.5..0.75] must detect block at x=[0.6..0.7]");
 
         // #3: colliderForce + angle/speed/size multipliers produce ForceImpact even with sendCollisionMessages=false
         var forceCollision = new UnityCollision(
@@ -1493,9 +1486,8 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(0.0),
                 ScalarFunction.constant(1.0),
                 ScalarFunction.constant(0.0), 0.0, 100.0, 1.0);
-        var targetEntity = new EntityCollider("target", 77, 0.5, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 0, 0, false);
-        UnityParticleContacts.EntityBoxSource entitySrc =
-                (bounds, maximum, time, speed) -> new EntityCollider[] { targetEntity };
+        var targetEntity = new MovingEntityBox(77, 0.5, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 0, 0);
+        EntityVolumeSource entitySrc = (bounds, maximum, time, speed) -> List.of(targetEntity);
         var forceContacts = new UnityParticleContacts(forceCollision, false);
         forceContacts.prepareSources(null, entitySrc, 1, originPose, 0.0, 0.1,
                 UnityCollisionLayers.EMPTY);
@@ -1551,9 +1543,9 @@ final class UnitySimulationParityTest {
                         UnityCollision.Plane2D.NONE,
                         2.0, 0.0, false, false, false),
                 voxelCollision.bounce(), voxelCollision.dampen(), voxelCollision.lifetimeLoss(), 0.0, 100.0, 1.0, true);
-        WorldBoxQuery cornerSolidSource = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            if (maxX > 0.0 && minX < 1.0 && maxY > 0.0 && minY < 1.0 && maxZ > 0.0 && minZ < 1.0) {
-                out.add(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, CollisionHit.BLOCK, realSolidBlockKey, 0L);
+        BlockBoxCollector cornerSolidSource = (region, rule, out) -> {
+            if (region.maxX > 0.0 && region.minX < 1.0 && region.maxY > 0.0 && region.minY < 1.0 && region.maxZ > 0.0 && region.minZ < 1.0) {
+                out.add(new SolidBox(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, realSolidBlockKey));
             }
             return true;
         };
@@ -1976,7 +1968,7 @@ final class UnitySimulationParityTest {
         var zero = ScalarFunction.constant(0);
         var one = ScalarFunction.constant(1);
         var fieldA = new UnityExternalForces.Field(
-                ForceFieldShape.Sphere,
+                UnityExternalForces.VolumeShape.SPHERE,
                 Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1),
                 0f, 10f, 0f,
                 List.of(ScalarFunction.constant(3.0), zero, zero),
@@ -1987,7 +1979,7 @@ final class UnitySimulationParityTest {
                 ScalarFunction.constant(0.4), false, true,
                 null, zero, zero, "dyn_a", true);
         var fieldB = new UnityExternalForces.Field(
-                ForceFieldShape.Sphere,
+                UnityExternalForces.VolumeShape.SPHERE,
                 Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1),
                 0f, 10f, 0f,
                 List.of(zero, ScalarFunction.constant(-2.0),

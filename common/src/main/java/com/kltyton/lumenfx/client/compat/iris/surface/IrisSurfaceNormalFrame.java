@@ -12,7 +12,7 @@ final class IrisSurfaceNormalFrame {
             "(?:\\bEncodeNormal\\s*\\(\\s*(" + FACE + ")"
             + "|\\bdot\\s*\\(\\s*(" + FACE + ")\\s*,\\s*shadowVector\\b"
             + "|\\+\\s*(" + FACE + ")\\s*\\*\\s*inversesqrt\\s*\\()");
-    private static final Pattern PHOTON_SUPPORT = Pattern.compile(
+    private static final Pattern PHOTON_SHADERPACK_SUPPORT = Pattern.compile(
             "\\bgbuffer_data_0\\s*\\.\\s*z\\s*=\\s*pack_unorm_2x8\\s*\\(\\s*encode_unit_vector\\s*\\(\\s*"
             + "(flat_normal|tbn\\s*\\[\\s*2\\s*\\])\\s*\\)");
     private static final Pattern COMPLEMENTARY_GEOMETRY = Pattern.compile("\\bvec3\\s+geoNormal\\s*=\\s*normalM\\s*;");
@@ -22,15 +22,15 @@ final class IrisSurfaceNormalFrame {
 
     static boolean recognizes(String stripped) {
         return (stripped.contains("v_texCoord") && NORMAL_PAIR.matcher(stripped).find())
-                || (stripped.contains("tbn") && PHOTON_SUPPORT.matcher(stripped).find())
+                || (stripped.contains("tbn") && PHOTON_SHADERPACK_SUPPORT.matcher(stripped).find())
                 || (stripped.contains("gl_FrontFacing") && stripped.contains("worldGeoNormal") && stripped.contains("texCoord")
                         && COMPLEMENTARY_BASIS.matcher(stripped).find() && COMPLEMENTARY_GEOMETRY.matcher(stripped).find());
     }
 
     static String apply(String source, String stripped) {
-        Matcher photon = PHOTON_SUPPORT.matcher(stripped);
-        if (photon.find()) {
-            return source.substring(0, photon.start(1)) + "lfxSurf_supportNormal(tbn, uv)" + source.substring(photon.end(1));
+        Matcher shaderpackSupport = PHOTON_SHADERPACK_SUPPORT.matcher(stripped);
+        if (shaderpackSupport.find()) {
+            return source.substring(0, shaderpackSupport.start(1)) + "lfxSurf_supportNormal(tbn, uv)" + source.substring(shaderpackSupport.end(1));
         }
 
         Matcher complementary = COMPLEMENTARY_GEOMETRY.matcher(stripped);

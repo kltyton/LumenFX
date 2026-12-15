@@ -1,7 +1,7 @@
 package com.kltyton.lumenfx.client.render.fog;
 
 import com.kltyton.lumenfx.client.render.compute.ComputeTexture;
-import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
 import com.kltyton.lumenfx.client.render.light.function.LightFunctionAtlas;
@@ -144,7 +144,7 @@ public final class VolumetricFogTarget implements AutoCloseable {
         if (integratedOutput == null || integratedOutput.width() != grid.atlas().width()
                 || integratedOutput.height() != grid.atlas().height()) {
             var next = integration.createOutput(grid);
-            if (integratedOutput != null) FrameResourceReleaser.closeAtFrameEnd(integratedOutput);
+            if (integratedOutput != null) LumenFramePipeline.deferRelease(integratedOutput);
             integratedOutput = next;
         }
         LumenGpuTextureView integrated = integration.integrate(spare.getColorTextureView(), uniforms, grid, integratedOutput);

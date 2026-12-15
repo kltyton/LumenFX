@@ -40,7 +40,7 @@ LumenFX 在全部 10 个目标上原生内置对以下动画运行库的**纯可
 
 | 效果 ID 写法 | 共装 KBR / KBR-Lite 时的路由行为 |
 | :--- | :--- |
-| `my_mod:fire_slash` | 若已加载同名 LumenFX JSON / Photon `.fx` / Unity / Niagara 特效，由 LumenFX 播放并跳过 KBR；否则若在 KBR `MolangParticleEngine` / `BedrockParticleBindings` 中注册，则原样交给 **KBR 暴雪/3D 粒子**；均未注册时跳过 KBR 避免报错。 |
+| `my_mod:fire_slash` | 若已加载同名 LumenFX JSON / Effekseer / Unity / Niagara 特效，由 LumenFX 播放并跳过 KBR；否则若在 KBR `MolangParticleEngine` / `BedrockParticleBindings` 中注册，则原样交给 **KBR 暴雪/3D 粒子**；均未注册时跳过 KBR 避免报错。 |
 | `lumenfx:my_mod/fire_slash` *(推荐，单冒号安全格式)* 或 `lumenfx:my_mod:fire_slash` / `lumenfx/my_mod:fire_slash` | 显式强制路由至 LumenFX（即使资源未找到也不会传给 KBR）。 |
 | `fire_slash` *(无命名空间)* | 依次查找 `lumenfx:fire_slash` 与 `minecraft:fire_slash`；未命中时按上方规则回落。 |
 

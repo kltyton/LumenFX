@@ -1,0 +1,210 @@
+{
+  "format_version": 1,
+  "materials": {
+    "aether_orb": {
+      "fragment_shader": "lumenfx_showcase:vfx/aether_shield_shell",
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.14,
+      "bloom_intensity": 0.42
+    },
+    "beacon_column": {
+      "fragment_shader": "lumenfx_showcase:vfx/beacon_spire_column",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.22,
+      "bloom_intensity": 0.48
+    },
+    "sanctum_sigil": {
+      "fragment_shader": "lumenfx_showcase:vfx/arcane_mandala",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.15,
+      "bloom_intensity": 0.40
+    },
+    "lantern_glow": {
+      "fragment_shader": "lumenfx:core/effect",
+      "textures": {
+        "Sampler0": "lumenfx_showcase:textures/vfx/soft_glow.png"
+      },
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.24,
+      "bloom_intensity": 0.52
+    }
+  },
+  "lights": [
+    {
+      "position": [0.0, 2.2, 0.0],
+      "color": [1.0, 0.82, 0.42],
+      "radius": 11.0,
+      "intensity": 0.62,
+      "type": "point"
+    },
+    {
+      "position": [-2.8, 1.4, 1.6],
+      "color": [0.22, 0.84, 1.0],
+      "radius": 8.5,
+      "intensity": 0.48,
+      "type": "point"
+    },
+    {
+      "position": [2.8, 1.4, -1.6],
+      "color": [0.76, 0.36, 1.0],
+      "radius": 8.5,
+      "intensity": 0.46,
+      "type": "point"
+    }
+  ],
+  "volumes": [
+    {
+      "position": [0.0, 1.5, 0.0],
+      "size": [7.5, 3.0, 7.5],
+      "color": [0.72, 0.84, 1.0],
+      "density": 0.09,
+      "anisotropy": 0.42
+    }
+  ],
+  "emitters": [
+    {
+      "name": "sanctum_floor_seal",
+      "renderer": "mesh",
+      "material": "sanctum_sigil",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        { "time": 0.0, "min": 1, "max": 1, "cycles": 1 }
+      ],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 5.6,
+      "height": 5.6,
+      "start_speed": 0.0,
+      "angular_velocity": 16.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.0, 0.08, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [1.0, 0.88, 0.56, 0.86],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:horizontal_quad" }
+        ]
+      }
+    },
+    {
+      "name": "central_beacon_column",
+      "renderer": "mesh",
+      "material": "beacon_column",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        { "time": 0.0, "min": 1, "max": 1, "cycles": 1 }
+      ],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.35,
+      "height": 5.8,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.0, 0.0, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [1.0, 0.90, 0.62, 0.92],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:vertical_beam" }
+        ]
+      }
+    },
+    {
+      "name": "cyan_pylon_orb",
+      "renderer": "sprite",
+      "material": "aether_orb",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        { "time": 0.0, "min": 1, "max": 1, "cycles": 1 }
+      ],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.05,
+      "height": 1.05,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-2.8, 1.4, 1.6], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.42, 0.92, 1.0, 0.95]
+    },
+    {
+      "name": "violet_pylon_orb",
+      "renderer": "sprite",
+      "material": "aether_orb",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        { "time": 0.0, "min": 1, "max": 1, "cycles": 1 }
+      ],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.05,
+      "height": 1.05,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [2.8, 1.4, -1.6], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.82, 0.46, 1.0, 0.95]
+    },
+    {
+      "name": "ascending_lantern_motes",
+      "renderer": "sprite",
+      "material": "lantern_glow",
+      "local_space": false,
+      "duration": 10.0,
+      "loop": true,
+      "max_particles": 120,
+      "rate": 24.0,
+      "lifetime": { "min": 2.4, "max": 4.2 },
+      "width": { "min": 0.14, "max": 0.28 },
+      "height": { "min": 0.14, "max": 0.28 },
+      "start_speed": { "min": 0.35, "max": 0.85 },
+      "start_direction": [0.0, 1.0, 0.0],
+      "orbital_velocity": [0.0, 0.75, 0.0],
+      "shape": {
+        "type": "circle",
+        "radius": 2.6,
+        "unity": { "position": [0.0, 0.3, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": {
+        "stops": [
+          { "time": 0.0, "color": [1.0, 0.92, 0.62, 0.0] },
+          { "time": 0.25, "color": [0.46, 0.90, 1.0, 0.92] },
+          { "time": 0.75, "color": [1.0, 0.78, 0.38, 0.85] },
+          { "time": 1.0, "color": [0.82, 0.45, 1.0, 0.0] }
+        ]
+      }
+    }
+  ]
+}

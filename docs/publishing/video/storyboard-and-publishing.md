@@ -24,8 +24,8 @@
 | **S01** | `00:00–00:05` | 5.0s | **开场暴击**：夜晚开阔水面，双星黑洞吸积盘（`binary_horizon`）在水面投下冷暖倒影，镜头极缓慢前推 | 00:01.5 淡入大字：`LumenFX`（右下无杂字） | **可直接复用**：`E:\.aaabackup\智能体产物\测试结果\LumenFX\公益Niagara实机\檐雨复剪\三方长版\净场光环\实机\horizon.mp4` |
 | **S02** | `00:05–00:09` | 4.0s | **东方意境特效**：月下青绿山峦流岚（`riverlight:ink_moon`，UE5 Niagara 离屏 64 帧序列 + LumenFX 实时合成） | 左下极简：`跨引擎特效` | **可直接复用**：`...\特效与伞\实机\mountain.mp4` |
 | **S03** | `00:09–00:13` | 4.0s | **卡点快切（2 镜各 2s）**：① 余烬之翼展开（`aether/ember_wings`）；② 双倾斜星潮光环（`riverlight:celestial_tide`） | 无字（让画面直接说话） | **可直接复用**：`...\特效与伞\实机\feathers.mp4`、`tide.mp4` / `prism-alt.mp4` |
-| **S04** | `00:13–00:18` | 5.0s | **原生无光影特效蒙太奇（快切 3 镜）**：① 彩色动态点光源照亮神殿石柱；② 体积光束穿过门洞；③ 粒子在真实楼梯上弹跳滑落 | 左下极简：`无需光影 · 原生渲染` | **建议 60fps 实机补录**：`lumenfx_showcase:photon/dynamic_lights_plaza`、`volumetric_temple_shafts`、`particle_collision_stairs`（无光影，原生 Vulkan/OpenGL） |
-| **S05** | `00:18–00:23` | 5.0s | **自定义 GLSL 与 3D 网格粒子**：极光帷幕（`cinema/polar_veil`）接 3D 全息低模狐狸群（`photon/hologram_fox_swarm`）或冰晶新星（`bonus/frost_nova_shatter`） | 左下极简：`自定义 GLSL · 3D 网格` | **建议实机补录**（或从既有 `examples/showcase-pack` 实拍，2.5s + 2.5s 快切） |
+| **S04** | `00:13–00:18` | 5.0s | **原生无光影特效蒙太奇（快切 3 镜）**：① 圣殿信标彩色动态点光源；② 太阳井体积光柱；③ 熔炉火星真实方块碰撞弹跳 | 左下极简：`无需光影 · 原生渲染` | **建议 60fps 实机补录**：`lumenfx_showcase:core/beacon_light_sanctum`、`sunwell_volumetric_atrium`、`cascade_collision_foundry`（无光影，原生 Vulkan/OpenGL） |
+| **S05** | `00:18–00:23` | 5.0s | **自定义 GLSL 与 3D 网格粒子**：极光帷幕（`cinema/polar_veil`）接 3D 棱晶哨兵群（`core/prism_sentinel_swarm`）或冰晶新星（`bonus/frost_nova_shatter`） | 左下极简：`自定义 GLSL · 3D 网格` | **建议实机补录**（或从既有 `examples/showcase-pack` 实拍，2.5s + 2.5s 快切） |
 | **S06** | `00:23–00:25` | 2.0s | **转场黑底标题**：干净过渡到实体 PBR 篇章 | 居中：`实体动态 PBR` | 极简转场卡（0.3s 淡入，停留 1.4s，0.3s 淡出） |
 | **S07** | `00:25–00:31` | 6.0s | **漆皮袖口同机位滑动对比（干态）**：竖线从左扫到右，哑光扁平黑袖瞬间变成带曲面高光的漆皮质感 | 顶角极简：`原生` \| `+ LumenFX` | **可直接复用**：`...\同机位\实机\sleeve-off.mp4` + `...\光照与随动\实机\sleeve-dry.mp4`（**只用 off 与 dry，不用 wet！**） |
 | **S08** | `00:31–00:36` | 5.0s | **漆皮近景特写 + 法线采样切换**：前半段近看袖面流动的曲面高光；后半段对半展示 `NEAREST`（像素高光）与 `LINEAR`（丝滑漆面） | 仅后半段顶角：`像素高光` \| `平滑曲面` | **可直接复用**：`...\光照与随动\实机\macro-dry.mp4` + `pixel-dry.mp4` vs `sleeve-dry.mp4` |

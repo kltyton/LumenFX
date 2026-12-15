@@ -37,12 +37,9 @@ import com.kltyton.lumenfx.client.render.light.scene.SceneIndirectDiffuse;
 import com.kltyton.lumenfx.client.render.light.scene.DeferredSkyLighting;
 import net.minecraft.client.Minecraft;
 import com.kltyton.lumenfx.client.render.light.shadow.directional.DirectionalShadowRenderer;
-import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
-import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
-import com.kltyton.lumenfx.client.render.pass.RenderViewportContext;
-import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
-import com.kltyton.lumenfx.client.render.pass.TextureSnapshotCopy;
-import com.kltyton.lumenfx.client.render.pass.TransmissionBlendPlan;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
+import com.kltyton.lumenfx.client.render.gpu.LumenTranslucencyComposer;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
@@ -73,7 +70,6 @@ import com.kltyton.lumenfx.client.render.decal.DecalBuffers;
 import com.kltyton.lumenfx.client.render.hdr.external.DepthTextureCopy;
 import com.kltyton.lumenfx.client.render.scene.material.FirstPersonMaterialView;
 import com.kltyton.lumenfx.client.render.scene.material.SceneColorCopy;
-import com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture;
 import com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture;
 import com.kltyton.lumenfx.client.render.temporal.geometry.TranslucentMotionReplayLog;
 import com.kltyton.lumenfx.client.simulation.niagara.NiagaraRuntimeProfiler;
@@ -95,14 +91,10 @@ public final class WorldHdrCapture {
     private final DecalNormalHistory decalNormals = new DecalNormalHistory();
     private final SceneSurfaceCapture surfaceCapture =
             new SceneSurfaceCapture();
-    private final PhotonOpaqueMaskCapture photonOpaqueMask =
-            new PhotonOpaqueMaskCapture();
     private final SceneVelocityTarget niagaraVelocityTarget = new SceneVelocityTarget("LumenFX Niagara opaque velocity");
-    private final TextureSnapshotCopy niagaraPartialDepth = new TextureSnapshotCopy("Niagara partial opaque depth", 0);
+    private final LumenGpuTexturePool.StagingTexture niagaraPartialDepth = new LumenGpuTexturePool.StagingTexture("Niagara partial opaque depth", 0);
     private @Nullable LumenGpuTextureView partialDepth;
     private @Nullable LumenGpuTextureView shaderpackOpaqueDepth;
-    private @Nullable LumenGpuTexture photonExternalOpaqueDepth;
-    private @Nullable LumenGpuTextureView photonExternalOpaqueDepthView;
     private @Nullable LumenGpuTextureView externalMotionDepth;
     private boolean externalOpaquePhase;
     private final SceneColorCopy materialSceneColor =
@@ -131,7 +123,6 @@ public final class WorldHdrCapture {
     private int postVolumeUserFlags;
     private LumenTextureTarget encodedWorld;
     private LumenTextureTarget linearWorld;
-    private LumenTextureTarget photonWorld;
     private LumenTextureTarget translucency;
     private LumenTextureTarget beforeDofTranslucency;
     private LumenTextureTarget afterMotionBlurTranslucency;
@@ -284,7 +275,6 @@ public final class WorldHdrCapture {
         fogLightFunctions = null;
         sceneDecals = null;
         partialDepth = null;
-        photonOpaqueMask.discardFrame();
         worldFog = fog;
         materialSceneColorReady = false;
         projectionCaptured = false;
@@ -362,19 +352,6 @@ public final class WorldHdrCapture {
             encodedWorld = new LumenTextureTarget("LumenFX shaderpack transfer", width, height, false, format);
         } else if (encodedWorld.width != width || encodedWorld.height != height) {
             encodedWorld.resize(width, height);
-        }
-    }
-
-    private void ensurePhotonWorld(int width, int height) {
-        if (photonWorld != null && photonWorld.getColorTexture() != null
-                && photonWorld.getColorTexture().getFormat() != LumenGpuFormat.RGBA16_FLOAT) {
-            photonWorld.destroyBuffers();
-            photonWorld = null;
-        }
-        if (photonWorld == null) {
-            photonWorld = new LumenTextureTarget("LumenFX external Photon view", width, height, false, LumenGpuFormat.RGBA16_FLOAT);
-        } else if (photonWorld.width != width || photonWorld.height != height) {
-            photonWorld.resize(width, height);
         }
     }
 
@@ -578,7 +555,7 @@ public final class WorldHdrCapture {
     private LumenGpuTextureView externalMotionDepthView(LumenGpuTexture texture) {
         var view = externalMotionDepth;
         if (view != null && view.texture() == texture) return view;
-        if (view != null) FrameResourceReleaser.closeAtFrameEnd(view);
+        if (view != null) LumenFramePipeline.deferRelease(view);
         externalMotionDepth = LumenGpu.getDevice().createTextureView(texture);
         return externalMotionDepth;
     }
@@ -704,7 +681,7 @@ public final class WorldHdrCapture {
     public void prepareFogView(Matrix4fc modelView, Vec3 camera, Object world, Object cameraOwner) {
         LumenGpu.assertOnRenderThread();
         if (volumeFogWorld != world) {
-            volumeFog.values().forEach(FrameResourceReleaser::closeAtFrameEnd);
+            volumeFog.values().forEach(LumenFramePipeline::deferRelease);
             volumeFog.clear();
             volumeFrames.clear();
             volumeFogWorld = world;
@@ -762,7 +739,7 @@ public final class WorldHdrCapture {
     /** Preserves the first opaque depth stage before geometry from partial-depth readers writes its depth. */
     public void capturePartialDepth(LumenCommandEncoder encoder, LumenRenderTarget target) {
         if (target == linearWorld) ensureLinearDepth();
-        partialDepth = Objects.requireNonNull(niagaraPartialDepth.copyOf(encoder,
+        partialDepth = Objects.requireNonNull(niagaraPartialDepth.stageFull(encoder,
                 Objects.requireNonNull(target.getDepthTextureView())), "Cannot copy the native opaque depth attachment");
     }
 
@@ -788,17 +765,17 @@ public final class WorldHdrCapture {
         var key = new ColorTransfer(transfer, encoding, target.texture().getFormat());
         var pipeline = colorTransfers.computeIfAbsent(key, WorldHdrCapture::colorTransferPipeline);
         var nearest = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-        FullscreenQuadPass.draw("LumenFX particle scene color transfer", pipeline, target,
+        LumenFramePipeline.runFullscreen("LumenFX particle scene color transfer", pipeline, target,
                 pass -> pass.bindTexture("WorldSampler", input, nearest));
     }
 
     private static LumenRenderPipeline colorTransferPipeline(ColorTransfer key) {
         String shader = key.transfer() == Transfer.DECODE ? "world_to_linear" : "linear_to_world";
-        return FullscreenQuadPass.builder(LumenFx.id("post/" + shader))
+        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/" + shader))
                 .withLocation(LumenFx.id("pipeline/" + shader + "/" + key.encoding() + "/" + key.format().ordinal()))
                 .withShaderDefine("LFX_WORLD_ENCODING", key.encoding())
                 .withBindGroupLayout(LumenBindGroupLayout.builder().withSampler("WorldSampler").build())
-                .withColorTargetState(FullscreenQuadPass.opaqueTarget(key.format()))
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()))
                 .build();
     }
 
@@ -821,7 +798,6 @@ public final class WorldHdrCapture {
         projectionCaptured = true;
         if (opaquePhase) {
             partialDepth = null;
-            photonOpaqueMask.discardFrame();
         }
         importExternalScene(frame, true);
         if (motionFrameOpen && linearWorld.getDepthTextureView() != null) {
@@ -837,81 +813,6 @@ public final class WorldHdrCapture {
         shaderpackFrame = frame;
         externalOpaquePhase = opaquePhase;
         composing = true;
-    }
-
-    public @Nullable LumenGpuTextureView externalPhotonOpaqueMask() { return photonOpaqueMask.maskView(); }
-
-    /**
-     * Returns whether an external opaque depth view must be staged into an owned render-attachment
-     * depth texture before Photon opens a raster pass against it (either because the source lacks
-     * {@link LumenGpuTexture#USAGE_RENDER_ATTACHMENT}, such as Iris {@code depth1}, or to keep deferred
-     * Photon depth writes isolated from the host shaderpack's shared opaque depth buffer).
-     */
-    public static boolean requiresPhotonOpaqueDepthCopy(int textureUsage, boolean sharedHostDepth) {
-        return (textureUsage & LumenGpuTexture.USAGE_RENDER_ATTACHMENT) == 0 || sharedHostDepth;
-    }
-
-    private @Nullable LumenGpuTextureView ensurePhotonExternalOpaqueDepth(@Nullable LumenGpuTextureView source) {
-        if (source == null) return null;
-        LumenGpuTexture sourceTexture = source.texture();
-        if (!requiresPhotonOpaqueDepthCopy(sourceTexture.usage(), Objects.equals(source, shaderpackOpaqueDepth))) {
-            return source;
-        }
-        int width = sourceTexture.getWidth(0);
-        int height = sourceTexture.getHeight(0);
-        LumenGpuFormat format = sourceTexture.getFormat();
-        if (photonExternalOpaqueDepth == null
-                || photonExternalOpaqueDepth.isClosed()
-                || photonExternalOpaqueDepth.getFormat() != format
-                || photonExternalOpaqueDepth.getWidth(0) != width
-                || photonExternalOpaqueDepth.getHeight(0) != height) {
-            if (photonExternalOpaqueDepthView != null && !photonExternalOpaqueDepthView.isClosed()) {
-                FrameResourceReleaser.closeAtFrameEnd(photonExternalOpaqueDepthView);
-            }
-            if (photonExternalOpaqueDepth != null && !photonExternalOpaqueDepth.isClosed()) {
-                FrameResourceReleaser.closeAtFrameEnd(photonExternalOpaqueDepth);
-            }
-            var device = LumenGpu.getDevice();
-            photonExternalOpaqueDepth = device.createTexture(
-                    () -> "LumenFX external Photon opaque depth",
-                    LumenGpuTexture.USAGE_RENDER_ATTACHMENT | LumenGpuTexture.USAGE_COPY_DST
-                            | LumenGpuTexture.USAGE_COPY_SRC | LumenGpuTexture.USAGE_TEXTURE_BINDING,
-                    format, width, height, 1, 1);
-            photonExternalOpaqueDepthView = device.createTextureView(photonExternalOpaqueDepth);
-        }
-        copyDepth(sourceTexture, photonExternalOpaqueDepth);
-        return photonExternalOpaqueDepthView;
-    }
-
-    /**
-     * Runs Photon {@code .fx} draws against the active shaderpack scene in Photon's unclamped sRGB HDR
-     * working space while testing and writing against the imported shaderpack depth buffers.
-     */
-    public void drawExternalPhoton(Matrix4fc modelView, Runnable draw) {
-        LumenGpu.assertOnRenderThread();
-        if (!externalSceneOwner() || !composing || linearWorld == null)
-            throw new IllegalStateException("External Photon rendering requires an active shaderpack composition");
-        ensurePhotonWorld(linearWorld.width, linearWorld.height);
-        transferColor(linearWorld, photonWorld, 1, Transfer.ENCODE);
-        LumenGpuTextureView opaqueDepth = externalOpaquePhase ? null : ensurePhotonExternalOpaqueDepth(particleOpaqueDepth());
-        LumenGpuTextureView linearDepth = linearWorld.getDepthTextureView();
-        boolean trackOpaquePhotonMask = externalOpaquePhase && capturesNiagaraGBuffer && linearDepth != null;
-        if (trackOpaquePhotonMask) {
-            photonOpaqueMask.begin(LumenGpu.getDevice().createCommandEncoder(), linearDepth.texture());
-        }
-        try {
-            RenderViewportContext.withExternalOutput(
-                    photonWorld.getColorTextureView(),
-                    linearDepth,
-                    opaqueDepth,
-                    modelView,
-                    draw);
-        } finally {
-            if (trackOpaquePhotonMask) {
-                photonOpaqueMask.end();
-            }
-        }
-        transferColor(photonWorld, linearWorld, 1, Transfer.DECODE);
     }
 
     public void finishExternalComposition(ShaderpackFrame frame) {
@@ -1053,11 +954,11 @@ public final class WorldHdrCapture {
         LumenGpuTextureView srcView = device.createTextureView(source);
         LumenGpuTextureView dstView = device.createTextureView(destination);
         try {
-            FullscreenQuadPass.draw("LumenFX external scene color copy", pipeline, dstView,
+            LumenFramePipeline.runFullscreen("LumenFX external scene color copy", pipeline, dstView,
                     pass -> pass.bindTexture("WorldSampler", srcView, sampler));
         } finally {
-            FrameResourceReleaser.closeAtFrameEnd(srcView);
-            FrameResourceReleaser.closeAtFrameEnd(dstView);
+            LumenFramePipeline.deferRelease(srcView);
+            LumenFramePipeline.deferRelease(dstView);
         }
     }
 
@@ -1140,7 +1041,7 @@ public final class WorldHdrCapture {
         if (!needsOwnedDepth && !sceneDepthChanged && !useSceneDepth
                 && !opaqueParticleDepthWritten && translucencyWrittenDepth == null && shaderpackFrame == null
                 && output != null && output.getDepthTextureView() != null) {
-            var sharedOpaqueDepth = SceneDepthSnapshot.view(output.getDepthTextureView());
+            var sharedOpaqueDepth = LumenGpuTexturePool.currentSceneDepth(output.getDepthTextureView());
             if (sharedOpaqueDepth != null
                     && sharedOpaqueDepth.texture().getWidth(0) == layer.width
                     && sharedOpaqueDepth.texture().getHeight(0) == layer.height) {
@@ -1246,7 +1147,7 @@ public final class WorldHdrCapture {
         // In the opaque callback, the current linear attachment already contains the opaque pass.
         if (shaderpackFrame != null && !externalOpaquePhase) return shaderpackOpaqueDepth(shaderpackFrame.depth1());
         if (output != null && output.getDepthTextureView() != null) {
-            var opaque = SceneDepthSnapshot.view(output.getDepthTextureView());
+            var opaque = LumenGpuTexturePool.currentSceneDepth(output.getDepthTextureView());
             if (opaque != null) return opaque;
         }
         ensureLinearDepth();
@@ -1256,7 +1157,7 @@ public final class WorldHdrCapture {
     private LumenGpuTextureView shaderpackOpaqueDepth(LumenGpuTexture texture) {
         var view = shaderpackOpaqueDepth;
         if (view != null && view.texture() == texture) return view;
-        if (view != null) FrameResourceReleaser.closeAtFrameEnd(view);
+        if (view != null) LumenFramePipeline.deferRelease(view);
         shaderpackOpaqueDepth = LumenGpu.getDevice().createTextureView(texture);
         return shaderpackOpaqueDepth;
     }
@@ -1295,7 +1196,7 @@ public final class WorldHdrCapture {
         var particles = layer(stage).getColorTextureView();
         var modulation = modulationTargets.color(stage);
         if (modulation == null) {
-            TransmissionBlendPlan.compositeTransmission(particles, scene.getColorTextureView());
+            LumenTranslucencyComposer.composeOntoScene(particles, scene.getColorTextureView());
             return scene;
         }
         return composeModulatedTranslucency(scene.getColorTextureView(), particles, modulation);
@@ -1325,7 +1226,7 @@ public final class WorldHdrCapture {
         LumenTextureTarget destination = ensureCompositionTarget(useScratch, linearWorld.width, linearWorld.height, format);
         var pipeline = modulationComposites.computeIfAbsent(format, WorldHdrCapture::createModulationComposite);
         var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-        FullscreenQuadPass.draw("LumenFX translucency composition", pipeline, destination.getColorTextureView(), pass -> {
+        LumenFramePipeline.runFullscreen("LumenFX translucency composition", pipeline, destination.getColorTextureView(), pass -> {
             pass.bindTexture("SceneSampler", scene, sampler);
             pass.bindTexture("TranslucencySampler", layer, sampler);
             pass.bindTexture("ModulationSampler", modulation, sampler);
@@ -1334,11 +1235,11 @@ public final class WorldHdrCapture {
     }
 
     private static LumenRenderPipeline createModulationComposite(LumenGpuFormat format) {
-        return FullscreenQuadPass.builder(LumenFx.id("post/translucency_composite"))
+        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/translucency_composite"))
                 .withLocation(LumenFx.id("pipeline/translucency_modulation_" + format.name().toLowerCase(Locale.ROOT)))
                 .withBindGroupLayout(LumenBindGroupLayout.builder().withSampler("SceneSampler")
                         .withSampler("TranslucencySampler").withSampler("ModulationSampler").build())
-                .withColorTargetState(FullscreenQuadPass.opaqueTarget(format)).build();
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(format)).build();
     }
 
     public void finishComposition() {
@@ -1406,7 +1307,6 @@ public final class WorldHdrCapture {
         volumeFrames.keySet().forEach(profile -> volumeFog.get(profile).abortFrame());
         decalNormals.end();
         partialDepth = null;
-        photonOpaqueMask.discardFrame();
         particleGBuffer = null;
         capturesNiagaraGBuffer = false;
         sceneDecalAo = null;
@@ -1427,11 +1327,11 @@ public final class WorldHdrCapture {
         shaderpackFrame = null;
         externalOpaquePhase = false;
         if (shaderpackOpaqueDepth != null) {
-            FrameResourceReleaser.closeAtFrameEnd(shaderpackOpaqueDepth);
+            LumenFramePipeline.deferRelease(shaderpackOpaqueDepth);
             shaderpackOpaqueDepth = null;
         }
         if (externalMotionDepth != null) {
-            FrameResourceReleaser.closeAtFrameEnd(externalMotionDepth);
+            LumenFramePipeline.deferRelease(externalMotionDepth);
             externalMotionDepth = null;
         }
         depthCopy.endFrame();
@@ -1543,19 +1443,7 @@ public final class WorldHdrCapture {
                     ? refTarget.getDepthTextureView()
                     : (linearWorld != null ? linearWorld.getDepthTextureView() : null);
             if (depthView != null) {
-                niagaraPartialDepth.copyOf(device.createCommandEncoder(), depthView);
-            }
-        }
-        if (needsOpaqueMask && idleFrame) {
-            LumenGpuTexture maskDepth = linearWorld != null && linearWorld.getDepthTexture() != null
-                    ? linearWorld.getDepthTexture()
-                    : (refTarget != null && refTarget.width == w && refTarget.height == h ? refTarget.getDepthTexture() : null);
-            if (maskDepth != null) {
-                try {
-                    photonOpaqueMask.begin(device.createCommandEncoder(), maskDepth);
-                } finally {
-                    photonOpaqueMask.discardFrame();
-                }
+                niagaraPartialDepth.stageFull(device.createCommandEncoder(), depthView);
             }
         }
         return compiled;
@@ -1628,7 +1516,7 @@ public final class WorldHdrCapture {
         Object deviceId = device.nativeHandle();
         if (prewarmedGeneration == generation && prewarmedDevice == deviceId) return;
         long startNs = System.nanoTime();
-        TransmissionBlendPlan.preload();
+        LumenTranslucencyComposer.warmPipelines();
         var mainTarget = LumenGpu.mainRenderTarget();
         int mainWidth = mainTarget != null ? mainTarget.width : 0;
         int mainHeight = mainTarget != null ? mainTarget.height : 0;
@@ -1698,15 +1586,6 @@ public final class WorldHdrCapture {
         end();
         if (encodedWorld != null) { encodedWorld.destroyBuffers(); encodedWorld = null; }
         if (linearWorld != null) { linearWorld.destroyBuffers(); linearWorld = null; }
-        if (photonWorld != null) { photonWorld.destroyBuffers(); photonWorld = null; }
-        if (photonExternalOpaqueDepthView != null && !photonExternalOpaqueDepthView.isClosed()) {
-            photonExternalOpaqueDepthView.close();
-        }
-        photonExternalOpaqueDepthView = null;
-        if (photonExternalOpaqueDepth != null && !photonExternalOpaqueDepth.isClosed()) {
-            photonExternalOpaqueDepth.close();
-        }
-        photonExternalOpaqueDepth = null;
         if (translucency != null) { translucency.destroyBuffers(); translucency = null; }
         if (beforeDofTranslucency != null) { beforeDofTranslucency.destroyBuffers(); beforeDofTranslucency = null; }
         if (afterMotionBlurTranslucency != null) { afterMotionBlurTranslucency.destroyBuffers(); afterMotionBlurTranslucency = null; }
@@ -1721,7 +1600,6 @@ public final class WorldHdrCapture {
         surfaceCapture.close();
         niagaraVelocityTarget.close();
         niagaraPartialDepth.close();
-        photonOpaqueMask.close();
         materialSceneColor.close();
         depthCopy.close();
         if (externalTransfer != null) { externalTransfer.close(); externalTransfer = null; }

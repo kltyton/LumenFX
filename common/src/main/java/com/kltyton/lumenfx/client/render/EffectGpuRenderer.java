@@ -77,9 +77,8 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuRibbonFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs;
-import com.kltyton.lumenfx.client.render.pass.RasterPassOpener;
-import com.kltyton.lumenfx.client.render.pass.RenderViewportContext;
-import com.kltyton.lumenfx.client.render.pass.TransmissionBlendPlan;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
+import com.kltyton.lumenfx.client.render.gpu.LumenTranslucencyComposer;
 import com.kltyton.lumenfx.client.render.mesh.MeshRendererUniforms;
 import com.kltyton.lumenfx.client.render.mesh.MeshGeometryCache;
 import com.kltyton.lumenfx.client.render.mesh.MeshDrawChunk;
@@ -1007,8 +1006,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 && ParticleDualSourceBlend.supported(LumenGpu.getDevice());
         if (dualSource) return material.blendOp() == MaterialBlendOp.ADD;
         if (material.blend() == MaterialDefinition.Blend.COLORED_TRANSMITTANCE)
-            return TransmissionBlendPlan.isLayerSafe(authoredBlend(MaterialDefinition.Blend.PREMULTIPLIED, material.blendOp()).orElse(null));
-        return TransmissionBlendPlan.isLayerSafe(authoredBlend(material.blend(), material.blendOp()).orElse(null));
+            return LumenTranslucencyComposer.supportsOffscreenLayer(authoredBlend(MaterialDefinition.Blend.PREMULTIPLIED, material.blendOp()).orElse(null));
+        return LumenTranslucencyComposer.supportsOffscreenLayer(authoredBlend(material.blend(), material.blendOp()).orElse(null));
     }
 
     private static Optional<LumenBlendFunction> authoredBlend(MaterialDefinition.Blend mode, MaterialBlendOp op) {
@@ -3486,8 +3485,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
                            LumenGpuSampler legacySampler, Minecraft minecraft, LumenGpuBuffer gpuIndices, LumenIndexType gpuIndexType,
                            boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
                            @Nullable LumenGpuTextureView readOnlyDepth) {
-        var scissor = RenderViewportContext.scissor(target.width, target.height);
-        if (RenderViewportContext.isEmpty(scissor)) return;
+        var scissor = LumenFramePipeline.clampedScissor(target.width, target.height);
+        if (LumenFramePipeline.isScissorCollapsed(scissor)) return;
         var capture = WorldHdrCapture.INSTANCE;
         var motionTargets = capture.particleMotionTargets();
         boolean motionActive = motionUniforms != null && motionTargets != null;
@@ -3518,7 +3517,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     if (particleSurfaces != null && particleSurfaces.adaptive() != null) {
                         for (var replay : particleSurfaces.adaptive().replays()) {
                             AdaptiveParticleBuffer.copyDepth(encoder, target, replay);
-                            try (var pass = RasterPassOpener.open(encoder, replay.descriptor(), scissor)) {
+                            try (var pass = LumenFramePipeline.beginPass(encoder, replay.descriptor(), scissor)) {
                                 drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft,
                                         gpuIndices, gpuIndexType, false, modulation, particleSurfaces, null, false, null, replay);
                             }
@@ -3527,13 +3526,13 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     var gammaCoverage = gammaBlendTargets.coverage(target);
                     LumenGpuTextureView depthView = readOnlyDepth != null ? readOnlyDepth : target.getDepthTextureView();
                     try (LumenRenderPass pass = gammaCoverage != null
-                            ? RasterPassOpener.open(encoder, LumenRenderPassDescriptor.create(() -> label)
+                            ? LumenFramePipeline.beginPass(encoder, LumenRenderPassDescriptor.create(() -> label)
                                     .withColorAttachment(target.getColorTextureView()).withColorAttachment(gammaCoverage)
                                     .withDepthAttachment(depthView)
                                     .withRenderArea(new LumenRenderPass.RenderArea(0, 0, target.width, target.height)), scissor)
                             : particleSurfaces == null
-                                ? RasterPassOpener.open(encoder, label, target.getColorTextureView(), depthView, scissor)
-                                : RasterPassOpener.open(encoder, particleSurfaces.pass(target, label), scissor)) {
+                                ? LumenFramePipeline.beginPass(encoder, label, target.getColorTextureView(), depthView, scissor)
+                                : LumenFramePipeline.beginPass(encoder, particleSurfaces.pass(target, label), scissor)) {
                         drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType,
                                 false, modulation, particleSurfaces);
                     }
@@ -3679,7 +3678,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     descriptor.withColorAttachment(Objects.requireNonNull(targets.motionOffset()));
                 }
                 try (var pass = scissor != null
-                        ? RasterPassOpener.open(encoder, descriptor, scissor)
+                        ? LumenFramePipeline.beginPass(encoder, descriptor, scissor)
                         : encoder.createRenderPass(descriptor)) {
                     drawBatches(pass, group, vertices, uniforms, block, transform, sampler, minecraft, gpuIndices, gpuIndexType, true, false, null);
                 }
@@ -4509,7 +4508,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     && material.blend() != MaterialDefinition.Blend.HOLDOUT && !dualSource) {
                 var authored = blend.orElseThrow(() -> new IllegalArgumentException(
                         "Opaque material cannot be submitted as separate translucency"));
-                blend = Optional.of(TransmissionBlendPlan.transmission(authored));
+                blend = Optional.of(LumenTranslucencyComposer.toTransmittanceBlend(authored));
             }
             if (dualSource) blend = Optional.of(key.storesTransmission() ? ParticleDualSourceBlend.SEPARATE : ParticleDualSourceBlend.SCENE);
             if (key.modulationOnly()) blend = Optional.of(new LumenBlendFunction(LumenBlendFactor.DST_COLOR, LumenBlendFactor.ZERO));

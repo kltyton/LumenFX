@@ -11,7 +11,7 @@
 - [[GeckoLib & KBR Keyframes|GeckoLib-and-KBR-Keyframes]]
 - [[Graphics Backends & Compatibility|Graphics-Backends-and-Compatibility]]
 - [[AI Agent Skill (Experimental)|AI-Agent-Skill]]
-- [[Licensing & Clean-Room Notice|Fork-and-Licensing]]
+- [[Licensing Notice|Licensing]]
 
 **简体中文**
 - [[首页（中文）|Home-zh]]
@@ -24,11 +24,11 @@
 - [[GeckoLib 与 KBR 粒子关键帧|GeckoLib-and-KBR-Keyframes-zh]]
 - [[图形后端与模组兼容|Graphics-Backends-and-Compatibility-zh]]
 - [[AI Agent Skill（实验性）|AI-Agent-Skill-zh]]
-- [[开源许可与净室声明|Fork-and-Licensing-zh]]
+- [[开源许可说明|Licensing-zh]]
 
 ---
 
 **Links / 相关链接**
 - [GitHub Repository](https://github.com/kltyton/LumenFX)
-- [0.4.7 Release Notes](https://github.com/kltyton/LumenFX/blob/main/docs/publishing/releases/0.4.7.md)
+- [0.4.8 Release Notes](https://github.com/kltyton/LumenFX/blob/main/docs/publishing/releases/0.4.8.md)
 - [Sighs Maven Repository](https://maven.sighs.cc/repository/maven-public/)

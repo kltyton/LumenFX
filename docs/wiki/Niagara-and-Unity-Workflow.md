@@ -4,7 +4,7 @@
 
 # Niagara, Unity, Effekseer & `.fx` Workflow
 
-LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**, while providing built-in pure-Java runtime loaders for **Effekseer (`.efkefc` / `.efk`)**, **UE5 `.uasset`**, and clean-room **`.fx`** archives. None of the Unity, Unreal Editor, or .NET compiler binaries are shipped inside the Minecraft mod JAR.
+LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**, while providing built-in pure-Java runtime loaders for **Effekseer (`.efkefc` / `.efk`)**, **UE5 `.uasset`**, and **`.fx` NBT archives**. None of the Unity, Unreal Editor, or .NET compiler binaries are shipped inside the Minecraft mod JAR.
 
 ---
 
@@ -87,12 +87,12 @@ LumenFX includes a built-in **pure-Java Effekseer runtime** (no native JNI/OpenG
 
 ---
 
-## 4. Clean-Room `.fx` Archive Compatibility
+## 4. Standalone `.fx` NBT Archive Loader
 
-LumenFX implements an independent clean-room `.fx` NBT archive reader and native IR compiler (`com.kltyton.lumenfx.effect.asset.fx.*`) across all 10 targets without bundling or requiring Photon or LDLib2:
+LumenFX includes a standalone pure-Java `.fx` NBT archive reader and native IR compiler (`com.kltyton.lumenfx.effect.asset.fx.*`) across all 10 targets with zero external dependencies:
 
-- Place `.fx` files under `assets/<namespace>/lumenfx/effects/<path>.fx` (alongside their referenced textures/meshes) and spawn them through the unified `VfxEffects.spawn(...)` API.
-- Automatically maps archive emitters, curves, emission shapes, collisions, beams, trails, mesh particles, and material definitions into LumenFX's native runtime IR, with full cleanup on natural completion, manual `close()`, level changes, and resource reloads (`F3+T`).
+- Place `.fx` files under `assets/<namespace>/lumenfx/effects/<path>.fx` (or `assets/<namespace>/fx/<path>.fx`) and spawn them through the unified `VfxEffects.spawn(...)` API.
+- Translates archive emitters, curves, emission shapes, beams, trails, lights, and materials into LumenFX's native runtime IR with full lifecycle cleanup on natural end, manual `close()`, level changes, and `F3+T` reloads.
 
 ---
 
@@ -102,5 +102,5 @@ For creators who want to author, tweak, live-sync, or preview LumenFX assets dir
 
 - **Direct LumenFX JSON v1 Authoring**: Build and preview `sprite`, `ribbon`, `beam`, and `.lfmesh` `mesh` emitters with interactive SVG Curve & RGBA Gradient editors, dynamic lights, volumes, decals, and collision.
 - **Visual GLSL Shader Authoring**: Compose procedural materials or wire custom GLSL shaders visually with live WebGL2 compilation diagnostics (`GLSL OK`) and native `.fsh` export.
-- **Cross-Format Import & Non-Destructive Overrides**: Import and convert Effekseer (`.efkefc` / `.efk`), inspect UE5 Niagara `.uasset` and Vibrant Visuals `.texture_set.json`, edit `.fx` GZIP NBT archives, and apply non-destructive overrides to exported Unity Shuriken / UE Niagara assets while preserving compiled programs and `.lfsc` / `.lfvf` references.
+- **Cross-Format Import & Non-Destructive Overrides**: Import and convert Effekseer (`.efkefc` / `.efk`), inspect UE5 Niagara `.uasset` and Vibrant Visuals `.texture_set.json`, and apply non-destructive overrides to exported Unity Shuriken / UE Niagara assets while preserving compiled programs and `.lfsc` / `.lfvf` references.
 - **Live MC Resourcepack Sync & Portable Sharing**: Sync authored effects directly to a target Minecraft resource pack (`F3+T` instant reload), preview `pre_effect_script` directives on Blockbench keyframes (with optional AnimCue Studio & PAL Bend Player Tools integration), and share projects via Portable ZIP or Self-Contained `.bbmodel`.

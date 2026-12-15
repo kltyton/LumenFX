@@ -9,7 +9,7 @@ import com.kltyton.lumenfx.effect.RenderSettings;
 import com.kltyton.lumenfx.effect.render.MaterialDepth;
 import com.kltyton.lumenfx.effect.render.MaterialFog;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
-import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +20,7 @@ class OitAndFrameExtractionTest {
     @AfterEach
     void cleanup() {
         LumenOitCoordinator.INSTANCE.endFrame();
-        SceneDepthSnapshot.endFrame();
+        LumenGpuTexturePool.resetFrameDepth();
         VibrantVisualsCompat.setHostVibrantModeDetected(false);
     }
 
@@ -67,13 +67,13 @@ class OitAndFrameExtractionTest {
 
     @Test
     void opaqueDepthCaptureDemandTracksDeferredPostEntityCapture() {
-        SceneDepthSnapshot.endFrame();
-        assertFalse(SceneDepthSnapshot.isDemanded());
+        LumenGpuTexturePool.resetFrameDepth();
+        assertFalse(LumenGpuTexturePool.isSceneDepthRequested());
 
-        SceneDepthSnapshot.demand();
-        assertTrue(SceneDepthSnapshot.isDemanded());
+        LumenGpuTexturePool.requestSceneDepth();
+        assertTrue(LumenGpuTexturePool.isSceneDepthRequested());
 
-        SceneDepthSnapshot.endFrame();
-        assertFalse(SceneDepthSnapshot.isDemanded());
+        LumenGpuTexturePool.resetFrameDepth();
+        assertFalse(LumenGpuTexturePool.isSceneDepthRequested());
     }
 }

@@ -9,7 +9,7 @@
 ## 使用方式与优先级建议
 
 1. 在游戏 **选项 → 资源包** 中单独启用对应版本的 **「LumenFX · 原版方块基础材质」**。
-2. 在支持 LabPBR 的光影设置中开启资源包 PBR 支持（例如 Complementary Reimagined 的 `labPBR`、Photon 的 `Normal Mapping` / `Specular Mapping` 或 BSL 的 `Advanced Materials → labPBR 1.3`）。
+2. 在支持 LabPBR 的光影设置中开启资源包 PBR 支持（例如 Complementary Reimagined 的 `labPBR`、Photon 光影的 `Normal Mapping` / `Specular Mapping` 或 BSL 的 `Advanced Materials → labPBR 1.3`）。
 3. **强烈推荐优先使用专门制作的第三方 PBR 材质包**：若你同时安装了高清或手绘 PBR 材质包，请将其拖放在本基础包**上方**，让本包仅作缺省回退使用。
 4. 若你使用的第三方资源包替换了原版底色、UV 布局或动画帧序，却未附带完整的法线/高光贴图，请关闭本基础包，以免法线纹理与底色细节错位。实际表面质感亦取决于当前光影及方块所用渲染器对各 LabPBR 通道的读取策略。
 

@@ -9,18 +9,7 @@ Copyright (c) 2026 kltyton
      authoring plugin source code authored for LumenFX (`com.kltyton.lumenfx.*`,
      `tools/unity/`, `tools/unreal/`, `examples/showcase-pack/`, etc.).
 
-2. Removal of Previously Bundled Third-Party Code (Photon / LDLib2 / KilaGraph / expr)
-   - All previously bundled code, shaders, models, and compatibility shims derived from
-     or mirroring Photon (`com.lowdragmc.photon.*`, `assets/photon/**`, CC BY-NC-SA 4.0),
-     LDLib2 (`com.kltyton.lumenfx.internal.photon.**`), KilaGraph (`compat/kilagraph/**`),
-     and Darius Bacon's `expr` (`expr.*`) have been completely removed from this repository.
-   - LumenFX is an independent project and is NOT affiliated with, endorsed by, or derived
-     from Photon, LDLib2, KilaGraph, Low-Drag-MC, or KilaBash.
-   - Any future `.fx` asset compatibility in LumenFX will be implemented either via an
-     independent clean-room format reader or via optional external runtime interoperability,
-     without incorporating Photon or LDLib2 source code or assets.
-
-3. Remaining Third-Party Components
+2. Third-Party Components
    a) Unreal Engine Shader Compatibility Components
       - Files: `tools/shaders/shared/compat/*.ush`,
         `tools/shaders/bake/src/main/java/com/kltyton/lumenfx/tools/shader/NiagaraMeshSceneSource.java`,
@@ -34,7 +23,7 @@ Copyright (c) 2026 kltyton
       - MikkTSpace tangent space (zlib-style license) — `tools/compiler/licenses/MikkTSpace.txt`
       - `K4os.Compression.LZ4` (MIT License) — `tools/compiler/licenses/K4os.Compression.LZ4.txt`
 
-4. Content Created Using LumenFX
+3. Content Created Using LumenFX
    - Custom particle effects, resource packs, shaders, meshes, and mods authored using
      LumenFX's formats, offline exporters, or public APIs belong solely to their respective
      creators and may be distributed under any terms chosen by their creators.

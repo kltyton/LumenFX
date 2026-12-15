@@ -4,9 +4,9 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance.Snapshot;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard.Alignment;
 import com.kltyton.lumenfx.effect.unity.UnityMeshMotion;
-import com.kltyton.lumenfx.client.render.geometry.OrientationAligner;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -55,7 +55,7 @@ public final class UnityMeshInstances {
             authoredUp.set(0, mesh.forwardToUp() ? 0 : 1, mesh.forwardToUp() ? -1 : 0);
             if (!local && mesh.alignment() == Alignment.LOCAL) owner.transform(authoredUp);
             else if (local && mesh.alignment() == Alignment.WORLD) inverseOwner.transform(authoredUp);
-            OrientationAligner.alignForward(forward.normalize(), authoredUp, facing);
+            buildAlignedRotation(forward.normalize(), authoredUp, facing);
             rotation.premul(facing.mul(modelForward));
         } else switch (mesh.alignment()) {
             case LOCAL -> {
@@ -79,7 +79,7 @@ public final class UnityMeshInstances {
                     default -> throw new IllegalStateException("Invalid Unity mesh facing");
                 }
                 if (forward.lengthSquared() < 1e-8f) forward.set(viewForward);
-                OrientationAligner.alignForward(forward, up, facing);
+                buildAlignedRotation(forward, up, facing);
                 facing.mul(mesh.alignment() == Alignment.VELOCITY ? modelForward : modelFront);
                 if (local) facing.premul(inverseOwner);
                 rotation.premul(facing);
@@ -104,5 +104,34 @@ public final class UnityMeshInstances {
         data[11] = (float) (velocity[0] * 100);
         data[12] = (float) (velocity[2] * 100);
         data[13] = (float) (velocity[1] * 100);
+    }
+
+    private static void buildAlignedRotation(Vector3f fwd, Vector3f upHint, Quaternionf out) {
+        final float epsSq = 1e-10f;
+        float fLenSq = fwd.lengthSquared();
+        if (fLenSq <= epsSq) {
+            out.identity();
+            return;
+        }
+        float invF = (float) (1.0 / Math.sqrt(fLenSq));
+        float fx = fwd.x * invF, fy = fwd.y * invF, fz = fwd.z * invF;
+        float rx = upHint.y * fz - upHint.z * fy;
+        float ry = upHint.z * fx - upHint.x * fz;
+        float rz = upHint.x * fy - upHint.y * fx;
+        float rLenSq = rx * rx + ry * ry + rz * rz;
+        if (rLenSq <= epsSq) {
+            if (Math.abs(fy) < 0.9f) {
+                rx = fz; ry = 0f; rz = -fx;
+            } else {
+                rx = 1f - fx * fx; ry = -fx * fy; rz = -fx * fz;
+            }
+            rLenSq = rx * rx + ry * ry + rz * rz;
+        }
+        float invR = (float) (1.0 / Math.sqrt(Math.max(epsSq, rLenSq)));
+        rx *= invR; ry *= invR; rz *= invR;
+        float ox = fy * rz - fz * ry;
+        float oy = fz * rx - fx * rz;
+        float oz = fx * ry - fy * rx;
+        out.setFromNormalized(new Matrix3f(rx, ry, rz, ox, oy, oz, fx, fy, fz)).normalize();
     }
 }

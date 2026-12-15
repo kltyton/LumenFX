@@ -11,7 +11,7 @@ This guide covers LumenFX's entity dynamic PBR profiles, cross-bone connected re
 - **Entity Materials & Garment Dripping:** Requires **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack. On its own, LumenFX enables authored resource-pack/mod profiles; you can also enable the built-in **LumenFX · Vanilla Entity Materials** pack or customize `config/lumenfx/entity-surfaces.json`.
 - **Recommended Shader Settings** (reload the shader pack after changing):
   - **Complementary Reimagined:** Set **Resource Pack Support → labPBR** (`RP_MODE=3`);
-  - **Photon:** Enable both **Normal Mapping** and **Specular Mapping**;
+  - **Photon Shaderpack:** Enable both **Normal Mapping** and **Specular Mapping**;
   - **BSL:** Enable **Advanced Materials** and choose **labPBR 1.3** (`MATERIAL_FORMAT=1`);
   - **iterationRP:** Works directly with entity PBR maps enabled.
 - **Luminous Accessories:** Emissive model parts (such as YSM `ysmGlow` groups) continue routing through the model renderer's native emissive pass, with bloom and exposure controlled by the active shader pack ([YSM Authoring](https://ysm.cfpa.team/wiki/tph2yetr/) · [Iris PBR Standards](https://shaders.properties/current/how-to/pbr_standards/)).

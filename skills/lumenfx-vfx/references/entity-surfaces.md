@@ -109,7 +109,7 @@ For translucent weave, record a dry OFF/ON pair in the same light before testing
 
 ## Checking a finished pack
 
-Complementary Reimagined r5.9.3 reads custom entity materials with **Resource Pack Support → labPBR** (`RP_MODE=3`). With Photon 1.3b, enable **Normal Mapping** and **Specular Mapping**. In BSL 10.1.9, enable **Advanced Materials** and select **labPBR 1.3** (`MATERIAL_FORMAT=1`). Reload the shader pack after changing these settings. The same model and camera can look nearly identical in dry and wet frames when the pack skips both maps.
+Complementary Reimagined r5.9.3 reads custom entity materials with **Resource Pack Support → labPBR** (`RP_MODE=3`). With Photon Shaderpack 1.3b, enable **Normal Mapping** and **Specular Mapping**. In BSL 10.1.9, enable **Advanced Materials** and select **labPBR 1.3** (`MATERIAL_FORMAT=1`). Reload the shader pack after changing these settings. The same model and camera can look nearly identical in dry and wet frames when the pack skips both maps.
 
 Record dry and wet frames from the same camera with the same shader, exposure, skin and time of day. Use an untreated patch of skin or cloth in the same frame to check lighting. For sheer textiles, compare the RGB and alpha of the original texture with the pack and inspect the hue in a region away from highlights. For a grouped garment, compare enabled and disabled merging at the same close-up and viewing angle. Verify the selected atlas for each shot, then rotate the view to check whether the highlight crosses the joint. A gap, a painted stripe and a raised cuff each need a different artistic decision.
 

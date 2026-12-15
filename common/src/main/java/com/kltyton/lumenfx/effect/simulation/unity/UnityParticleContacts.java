@@ -5,177 +5,138 @@ import com.kltyton.lumenfx.api.client.UnityParticleCollisionEvent.Collider;
 import com.kltyton.lumenfx.api.client.UnityParticleCollisionEvent.Hit;
 import com.kltyton.lumenfx.api.client.UnityParticleCollisionEvent.Kind;
 import com.kltyton.lumenfx.api.client.parameter.UnityCollisionLayers;
+import com.kltyton.lumenfx.compat.LumenMath;
+import com.kltyton.lumenfx.effect.simulation.world.LumenWorldBlockCache;
 import com.kltyton.lumenfx.effect.unity.UnityCollision;
-import com.kltyton.lumenfx.common.collision.AabbList;
-import com.kltyton.lumenfx.common.collision.BlockSelectorFilter;
-import com.kltyton.lumenfx.common.collision.CollisionContext;
-import com.kltyton.lumenfx.common.collision.CollisionHit;
-import com.kltyton.lumenfx.common.collision.CollisionRaycaster;
-import com.kltyton.lumenfx.common.collision.EntityCollider;
-import com.kltyton.lumenfx.common.collision.OrientedCollider;
-import com.kltyton.lumenfx.common.collision.ParticleContactIntegrator;
-import com.kltyton.lumenfx.common.collision.VoxelWorldIndex;
-import com.kltyton.lumenfx.common.collision.WorldBoxQuery;
+import com.kltyton.lumenfx.host.LumenMcCompat;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import net.minecraft.world.level.Level;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
-import com.kltyton.lumenfx.compat.LumenMath;
-import com.kltyton.lumenfx.host.LumenMcCompat;
-import java.util.function.Function;
 
-/** Supplies Shuriken collision geometry to LumenFX's contact integrator. */
+/**
+ * Self-contained Unity Shuriken particle collision evaluator operating directly against
+ * vanilla Minecraft block collision shapes, entity AABBs, and analytical collision planes.
+ */
 public final class UnityParticleContacts {
     public record Impact(double time, Vec3 position, Vec3 velocity, double lifeLost,
                          @Nullable Collider collider, @Nullable Hit hit) { }
+
+    public record StepOutcome(double dx, double dy, double dz,
+                              double velocityX, double velocityY, double velocityZ,
+                              boolean collided, boolean expired,
+                              double deathOffsetSeconds, double lifeFractionLost,
+                              boolean incomplete) { }
+
+    public record SolidBox(double minX, double minY, double minZ,
+                           double maxX, double maxY, double maxZ,
+                           long key) { }
+
+    public record MovingEntityBox(int entityId,
+                                  double minX, double minY, double minZ,
+                                  double maxX, double maxY, double maxZ,
+                                  double velX, double velY, double velZ) { }
+
     @FunctionalInterface
-    public interface EntityBoxSource {
-        EntityCollider[] collect(AABB bounds, int maximum, double now, double hostSecondsPerSimulationSecond);
+    public interface BlockBoxCollector {
+        boolean query(AABB region, @Nullable Predicate<BlockState> blockRule, List<SolidBox> out);
     }
-    private static final double TICKS_PER_SECOND = 20;
-    private static final double MODE_2D_SLICE_HALF = 1e-4;
+
+    @FunctionalInterface
+    public interface EntityVolumeSource {
+        List<MovingEntityBox> query(AABB bounds, int limit, double now, double hostSecondsPerSimSecond);
+    }
+
+    private record PlaneSurface(int slotKey, Vec3 point, Vec3 normal) { }
+    private record VoxelCell(long x, long y, long z) { }
+
+    private static final AtomicInteger BLOCK_TAG_EPOCH = new AtomicInteger(1);
+    private static final double TICKS_PER_SECOND = 20.0;
+    private static final double MAX_ENTITY_TICK_JUMP = 4.0;
+    private static final double PLANE_2D_THICKNESS = 1e-4;
+    private static final double SWEEP_EPS = 1e-9;
+    private static final double SEPARATION_EPS = 1e-5;
     private static final int ENTITY_CELL_SHIFT = 4;
-    private record VoxelKey(long x, long y, long z) { }
-    private record CachedVoxel(double[] boxes, byte[] kinds, long[] keys, @Nullable Object[] payloads) {
-        static final CachedVoxel EMPTY = new CachedVoxel(new double[0], new byte[0], new long[0], new Object[0]);
-        boolean isEmpty() { return keys.length == 0; }
+
+    public static void notifyBlockTagsReloaded() {
+        BLOCK_TAG_EPOCH.incrementAndGet();
     }
+
+    public static int blockTagEpoch() {
+        return BLOCK_TAG_EPOCH.get();
+    }
+
     private final UnityCollision settings;
     private final boolean local;
-    private final ParticleContactIntegrator.Body body = new ParticleContactIntegrator.Body();
-    private final ParticleContactIntegrator.Params response = new ParticleContactIntegrator.Params();
-    private final CollisionContext.Stats stats = new CollisionContext.Stats();
-    private final CollisionHit contact = new CollisionHit();
-    private final RandomSource responseRandom = RandomSource.create(0);
-    private final double[] scratch = new double[3];
-    private final Quaterniond rotation = new Quaterniond(), inverse = new Quaterniond();
-    private final Vector3d center = new Vector3d(), travel = new Vector3d(), velocity = new Vector3d();
-    private final Vector3d startCenter = new Vector3d(), frameMotion = new Vector3d();
-    private final Vector3d beforeScale = new Vector3d();
-    private final HashMap<VoxelKey, CachedVoxel> voxelCache = new HashMap<>();
-    private final HashMap<Long, EntityCollider[]> entityCellCache = new HashMap<>();
-    private final AabbList voxelProbe = new AabbList();
-    private @Nullable Level voxelCacheLevel;
-    private int voxelWorldVersion = Integer.MIN_VALUE;
-    private int voxelQueriesRemaining;
-    private int stepCounter;
-    private @Nullable Pose pose;
-    private @Nullable Pose before;
-    private @Nullable Pose planePose;
-    private boolean worldSpaceContacts;
-    private double inverseX, inverseY, inverseZ, frameStart, frameEnd;
-    private double entityTime;
+    private final Quaterniond tmpRot = new Quaterniond(), tmpInvRot = new Quaterniond();
+    private final Vector3d tmpPos = new Vector3d(), tmpMove = new Vector3d(), tmpVel = new Vector3d();
+    private final Vector3d tmpEndPos = new Vector3d(), tmpFrameVel = new Vector3d(), tmpScale = new Vector3d();
+    private final HashMap<VoxelCell, List<SolidBox>> voxelCache = new HashMap<>();
+    private final HashMap<Long, List<MovingEntityBox>> entityCellCache = new HashMap<>();
+    private final ArrayList<SolidBox> scratchBoxes = new ArrayList<>(64);
+    private final ArrayList<SolidBox> probeBoxes = new ArrayList<>(32);
+    private final BlockPos.MutableBlockPos cursorPos = new BlockPos.MutableBlockPos();
+
+    private @Nullable Level cachedLevel;
+    private int cachedWorldEpoch = Integer.MIN_VALUE;
+    private int voxelProbeBudget;
+    private int prepareCount;
+    private int maxBounceLimit = 8;
+    private int maxContactLimit = 4;
+
+    private @Nullable Pose currentPose;
+    private @Nullable Pose previousPose;
+    private @Nullable Pose cachedPlanePose;
+    private List<PlaneSurface> activePlanes = List.of();
+    private @Nullable BlockBoxCollector activeBlocks;
+    private @Nullable EntityVolumeSource activeEntities;
+    private boolean resolveInWorldSpace;
+    private double invScaleX, invScaleY, invScaleZ;
+    private double frameStartSec, frameEndSec;
+    private double entitySampleTime;
+    private double hostSecPerSimSec = 1.0;
+    private boolean worldFrozen;
     private boolean collectAllEntityContacts;
-    private double hostSecondsPerSimulationSecond;
-    private boolean frozenWorld;
-    private double currentParticleDiameter;
-    private @Nullable EntityBoxSource entitySource;
-    private @Nullable CollisionContext scene;
-    private @Nullable UnityCollisionLayers layerInputs;
-    private int layerMask = -1;
-    private int layerTagGeneration;
-    private @Nullable BlockSelectorFilter blockFilter;
-    private boolean blockLayersSelected;
-    private Set<Identifier> entityTypes = Set.of();
-    private List<TagKey<EntityType<?>>> entityTags = List.of();
-    private @Nullable Consumer<Impact> impactListener;
-    private double impactStepStart;
-    private final ParticleContactIntegrator.Events impactEvents = new ParticleContactIntegrator.Events() {
-        @Override public void impact(CollisionHit value, double speed) { }
-        @Override public void killed(CollisionHit value) { }
-        @Override public void triggerEnter(CollisionHit value) { }
-        @Override public void impactAt(CollisionHit value, double speed, double elapsed,
-                                       double x, double y, double z, ParticleContactIntegrator.Body source,
-                                       double vx, double vy, double vz) {
-            var listener = impactListener;
-            if (listener == null) return;
-            Vec3 point = new Vec3(x, y, z);
-            Vec3 speedVector = new Vec3(source.svx, source.svy, source.svz);
-            double time = impactStepStart + elapsed;
-            var eventPose = local && !worldSpaceContacts ? interpolatePose(time) : null;
-            if (eventPose != null) {
-                point = eventPose.transformPosition(point);
-                speedVector = eventPose.transformDirection(speedVector);
-            }
-            Collider collider = null;
-            Hit hit = null;
-            var worldSettings = settings.world();
-            boolean checkEntityForce = worldSettings != null && worldSettings.colliderForce() != 0.0
-                    && value.kind == CollisionHit.ENTITY;
-            if (settings.sendCollisionMessages() || checkEntityForce
-                    || collectAllEntityContacts && value.kind == CollisionHit.ENTITY) {
-                Kind kind = switch (value.kind) {
-                    case CollisionHit.BLOCK -> Kind.BLOCK;
-                    case CollisionHit.ENTITY -> Kind.ENTITY;
-                    case CollisionHit.COLLIDER -> Kind.PLANE;
-                    default -> throw new IllegalStateException("Unexpected Unity collision kind " + value.kind);
-                };
-                long key = value.key;
-                if (kind == Kind.PLANE) {
-                    int slot = settings.planes().get((int) key).slot();
-                    if (slot >= 0) key = slot;
-                }
-                collider = new Collider(kind, key);
-                var intersection = new Vec3(value.px, value.py, value.pz);
-                var normal = new Vec3(value.nx, value.ny, value.nz);
-                var incident = new Vec3(vx, vy, vz);
-                if (eventPose != null) {
-                    intersection = eventPose.transformPosition(intersection);
-                    normal = transformNormal(eventPose, normal);
-                    incident = eventPose.transformDirection(incident);
-                }
-                Vec3 appliedForce = Vec3.ZERO;
-                if (checkEntityForce) {
-                    double incidentLen = incident.length();
-                    Vec3 dir = incidentLen > 1e-8 ? incident.scale(1.0 / incidentLen) : normal.scale(-1.0);
-                    double mag = worldSettings.colliderForce();
-                    if (worldSettings.multiplyForceByCollisionAngle()) {
-                        mag *= Math.abs(dir.dot(normal));
-                    }
-                    if (worldSettings.multiplyForceByParticleSpeed()) {
-                        mag *= incidentLen;
-                    }
-                    if (worldSettings.multiplyForceByParticleSize()) {
-                        mag *= currentParticleDiameter;
-                    }
-                    appliedForce = dir.scale(mag);
-                }
-                hit = new Hit(time, intersection, normal, incident, appliedForce, currentParticleDiameter);
-            }
-            listener.accept(new Impact(time, point, speedVector, source.lifetimeLost, collider, hit));
-        }
-    };
+
+    private @Nullable UnityCollisionLayers cachedLayerConfig;
+    private int cachedLayerMask = -1;
+    private int cachedTagEpoch;
+    private @Nullable Predicate<BlockState> blockPredicate;
+    private boolean hasBlockLayerSelectors;
+    private Set<Identifier> allowedEntityIds = Set.of();
+    private List<TagKey<EntityType<?>>> allowedEntityTags = List.of();
 
     public UnityParticleContacts(UnityCollision settings, boolean local) {
         this.settings = settings;
         this.local = local;
-        response.depenetrate = false;
-        response.checkExitSpeed = true;
-        response.minKillSpeed = settings.minimumSpeed();
-        response.maxKillSpeed = settings.maximumSpeed();
-        if (local && settings.world() == null) scene = planeScene(null);
+        if (local && settings.world() == null) {
+            activePlanes = buildPlanes(null);
+        }
     }
 
     public boolean usesWorld() { return settings.world() != null; }
-
     public void collectAllEntityContacts() { collectAllEntityContacts = true; }
     public boolean sendsCollisionMessages() { return settings.sendCollisionMessages(); }
 
@@ -183,241 +144,257 @@ public final class UnityParticleContacts {
                         double worldTime, double simulationSpeed, boolean frozenWorld, @Nullable Pose geometryPose,
                         UnityCollisionLayers layers) {
         var world = settings.world();
-        worldSpaceContacts = world != null || !local || geometryPose != null;
+        resolveInWorldSpace = world != null || !local || geometryPose != null;
         if (world == null) {
-            var nextPlanePose = worldSpaceContacts ? geometryPose == null ? next : geometryPose : null;
-            if (!Objects.equals(nextPlanePose, planePose)) {
-                scene = planeScene(nextPlanePose);
-                planePose = nextPlanePose;
+            Pose nextPlanePose = resolveInWorldSpace ? (geometryPose == null ? next : geometryPose) : null;
+            if (!Objects.equals(nextPlanePose, cachedPlanePose)) {
+                activePlanes = buildPlanes(nextPlanePose);
+                cachedPlanePose = nextPlanePose;
             }
+            activeBlocks = null;
+            activeEntities = null;
         } else if (level != null) {
-            if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, blocks -> BlockSelectorFilter.of(blocks, List.of()));
-            else if (layerMask != -1) resetLayerSelection();
-            entityTime = worldTime;
-            this.frozenWorld = frozenWorld || simulationSpeed == 0;
-            hostSecondsPerSimulationSecond = this.frozenWorld ? 0 : 1 / simulationSpeed;
+            activePlanes = List.of();
+            if (world.layerMask() != -1) {
+                configureLayers(world.layerMask(), layers, UnityParticleContacts::compileBlockRule);
+            } else if (cachedLayerMask != -1) {
+                clearLayerSelection();
+            }
+            entitySampleTime = worldTime;
+            this.worldFrozen = frozenWorld || simulationSpeed == 0.0;
+            hostSecPerSimSec = this.worldFrozen ? 0.0 : 1.0 / simulationSpeed;
             boolean allLayers = world.layerMask() == -1;
             var quality = world.quality();
-            configureQuality(quality);
-            // Low quality follows Unity's static-only voxel cache semantics and omits dynamic entity sweeps.
+            applyQualityLimits(quality);
+
             boolean dynamicEnabled = world.dynamicColliders() && quality != UnityCollision.Quality.LOW
-                    && (allLayers || !entityTypes.isEmpty() || !entityTags.isEmpty());
-            entitySource = dynamicEnabled
-                    ? (bounds, maximum, t, scale) -> entityTargets(level, bounds, maximum, t, scale)
+                    && (allLayers || !allowedEntityIds.isEmpty() || !allowedEntityTags.isEmpty());
+            activeEntities = dynamicEnabled
+                    ? (bounds, max, t, scale) -> sampleWorldEntities(level, bounds, max, t, scale)
                     : null;
             if (!dynamicEnabled) entityCellCache.clear();
-            var blocks = allLayers || blockLayersSelected ? VoxelWorldIndex.of(level) : null;
-            if (blocks != null) {
-                var a = previous.position();
-                var b = next.position();
-                double minX = Math.min(a.x, b.x) - 16.0, minY = Math.min(a.y, b.y) - 16.0, minZ = Math.min(a.z, b.z) - 16.0;
-                double maxX = Math.max(a.x, b.x) + 16.0, maxY = Math.max(a.y, b.y) + 16.0, maxZ = Math.max(a.z, b.z) + 16.0;
-                blocks.prefetch(minX, minY, minZ, maxX, maxY, maxZ);
-            }
-            if (quality != UnityCollision.Quality.HIGH
-                    && (voxelCacheLevel != level || (blocks != null && voxelWorldVersion != blocks.version()))) {
+
+            int levelRev = LumenWorldBlockCache.revision(level);
+            if (quality != UnityCollision.Quality.HIGH && (cachedLevel != level || cachedWorldEpoch != levelRev)) {
                 voxelCache.clear();
-                voxelCacheLevel = level;
-                voxelWorldVersion = blocks != null ? blocks.version() : Integer.MIN_VALUE;
+                cachedLevel = level;
+                cachedWorldEpoch = levelRev;
             }
-            WorldBoxQuery blockSource = blocks == null ? null
-                    : quality == UnityCollision.Quality.HIGH ? blocks : approximateBlockSource(blocks, blocks, quality);
-            scene = new CollisionContext(blockSource, blockSource == null ? 0 : WorldBoxQuery.BLOCKS, blockFilter,
-                    CollisionContext.NO_ENTITIES, CollisionContext.NO_COLLIDERS, stats, !world.mode2d());
+            boolean staticEnabled = allLayers || hasBlockLayerSelectors;
+            if (!staticEnabled) {
+                activeBlocks = null;
+            } else {
+                BlockBoxCollector raw = (region, rule, out) ->
+                        LumenWorldBlockCache.queryBoxes(level, region, rule, cursorPos, out);
+                activeBlocks = quality == UnityCollision.Quality.HIGH ? raw : wrapVoxelCache(raw, quality);
+            }
         } else {
-            entitySource = null;
+            activePlanes = List.of();
+            activeBlocks = null;
+            activeEntities = null;
             entityCellCache.clear();
-            voxelCacheLevel = null;
-            scene = null;
+            cachedLevel = null;
         }
-        pose = next;
-        before = previous;
-        frameStart = previousTime;
-        frameEnd = now;
+        currentPose = next;
+        previousPose = previous;
+        frameStartSec = previousTime;
+        frameEndSec = now;
     }
 
-    /** Configures world block geometry directly for offline simulation / quality / 2D verification. */
-    public void prepareBlockSource(WorldBoxQuery rawBlocks, int worldVersion, Pose currentPose,
+    /** Offline test entry point providing custom block geometry directly. */
+    public void prepareBlockSource(BlockBoxCollector rawBlocks, int worldEpoch, Pose pose,
                                    double previousTime, double now) {
-        prepareSources(rawBlocks, null, worldVersion, currentPose, previousTime, now, UnityCollisionLayers.EMPTY);
+        prepareSources(rawBlocks, null, worldEpoch, pose, previousTime, now, UnityCollisionLayers.EMPTY);
     }
 
-    /** Configures offline block, entity, and layer inputs directly for simulation / quality / 2D verification. */
-    public void prepareSources(@Nullable WorldBoxQuery rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
-                               Pose currentPose, double previousTime, double now, UnityCollisionLayers layers) {
-        prepareSources(rawBlocks, rawEntities, worldVersion, currentPose, previousTime, now, layers,
-                blocks -> BlockSelectorFilter.of(blocks, List.of()));
+    /** Offline test entry point providing custom block/entity sources and layer config directly. */
+    public void prepareSources(@Nullable BlockBoxCollector rawBlocks, @Nullable EntityVolumeSource rawEntities,
+                               int worldEpoch, Pose pose, double previousTime, double now,
+                               UnityCollisionLayers layers) {
+        prepareSources(rawBlocks, rawEntities, worldEpoch, pose, previousTime, now, layers,
+                UnityParticleContacts::compileBlockRule);
     }
 
-    /** Overload allowing offline tests without an FML registry environment to customize block filter construction. */
-    public void prepareSources(@Nullable WorldBoxQuery rawBlocks, @Nullable EntityBoxSource rawEntities, int worldVersion,
-                               Pose currentPose, double previousTime, double now, UnityCollisionLayers layers,
-                               Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
+    /** Offline test entry point with custom block-selector compiler (usable without MC registries). */
+    public void prepareSources(@Nullable BlockBoxCollector rawBlocks, @Nullable EntityVolumeSource rawEntities,
+                               int worldEpoch, Pose pose, double previousTime, double now,
+                               UnityCollisionLayers layers,
+                               Function<List<String>, @Nullable Predicate<BlockState>> ruleCompiler) {
         var world = Objects.requireNonNull(settings.world());
-        worldSpaceContacts = true;
-        if (world.layerMask() != -1) prepareLayers(world.layerMask(), layers, filterResolver);
-        else if (layerMask != -1) resetLayerSelection();
+        resolveInWorldSpace = true;
+        activePlanes = List.of();
+        if (world.layerMask() != -1) {
+            configureLayers(world.layerMask(), layers, ruleCompiler);
+        } else if (cachedLayerMask != -1) {
+            clearLayerSelection();
+        }
         var quality = world.quality();
-        configureQuality(quality);
-        entityTime = now;
-        frozenWorld = false;
-        hostSecondsPerSimulationSecond = 1.0;
+        applyQualityLimits(quality);
+        entitySampleTime = now;
+        worldFrozen = false;
+        hostSecPerSimSec = 1.0;
         boolean allLayers = world.layerMask() == -1;
         boolean dynamicEnabled = world.dynamicColliders() && rawEntities != null && quality != UnityCollision.Quality.LOW
-                && (allLayers || !entityTypes.isEmpty() || !entityTags.isEmpty());
-        entitySource = dynamicEnabled ? rawEntities : null;
+                && (allLayers || !allowedEntityIds.isEmpty() || !allowedEntityTags.isEmpty());
+        activeEntities = dynamicEnabled ? rawEntities : null;
         if (!dynamicEnabled) entityCellCache.clear();
-        if (quality != UnityCollision.Quality.HIGH && (voxelCacheLevel != null || voxelWorldVersion != worldVersion)) {
+        if (quality != UnityCollision.Quality.HIGH && (cachedLevel != null || cachedWorldEpoch != worldEpoch)) {
             voxelCache.clear();
-            voxelCacheLevel = null;
-            voxelWorldVersion = worldVersion;
+            cachedLevel = null;
+            cachedWorldEpoch = worldEpoch;
         }
-        boolean staticEnabled = rawBlocks != null && (allLayers || blockLayersSelected);
-        WorldBoxQuery source = !staticEnabled ? null
-                : quality == UnityCollision.Quality.HIGH ? rawBlocks : approximateBlockSource(rawBlocks, null, quality);
-        scene = new CollisionContext(source, source == null ? 0 : WorldBoxQuery.BLOCKS, blockFilter,
-                CollisionContext.NO_ENTITIES, CollisionContext.NO_COLLIDERS, stats, !world.mode2d());
-        pose = currentPose;
-        before = currentPose;
-        frameStart = previousTime;
-        frameEnd = now;
+        boolean staticEnabled = rawBlocks != null && (allLayers || hasBlockLayerSelectors);
+        activeBlocks = !staticEnabled ? null
+                : quality == UnityCollision.Quality.HIGH ? rawBlocks : wrapVoxelCache(rawBlocks, quality);
+        currentPose = pose;
+        previousPose = pose;
+        frameStartSec = previousTime;
+        frameEndSec = now;
     }
 
-    private void configureQuality(UnityCollision.Quality quality) {
-        stepCounter++;
+    private void applyQualityLimits(UnityCollision.Quality quality) {
+        prepareCount++;
         if (quality == UnityCollision.Quality.HIGH) {
-            response.maxBounces = 0;
-            response.maxContacts = 4;
+            maxBounceLimit = 8;
+            maxContactLimit = 4;
             entityCellCache.clear();
         } else if (quality == UnityCollision.Quality.MEDIUM) {
-            response.maxBounces = 1;
-            response.maxContacts = 2;
-            voxelQueriesRemaining = 4;
-            if ((stepCounter & 1) != 0) entityCellCache.clear();
+            maxBounceLimit = 1;
+            maxContactLimit = 2;
+            voxelProbeBudget = 4;
+            if ((prepareCount & 1) != 0) entityCellCache.clear();
         } else {
-            response.maxBounces = 1;
-            response.maxContacts = 1;
-            voxelQueriesRemaining = 1;
+            maxBounceLimit = 1;
+            maxContactLimit = 1;
+            voxelProbeBudget = 1;
             entityCellCache.clear();
         }
     }
 
-    private void resetLayerSelection() {
+    private void clearLayerSelection() {
         voxelCache.clear();
-        layerInputs = null;
-        layerMask = -1;
-        layerTagGeneration = 0;
-        blockFilter = null;
-        blockLayersSelected = false;
-        entityTypes = Set.of();
-        entityTags = List.of();
+        cachedLayerConfig = null;
+        cachedLayerMask = -1;
+        cachedTagEpoch = 0;
+        blockPredicate = null;
+        hasBlockLayerSelectors = false;
+        allowedEntityIds = Set.of();
+        allowedEntityTags = List.of();
     }
 
-    private WorldBoxQuery approximateBlockSource(WorldBoxQuery raw, @Nullable VoxelWorldIndex world,
-                                                 UnityCollision.Quality quality) {
+    private void configureLayers(int mask, UnityCollisionLayers inputs,
+                                 Function<List<String>, @Nullable Predicate<BlockState>> ruleCompiler) {
+        int epoch = BLOCK_TAG_EPOCH.get();
+        if (inputs == cachedLayerConfig && epoch == cachedTagEpoch && mask == cachedLayerMask) return;
+        voxelCache.clear();
+        entityCellCache.clear();
+        List<String> blockSelectors = new ArrayList<>();
+        Set<Identifier> entIds = new HashSet<>();
+        Set<TagKey<EntityType<?>>> entTags = new HashSet<>();
+        inputs.layers().forEach((index, layer) -> {
+            if ((mask & (1 << index)) == 0) return;
+            blockSelectors.addAll(layer.blocks());
+            for (String selector : layer.entities()) {
+                if (selector.startsWith("#")) {
+                    entTags.add(TagKey.create(Registries.ENTITY_TYPE, Identifier.parse(selector.substring(1))));
+                } else {
+                    entIds.add(Identifier.parse(selector));
+                }
+            }
+        });
+        hasBlockLayerSelectors = !blockSelectors.isEmpty();
+        blockPredicate = ruleCompiler.apply(blockSelectors);
+        allowedEntityIds = Set.copyOf(entIds);
+        allowedEntityTags = List.copyOf(entTags);
+        cachedLayerConfig = inputs;
+        cachedLayerMask = mask;
+        cachedTagEpoch = epoch;
+    }
+
+    private static @Nullable Predicate<BlockState> compileBlockRule(List<String> selectors) {
+        if (selectors == null || selectors.isEmpty()) return null;
+        Set<Identifier> ids = new HashSet<>();
+        List<TagKey<Block>> tags = new ArrayList<>();
+        for (String raw : selectors) {
+            if (raw == null || raw.isBlank()) continue;
+            String trimmed = raw.trim();
+            if (trimmed.startsWith("#")) {
+                Identifier tagId = Identifier.tryParse(trimmed.substring(1));
+                if (tagId != null) tags.add(TagKey.create(Registries.BLOCK, tagId));
+            } else {
+                Identifier blockId = Identifier.tryParse(trimmed);
+                if (blockId != null) ids.add(blockId);
+            }
+        }
+        if (ids.isEmpty() && tags.isEmpty()) return null;
+        Set<Identifier> frozenIds = Set.copyOf(ids);
+        List<TagKey<Block>> frozenTags = List.copyOf(tags);
+        return state -> {
+            if (frozenIds.contains(BuiltInRegistries.BLOCK.getKey(state.getBlock()))) return true;
+            for (TagKey<Block> tag : frozenTags) {
+                if (state.is(tag)) return true;
+            }
+            return false;
+        };
+    }
+
+    private BlockBoxCollector wrapVoxelCache(BlockBoxCollector raw, UnityCollision.Quality quality) {
         final double vs = Objects.requireNonNull(settings.world()).voxelSize();
-        return (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            long vx0 = (long) Math.floor(minX / vs);
-            long vy0 = (long) Math.floor(minY / vs);
-            long vz0 = (long) Math.floor(minZ / vs);
-            long vx1 = (long) Math.floor((maxX - 1e-9) / vs);
-            long vy1 = (long) Math.floor((maxY - 1e-9) / vs);
-            long vz1 = (long) Math.floor((maxZ - 1e-9) / vs);
+        return (region, rule, out) -> {
+            long vx0 = (long) Math.floor(region.minX / vs);
+            long vy0 = (long) Math.floor(region.minY / vs);
+            long vz0 = (long) Math.floor(region.minZ / vs);
+            long vx1 = (long) Math.floor((region.maxX - SWEEP_EPS) / vs);
+            long vy1 = (long) Math.floor((region.maxY - SWEEP_EPS) / vs);
+            long vz1 = (long) Math.floor((region.maxZ - SWEEP_EPS) / vs);
             boolean readable = true;
             for (long vx = vx0; vx <= vx1; vx++) {
                 for (long vy = vy0; vy <= vy1; vy++) {
                     for (long vz = vz0; vz <= vz1; vz++) {
-                        VoxelKey vkey = new VoxelKey(vx, vy, vz);
-                        CachedVoxel cached = voxelCache.get(vkey);
+                        VoxelCell cell = new VoxelCell(vx, vy, vz);
+                        List<SolidBox> cached = voxelCache.get(cell);
                         if (cached == null) {
-                            if (voxelQueriesRemaining <= 0) {
-                                // Budget exhaustion skips uncached voxel probes without fabricating an unloaded-chunk freeze.
-                                continue;
-                            }
-                            voxelQueriesRemaining--;
-                            voxelProbe.clear();
+                            if (voxelProbeBudget <= 0) continue;
+                            voxelProbeBudget--;
+                            probeBoxes.clear();
                             double cminX = vx * vs, cminY = vy * vs, cminZ = vz * vs;
                             double cmaxX = (vx + 1) * vs, cmaxY = (vy + 1) * vs, cmaxZ = (vz + 1) * vs;
-                            boolean chunkReady = raw.collect(cminX, cminY, cminZ, cmaxX, cmaxY, cmaxZ, mask, filter, voxelProbe);
-                            if (!chunkReady) {
+                            boolean ready = raw.query(new AABB(cminX, cminY, cminZ, cmaxX, cmaxY, cmaxZ), rule, probeBoxes);
+                            if (!ready) {
                                 readable = false;
                                 continue;
                             }
-                            if (voxelProbe.isEmpty()) {
-                                voxelCache.put(vkey, CachedVoxel.EMPTY);
-                                continue;
-                            }
-                            if (quality == UnityCollision.Quality.LOW) {
-                                int chosen = 0;
-                                double bestDistSq = Double.POSITIVE_INFINITY;
-                                double vxCenter = (cminX + cmaxX) * 0.5;
-                                double vyCenter = (cminY + cmaxY) * 0.5;
-                                double vzCenter = (cminZ + cmaxZ) * 0.5;
-                                int probeCount = voxelProbe.size();
-                                for (int idx = 0; idx < probeCount; idx++) {
-                                    double bx = (voxelProbe.minX(idx) + voxelProbe.maxX(idx)) * 0.5;
-                                    double by = (voxelProbe.minY(idx) + voxelProbe.maxY(idx)) * 0.5;
-                                    double bz = (voxelProbe.minZ(idx) + voxelProbe.maxZ(idx)) * 0.5;
-                                    double dSq = (bx - vxCenter) * (bx - vxCenter)
-                                            + (by - vyCenter) * (by - vyCenter)
-                                            + (bz - vzCenter) * (bz - vzCenter);
-                                    if (dSq < bestDistSq) {
-                                        bestDistSq = dSq;
-                                        chosen = idx;
+                            if (probeBoxes.isEmpty()) {
+                                cached = List.of();
+                            } else if (quality == UnityCollision.Quality.LOW) {
+                                SolidBox nearest = probeBoxes.get(0);
+                                double cx = (cminX + cmaxX) * 0.5, cy = (cminY + cmaxY) * 0.5, cz = (cminZ + cmaxZ) * 0.5;
+                                double bestSq = Double.POSITIVE_INFINITY;
+                                for (SolidBox b : probeBoxes) {
+                                    double dx = (b.minX + b.maxX) * 0.5 - cx;
+                                    double dy = (b.minY + b.maxY) * 0.5 - cy;
+                                    double dz = (b.minZ + b.maxZ) * 0.5 - cz;
+                                    double dSq = dx * dx + dy * dy + dz * dz;
+                                    if (dSq < bestSq) {
+                                        bestSq = dSq;
+                                        nearest = b;
                                     }
                                 }
-                                cached = new CachedVoxel(
-                                        new double[] { cminX, cminY, cminZ, cmaxX, cmaxY, cmaxZ },
-                                        new byte[] { voxelProbe.kind(chosen) },
-                                        new long[] { voxelProbe.key(chosen) },
-                                        new Object[] { voxelProbe.payload(chosen) });
+                                cached = List.of(new SolidBox(cminX, cminY, cminZ, cmaxX, cmaxY, cmaxZ, nearest.key));
                             } else {
-                                int count = voxelProbe.size();
-                                double[] cBoxes = new double[count * 6];
-                                byte[] cKinds = new byte[count];
-                                long[] cKeys = new long[count];
-                                Object[] cPayloads = new Object[count];
-                                int kept = 0;
-                                for (int idx = 0; idx < count; idx++) {
-                                    double bminX = Math.max(cminX, voxelProbe.minX(idx));
-                                    double bminY = Math.max(cminY, voxelProbe.minY(idx));
-                                    double bminZ = Math.max(cminZ, voxelProbe.minZ(idx));
-                                    double bmaxX = Math.min(cmaxX, voxelProbe.maxX(idx));
-                                    double bmaxY = Math.min(cmaxY, voxelProbe.maxY(idx));
-                                    double bmaxZ = Math.min(cmaxZ, voxelProbe.maxZ(idx));
-                                    if (bmaxX <= bminX + 1e-9 || bmaxY <= bminY + 1e-9 || bmaxZ <= bminZ + 1e-9) {
-                                        continue;
+                                List<SolidBox> clipped = new ArrayList<>(probeBoxes.size());
+                                for (SolidBox b : probeBoxes) {
+                                    double x0 = Math.max(cminX, b.minX), y0 = Math.max(cminY, b.minY), z0 = Math.max(cminZ, b.minZ);
+                                    double x1 = Math.min(cmaxX, b.maxX), y1 = Math.min(cmaxY, b.maxY), z1 = Math.min(cmaxZ, b.maxZ);
+                                    if (x1 > x0 + SWEEP_EPS && y1 > y0 + SWEEP_EPS && z1 > z0 + SWEEP_EPS) {
+                                        clipped.add(new SolidBox(x0, y0, z0, x1, y1, z1, b.key));
                                     }
-                                    int base = kept * 6;
-                                    cBoxes[base] = bminX; cBoxes[base + 1] = bminY; cBoxes[base + 2] = bminZ;
-                                    cBoxes[base + 3] = bmaxX; cBoxes[base + 4] = bmaxY; cBoxes[base + 5] = bmaxZ;
-                                    cKinds[kept] = voxelProbe.kind(idx);
-                                    cKeys[kept] = voxelProbe.key(idx);
-                                    cPayloads[kept] = voxelProbe.payload(idx);
-                                    kept++;
                                 }
-                                if (kept == 0) {
-                                    cached = CachedVoxel.EMPTY;
-                                } else {
-                                    cached = kept == count
-                                            ? new CachedVoxel(cBoxes, cKinds, cKeys, cPayloads)
-                                            : new CachedVoxel(Arrays.copyOf(cBoxes, kept * 6),
-                                                    Arrays.copyOf(cKinds, kept),
-                                                    Arrays.copyOf(cKeys, kept),
-                                                    Arrays.copyOf(cPayloads, kept));
-                                }
+                                cached = clipped.isEmpty() ? List.of() : List.copyOf(clipped);
                             }
-                            voxelCache.put(vkey, cached);
+                            voxelCache.put(cell, cached);
                         }
-                        if (!cached.isEmpty()) {
-                            int nBoxes = cached.keys().length;
-                            for (int idx = 0; idx < nBoxes; idx++) {
-                                int base = idx * 6;
-                                out.add(cached.boxes()[base], cached.boxes()[base + 1], cached.boxes()[base + 2],
-                                        cached.boxes()[base + 3], cached.boxes()[base + 4], cached.boxes()[base + 5],
-                                        cached.kinds()[idx], cached.keys()[idx], cached.payloads()[idx]);
-                            }
-                        }
+                        if (!cached.isEmpty()) out.addAll(cached);
                     }
                 }
             }
@@ -425,93 +402,66 @@ public final class UnityParticleContacts {
         };
     }
 
-    private void prepareLayers(int mask, UnityCollisionLayers inputs,
-                               Function<List<String>, @Nullable BlockSelectorFilter> filterResolver) {
-        int generation = BlockSelectorFilter.tagGeneration();
-        if (inputs == layerInputs && generation == layerTagGeneration && mask == layerMask) return;
-        voxelCache.clear();
-        entityCellCache.clear();
-        List<String> blocks = new ArrayList<>();
-        Set<Identifier> entities = new HashSet<>();
-        Set<TagKey<EntityType<?>>> tags = new HashSet<>();
-        inputs.layers().forEach((index, layer) -> {
-            if ((mask & (1 << index)) == 0) return;
-            blocks.addAll(layer.blocks());
-            for (String selector : layer.entities()) {
-                if (selector.startsWith("#")) tags.add(TagKey.create(Registries.ENTITY_TYPE, Identifier.parse(selector.substring(1))));
-                else entities.add(Identifier.parse(selector));
+    private List<PlaneSurface> buildPlanes(@Nullable Pose transform) {
+        var planes = settings.planes();
+        if (planes.isEmpty()) return List.of();
+        List<PlaneSurface> result = new ArrayList<>(planes.size());
+        for (int idx = 0; idx < planes.size(); idx++) {
+            var p = planes.get(idx);
+            Vec3 pt = p.point();
+            Vec3 n = p.normal();
+            if (transform != null) {
+                pt = transform.transformPosition(pt);
+                n = transformNormal(transform, n);
             }
-        });
-        blockLayersSelected = !blocks.isEmpty();
-        blockFilter = filterResolver.apply(blocks);
-        entityTypes = Set.copyOf(entities);
-        entityTags = List.copyOf(tags);
-        layerInputs = inputs;
-        layerMask = mask;
-        layerTagGeneration = generation;
+            double len = n.length();
+            Vec3 unitN = len > 1e-12 ? n.scale(1.0 / len) : new Vec3(0.0, 1.0, 0.0);
+            int key = p.slot() >= 0 ? p.slot() : idx;
+            result.add(new PlaneSurface(key, pt, unitN));
+        }
+        return List.copyOf(result);
     }
 
-    private boolean entityLayerSelected(Entity entity) {
+    private boolean matchesEntityLayer(Entity entity) {
         if (Objects.requireNonNull(settings.world()).layerMask() == -1) return true;
         var type = entity.getType();
-        if (entityTypes.contains(EntityType.getKey(type))) return true;
-        for (var tag : entityTags) if (type.builtInRegistryHolder().is(tag)) return true;
+        if (allowedEntityIds.contains(EntityType.getKey(type))) return true;
+        for (var tag : allowedEntityTags) {
+            if (type.builtInRegistryHolder().is(tag)) return true;
+        }
         return false;
     }
 
-    private CollisionContext planeScene(@Nullable Pose transform) {
-        var planes = settings.planes();
-        var targets = new OrientedCollider[planes.size()];
-        for (int index = 0; index < targets.length; index++) {
-            var plane = planes.get(index);
-            var point = plane.point();
-            var normal = plane.normal();
-            if (transform != null) {
-                point = transform.transformPosition(point);
-                normal = transformNormal(transform, normal);
-            }
-            targets[index] = OrientedCollider.plane(index, null, false, point.x, point.y, point.z, normal.x, normal.y, normal.z);
-        }
-        return new CollisionContext(null, 0, null, CollisionContext.NO_ENTITIES, targets, stats);
-    }
-
-    private static Vec3 transformNormal(Pose pose, Vec3 normal) {
-        // Surface normals use the inverse-transpose of the owner transform.
-        var axis = new Vector3d(normal.x, normal.y, normal.z);
-        if (pose.scaleX() != 0 && pose.scaleY() != 0 && pose.scaleZ() != 0)
-            axis.div(pose.scaleX(), pose.scaleY(), pose.scaleZ());
-        new Quaterniond(pose.x(), pose.y(), pose.z(), pose.w()).transform(axis).normalize();
-        return new Vec3(axis.x, axis.y, axis.z);
-    }
-
-    private EntityCollider[] entityTargets(Level level, AABB bounds, int maximum, double now,
-                                           double hostSecondsPerSimulationSecond) {
-        var found = level.getEntities((Entity) null, bounds.inflate(CollisionContext.MAX_TARGET_MOTION), entity ->
-                entity.isAlive() && !entity.isSpectator() && (entity.isPickable() || LumenMcCompat.canBeCollidedWith(entity))
-                        && entityLayerSelected(entity));
-        if (found.isEmpty()) return CollisionContext.NO_ENTITIES;
-        if (found.size() > maximum) {
-            var center = bounds.getCenter();
-            found.sort(Comparator.comparingDouble((Entity entity) -> entity.position().distanceToSqr(center))
+    private List<MovingEntityBox> sampleWorldEntities(Level level, AABB bounds, int limit,
+                                                      double now, double hostSecScale) {
+        var found = level.getEntities((Entity) null, bounds.inflate(MAX_ENTITY_TICK_JUMP), entity ->
+                entity.isAlive() && !entity.isSpectator()
+                        && (entity.isPickable() || LumenMcCompat.canBeCollidedWith(entity))
+                        && matchesEntityLayer(entity));
+        if (found.isEmpty()) return List.of();
+        if (found.size() > limit) {
+            Vec3 center = bounds.getCenter();
+            found.sort(Comparator.comparingDouble((Entity e) -> e.position().distanceToSqr(center))
                     .thenComparingInt(Entity::getId));
         }
-        var targets = new EntityCollider[Math.min(maximum, found.size())];
-        double partial = LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0, 1);
-        double tickMotionScale = TICKS_PER_SECOND * hostSecondsPerSimulationSecond;
-        for (int index = 0; index < targets.length; index++) {
-            var entity = found.get(index);
-            double x = entity.getX() - entity.xo, y = entity.getY() - entity.yo, z = entity.getZ() - entity.zo;
-            if (x * x + y * y + z * z > CollisionContext.MAX_TARGET_MOTION * CollisionContext.MAX_TARGET_MOTION) {
-                x = y = z = 0;
+        int count = Math.min(limit, found.size());
+        List<MovingEntityBox> result = new ArrayList<>(count);
+        double partial = LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0.0, 1.0);
+        double velScale = TICKS_PER_SECOND * hostSecScale;
+        for (int i = 0; i < count; i++) {
+            Entity e = found.get(i);
+            double mx = e.getX() - e.xo, my = e.getY() - e.yo, mz = e.getZ() - e.zo;
+            if (mx * mx + my * my + mz * mz > MAX_ENTITY_TICK_JUMP * MAX_ENTITY_TICK_JUMP) {
+                mx = my = mz = 0.0;
             }
-            var box = entity.getBoundingBox().move(x * (partial - 1), y * (partial - 1), z * (partial - 1));
-            targets[index] = new EntityCollider(entity, entity.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
-                    x * tickMotionScale, y * tickMotionScale, z * tickMotionScale, false);
+            AABB box = e.getBoundingBox().move(mx * (partial - 1.0), my * (partial - 1.0), mz * (partial - 1.0));
+            result.add(new MovingEntityBox(e.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
+                    mx * velScale, my * velScale, mz * velScale));
         }
-        return targets;
+        return result;
     }
 
-    private EntityCollider[] queryCachedEntities(EntityBoxSource source, AABB bounds, int shapeCap) {
+    private List<MovingEntityBox> queryCachedEntities(EntityVolumeSource source, AABB bounds, int cap) {
         int cellSize = 1 << ENTITY_CELL_SHIFT;
         int cx0 = (int) Math.floor(bounds.minX) >> ENTITY_CELL_SHIFT;
         int cy0 = (int) Math.floor(bounds.minY) >> ENTITY_CELL_SHIFT;
@@ -519,231 +469,510 @@ public final class UnityParticleContacts {
         int cx1 = (int) Math.floor(bounds.maxX) >> ENTITY_CELL_SHIFT;
         int cy1 = (int) Math.floor(bounds.maxY) >> ENTITY_CELL_SHIFT;
         int cz1 = (int) Math.floor(bounds.maxZ) >> ENTITY_CELL_SHIFT;
-        HashMap<Integer, EntityCollider> dedup = null;
+        HashMap<Integer, MovingEntityBox> dedup = null;
         for (int cx = cx0; cx <= cx1; cx++) {
             for (int cy = cy0; cy <= cy1; cy++) {
                 for (int cz = cz0; cz <= cz1; cz++) {
                     long cellKey = BlockPos.asLong(cx, cy, cz);
-                    EntityCollider[] cellTargets = entityCellCache.get(cellKey);
-                    if (cellTargets == null) {
+                    List<MovingEntityBox> cellEntries = entityCellCache.get(cellKey);
+                    if (cellEntries == null) {
                         double x0 = cx * (double) cellSize, y0 = cy * (double) cellSize, z0 = cz * (double) cellSize;
-                        AABB cellBounds = new AABB(x0, y0, z0, x0 + cellSize, y0 + cellSize, z0 + cellSize)
-                                .inflate(CollisionContext.MAX_TARGET_MOTION);
-                        cellTargets = source.collect(cellBounds, Integer.MAX_VALUE, entityTime, hostSecondsPerSimulationSecond);
-                        entityCellCache.put(cellKey, cellTargets);
+                        AABB cellBox = new AABB(x0, y0, z0, x0 + cellSize, y0 + cellSize, z0 + cellSize)
+                                .inflate(MAX_ENTITY_TICK_JUMP);
+                        cellEntries = source.query(cellBox, Integer.MAX_VALUE, entitySampleTime, hostSecPerSimSec);
+                        entityCellCache.put(cellKey, cellEntries);
                     }
-                    for (EntityCollider t : cellTargets) {
-                        double em = CollisionContext.MAX_TARGET_MOTION;
-                        if (t.maxX() + em >= bounds.minX && t.minX() - em <= bounds.maxX
-                                && t.maxY() + em >= bounds.minY && t.minY() - em <= bounds.maxY
-                                && t.maxZ() + em >= bounds.minZ && t.minZ() - em <= bounds.maxZ) {
+                    for (MovingEntityBox e : cellEntries) {
+                        if (e.maxX + MAX_ENTITY_TICK_JUMP >= bounds.minX && e.minX - MAX_ENTITY_TICK_JUMP <= bounds.maxX
+                                && e.maxY + MAX_ENTITY_TICK_JUMP >= bounds.minY && e.minY - MAX_ENTITY_TICK_JUMP <= bounds.maxY
+                                && e.maxZ + MAX_ENTITY_TICK_JUMP >= bounds.minZ && e.minZ - MAX_ENTITY_TICK_JUMP <= bounds.maxZ) {
                             if (dedup == null) dedup = new HashMap<>();
-                            dedup.putIfAbsent(t.id(), t);
+                            dedup.putIfAbsent(e.entityId, e);
                         }
                     }
                 }
             }
         }
-        if (dedup == null || dedup.isEmpty()) return CollisionContext.NO_ENTITIES;
-        if (dedup.size() <= shapeCap) return dedup.values().toArray(EntityCollider[]::new);
+        if (dedup == null || dedup.isEmpty()) return List.of();
+        if (dedup.size() <= cap) return new ArrayList<>(dedup.values());
         Vec3 c = bounds.getCenter();
-        List<EntityCollider> sorted = new ArrayList<>(dedup.values());
-        sorted.sort(Comparator.comparingDouble((EntityCollider t) -> {
-            double mx = (t.minX() + t.maxX()) * 0.5 - c.x;
-            double my = (t.minY() + t.maxY()) * 0.5 - c.y;
-            double mz = (t.minZ() + t.maxZ()) * 0.5 - c.z;
+        List<MovingEntityBox> sorted = new ArrayList<>(dedup.values());
+        sorted.sort(Comparator.comparingDouble((MovingEntityBox e) -> {
+            double mx = (e.minX + e.maxX) * 0.5 - c.x;
+            double my = (e.minY + e.maxY) * 0.5 - c.y;
+            double mz = (e.minZ + e.maxZ) * 0.5 - c.z;
             return mx * mx + my * my + mz * mz;
-        }).thenComparingInt(EntityCollider::id));
-        return sorted.subList(0, shapeCap).toArray(EntityCollider[]::new);
+        }).thenComparingInt(MovingEntityBox::entityId));
+        return sorted.subList(0, cap);
     }
 
-    public ParticleContactIntegrator.Body move(double x, double y, double z, double dx, double dy, double dz,
-                                  double speedX, double speedY, double speedZ, double time, double step, double radius, double age,
-                                  double remainingLife, double startLifetime, double random, @Nullable Consumer<Impact> onImpact) {
+    public StepOutcome move(double x, double y, double z, double dx, double dy, double dz,
+                            double speedX, double speedY, double speedZ, double time, double step,
+                            double radius, double age, double remainingLife, double startLifetime,
+                            double random, @Nullable Consumer<Impact> onImpact) {
         return move(x, y, z, dx, dy, dz, speedX, speedY, speedZ, time, step, radius, age,
                 remainingLife, startLifetime, random, false, onImpact);
     }
 
-    public ParticleContactIntegrator.Body move(double x, double y, double z, double dx, double dy, double dz,
-                                  double speedX, double speedY, double speedZ, double time, double step, double radius, double age,
-                                  double remainingLife, double startLifetime, double random, boolean holdAtLifetimeEnd,
-                                  @Nullable Consumer<Impact> onImpact) {
-        center.set(x, y, z);
-        travel.set(dx, dy, dz);
-        velocity.set(speedX, speedY, speedZ);
-        frameMotion.zero();
+    public StepOutcome move(double x, double y, double z, double dx, double dy, double dz,
+                            double speedX, double speedY, double speedZ, double time, double step,
+                            double radius, double age, double remainingLife, double startLifetime,
+                            double random, boolean holdAtLifetimeEnd, @Nullable Consumer<Impact> onImpact) {
+        if (activeBlocks == null && activeEntities == null && activePlanes.isEmpty() || !(step > SWEEP_EPS)) {
+            return new StepOutcome(dx, dy, dz, speedX, speedY, speedZ, false, false, step, 0.0, false);
+        }
+
+        tmpPos.set(x, y, z);
+        tmpMove.set(dx, dy, dz);
+        tmpVel.set(speedX, speedY, speedZ);
+        tmpFrameVel.zero();
+
         double worldRadius = radius;
-        boolean transform = worldSpaceContacts && local;
-        if (transform) worldRadius = transformMotion(time, step, radius);
-        body.cx = center.x;
-        body.cy = center.y;
-        body.cz = center.z;
-        double scaledRadius = worldRadius * settings.radiusScale();
-        body.hx = body.hy = body.hz = scaledRadius;
-        currentParticleDiameter = Math.max(0.0, scaledRadius * 2.0);
-        body.vx = travel.x / step;
-        body.vy = travel.y / step;
-        body.vz = travel.z / step;
-        body.svx = velocity.x;
-        body.svy = velocity.y;
-        body.svz = velocity.z;
-        body.previousAxes = 0;
-        body.previousTarget = -1;
-        body.bounces = body.impacts = 0;
-        response.dampen = LumenMath.clamp(settings.dampen().sample(age, random), 0, 1);
-        response.bounceRate = Math.max(0, settings.bounce().sample(age, random));
-        response.lifetimeLoss = LumenMath.clamp(settings.lifetimeLoss().sample(age, random), 0, 1);
-        response.remainingLife = remainingLife / startLifetime;
-        response.lifeConsumedPerTime = 1 / startLifetime;
-        response.holdAtLifetimeEnd = holdAtLifetimeEnd;
-        response.frameVx = frameMotion.x;
-        response.frameVy = frameMotion.y;
-        response.frameVz = frameMotion.z;
-        response.entityEndOffset = frozenWorld ? 0 : time + step - frameEnd;
+        boolean needsTransform = resolveInWorldSpace && local;
+        if (needsTransform) {
+            worldRadius = toWorldMotion(time, step, radius);
+        }
+
+        double scaledR = Math.max(0.0, worldRadius * settings.radiusScale());
+        double diameter = scaledR * 2.0;
+        double hx = scaledR, hy = scaledR, hz = scaledR;
+        double vx = tmpMove.x / step, vy = tmpMove.y / step, vz = tmpMove.z / step;
+        double svx = tmpVel.x, svy = tmpVel.y, svz = tmpVel.z;
+
         int freeAxis = settings.world() != null ? settings.world().plane2d().freeAxis() : -1;
         boolean mode2d = freeAxis >= 0;
-        double savedWorldFreeD = freeAxis == 0 ? travel.x : freeAxis == 1 ? travel.y : travel.z;
-        double savedWorldFreeSpeed = freeAxis == 0 ? velocity.x : freeAxis == 1 ? velocity.y : velocity.z;
+        double savedFreeD = freeAxis == 0 ? tmpMove.x : freeAxis == 1 ? tmpMove.y : tmpMove.z;
+        double savedFreeV = freeAxis == 0 ? tmpVel.x : freeAxis == 1 ? tmpVel.y : tmpVel.z;
         if (mode2d) {
-            // Restrict 2D collision sweeps strictly to the active 2D collision plane (host XY or ConeVolume XZ).
             switch (freeAxis) {
-                case 0 -> { body.hx = Math.min(body.hx, MODE_2D_SLICE_HALF); body.vx = 0; body.svx = 0; }
-                case 1 -> { body.hy = Math.min(body.hy, MODE_2D_SLICE_HALF); body.vy = 0; body.svy = 0; }
-                case 2 -> { body.hz = Math.min(body.hz, MODE_2D_SLICE_HALF); body.vz = 0; body.svz = 0; }
+                case 0 -> { hx = Math.min(hx, PLANE_2D_THICKNESS); vx = 0.0; svx = 0.0; }
+                case 1 -> { hy = Math.min(hy, PLANE_2D_THICKNESS); vy = 0.0; svy = 0.0; }
+                case 2 -> { hz = Math.min(hz, PLANE_2D_THICKNESS); vz = 0.0; svz = 0.0; }
             }
         }
-        var stepScene = scene;
-        if (stepScene == null) {
-            body.touched = false;
-            body.moveX = dx;
-            body.moveY = dy;
-            body.moveZ = dz;
-            return body;
-        }
-        if (entitySource != null) {
+
+        double dampen = LumenMath.clamp(settings.dampen().sample(age, random), 0.0, 1.0);
+        double bounce = Math.max(0.0, settings.bounce().sample(age, random));
+        double lifeLossPerHit = LumenMath.clamp(settings.lifetimeLoss().sample(age, random), 0.0, 1.0);
+        double remLifeFrac = remainingLife / startLifetime;
+        double lifeRatePerSec = 1.0 / startLifetime;
+        double minKillSpeed = settings.minimumSpeed();
+        double maxKillSpeed = settings.maximumSpeed();
+        double entityEndOffset = worldFrozen ? 0.0 : (time + step - frameEndSec);
+
+        // Gather dynamic entity candidates for this particle's sweep envelope
+        List<MovingEntityBox> entities = List.of();
+        if (activeEntities != null) {
             var world = Objects.requireNonNull(settings.world());
-            int shapeCap = world.quality() == UnityCollision.Quality.MEDIUM
+            int cap = world.quality() == UnityCollision.Quality.MEDIUM
                     ? Math.max(1, world.maxDynamicShapes() / 2)
                     : world.maxDynamicShapes();
             double activeTravel = switch (freeAxis) {
-                case 0 -> Math.hypot(travel.y, travel.z);
-                case 1 -> Math.hypot(travel.x, travel.z);
-                case 2 -> Math.hypot(travel.x, travel.y);
-                default -> travel.length();
+                case 0 -> Math.hypot(tmpMove.y, tmpMove.z);
+                case 1 -> Math.hypot(tmpMove.x, tmpMove.z);
+                case 2 -> Math.hypot(tmpMove.x, tmpMove.y);
+                default -> tmpMove.length();
             };
-            double planarRadius = switch (freeAxis) {
-                case 0 -> Math.max(body.hy, body.hz);
-                case 1 -> Math.max(body.hx, body.hz);
-                default -> Math.max(body.hx, body.hy);
+            double planarR = switch (freeAxis) {
+                case 0 -> Math.max(hy, hz);
+                case 1 -> Math.max(hx, hz);
+                default -> Math.max(hx, hy);
             };
-            double activeReach = activeTravel * Math.max(1, response.bounceRate) + planarRadius
-                    + Math.abs(response.entityEndOffset) * hostSecondsPerSimulationSecond
-                            * TICKS_PER_SECOND * CollisionContext.MAX_TARGET_MOTION;
-            double reachX = freeAxis == 0 ? body.hx : activeReach;
-            double reachY = freeAxis == 1 ? body.hy : activeReach;
-            double reachZ = freeAxis == 2 ? body.hz : activeReach;
-            var bounds = new AABB(center.x - reachX, center.y - reachY, center.z - reachZ,
-                    center.x + reachX, center.y + reachY, center.z + reachZ);
-            EntityCollider[] entities = world.quality() == UnityCollision.Quality.MEDIUM
-                    ? queryCachedEntities(entitySource, bounds, shapeCap)
-                    : entitySource.collect(bounds, shapeCap, entityTime, hostSecondsPerSimulationSecond);
-            if (entities.length > 0) stepScene = new CollisionContext(stepScene.blocks, stepScene.blockMask, blockFilter, entities,
-                    CollisionContext.NO_COLLIDERS, stats, !mode2d);
+            double reach = activeTravel * Math.max(1.0, bounce) + planarR
+                    + Math.abs(entityEndOffset) * hostSecPerSimSec * TICKS_PER_SECOND * MAX_ENTITY_TICK_JUMP;
+            double rx = freeAxis == 0 ? hx : reach;
+            double ry = freeAxis == 1 ? hy : reach;
+            double rz = freeAxis == 2 ? hz : reach;
+            AABB queryBounds = new AABB(tmpPos.x - rx, tmpPos.y - ry, tmpPos.z - rz,
+                    tmpPos.x + rx, tmpPos.y + ry, tmpPos.z + rz);
+            entities = world.quality() == UnityCollision.Quality.MEDIUM
+                    ? queryCachedEntities(activeEntities, queryBounds, cap)
+                    : activeEntities.query(queryBounds, cap, entitySampleTime, hostSecPerSimSec);
         }
-        impactListener = onImpact;
-        impactStepStart = time;
-        try {
-            ParticleContactIntegrator.step(CollisionRaycaster.get(), stepScene, body, response, step, responseRandom,
-                    onImpact == null ? null : impactEvents, contact, scratch);
-        } finally {
-            impactListener = null;
-        }
-        if (mode2d) {
-            switch (freeAxis) {
-                case 0 -> { body.moveX = transform ? savedWorldFreeD : dx; body.svx = transform ? savedWorldFreeSpeed : speedX; }
-                case 1 -> { body.moveY = transform ? savedWorldFreeD : dy; body.svy = transform ? savedWorldFreeSpeed : speedY; }
-                case 2 -> { body.moveZ = transform ? savedWorldFreeD : dz; body.svz = transform ? savedWorldFreeSpeed : speedZ; }
+
+        double curX = tmpPos.x, curY = tmpPos.y, curZ = tmpPos.z;
+        double remTime = step;
+        double elapsed = 0.0;
+        double totalLifeLost = 0.0;
+        boolean collided = false;
+        boolean expired = false;
+        boolean incomplete = false;
+        double deathOffset = step;
+        int maxIter = Math.max(1, Math.min(maxBounceLimit, maxContactLimit));
+
+        for (int iter = 0; iter < maxIter && remTime > SWEEP_EPS; iter++) {
+            double segX = vx * remTime, segY = vy * remTime, segZ = vz * remTime;
+
+            double bestT = Double.POSITIVE_INFINITY;
+            Kind bestKind = Kind.BLOCK;
+            long bestKey = 0L;
+            double bestNx = 0.0, bestNy = 1.0, bestNz = 0.0;
+            double hitPx = curX, hitPy = curY, hitPz = curZ;
+            double surfVx = 0.0, surfVy = 0.0, surfVz = 0.0;
+
+            // 1. Static block boxes
+            if (activeBlocks != null) {
+                AABB sweepBox = new AABB(
+                        Math.min(curX, curX + segX) - hx - SEPARATION_EPS,
+                        Math.min(curY, curY + segY) - hy - SEPARATION_EPS,
+                        Math.min(curZ, curZ + segZ) - hz - SEPARATION_EPS,
+                        Math.max(curX, curX + segX) + hx + SEPARATION_EPS,
+                        Math.max(curY, curY + segY) + hy + SEPARATION_EPS,
+                        Math.max(curZ, curZ + segZ) + hz + SEPARATION_EPS);
+                scratchBoxes.clear();
+                if (!activeBlocks.query(sweepBox, blockPredicate, scratchBoxes)) {
+                    incomplete = true;
+                }
+                for (int i = 0; i < scratchBoxes.size(); i++) {
+                    SolidBox b = scratchBoxes.get(i);
+                    double[] res = sweepExpandedBox(curX, curY, curZ, segX, segY, segZ,
+                            b.minX - hx, b.minY - hy, b.minZ - hz,
+                            b.maxX + hx, b.maxY + hy, b.maxZ + hz);
+                    if (res != null && res[0] < bestT) {
+                        bestT = res[0];
+                        bestKind = Kind.BLOCK;
+                        bestKey = b.key;
+                        bestNx = res[1]; bestNy = res[2]; bestNz = res[3];
+                        hitPx = curX + segX * bestT - bestNx * hx;
+                        hitPy = curY + segY * bestT - bestNy * hy;
+                        hitPz = curZ + segZ * bestT - bestNz * hz;
+                        surfVx = surfVy = surfVz = 0.0;
+                    }
+                }
+            }
+
+            // 2. Dynamic moving entity boxes
+            for (int i = 0; i < entities.size(); i++) {
+                MovingEntityBox e = entities.get(i);
+                double dtStart = entityEndOffset - remTime;
+                double eMinX = e.minX + e.velX * dtStart;
+                double eMinY = e.minY + e.velY * dtStart;
+                double eMinZ = e.minZ + e.velZ * dtStart;
+                double eMaxX = e.maxX + e.velX * dtStart;
+                double eMaxY = e.maxY + e.velY * dtStart;
+                double eMaxZ = e.maxZ + e.velZ * dtStart;
+                double relDx = (vx - e.velX) * remTime;
+                double relDy = (vy - e.velY) * remTime;
+                double relDz = (vz - e.velZ) * remTime;
+                double[] res = sweepExpandedBox(curX, curY, curZ, relDx, relDy, relDz,
+                        eMinX - hx, eMinY - hy, eMinZ - hz,
+                        eMaxX + hx, eMaxY + hy, eMaxZ + hz);
+                if (res != null && res[0] < bestT) {
+                    bestT = res[0];
+                    bestKind = Kind.ENTITY;
+                    bestKey = e.entityId;
+                    bestNx = res[1]; bestNy = res[2]; bestNz = res[3];
+                    hitPx = curX + segX * bestT - bestNx * hx;
+                    hitPy = curY + segY * bestT - bestNy * hy;
+                    hitPz = curZ + segZ * bestT - bestNz * hz;
+                    surfVx = e.velX; surfVy = e.velY; surfVz = e.velZ;
+                }
+            }
+
+            // 3. Analytical collision planes
+            for (int i = 0; i < activePlanes.size(); i++) {
+                PlaneSurface p = activePlanes.get(i);
+                double signed0 = (curX - p.point.x) * p.normal.x
+                        + (curY - p.point.y) * p.normal.y
+                        + (curZ - p.point.z) * p.normal.z;
+                double vn = segX * p.normal.x + segY * p.normal.y + segZ * p.normal.z;
+                double radiusAlong = Math.abs(p.normal.x) * hx + Math.abs(p.normal.y) * hy + Math.abs(p.normal.z) * hz;
+                if (signed0 >= radiusAlong - SEPARATION_EPS && vn < -SWEEP_EPS) {
+                    double t = (radiusAlong - signed0) / vn;
+                    if (t >= 0.0 && t <= 1.0 && t < bestT) {
+                        bestT = t;
+                        bestKind = Kind.PLANE;
+                        bestKey = p.slotKey;
+                        bestNx = p.normal.x; bestNy = p.normal.y; bestNz = p.normal.z;
+                        hitPx = curX + segX * t - bestNx * radiusAlong;
+                        hitPy = curY + segY * t - bestNy * radiusAlong;
+                        hitPz = curZ + segZ * t - bestNz * radiusAlong;
+                        surfVx = surfVy = surfVz = 0.0;
+                    }
+                }
+            }
+
+            if (!(bestT <= 1.0)) {
+                curX += segX;
+                curY += segY;
+                curZ += segZ;
+                remTime = 0.0;
+                break;
+            }
+
+            collided = true;
+            double dtHit = remTime * bestT;
+            curX += segX * bestT + bestNx * SEPARATION_EPS;
+            curY += segY * bestT + bestNy * SEPARATION_EPS;
+            curZ += segZ * bestT + bestNz * SEPARATION_EPS;
+            elapsed += dtHit;
+            remTime -= dtHit;
+            remLifeFrac -= dtHit * lifeRatePerSec;
+
+            double incidentVx = vx, incidentVy = vy, incidentVz = vz;
+
+            // Reflect persistent and step velocities with Unity bounce & dampen semantics
+            double relSvx = svx - surfVx, relSvy = svy - surfVy, relSvz = svz - surfVz;
+            double sDot = relSvx * bestNx + relSvy * bestNy + relSvz * bestNz;
+            if (sDot < 0.0) {
+                double keepTan = 1.0 - dampen;
+                double nScale = -(1.0 + bounce) * sDot;
+                double tanX = relSvx - bestNx * sDot;
+                double tanY = relSvy - bestNy * sDot;
+                double tanZ = relSvz - bestNz * sDot;
+                svx = surfVx + tanX * keepTan + bestNx * (-sDot * bounce);
+                svy = surfVy + tanY * keepTan + bestNy * (-sDot * bounce);
+                svz = surfVz + tanZ * keepTan + bestNz * (-sDot * bounce);
+                // Keep step velocity consistent with bounced velocity
+                double relVx = vx - surfVx, relVy = vy - surfVy, relVz = vz - surfVz;
+                double vDot = relVx * bestNx + relVy * bestNy + relVz * bestNz;
+                if (vDot < 0.0) {
+                    double vTanX = relVx - bestNx * vDot;
+                    double vTanY = relVy - bestNy * vDot;
+                    double vTanZ = relVz - bestNz * vDot;
+                    vx = surfVx + vTanX * keepTan + bestNx * (-vDot * bounce);
+                    vy = surfVy + vTanY * keepTan + bestNy * (-vDot * bounce);
+                    vz = surfVz + vTanZ * keepTan + bestNz * (-vDot * bounce);
+                } else {
+                    vx = svx; vy = svy; vz = svz;
+                }
+                // unused helper guard
+                if (Double.isNaN(nScale)) { svx = svy = svz = 0.0; }
+            }
+
+            if (lifeLossPerHit > 0.0) {
+                totalLifeLost += lifeLossPerHit;
+                remLifeFrac -= lifeLossPerHit;
+            }
+
+            double exitSpeed = Math.sqrt(
+                    (svx - tmpFrameVel.x) * (svx - tmpFrameVel.x)
+                            + (svy - tmpFrameVel.y) * (svy - tmpFrameVel.y)
+                            + (svz - tmpFrameVel.z) * (svz - tmpFrameVel.z));
+            boolean speedKilled = (minKillSpeed > 0.0 && exitSpeed < minKillSpeed)
+                    || (maxKillSpeed > 0.0 && Double.isFinite(maxKillSpeed) && exitSpeed > maxKillSpeed);
+            boolean lifeKilled = remLifeFrac <= 0.0 && (!holdAtLifetimeEnd || lifeLossPerHit > 0.0);
+
+            if (onImpact != null) {
+                emitImpact(onImpact, time + elapsed, curX, curY, curZ, svx, svy, svz,
+                        totalLifeLost, bestKind, bestKey, hitPx, hitPy, hitPz,
+                        bestNx, bestNy, bestNz, incidentVx, incidentVy, incidentVz, diameter);
+            }
+
+            if (speedKilled || lifeKilled) {
+                expired = true;
+                deathOffset = elapsed;
+                break;
             }
         }
-        if (transform && (body.touched || body.incomplete)) {
-            center.add(body.moveX, body.moveY, body.moveZ);
-            Pose from = Objects.requireNonNull(before), to = Objects.requireNonNull(pose);
-            double end = body.killed ? time + body.elapsedOnDeath : time + step;
-            double fraction = frameFraction(end);
-            setInverse(from, to, fraction);
-            center.sub(lerp(from.position().x, to.position().x, fraction),
-                    lerp(from.position().y, to.position().y, fraction), lerp(from.position().z, to.position().z, fraction));
-            inverse.transform(center).mul(inverseX, inverseY, inverseZ);
-            velocity.set(body.svx, body.svy, body.svz).sub(frameMotion);
-            inverse.transform(velocity).mul(inverseX, inverseY, inverseZ);
-            body.moveX = inverseX == 0 ? dx : center.x - x;
-            body.moveY = inverseY == 0 ? dy : center.y - y;
-            body.moveZ = inverseZ == 0 ? dz : center.z - z;
-            body.svx = inverseX == 0 ? speedX : velocity.x;
-            body.svy = inverseY == 0 ? speedY : velocity.y;
-            body.svz = inverseZ == 0 ? speedZ : velocity.z;
-        } else if (transform) {
-            body.moveX = dx;
-            body.moveY = dy;
-            body.moveZ = dz;
+
+        double outDx = curX - tmpPos.x;
+        double outDy = curY - tmpPos.y;
+        double outDz = curZ - tmpPos.z;
+        double outVx = svx, outVy = svy, outVz = svz;
+
+        if (mode2d) {
+            switch (freeAxis) {
+                case 0 -> { outDx = needsTransform ? savedFreeD : dx; outVx = needsTransform ? savedFreeV : speedX; }
+                case 1 -> { outDy = needsTransform ? savedFreeD : dy; outVy = needsTransform ? savedFreeV : speedY; }
+                case 2 -> { outDz = needsTransform ? savedFreeD : dz; outVz = needsTransform ? savedFreeV : speedZ; }
+            }
         }
-        return body;
+
+        if (needsTransform && (collided || incomplete)) {
+            tmpPos.add(outDx, outDy, outDz);
+            Pose from = Objects.requireNonNull(previousPose), to = Objects.requireNonNull(currentPose);
+            double endT = expired ? time + deathOffset : time + step;
+            double frac = frameFraction(endT);
+            prepareInverseTransform(from, to, frac);
+            tmpPos.sub(lerp(from.position().x, to.position().x, frac),
+                    lerp(from.position().y, to.position().y, frac),
+                    lerp(from.position().z, to.position().z, frac));
+            tmpInvRot.transform(tmpPos).mul(invScaleX, invScaleY, invScaleZ);
+            tmpVel.set(outVx, outVy, outVz).sub(tmpFrameVel);
+            tmpInvRot.transform(tmpVel).mul(invScaleX, invScaleY, invScaleZ);
+            outDx = invScaleX == 0.0 ? dx : tmpPos.x - x;
+            outDy = invScaleY == 0.0 ? dy : tmpPos.y - y;
+            outDz = invScaleZ == 0.0 ? dz : tmpPos.z - z;
+            outVx = invScaleX == 0.0 ? speedX : tmpVel.x;
+            outVy = invScaleY == 0.0 ? speedY : tmpVel.y;
+            outVz = invScaleZ == 0.0 ? speedZ : tmpVel.z;
+        } else if (needsTransform) {
+            outDx = dx; outDy = dy; outDz = dz;
+            outVx = speedX; outVy = speedY; outVz = speedZ;
+        }
+
+        return new StepOutcome(outDx, outDy, outDz, outVx, outVy, outVz,
+                collided, expired, deathOffset, totalLifeLost, incomplete);
+    }
+
+    private void emitImpact(Consumer<Impact> listener, double hitTime,
+                            double px, double py, double pz, double svx, double svy, double svz,
+                            double totalLifeLost, Kind kind, long key,
+                            double ix, double iy, double iz,
+                            double nx, double ny, double nz,
+                            double incVx, double incVy, double incVz, double diameter) {
+        Vec3 point = new Vec3(px, py, pz);
+        Vec3 outVel = new Vec3(svx, svy, svz);
+        Pose eventPose = local && !resolveInWorldSpace ? interpolatePose(hitTime) : null;
+        if (eventPose != null) {
+            point = eventPose.transformPosition(point);
+            outVel = eventPose.transformDirection(outVel);
+        }
+        Collider collider = null;
+        Hit hit = null;
+        var worldCfg = settings.world();
+        boolean computeForce = worldCfg != null && worldCfg.colliderForce() != 0.0 && kind == Kind.ENTITY;
+        if (settings.sendCollisionMessages() || computeForce || (collectAllEntityContacts && kind == Kind.ENTITY)) {
+            collider = new Collider(kind, key);
+            Vec3 intersection = new Vec3(ix, iy, iz);
+            Vec3 normal = new Vec3(nx, ny, nz);
+            Vec3 incident = new Vec3(incVx, incVy, incVz);
+            if (eventPose != null) {
+                intersection = eventPose.transformPosition(intersection);
+                normal = transformNormal(eventPose, normal);
+                incident = eventPose.transformDirection(incident);
+            }
+            Vec3 appliedForce = Vec3.ZERO;
+            if (computeForce) {
+                double incLen = incident.length();
+                Vec3 dir = incLen > 1e-8 ? incident.scale(1.0 / incLen) : normal.scale(-1.0);
+                double mag = worldCfg.colliderForce();
+                if (worldCfg.multiplyForceByCollisionAngle()) mag *= Math.abs(dir.dot(normal));
+                if (worldCfg.multiplyForceByParticleSpeed()) mag *= incLen;
+                if (worldCfg.multiplyForceByParticleSize()) mag *= diameter;
+                appliedForce = dir.scale(mag);
+            }
+            hit = new Hit(hitTime, intersection, normal, incident, appliedForce, diameter);
+        }
+        listener.accept(new Impact(hitTime, point, outVel, totalLifeLost, collider, hit));
+    }
+
+    /** Slab raycast of segment (ox,oy,oz) + t*(dx,dy,dz), t in [0,1], against expanded AABB. */
+    private static double @Nullable [] sweepExpandedBox(double ox, double oy, double oz,
+                                                        double dx, double dy, double dz,
+                                                        double minX, double minY, double minZ,
+                                                        double maxX, double maxY, double maxZ) {
+        double tEnter = 0.0, tExit = 1.0;
+        double nx = 0.0, ny = 0.0, nz = 0.0;
+
+        if (Math.abs(dx) < SWEEP_EPS) {
+            if (ox < minX || ox > maxX) return null;
+        } else {
+            double inv = 1.0 / dx;
+            double t0 = (minX - ox) * inv;
+            double t1 = (maxX - ox) * inv;
+            double sign = -1.0;
+            if (t0 > t1) { double tmp = t0; t0 = t1; t1 = tmp; sign = 1.0; }
+            if (t0 > tEnter) { tEnter = t0; nx = sign; ny = 0.0; nz = 0.0; }
+            tExit = Math.min(tExit, t1);
+            if (tEnter > tExit) return null;
+        }
+
+        if (Math.abs(dy) < SWEEP_EPS) {
+            if (oy < minY || oy > maxY) return null;
+        } else {
+            double inv = 1.0 / dy;
+            double t0 = (minY - oy) * inv;
+            double t1 = (maxY - oy) * inv;
+            double sign = -1.0;
+            if (t0 > t1) { double tmp = t0; t0 = t1; t1 = tmp; sign = 1.0; }
+            if (t0 > tEnter) { tEnter = t0; nx = 0.0; ny = sign; nz = 0.0; }
+            tExit = Math.min(tExit, t1);
+            if (tEnter > tExit) return null;
+        }
+
+        if (Math.abs(dz) < SWEEP_EPS) {
+            if (oz < minZ || oz > maxZ) return null;
+        } else {
+            double inv = 1.0 / dz;
+            double t0 = (minZ - oz) * inv;
+            double t1 = (maxZ - oz) * inv;
+            double sign = -1.0;
+            if (t0 > t1) { double tmp = t0; t0 = t1; t1 = tmp; sign = 1.0; }
+            if (t0 > tEnter) { tEnter = t0; nx = 0.0; ny = 0.0; nz = sign; }
+            tExit = Math.min(tExit, t1);
+            if (tEnter > tExit) return null;
+        }
+
+        if (tEnter < 0.0 || tEnter > 1.0) return null;
+        // If already penetrating at t=0, reject if moving away from box center
+        if (nx == 0.0 && ny == 0.0 && nz == 0.0) {
+            double cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5, cz = (minZ + maxZ) * 0.5;
+            double rx = (ox - cx) / Math.max(SWEEP_EPS, (maxX - minX) * 0.5);
+            double ry = (oy - cy) / Math.max(SWEEP_EPS, (maxY - minY) * 0.5);
+            double rz = (oz - cz) / Math.max(SWEEP_EPS, (maxZ - minZ) * 0.5);
+            double ax = Math.abs(rx), ay = Math.abs(ry), az = Math.abs(rz);
+            if (ax >= ay && ax >= az) nx = rx >= 0.0 ? 1.0 : -1.0;
+            else if (ay >= az) ny = ry >= 0.0 ? 1.0 : -1.0;
+            else nz = rz >= 0.0 ? 1.0 : -1.0;
+            if (dx * nx + dy * ny + dz * nz >= 0.0) return null;
+        }
+        return new double[] { tEnter, nx, ny, nz };
+    }
+
+    private static Vec3 transformNormal(Pose pose, Vec3 normal) {
+        Vector3d axis = new Vector3d(normal.x, normal.y, normal.z);
+        if (pose.scaleX() != 0 && pose.scaleY() != 0 && pose.scaleZ() != 0) {
+            axis.div(pose.scaleX(), pose.scaleY(), pose.scaleZ());
+        }
+        new Quaterniond(pose.x(), pose.y(), pose.z(), pose.w()).transform(axis).normalize();
+        return new Vec3(axis.x, axis.y, axis.z);
     }
 
     private Pose interpolatePose(double time) {
-        Pose from = Objects.requireNonNull(before), to = Objects.requireNonNull(pose);
-        double fraction = frameFraction(time);
-        interpolateRotation(from, to, fraction);
-        return new Pose(from.position().lerp(to.position(), fraction), (float) rotation.x, (float) rotation.y,
-                (float) rotation.z, (float) rotation.w, (float) lerp(from.scaleX(), to.scaleX(), fraction),
-                (float) lerp(from.scaleY(), to.scaleY(), fraction), (float) lerp(from.scaleZ(), to.scaleZ(), fraction));
+        Pose from = Objects.requireNonNull(previousPose), to = Objects.requireNonNull(currentPose);
+        double f = frameFraction(time);
+        interpolateRotation(from, to, f);
+        return new Pose(from.position().lerp(to.position(), f),
+                (float) tmpRot.x, (float) tmpRot.y, (float) tmpRot.z, (float) tmpRot.w,
+                (float) lerp(from.scaleX(), to.scaleX(), f),
+                (float) lerp(from.scaleY(), to.scaleY(), f),
+                (float) lerp(from.scaleZ(), to.scaleZ(), f));
     }
 
-    private double transformMotion(double time, double step, double radius) {
-        Pose from = Objects.requireNonNull(before), to = Objects.requireNonNull(pose);
-        double start = frameFraction(time), end = frameFraction(time + step);
-        startCenter.set(center);
-        transformPoint(center, from, to, start);
-        transformPoint(startCenter, from, to, end);
-        frameMotion.set(startCenter).sub(center).div(step);
-        travel.mul(beforeScale);
-        rotation.transform(travel).add(startCenter).sub(center);
-        velocity.mul(beforeScale);
-        rotation.transform(velocity).add(frameMotion);
-        return radius * Math.max(Math.abs(beforeScale.x), Math.max(Math.abs(beforeScale.y), Math.abs(beforeScale.z)));
+    private double toWorldMotion(double time, double step, double radius) {
+        Pose from = Objects.requireNonNull(previousPose), to = Objects.requireNonNull(currentPose);
+        double f0 = frameFraction(time), f1 = frameFraction(time + step);
+        tmpEndPos.set(tmpPos);
+        applyPose(tmpPos, from, to, f0);
+        applyPose(tmpEndPos, from, to, f1);
+        tmpFrameVel.set(tmpEndPos).sub(tmpPos).div(step);
+        tmpMove.mul(tmpScale);
+        tmpRot.transform(tmpMove).add(tmpEndPos).sub(tmpPos);
+        tmpVel.mul(tmpScale);
+        tmpRot.transform(tmpVel).add(tmpFrameVel);
+        return radius * Math.max(Math.abs(tmpScale.x), Math.max(Math.abs(tmpScale.y), Math.abs(tmpScale.z)));
     }
 
-    private void transformPoint(Vector3d point, Pose from, Pose to, double fraction) {
-        interpolateRotation(from, to, fraction);
-        beforeScale.set(lerp(from.scaleX(), to.scaleX(), fraction), lerp(from.scaleY(), to.scaleY(), fraction),
-                lerp(from.scaleZ(), to.scaleZ(), fraction));
-        point.mul(beforeScale);
-        rotation.transform(point).add(lerp(from.position().x, to.position().x, fraction),
-                lerp(from.position().y, to.position().y, fraction), lerp(from.position().z, to.position().z, fraction));
+    private void applyPose(Vector3d p, Pose from, Pose to, double f) {
+        interpolateRotation(from, to, f);
+        tmpScale.set(lerp(from.scaleX(), to.scaleX(), f),
+                lerp(from.scaleY(), to.scaleY(), f),
+                lerp(from.scaleZ(), to.scaleZ(), f));
+        p.mul(tmpScale);
+        tmpRot.transform(p).add(lerp(from.position().x, to.position().x, f),
+                lerp(from.position().y, to.position().y, f),
+                lerp(from.position().z, to.position().z, f));
     }
 
-    private void setInverse(Pose from, Pose to, double fraction) {
-        interpolateRotation(from, to, fraction);
-        inverse.set(rotation).conjugate();
-        inverseX = inverseScale(lerp(from.scaleX(), to.scaleX(), fraction));
-        inverseY = inverseScale(lerp(from.scaleY(), to.scaleY(), fraction));
-        inverseZ = inverseScale(lerp(from.scaleZ(), to.scaleZ(), fraction));
+    private void prepareInverseTransform(Pose from, Pose to, double f) {
+        interpolateRotation(from, to, f);
+        tmpInvRot.set(tmpRot).conjugate();
+        invScaleX = safeInv(lerp(from.scaleX(), to.scaleX(), f));
+        invScaleY = safeInv(lerp(from.scaleY(), to.scaleY(), f));
+        invScaleZ = safeInv(lerp(from.scaleZ(), to.scaleZ(), f));
     }
 
-    private void interpolateRotation(Pose from, Pose to, double fraction) {
-        rotation.set(from.x(), from.y(), from.z(), from.w())
-                .slerp(inverse.set(to.x(), to.y(), to.z(), to.w()), fraction).normalize();
+    private void interpolateRotation(Pose from, Pose to, double f) {
+        tmpRot.set(from.x(), from.y(), from.z(), from.w())
+                .slerp(tmpInvRot.set(to.x(), to.y(), to.z(), to.w()), f).normalize();
     }
 
     private double frameFraction(double time) {
-        return frameEnd <= frameStart ? 1 : LumenMath.clamp((time - frameStart) / (frameEnd - frameStart), 0, 1);
+        return frameEndSec <= frameStartSec ? 1.0 : LumenMath.clamp((time - frameStartSec) / (frameEndSec - frameStartSec), 0.0, 1.0);
     }
 
-    private static double lerp(double from, double to, double fraction) {
-        return from + (to - from) * fraction;
-    }
-
-    private static double inverseScale(double value) {
-        return value == 0 ? 0 : 1 / value;
-    }
+    private static double lerp(double a, double b, double t) { return a + (b - a) * t; }
+    private static double safeInv(double v) { return v == 0.0 ? 0.0 : 1.0 / v; }
 }

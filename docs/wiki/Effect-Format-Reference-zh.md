@@ -12,8 +12,8 @@ LumenFX 直接从标准 Minecraft 资源包目录加载粒子效果、纹理、�
 
 - **LumenFX JSON（Unity / Niagara / 手写效果）**：
   `assets/my_mod/lumenfx/effects/magic/fireball.json`
-- **Photon `.fx` 效果**：
-  `assets/my_mod/lumenfx/effects/magic/fireball.fx`
+- **`.fx` NBT 档案**：
+  `assets/my_mod/lumenfx/effects/magic/fireball.fx`（或 `assets/my_mod/fx/magic/fireball.fx`）
 - **自定义 GLSL 片元着色器（`my_mod:vfx/plasma`）**：
   `assets/my_mod/shaders/vfx/plasma.fsh`
 - **3D 向量场（`my_mod:curl_32`）**：

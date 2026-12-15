@@ -12,7 +12,7 @@
 4. 启动游戏。Iris / Oculus、Sodium、GeckoLib、KBR、PAL 与合拍（AnimCue）均为可选软兼容模组。
 
 如需体验**实体动态 PBR 与表面水效**：
-- **实体材质**：安装 **Iris（Forge `1.20.1` 使用 Oculus）** 与支持实体材质的光影（如 iterationRP、Photon、Complementary Reimagined、BSL），在资源包菜单启用内置的 **「LumenFX · 原版实体材质」** 或独立 **「原版方块基础材质」**。通用湿态默认关闭，可在 `config/lumenfx/entity-surfaces.json` 中调整并按 `F3+T` 热重载。
+- **实体材质**：安装 **Iris（Forge `1.20.1` 使用 Oculus）** 与支持实体材质的光影（如 iterationRP、Photon 光影、Complementary Reimagined、BSL），在资源包菜单启用内置的 **「LumenFX · 原版实体材质」** 或独立 **「原版方块基础材质」**。通用湿态默认关闭，可在 `config/lumenfx/entity-surfaces.json` 中调整并按 `F3+T` 热重载。
 - **下雨积水与客户端扩展**：想要开箱即用的真实降雨、地面积水、淋湿水珠和屋檐滴水，可以直接装配套附属模组 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。其他模组也可以通过 `EntitySurfaceOverlays` 与 `WorldSurfaceOverlay` 接入自定义表面状态或世界覆盖层，详见 [实体动态 PBR 指南](Entity-Dynamic-PBR-Surface-zh.md)。
 
 > 在 **Minecraft 26.2 与 26.3** 上，没有“Vulkan 版”与“OpenGL 版”之分。单一统一 JAR 会在环境支持时自动使用 Vulkan，在需要时自动回退至 OpenGL。
@@ -76,7 +76,7 @@ dependencies {
 
 ## Java 客户端 API 快速上手
 
-所有受支持的特效格式（LumenFX JSON、Effekseer `.efkefc` / `.efk`、Unity 导出资源、UE Niagara 编译资源与 `.uasset` 以及净室 `.fx` 资产）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。面向需要动态输入或触发器的 Effekseer 特效，可使用 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects`（`spawn`、`setDynamicInput`、`sendTrigger`）；实体动态 PBR 策略与法线烘焙接口位于 `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`，镜头震动与模型材质槽位覆写接口分别位于 `VfxCameraShakes` 与 `MaterialSlotOverlays`。
+所有受支持的特效格式（LumenFX JSON、Effekseer `.efkefc` / `.efk`、独立 `.fx` NBT 档案、Unity 导出资源与 UE Niagara 编译资源 / `.uasset`）共用同一客户端入口：`com.kltyton.lumenfx.api.client.VfxEffects`。面向需要动态输入或触发器的 Effekseer 特效，可使用 `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects`（`spawn`、`setDynamicInput`、`sendTrigger`）；实体动态 PBR 策略与法线烘焙接口位于 `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`，镜头震动与模型材质槽位覆写接口分别位于 `VfxCameraShakes` 与 `MaterialSlotOverlays`。
 
 ### 生成特效实例
 

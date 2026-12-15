@@ -12,9 +12,6 @@
 #ifndef LFX_GBUFFER_PARTICLES
 #define LFX_GBUFFER_PARTICLES 0
 #endif
-#ifndef LFX_GBUFFER_PHOTON_MASK
-#define LFX_GBUFFER_PHOTON_MASK 0
-#endif
 #ifndef LFX_GBUFFER_PARTICLE_BASIS
 #define LFX_GBUFFER_PARTICLE_BASIS 0
 #endif
@@ -41,9 +38,6 @@ uniform sampler2D ParticleNormalAmbient;
 uniform sampler2D ParticleGeometry;
 uniform sampler2D ParticleSourceMaterial;
 uniform sampler2D ParticleF0Roughness;
-#endif
-#if LFX_GBUFFER_PHOTON_MASK
-uniform sampler2D PhotonOpaqueMask;
 #endif
 
 layout(location = 0) out vec4 GBufferA;
@@ -143,12 +137,6 @@ void main() {
         return;
     }
     if ((particleFlags & LFX_UNLIT_PARTICLE_FLAG) != 0) {
-        return;
-    }
-#endif
-
-#if LFX_GBUFFER_PHOTON_MASK
-    if (texelFetch(PhotonOpaqueMask, pixel, 0).r > 0.5) {
         return;
     }
 #endif

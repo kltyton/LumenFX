@@ -40,8 +40,6 @@ import com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneInput;
 import com.kltyton.lumenfx.client.render.mesh.MeshView;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
 import com.kltyton.lumenfx.client.render.niagara.sort.NiagaraIndexSort;
-import com.kltyton.lumenfx.client.render.geometry.SpriteSheetAtlas;
-import com.kltyton.lumenfx.effect.simulation.trail.TrailCurveMath;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.ints.IntComparator;
 import java.util.ArrayList;
@@ -650,7 +648,7 @@ public final class EffectMeshBuilder {
                 double phase = sampledAtlasPhase(snapshot, particle, values[p + AGE], binding);
                 int frame = (int) Math.floor(phase);
                 float fraction = (float) (phase - frame);
-                int frameIndex = (int) SpriteSheetAtlas.wrappedIndex(frame, definition.atlasColumns(), definition.atlasRows(), -1);
+                int frameIndex = wrapAtlasIndex(frame, definition.atlasColumns(), definition.atlasRows(), -1);
                 data[25] = frameIndex + fraction;
                 if (!spriteFrames.isEmpty()) {
                     var rect = spriteFrames.get(frameIndex);
@@ -1016,26 +1014,26 @@ public final class EffectMeshBuilder {
                 int frame = (int) Math.floor(phase);
                 float fraction = (float) (phase - frame);
                 if (binding != null && !binding.spriteFrames().isEmpty()) {
-                    int index0 = (int) SpriteSheetAtlas.wrappedIndex(frame, definition.atlasColumns(), 1, -1);
+                    int index0 = wrapAtlasIndex(frame, definition.atlasColumns(), 1, -1);
                     var rect = binding.spriteFrames().get(index0);
                     data[start + 6] = rect.u0(); data[start + 7] = rect.v0();
                     data[start + 8] = rect.u1(); data[start + 9] = rect.v1();
                     attributes(raw.values, p, data, start + 10);
-                    int index1 = (int) SpriteSheetAtlas.wrappedIndex(frame + 1, definition.atlasColumns(), 1, -1);
+                    int index1 = wrapAtlasIndex(frame + 1, definition.atlasColumns(), 1, -1);
                     var nextRect = binding.spriteFrames().get(index1);
                     data[start + 22] = nextRect.u0(); data[start + 23] = nextRect.v0();
                     data[start + 24] = nextRect.u1(); data[start + 25] = nextRect.v1();
                 } else {
                     int selectedRow = particle.atlasRow(definition.atlasRow());
                     int row = binding == null ? selectedRow : -1;
-                    SpriteSheetAtlas.wrappedFrame(frame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
+                    fillAtlasRect(frame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
                     data[start + 6] = atlasUv.x; data[start + 7] = atlasUv.y;
                     data[start + 8] = atlasUv.z; data[start + 9] = atlasUv.w;
                     attributes(raw.values, p, data, start + 10);
                     int nextFrame = frame + 1;
                     if (binding != null && selectedRow >= 0 && nextFrame == (selectedRow + 1) * definition.atlasColumns())
                         nextFrame = selectedRow * definition.atlasColumns();
-                    SpriteSheetAtlas.wrappedFrame(nextFrame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
+                    fillAtlasRect(nextFrame, definition.atlasColumns(), definition.atlasRows(), row, atlasUv);
                     data[start + 22] = atlasUv.x; data[start + 23] = atlasUv.y;
                     data[start + 24] = atlasUv.z; data[start + 25] = atlasUv.w;
                 }
@@ -1074,7 +1072,7 @@ public final class EffectMeshBuilder {
                 data[start + 45] = inverseRange; data[start + 46] = minimum * minimum * inverseRange;
                 int sub = start + 26;
                 float image = particles.subImage(row);
-                data[sub] = SpriteSheetAtlas.sourceSubImages(image, particles.subImageColumns(),
+                data[sub] = packSubImageUvs(image, particles.subImageColumns(),
                         particles.subImageRows(), particles.subImageBlend(), data, start + 6, start + 22);
                 data[sub + 1] = 1;
                 data[sub + 2] = particles.uvScale(row, 0); data[sub + 3] = particles.uvScale(row, 1);
@@ -1477,16 +1475,16 @@ public final class EffectMeshBuilder {
                 if (bladeSweep) {
                     double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
                     for (int axis = 0; axis < 3; axis++) {
-                        double baseVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                        double baseVal = catmullRomSample(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
                                 raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
-                        double tipVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                        double tipVal = catmullRomSample(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
                                 raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
                         dense.values[p + axis] = 0.5 * (baseVal + tipVal);
                         dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
                     }
                 } else {
                     for (int axis = 0; axis < 3; axis++) {
-                        dense.values[p + axis] = TrailCurveMath.catmullRom(raw.values[before + axis], raw.values[a + axis],
+                        dense.values[p + axis] = catmullRomSample(raw.values[before + axis], raw.values[a + axis],
                                 raw.values[b + axis], raw.values[after + axis], t);
                     }
                 }
@@ -1762,15 +1760,15 @@ public final class EffectMeshBuilder {
                 if (bladeSweep) {
                     double scale = raw.values[a + BLADE_SCALE] + (raw.values[b + BLADE_SCALE] - raw.values[a + BLADE_SCALE]) * t;
                     for (int axis = 0; axis < 3; axis++) {
-                        double baseVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
+                        double baseVal = catmullRomSample(raw.values[before + BLADE_BASE + axis], raw.values[a + BLADE_BASE + axis],
                                 raw.values[b + BLADE_BASE + axis], raw.values[after + BLADE_BASE + axis], t);
-                        double tipVal = TrailCurveMath.catmullRom(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
+                        double tipVal = catmullRomSample(raw.values[before + BLADE_TIP + axis], raw.values[a + BLADE_TIP + axis],
                                 raw.values[b + BLADE_TIP + axis], raw.values[after + BLADE_TIP + axis], t);
                         dense.values[p + axis] = 0.5 * (baseVal + tipVal);
                         dense.values[p + SIDE + axis] = 0.5 * (tipVal - baseVal) * scale;
                     }
                 } else {
-                    for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = TrailCurveMath.hermite(raw.values[a + axis], raw.values[b + axis],
+                    for (int axis = 0; axis < 3; axis++) dense.values[p + axis] = cubicHermite(raw.values[a + axis], raw.values[b + axis],
                             raw.values[a + TANGENT + axis] * span, raw.values[b + TANGENT + axis] * span, t);
                 }
                 for (int field = WIDTH; field <= DISTANCE; field++) dense.values[p + field] = raw.values[a + field] + (raw.values[b + field] - raw.values[a + field]) * t;
@@ -1944,4 +1942,59 @@ public final class EffectMeshBuilder {
         return Math.sqrt(x * x + y * y + z * z);
     }
 
+    private static int wrapAtlasIndex(int frame, int columns, int rows, int fixedRow) {
+        int cols = Math.max(1, columns);
+        int rowCount = Math.max(1, rows);
+        if (fixedRow >= 0) {
+            return Math.floorMod(fixedRow, rowCount) * cols + Math.floorMod(frame, cols);
+        }
+        return Math.floorMod(frame, cols * rowCount);
+    }
+
+    private static void fillAtlasRect(int frame, int columns, int rows, int fixedRow, Vector4f out) {
+        int cols = Math.max(1, columns);
+        int rowCount = Math.max(1, rows);
+        int idx = wrapAtlasIndex(frame, cols, rowCount, fixedRow);
+        int col = idx % cols;
+        int row = idx / cols;
+        float invCols = 1.0f / cols;
+        float invRows = 1.0f / rowCount;
+        out.set(col * invCols, row * invRows, (col + 1) * invCols, (row + 1) * invRows);
+    }
+
+    private static float packSubImageUvs(float subImage, float columns, float rows, boolean blend,
+                                         float[] data, int uv0Offset, int uv1Offset) {
+        float cols = Float.isFinite(columns) && columns > 0f ? columns : 1f;
+        float rowCount = Float.isFinite(rows) && rows > 0f ? rows : 1f;
+        float invCols = 1f / cols;
+        float invRows = 1f / rowCount;
+        float index = Float.isFinite(subImage) ? subImage : 0f;
+        float frame0 = (float) Math.floor(index);
+        float frac = index - frame0;
+        writeSubImageRect(frame0, cols, invCols, invRows, data, uv0Offset);
+        writeSubImageRect(frame0 + 1f, cols, invCols, invRows, data, uv1Offset);
+        return blend ? frac : 0f;
+    }
+
+    private static void writeSubImageRect(float frame, float cols, float invCols, float invRows,
+                                          float[] data, int offset) {
+        float col = frame % cols;
+        float row = (float) Math.floor(frame * invCols);
+        data[offset] = col * invCols;
+        data[offset + 1] = row * invRows;
+        data[offset + 2] = (col + 1f) * invCols;
+        data[offset + 3] = (row + 1f) * invRows;
+    }
+
+    private static double cubicHermite(double p0, double p1, double m0, double m1, double t) {
+        double t2 = t * t, t3 = t2 * t;
+        return (2.0 * t3 - 3.0 * t2 + 1.0) * p0
+                + (t3 - 2.0 * t2 + t) * m0
+                + (-2.0 * t3 + 3.0 * t2) * p1
+                + (t3 - t2) * m1;
+    }
+
+    private static double catmullRomSample(double p0, double p1, double p2, double p3, double t) {
+        return cubicHermite(p1, p2, 0.5 * (p2 - p0), 0.5 * (p3 - p1), t);
+    }
 }

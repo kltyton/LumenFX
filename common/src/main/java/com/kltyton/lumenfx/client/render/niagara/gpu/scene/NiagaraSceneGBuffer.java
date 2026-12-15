@@ -38,7 +38,7 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
     private static final LumenColorTargetState COLOR = new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL);
     private static final LumenColorTargetState FLOAT = new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA16_FLOAT, LumenColorTargetState.WRITE_ALL);
     private record Variant(boolean particles, boolean packedTangent, boolean precise, boolean staticLighting) { }
-    private record ShaderpackVariant(int colourEncoding, int specularEncoding, boolean particles, boolean photonMask,
+    private record ShaderpackVariant(int colourEncoding, int specularEncoding, boolean particles,
                                      boolean packedTangent, boolean precise, boolean staticLighting) { }
     private final Map<Variant, LumenRenderPipeline> pipelines = new HashMap<>();
     private final Map<ShaderpackVariant, LumenRenderPipeline> shaderpackPipelines = new HashMap<>();
@@ -51,15 +51,11 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
                     .withSampler("ParticleGeometry").withSampler("ParticleSourceMaterial")
                     .withSampler("ParticleF0Roughness");
         }
-        if (variant.photonMask()) {
-            bindings.withSampler("PhotonOpaqueMask");
-        }
         if (variant.packedTangent()) bindings.withSampler("ParticleTangent");
         var format = variant.precise() ? FLOAT : COLOR;
         var builder = LumenRenderPipeline.builder()
                 .withLocation(LumenFx.id("pipeline/niagara_shaderpack_gbuffer_" + variant.colourEncoding() + "_" + variant.specularEncoding()
                         + (variant.particles() ? "_particles" : "")
-                        + (variant.photonMask() ? "_photon" : "")
                         + (variant.packedTangent() ? "_basis" : "")
                         + (variant.precise() ? "_float" : "")
                         + (variant.staticLighting() ? "_static" : "")))
@@ -68,7 +64,6 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
                 .withShaderDefine("LFX_HOST_ENCODING", variant.colourEncoding())
                 .withShaderDefine("LFX_HOST_SPECULAR_ENCODING", variant.specularEncoding())
                 .withShaderDefine("LFX_GBUFFER_PARTICLES", variant.particles() ? 1 : 0)
-                .withShaderDefine("LFX_GBUFFER_PHOTON_MASK", variant.photonMask() ? 1 : 0)
                 .withShaderDefine("LFX_GBUFFER_PARTICLE_BASIS", variant.packedTangent() ? 1 : 0)
                 .withShaderDefine("LFX_GBUFFER_FLOAT", variant.precise() ? 1 : 0)
                 .withShaderDefine("LFX_GBUFFER_STATIC_LIGHTING", variant.staticLighting() ? 1 : 0)
@@ -198,21 +193,11 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
     public NiagaraSceneInputs resolveShaderpack(LumenCommandEncoder encoder, ShaderpackMaterialSurfaces surfaces,
                                                 Matrix4fc modelView, ColourEncoding encoding, NiagaraSceneInputs scene,
                                                 OpaqueParticleSurfaces.@Nullable Frame particle) {
-        return resolveShaderpack(encoder, surfaces, modelView, encoding, scene, particle, null);
-    }
-
-    public NiagaraSceneInputs resolveShaderpack(LumenCommandEncoder encoder, ShaderpackMaterialSurfaces surfaces,
-                                                Matrix4fc modelView, ColourEncoding encoding, NiagaraSceneInputs scene,
-                                                OpaqueParticleSurfaces.@Nullable Frame particle,
-                                                @Nullable LumenGpuTextureView photonOpaqueMask) {
         LumenGpu.assertOnRenderThread();
         var particleMaterial = particle == null ? null : particle.sourceMaterial();
         var particleTangent = particle == null ? null : particle.tangentAnisotropy();
         boolean hasParticles = particleMaterial != null
                 && particle.scene().width() == surfaces.width() && particle.scene().height() == surfaces.height();
-        boolean hasPhotonMask = photonOpaqueMask != null
-                && photonOpaqueMask.texture().getWidth(0) == surfaces.width()
-                && photonOpaqueMask.texture().getHeight(0) == surfaces.height();
         boolean slab = hasParticles && particle.hasLightingFeature(MaterialDefinition.SUBSTRATE_SLAB);
         boolean packedTangent = hasParticles && slab && particleTangent != null;
         if (particle != null) scene = scene.withTextureIfAbsent(Texture.GBUFFER_D, particle.customData())
@@ -247,7 +232,7 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
         if (outputTangent != null) descriptor.withColorAttachment(outputTangent);
         try (var pass = encoder.createRenderPass(descriptor)) {
             var nearest = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-            var variant = new ShaderpackVariant(colourCode, specularCode, hasParticles, hasPhotonMask, packedTangent,
+            var variant = new ShaderpackVariant(colourCode, specularCode, hasParticles, packedTangent,
                     output.precise(), NiagaraPlatforms.snapshot().staticLightingAllowed());
             var pipeline = shaderpackPipelines.computeIfAbsent(variant, NiagaraSceneGBuffer::shaderpackPipeline);
             pass.setPipeline(pipeline);
@@ -262,9 +247,6 @@ public final class NiagaraSceneGBuffer implements AutoCloseable {
                 pass.bindTexture("ParticleGeometry", pScene.positionDepth(), nearest);
                 pass.bindTexture("ParticleSourceMaterial", particleMaterial, nearest);
                 pass.bindTexture("ParticleF0Roughness", particle.f0Roughness(), nearest);
-            }
-            if (hasPhotonMask) {
-                pass.bindTexture("PhotonOpaqueMask", Objects.requireNonNull(photonOpaqueMask), nearest);
             }
             if (packedTangent) pass.bindTexture("ParticleTangent", Objects.requireNonNull(particleTangent), nearest);
             pass.draw(3, 1, 0, 0);

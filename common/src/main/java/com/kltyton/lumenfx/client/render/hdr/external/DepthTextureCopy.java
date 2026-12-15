@@ -2,7 +2,7 @@ package com.kltyton.lumenfx.client.render.hdr.external;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
-import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
@@ -126,7 +126,7 @@ public final class DepthTextureCopy implements AutoCloseable {
             glTransfer.transferDepth(shaderDepthSlot, destWidth, destHeight, destination, destWidth, destHeight);
         } finally {
             if (previous != null) {
-                FrameResourceReleaser.closeAtFrameEnd(previous);
+                LumenFramePipeline.deferRelease(previous);
             }
         }
     }
@@ -163,7 +163,7 @@ public final class DepthTextureCopy implements AutoCloseable {
         LumenRenderPipeline pipeline = ensureShaderPipeline();
         if (shaderColorSlot == null || shaderColorSlot.width != destWidth || shaderColorSlot.height != destHeight) {
             if (shaderColorSlot != null) {
-                FrameResourceReleaser.closeAtFrameEnd(shaderColorSlot);
+                LumenFramePipeline.deferRelease(shaderColorSlot);
             }
             shaderColorSlot = new OwnedColorTarget("LumenFX depth copy raster slot", destWidth, destHeight, LumenGpuFormat.R8_UNORM);
         }
@@ -194,7 +194,7 @@ public final class DepthTextureCopy implements AutoCloseable {
             return cachedSourceView;
         }
         if (cachedSourceView != null && !cachedSourceView.isClosed()) {
-            FrameResourceReleaser.closeAtFrameEnd(cachedSourceView);
+            LumenFramePipeline.deferRelease(cachedSourceView);
         }
         cachedSourceTexture = source;
         cachedSourceView = LumenGpu.getDevice().createTextureView(source);
@@ -206,7 +206,7 @@ public final class DepthTextureCopy implements AutoCloseable {
             return cachedDestView;
         }
         if (cachedDestView != null && !cachedDestView.isClosed()) {
-            FrameResourceReleaser.closeAtFrameEnd(cachedDestView);
+            LumenFramePipeline.deferRelease(cachedDestView);
         }
         cachedDestTexture = destination;
         cachedDestView = LumenGpu.getDevice().createTextureView(destination);
@@ -215,10 +215,10 @@ public final class DepthTextureCopy implements AutoCloseable {
 
     public void endFrame() {
         if (cachedSourceView != null && !cachedSourceView.isClosed()) {
-            FrameResourceReleaser.closeAtFrameEnd(cachedSourceView);
+            LumenFramePipeline.deferRelease(cachedSourceView);
         }
         if (cachedDestView != null && !cachedDestView.isClosed()) {
-            FrameResourceReleaser.closeAtFrameEnd(cachedDestView);
+            LumenFramePipeline.deferRelease(cachedDestView);
         }
         cachedSourceTexture = null;
         cachedSourceView = null;

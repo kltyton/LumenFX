@@ -43,15 +43,15 @@
 | `lumenfx_showcase:classic/emerald_plasma_comet` | 细胞溶解 GLSL 核心 + 噪声扰动翡翠等离子丝带 |
 | `lumenfx_showcase:classic/luminous_physics_fountain` | 圆锥喷流结合重力、阻力与真实世界方块碰撞反弹/阻尼 |
 
-### 4. 核心渲染能力展示（`lumenfx_showcase:photon/*` · 5 组）
+### 4. 核心渲染能力展示（`lumenfx_showcase:core/*` · 5 组）
 
 | 特效 ID | 示范核心特性 |
 | :--- | :--- |
-| `lumenfx_showcase:photon/dynamic_lights_plaza` | 实时青/金/紫动态点光源、体积光晕、竖直光柱、菲涅尔球与发光五芒星法阵 |
-| `lumenfx_showcase:photon/volumetric_temple_shafts` | 3D 光线步进体积雾、定向聚光灯 + 点光源、深度软粒子丁达尔光束与浮尘 |
-| `lumenfx_showcase:photon/kila_material_gallery` | 7 种程序化自定义 GLSL 材质（卡通火、HDR 光环、闪电电弧、菲涅尔护盾、星漩、溶解核、有机火）+ 五芒星阵 |
-| `lumenfx_showcase:photon/particle_collision_stairs` | 真实世界楼梯、半砖与墙面物理碰撞（重力、反弹与速度阻尼） |
-| `lumenfx_showcase:photon/hologram_fox_swarm` | 自定义 3D `.lfmesh` 低模狐狸群配合动态全息水平扫描线与 HDR 泛光 |
+| `lumenfx_showcase:core/beacon_light_sanctum` | 多色动态点光源、局部体积雾光晕、螺旋能量光柱、晶格护盾球与奥术地阵 |
+| `lumenfx_showcase:core/sunwell_volumetric_atrium` | 3D 光线步进体积雾、天顶聚光灯 + 点光源、深度软粒子太阳光柱与暖金浮尘 |
+| `lumenfx_showcase:core/glsl_shader_observatory` | 7 组原创程序化 GLSL 材质展台（卡通余烬、双频冲击环、电弧放电、晶格护盾、对数星漩、六角裂晶、日冕火焰）与环形奥术法阵 |
+| `lumenfx_showcase:core/cascade_collision_foundry` | 熔金火星瀑布与真实世界方块碰撞物理（重力、弹性反弹、速度阻尼与熔炉点光源） |
+| `lumenfx_showcase:core/prism_sentinel_swarm` | 原创 3D `.lfmesh` 棱晶哨兵群配合晶体扫描线着色器、环绕丝带与地面青光照明 |
 
 ### 5. 高阶多层复合特效（`lumenfx_showcase:bonus/*` · 5 组）
 
@@ -75,4 +75,4 @@
 
 ## English Summary
 
-**LumenFX Official Showcase & Example Pack** is a standalone Minecraft resource pack containing **27 open-source effects**: **8 Aether originals** (`lumenfx_showcase:aether/*`), **4 Cinematic scenes** (`lumenfx_showcase:cinema/*`), **5 focused starter templates** (`lumenfx_showcase:classic/*`), **5 core rendering showcases** (`lumenfx_showcase:photon/*`), and **5 next-gen composite effects** (`lumenfx_showcase:bonus/*`). It lives strictly in `examples/showcase-pack/` and is never bundled into released LumenFX `.jar` files. Copy or zip this folder into `.minecraft/resourcepacks/`, enable it in **Options → Resource Packs**, and spawn any effect ID via `VfxEffects.spawn(...)`.
+**LumenFX Official Showcase & Example Pack** is a standalone Minecraft resource pack containing **27 open-source effects**: **8 Aether originals** (`lumenfx_showcase:aether/*`), **4 Cinematic scenes** (`lumenfx_showcase:cinema/*`), **5 focused starter templates** (`lumenfx_showcase:classic/*`), **5 core rendering showcases** (`lumenfx_showcase:core/*`), and **5 next-gen composite effects** (`lumenfx_showcase:bonus/*`). It lives strictly in `examples/showcase-pack/` and is never bundled into released LumenFX `.jar` files. Copy or zip this folder into `.minecraft/resourcepacks/`, enable it in **Options → Resource Packs**, and spawn any effect ID via `VfxEffects.spawn(...)`.

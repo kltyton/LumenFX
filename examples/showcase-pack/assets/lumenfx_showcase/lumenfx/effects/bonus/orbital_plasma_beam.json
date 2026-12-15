@@ -12,7 +12,7 @@
       "bloom_intensity": 0.48
     },
     "ring": {
-      "fragment_shader": "lumenfx_showcase:vfx/kila_white_ring",
+      "fragment_shader": "lumenfx_showcase:vfx/shockwave_halo",
       "blend": "additive",
       "depth_test": true,
       "depth_write": false,
@@ -22,7 +22,7 @@
       "bloom_intensity": 0.42
     },
     "lightning": {
-      "fragment_shader": "lumenfx_showcase:vfx/kila_lightning_arc",
+      "fragment_shader": "lumenfx_showcase:vfx/tesla_corona_arc",
       "blend": "additive",
       "depth_test": true,
       "depth_write": false,

@@ -12,7 +12,7 @@ import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContext;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackCompat;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackFrame;
 import com.kltyton.lumenfx.client.platform.LumenClientPlatform;
-import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
 import com.kltyton.lumenfx.gpu.LumenGpu;
@@ -136,7 +136,7 @@ public final class ClientVfxEvents {
                 || IrisParticleRenderScope.isShadowPass()) return;
         if (!WorldHdrCapture.INSTANCE.externalSceneOwner()) {
             drawNativeOpaque();
-            if (WorldHdrCapture.INSTANCE.capturingNative()) SceneDepthSnapshot.demand();
+            if (WorldHdrCapture.INSTANCE.capturingNative()) LumenGpuTexturePool.requestSceneDepth();
         }
     }
 
@@ -144,7 +144,7 @@ public final class ClientVfxEvents {
     public static boolean needsTranslucentFeatureDepthCapture() {
         var current = levelFrame;
         return current != null && !WorldHdrCapture.INSTANCE.externalSceneOwner()
-                && !IrisParticleRenderScope.isShadowPass() && SceneDepthSnapshot.isDemanded();
+                && !IrisParticleRenderScope.isShadowPass() && LumenGpuTexturePool.isSceneDepthRequested();
     }
 
     /**
@@ -156,11 +156,11 @@ public final class ClientVfxEvents {
         var current = levelFrame;
         if (current == null || current.input() != LumenClientPlatform.getFrameInput(state)
                 || WorldHdrCapture.INSTANCE.externalSceneOwner() || IrisParticleRenderScope.isShadowPass()) return;
-        SceneDepthSnapshot.capture();
+        LumenGpuTexturePool.captureMainSceneDepth();
     }
 
     public static void onAfterTranslucentParticles(LevelRenderState state) {
-        // Unified particle effects (including compiled .fx archives) draw on LumenFX's native pipeline.
+        // Unified particle effects draw on LumenFX's native pipeline.
     }
 
     /** RenderPearl's main render pass only needs splitting when LumenFX uses the inter-pass boundary. */
@@ -317,7 +317,7 @@ public final class ClientVfxEvents {
             return;
         }
         capture.captureCameraProjection(state.cameraRenderState.projectionMatrix);
-        if (SceneDepthSnapshot.isDemanded()) SceneDepthSnapshot.capture();
+        if (LumenGpuTexturePool.isSceneDepthRequested()) LumenGpuTexturePool.captureMainSceneDepth();
         capture.beginComposition();
         if (frame != null) VfxEngine.INSTANCE.renderVirtualTexturePages(frame);
         SceneEffects prepared = sceneEffects;
