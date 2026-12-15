@@ -1,4 +1,6 @@
 package com.kltyton.lumenfx.client.render;
+import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
+import com.kltyton.lumenfx.effect.render.material.MaterialParametersOverride;
 
 import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.client.VfxEngine;
@@ -184,6 +186,7 @@ import com.kltyton.lumenfx.effect.niagara.scalability.NiagaraRibbonScalability;
 import com.kltyton.lumenfx.effect.render.RibbonShapeGeometry;
 import com.kltyton.lumenfx.effect.render.SpriteCutout;
 import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.host.LumenMcCompat;
 import com.mojang.logging.LogUtils;
@@ -398,7 +401,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         NiagaraGpuRibbonFrame gpuRibbon;
         NiagaraGpuMeshFrame gpuMesh;
         @Nullable JsonGpuDrawBatch jsonGpu;
-        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
+        @Nullable MaterialParametersOverride materialParameters;
         SpriteCutoutBuffers cutoutBuffers;
         List<? extends MeshDrawChunk> meshChunks = List.of();
         @Nullable Map<MeshDrawChunk, LumenGpuBuffer> reversedMeshIndices;
@@ -683,7 +686,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
 
     private static final class UniformSlotKey {
         MaterialDefinition material;
-        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
+        @Nullable MaterialParametersOverride materialParameters;
         boolean firstPerson;
         int widthSegments;
         SpriteCoverage coverage;
@@ -692,7 +695,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         UniformSlotKey() { }
 
         UniformSlotKey set(MaterialDefinition material,
-                           com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters,
+                           @Nullable MaterialParametersOverride materialParameters,
                            boolean firstPerson, int widthSegments, SpriteCoverage coverage) {
             this.material = material;
             this.materialParameters = materialParameters;
@@ -734,15 +737,15 @@ public final class EffectGpuRenderer implements AutoCloseable {
     private static final class CoalesceKey {
         @Nullable DrawState state;
         MaterialDefinition material;
-        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters;
+        @Nullable MaterialParametersOverride materialParameters;
         EffectMesh.Kind kind;
         int widthSegments;
         int drawRun;
         int extraFloatsPerInstance;
         int flags;
         SpriteCoverage coverage;
-        com.kltyton.lumenfx.effect.render.@Nullable SpriteCutout cutout;
-        com.kltyton.lumenfx.effect.render.mesh.@Nullable MeshBatchGeometry meshGeometry;
+        @Nullable SpriteCutout cutout;
+        @Nullable MeshBatchGeometry meshGeometry;
         @Nullable MaterialPrimitiveFrame materialPrimitive;
         @Nullable UnityRendererBinding unityRenderer;
         long unityInstanceId;
@@ -751,7 +754,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
         CoalesceKey() { }
 
         CoalesceKey set(@Nullable DrawState state, EffectMesh.Key key,
-                        com.kltyton.lumenfx.effect.render.material.@Nullable MaterialParametersOverride materialParameters,
+                        @Nullable MaterialParametersOverride materialParameters,
                         boolean firstPerson, boolean orderedMultiply,
                         EffectMesh part, long unityInstanceId) {
             this.state = state;
@@ -2496,6 +2499,206 @@ public final class EffectGpuRenderer implements AutoCloseable {
                                          NiagaraDefinition.Renderer renderer,
                                          boolean gpuSimulated) { }
 
+    private record PrewarmDispatchKey(MaterialDefinition material,
+                                      EffectMesh.Kind kind,
+                                      boolean prewarmCpuSprite,
+                                      boolean prewarmGpuSprite,
+                                      boolean gpuRibbon,
+                                      boolean disableCull,
+                                      boolean cutout,
+                                      boolean receivesDecals,
+                                      boolean effectAlwaysLinear,
+                                      boolean effectHasGammaBeforeDof,
+                                      boolean meshScene,
+                                      boolean prewarmMeshSceneCulling) { }
+
+    private record PrewarmStats(int compiled,
+                                int failed,
+                                int prewarmedMeshes,
+                                int totalStaticMeshes,
+                                boolean hasParticleLights,
+                                boolean hasComponentLights) { }
+
+    private static boolean isPrewarmableGeometryMaterial(@Nullable MaterialDefinition material) {
+        return material != null
+                && !material.lightFunction()
+                && material.runtimeVirtualTextureOutputs() == 0
+                && material.decalSettings() == null;
+    }
+
+    private static void addPrewarmMaterial(Set<MaterialDefinition> out, @Nullable MaterialDefinition material) {
+        if (isPrewarmableGeometryMaterial(material)) {
+            out.add(material);
+        }
+    }
+
+    private static void addPrewarmMaterialKey(Set<MaterialDefinition> out, EffectDefinition effect, @Nullable String key) {
+        if (key != null && !key.isEmpty()) {
+            addPrewarmMaterial(out, effect.materials().get(key));
+        }
+    }
+
+    private static void addPrewarmMaterialBinding(Set<MaterialDefinition> out,
+                                                  EffectDefinition effect,
+                                                  MeshRendererSettings.@Nullable MaterialBinding binding) {
+        if (binding == null) return;
+        addPrewarmMaterialKey(out, effect, binding.material());
+        addPrewarmMaterialKey(out, effect, binding.defaultMaterial());
+        String userParam = binding.userParameter();
+        if (userParam != null && !userParam.isEmpty()) {
+            var param = RendererParameter.named(effect.rendererObjects(), userParam);
+            addPrewarmMaterial(out, RendererParameter.material(param, binding.materialVariant()));
+        }
+    }
+
+    private static void addStaticMeshAssetMaterials(Set<MaterialDefinition> out, @Nullable StaticMeshAsset asset) {
+        if (asset == null) return;
+        for (var slot : asset.materials()) {
+            addPrewarmMaterial(out, slot.material());
+        }
+        addPrewarmMaterial(out, asset.fallbackMaterial());
+    }
+
+    private static void addPrewarmMeshEntryMaterials(Set<MaterialDefinition> out,
+                                                     EffectDefinition effect,
+                                                     MeshRendererSettings.Entry entry) {
+        addStaticMeshAssetMaterials(out, entry.asset());
+        String assetBinding = entry.assetBinding();
+        if (assetBinding != null && !assetBinding.isEmpty()) {
+            var param = RendererParameter.named(effect.rendererObjects(), assetBinding);
+            if (param instanceof RendererParameter.Mesh meshParam) {
+                addStaticMeshAssetMaterials(out, meshParam.value());
+            }
+        }
+        for (var materialBinding : entry.materials()) {
+            addPrewarmMaterialBinding(out, effect, materialBinding);
+        }
+    }
+
+    private static void collectStaticMeshAssetGeometries(@Nullable StaticMeshAsset asset,
+                                                         Set<StaticMeshGeometry> out) {
+        if (asset == null) return;
+        for (var lod : asset.lods()) {
+            var geom = lod.geometry();
+            if (geom != null) out.add(geom);
+        }
+    }
+
+    /** Collects all deduplicated geometry materials referenced by an emitter (base, overrides, mesh entries, remaps). */
+    static Set<MaterialDefinition> collectEmitterMaterials(EffectDefinition effect, EmitterDefinition emitter) {
+        return collectEmitterMaterials(effect, emitter, null);
+    }
+
+    /** Collects all deduplicated geometry materials referenced by an emitter and optional Niagara renderer binding. */
+    static Set<MaterialDefinition> collectEmitterMaterials(EffectDefinition effect,
+                                                           EmitterDefinition emitter,
+                                                           NiagaraDefinition.@Nullable Renderer niagaraRenderer) {
+        var materials = new LinkedHashSet<MaterialDefinition>();
+        addPrewarmMaterialKey(materials, effect, emitter.material());
+        if (niagaraRenderer != null && niagaraRenderer.surfaceMaterialBinding() != null) {
+            var surfaceBinding = niagaraRenderer.surfaceMaterialBinding();
+            var param = RendererParameter.named(effect.rendererObjects(), surfaceBinding.parameter());
+            addPrewarmMaterial(materials, RendererParameter.material(param, surfaceBinding.variant()));
+        }
+        var meshSettings = emitter.meshSettings();
+        if (meshSettings != null) {
+            for (var overrideBinding : meshSettings.overrideMaterials()) {
+                addPrewarmMaterialBinding(materials, effect, overrideBinding);
+            }
+            for (var entry : meshSettings.entries()) {
+                addPrewarmMeshEntryMaterials(materials, effect, entry);
+            }
+            if (meshSettings.meshArray() != null) {
+                for (var list : meshSettings.meshArray().values().values()) {
+                    for (var entry : list) {
+                        addPrewarmMeshEntryMaterials(materials, effect, entry);
+                    }
+                }
+            }
+            String meshesBinding = meshSettings.meshesBinding();
+            if (meshesBinding != null && !meshesBinding.isEmpty()) {
+                var param = RendererParameter.named(effect.rendererObjects(), meshesBinding);
+                if (param instanceof RendererParameter.Meshes meshesParam) {
+                    for (var entry : meshesParam.values()) {
+                        addPrewarmMeshEntryMaterials(materials, effect, entry);
+                    }
+                }
+            }
+            for (String dynamicMatKey : meshSettings.dynamicMaterials().values()) {
+                addPrewarmMaterialKey(materials, effect, dynamicMatKey);
+            }
+            for (String remappedMatKey : meshSettings.materialRemap().values()) {
+                addPrewarmMaterialKey(materials, effect, remappedMatKey);
+            }
+        }
+        return materials;
+    }
+
+    private static EffectMesh.@Nullable Kind prewarmEmitterKind(EmitterDefinition emitter) {
+        return switch (emitter.renderer()) {
+            case SPRITE -> EffectMesh.Kind.SPRITE;
+            case MESH -> EffectMesh.Kind.MESH;
+            case RIBBON, BEAM -> EffectMesh.Kind.RIBBON;
+            default -> null;
+        };
+    }
+
+    private static boolean hasDecalRenderers(Collection<EffectDefinition> definitions) {
+        for (var effect : definitions) {
+            for (var emitter : effect.emitters()) {
+                if (emitter.renderer() == EmitterDefinition.Renderer.DECAL) {
+                    return true;
+                }
+            }
+            if (effect.niagara() != null) {
+                for (var ne : effect.niagara().emitters()) {
+                    for (var nr : ne.renderers()) {
+                        var component = nr.component();
+                        if (component != null
+                                && (VfxComponents.sceneOutputs(component.sourceClass()) & 2) != 0) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, PrewarmNiagaraBinding> buildPrewarmNiagaraBindings(EffectDefinition effect,
+                                                                                   boolean[] sceneFlags) {
+        var niagara = effect.niagara();
+        if (niagara == null || niagara.emitters().isEmpty()) {
+            return Map.of();
+        }
+        var niagaraByRenderer = new HashMap<String, PrewarmNiagaraBinding>(niagara.emitters().size() * 2);
+        for (var ne : niagara.emitters()) {
+            var sim = ne.simulation();
+            boolean gpuSim = sim instanceof NiagaraDefinition.GpuSimulation
+                    || sim instanceof NiagaraDefinition.StatelessSimulation stateless
+                            && stateless.target().equals("GPUComputeSim");
+            for (var nr : ne.renderers()) {
+                niagaraByRenderer.put(nr.name(), new PrewarmNiagaraBinding(ne, nr, gpuSim));
+                var component = nr.component();
+                if (component != null) {
+                    int outputs = VfxComponents.sceneOutputs(component.sourceClass());
+                    if ((outputs & 1) != 0) sceneFlags[0] = true;
+                    if ((outputs & 2) != 0) sceneFlags[1] = true;
+                }
+            }
+        }
+        return niagaraByRenderer;
+    }
+
+    private static boolean effectHasGammaBeforeDof(EffectDefinition effect) {
+        for (var mat : effect.materials().values()) {
+            if (gammaBatch(mat)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Precompiles graphics pipelines for all loaded effect emitter materials on the render thread
      * per device and resource generation, reusing the exact runtime dispatch predicates and
@@ -2509,7 +2712,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
     public int prewarmEffects(long resourceGeneration,
                               Collection<EffectDefinition> definitions,
                               boolean computeSortingAvailable, boolean computeRibbonsAvailable,
-                              java.util.function.@Nullable Predicate<EffectDefinition> requiresLinearTarget) {
+                              @Nullable Predicate<EffectDefinition> requiresLinearTarget) {
         requireClientThread();
         LumenGpu.assertOnRenderThread();
         var device = LumenGpu.tryGetDevice();
@@ -2522,97 +2725,189 @@ public final class EffectGpuRenderer implements AutoCloseable {
             prewarmedDevice = deviceId;
             return 0;
         }
+        long startNs = System.nanoTime();
+        PrewarmStats stats = prewarmDefinitionsInternal(device, resourceGeneration, definitions,
+                computeSortingAvailable, computeRibbonsAvailable, requiresLinearTarget, true);
+        prewarmedGeneration = resourceGeneration;
+        prewarmedDevice = deviceId;
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
+        LOGGER.info("LumenFX pipeline prewarm [particle]: precompiled {} pipelines (states={}, failed={}, meshes={}/{}, effects={}, computeSort={}, computeRibbon={}, lights={}/{}, generation={}, backend={}) in {} ms",
+                stats.compiled(), states.size(), stats.failed(), stats.prewarmedMeshes(), stats.totalStaticMeshes(),
+                definitions.size(), computeSortingAvailable, computeRibbonsAvailable,
+                stats.hasParticleLights(), stats.hasComponentLights(), resourceGeneration,
+                device.getDeviceInfo().backendName(), String.format(Locale.ROOT, "%.2f", elapsedMs));
+        return stats.compiled();
+    }
+
+    /**
+     * Precompiles graphics pipelines, samplers, cutouts, and static meshes for a targeted subset of loaded
+     * effect definitions without advancing the full-generation prewarm latch.
+     */
+    public int prewarmEffectDefinitions(long resourceGeneration,
+                                        Collection<EffectDefinition> definitions,
+                                        boolean computeSortingAvailable, boolean computeRibbonsAvailable,
+                                        @Nullable Predicate<EffectDefinition> requiresLinearTarget) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || definitions == null || definitions.isEmpty()) return 0;
+        selectGeneration(resourceGeneration);
+        return prewarmDefinitionsInternal(device, resourceGeneration, definitions,
+                computeSortingAvailable, computeRibbonsAvailable, requiresLinearTarget, false).compiled();
+    }
+
+    /**
+     * Precompiles graphics pipelines and sampler caches for a single named material key within a loaded effect
+     * without advancing the full-generation prewarm latch.
+     */
+    public boolean prewarmEffectMaterial(long resourceGeneration,
+                                         EffectDefinition effect,
+                                         String materialKey,
+                                         boolean computeSortingAvailable, boolean computeRibbonsAvailable,
+                                         @Nullable Predicate<EffectDefinition> requiresLinearTarget) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || effect == null || materialKey == null || materialKey.isEmpty()) return false;
+        var targetMaterial = effect.materials().get(materialKey);
+        if (targetMaterial == null) return false;
+        selectGeneration(resourceGeneration);
+        if (!isPrewarmableGeometryMaterial(targetMaterial)) {
+            MaterialTextureBindings.prewarmSamplers(targetMaterial);
+            return true;
+        }
         var mainTarget = LumenGpu.mainRenderTarget();
         LumenGpuFormat mainFormat = mainTarget != null && mainTarget.getColorTexture() != null
                 ? mainTarget.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
         LumenGpuFormat hdrFormat = LumenGpuFormat.RGBA16_FLOAT;
         boolean externalSceneOwner = WorldHdrCapture.INSTANCE.externalSceneOwner();
         var platform = NiagaraPlatforms.snapshot();
-        long startNs = System.nanoTime();
+        boolean[] sceneFlags = new boolean[] { false, hasDecalRenderers(List.of(effect)) };
+        var niagaraByRenderer = buildPrewarmNiagaraBindings(effect, sceneFlags);
+        boolean hasDecals = sceneFlags[1];
+        boolean receivesDecals = effect.receivesDecals();
+        boolean effectAlwaysLinear = !externalSceneOwner
+                && requiresLinearTarget != null && requiresLinearTarget.test(effect);
+        boolean hasGammaBeforeDof = effectHasGammaBeforeDof(effect);
+        var compiledPipelines = new HashSet<LumenRenderPipeline>();
+        var seenDispatches = new HashSet<PrewarmDispatchKey>();
+        var prewarmCutouts = new LinkedHashSet<SpriteCutout>();
+        var geometryEmitters = new ArrayList<EmitterDefinition>();
+        int compiled = 0;
+        boolean matchedAnyEmitter = false;
+        boolean previousPrewarming = prewarming;
+        prewarming = true;
+        try {
+            for (var emitter : effect.emitters()) {
+                var kind = prewarmEmitterKind(emitter);
+                if (kind == null) continue;
+                geometryEmitters.add(emitter);
+                var binding = niagaraByRenderer.get(emitter.name());
+                var emitterMaterials = collectEmitterMaterials(effect, emitter, binding != null ? binding.renderer() : null);
+                if (!emitterMaterials.contains(targetMaterial)) continue;
+                matchedAnyEmitter = true;
+                if (kind == EffectMesh.Kind.SPRITE && emitter.spriteCutout() != null) {
+                    prewarmCutouts.add(emitter.spriteCutout());
+                }
+                try {
+                    compiled += precompileMaterialForEmitter(device, compiledPipelines, seenDispatches, platform,
+                            mainFormat, hdrFormat, hasDecals, receivesDecals, effectAlwaysLinear, hasGammaBeforeDof,
+                            computeSortingAvailable, computeRibbonsAvailable, emitter, kind, binding, targetMaterial);
+                } catch (RuntimeException ex) {
+                    LOGGER.debug("Skipped targeted material prewarm for {} ({}): {}",
+                            targetMaterial.fragmentShader(), kind, ex.getMessage());
+                }
+            }
+            if (!matchedAnyEmitter) {
+                if (!geometryEmitters.isEmpty()) {
+                    for (var emitter : geometryEmitters) {
+                        var kind = prewarmEmitterKind(emitter);
+                        if (kind == null) continue;
+                        var binding = niagaraByRenderer.get(emitter.name());
+                        try {
+                            compiled += precompileMaterialForEmitter(device, compiledPipelines, seenDispatches, platform,
+                                    mainFormat, hdrFormat, hasDecals, receivesDecals, effectAlwaysLinear, hasGammaBeforeDof,
+                                    computeSortingAvailable, computeRibbonsAvailable, emitter, kind, binding, targetMaterial);
+                        } catch (RuntimeException ex) {
+                            LOGGER.debug("Skipped targeted fallback material prewarm for {} ({}): {}",
+                                    targetMaterial.fragmentShader(), kind, ex.getMessage());
+                        }
+                    }
+                } else {
+                    for (var kind : new EffectMesh.Kind[] { EffectMesh.Kind.SPRITE, EffectMesh.Kind.MESH }) {
+                        try {
+                            compiled += precompileMaterialDispatch(device, compiledPipelines, seenDispatches, platform,
+                                    mainFormat, hdrFormat, hasDecals, receivesDecals, effectAlwaysLinear, hasGammaBeforeDof,
+                                    targetMaterial, kind, true, false, false, false, false, false, false);
+                        } catch (RuntimeException ex) {
+                            LOGGER.debug("Skipped standalone material prewarm for {} ({}): {}",
+                                    targetMaterial.fragmentShader(), kind, ex.getMessage());
+                        }
+                    }
+                }
+            }
+            if (targetMaterial.translucencyVolume().usesVolume()) {
+                translucencyLighting.prewarm(false, false, true);
+            }
+            MaterialTextureBindings.prewarmSamplers(targetMaterial);
+            if (!prewarmCutouts.isEmpty()) {
+                var cutoutEncoder = device.createCommandEncoder();
+                for (var cutoutDef : prewarmCutouts) {
+                    cutouts.computeIfAbsent(cutoutDef,
+                            value -> new SpriteCutoutBuffers(cutoutEncoder, value));
+                }
+            }
+        } finally {
+            prewarming = previousPrewarming;
+        }
+        return compiled > 0;
+    }
+
+    private PrewarmStats prewarmDefinitionsInternal(LumenGpuDevice device,
+                                                    long resourceGeneration,
+                                                    Collection<EffectDefinition> definitions,
+                                                    boolean computeSortingAvailable,
+                                                    boolean computeRibbonsAvailable,
+                                                    @Nullable Predicate<EffectDefinition> requiresLinearTarget,
+                                                    boolean warmSharedSubsystems) {
+        var mainTarget = LumenGpu.mainRenderTarget();
+        LumenGpuFormat mainFormat = mainTarget != null && mainTarget.getColorTexture() != null
+                ? mainTarget.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
+        LumenGpuFormat hdrFormat = LumenGpuFormat.RGBA16_FLOAT;
+        boolean externalSceneOwner = WorldHdrCapture.INSTANCE.externalSceneOwner();
+        var platform = NiagaraPlatforms.snapshot();
         int compiled = 0;
         int failed = 0;
         boolean hasParticleLights = false;
-        boolean hasComponentLights = false;
-        boolean hasDecals = false;
+        boolean[] sceneFlags = new boolean[] { false, hasDecalRenderers(definitions) };
         boolean hasTranslucencyVolume = false;
-        for (var effect : definitions) {
-            for (var emitter : effect.emitters()) {
-                if (emitter.renderer() == EmitterDefinition.Renderer.DECAL) {
-                    hasDecals = true;
-                    break;
-                }
-            }
-            if (!hasDecals && effect.niagara() != null) {
-                for (var ne : effect.niagara().emitters()) {
-                    for (var nr : ne.renderers()) {
-                        var component = nr.component();
-                        if (component != null
-                                && (VfxComponents.sceneOutputs(component.sourceClass()) & 2) != 0) {
-                            hasDecals = true;
-                            break;
-                        }
-                    }
-                    if (hasDecals) break;
-                }
-            }
-            if (hasDecals) break;
-        }
         var prewarmStaticMeshes = new LinkedHashSet<StaticMeshGeometry>();
         var prewarmCutouts = new LinkedHashSet<SpriteCutout>();
         var prewarmMaterials = new LinkedHashSet<MaterialDefinition>();
         int prewarmedMeshes = 0;
         var compiledPipelines = new HashSet<LumenRenderPipeline>();
+        var seenDispatches = new HashSet<PrewarmDispatchKey>();
+        boolean previousPrewarming = prewarming;
         prewarming = true;
         try {
             for (var effect : definitions) {
                 var niagara = effect.niagara();
-                Map<String, PrewarmNiagaraBinding> niagaraByRenderer = Map.of();
-                if (niagara != null && !niagara.emitters().isEmpty()) {
-                    niagaraByRenderer = new HashMap<>(niagara.emitters().size() * 2);
-                    for (var ne : niagara.emitters()) {
-                        var sim = ne.simulation();
-                        boolean gpuSim = sim instanceof NiagaraDefinition.GpuSimulation
-                                || sim instanceof NiagaraDefinition.StatelessSimulation stateless
-                                        && stateless.target().equals("GPUComputeSim");
-                        for (var nr : ne.renderers()) {
-                            niagaraByRenderer.put(nr.name(), new PrewarmNiagaraBinding(ne, nr, gpuSim));
-                            var component = nr.component();
-                            if (component != null) {
-                                int outputs = VfxComponents.sceneOutputs(component.sourceClass());
-                                if ((outputs & 1) != 0) hasComponentLights = true;
-                                if ((outputs & 2) != 0) hasDecals = true;
-                            }
-                        }
-                    }
-                }
+                var niagaraByRenderer = buildPrewarmNiagaraBindings(effect, sceneFlags);
                 for (var unityBinding : effect.unityRenderers().values()) {
                     if (unityBinding.lights() != null) hasParticleLights = true;
                 }
                 for (var param : effect.rendererObjects().values()) {
-                    if (param instanceof RendererParameter.Mesh meshParam
-                            && meshParam.value() != null) {
-                        for (var lod : meshParam.value().lods()) {
-                            var geom = lod.geometry();
-                            if (geom != null) prewarmStaticMeshes.add(geom);
-                        }
+                    if (param instanceof RendererParameter.Mesh meshParam) {
+                        collectStaticMeshAssetGeometries(meshParam.value(), prewarmStaticMeshes);
                     } else if (param instanceof RendererParameter.Meshes meshesParam) {
                         for (var entry : meshesParam.values()) {
-                            var asset = entry.asset();
-                            if (asset == null) continue;
-                            for (var lod : asset.lods()) {
-                                var geom = lod.geometry();
-                                if (geom != null) prewarmStaticMeshes.add(geom);
-                            }
+                            collectStaticMeshAssetGeometries(entry.asset(), prewarmStaticMeshes);
                         }
                     }
                 }
                 if (niagara != null) {
                     for (var asset : niagara.staticMeshInputs().values()) {
-                        if (asset == null) continue;
-                        for (var lod : asset.lods()) {
-                            var geom = lod.geometry();
-                            if (geom != null) prewarmStaticMeshes.add(geom);
-                        }
+                        collectStaticMeshAssetGeometries(asset, prewarmStaticMeshes);
                     }
                     for (var asset : niagara.skeletalMeshInputs().values()) {
                         if (asset == null) continue;
@@ -2627,182 +2922,99 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 boolean receivesDecals = effect.receivesDecals();
                 boolean effectAlwaysLinear = !externalSceneOwner
                         && requiresLinearTarget != null && requiresLinearTarget.test(effect);
-                boolean effectHasGammaBeforeDof = false;
-                for (var mat : effect.materials().values()) {
-                    if (gammaBatch(mat)) {
-                        effectHasGammaBeforeDof = true;
-                        break;
-                    }
-                }
+                boolean hasGammaBeforeDof = effectHasGammaBeforeDof(effect);
+                var warmedEffectMaterials = new HashSet<MaterialDefinition>();
+                var meshEmitters = new ArrayList<EmitterDefinition>();
+                var otherGeometryEmitters = new ArrayList<EmitterDefinition>();
                 for (var emitter : effect.emitters()) {
                     if (emitter.renderer() == EmitterDefinition.Renderer.LIGHT) {
                         hasParticleLights = true;
                         continue;
                     }
                     if (emitter.renderer() == EmitterDefinition.Renderer.DECAL) {
-                        hasDecals = true;
+                        sceneFlags[1] = true;
                         continue;
                     }
-                    EffectMesh.Kind kind = switch (emitter.renderer()) {
-                        case SPRITE -> EffectMesh.Kind.SPRITE;
-                        case MESH -> EffectMesh.Kind.MESH;
-                        case RIBBON, BEAM -> EffectMesh.Kind.RIBBON;
-                        default -> null;
-                    };
+                    EffectMesh.Kind kind = prewarmEmitterKind(emitter);
                     if (kind == null) continue;
-                    var material = effect.materials().get(emitter.material());
-                    if (material == null) continue;
-                    prewarmMaterials.add(material);
-                    if (material.translucencyVolume().usesVolume()) hasTranslucencyVolume = true;
-                    var binding = niagaraByRenderer.get(emitter.name());
-                    boolean gpuSimulated = binding != null && binding.gpuSimulated();
-                    boolean cutout = kind == EffectMesh.Kind.SPRITE && emitter.spriteCutout() != null;
-                    if (cutout) prewarmCutouts.add(emitter.spriteCutout());
-                    boolean meshScene = kind == EffectMesh.Kind.MESH && emitter.meshSettings() != null
-                            && emitter.meshSettings().sceneTransforms()
-                                    != MeshRendererSettings.SceneTransforms.LEGACY;
-                    boolean gpuRibbon = false;
-                    boolean disableCull = false;
-                    boolean prewarmCpuSprite = false;
-                    boolean prewarmGpuSprite = false;
-                    boolean prewarmMeshSceneCulling = false;
-                    if (kind == EffectMesh.Kind.SPRITE) {
-                        if (gpuSimulated) {
-                            prewarmGpuSprite = true;
-                        } else if (binding != null && computeSortingAvailable) {
-                            var mode = NiagaraGpuSpriteSorting.cpuDispatchMode(
-                                    binding.emitter(), binding.renderer(), emitter, material, platform);
-                            prewarmCpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
-                            prewarmGpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
-                        } else {
-                            prewarmCpuSprite = true;
-                        }
-                    } else if (kind == EffectMesh.Kind.MESH) {
+                    if (kind == EffectMesh.Kind.MESH) {
+                        meshEmitters.add(emitter);
                         var meshSettings = emitter.meshSettings();
                         if (meshSettings != null) {
                             for (var entry : meshSettings.entries()) {
-                                var asset = entry.asset();
-                                if (asset == null) continue;
-                                for (var lod : asset.lods()) {
-                                    var geom = lod.geometry();
-                                    if (geom != null) {
-                                        prewarmStaticMeshes.add(geom);
-                                    }
-                                }
+                                collectStaticMeshAssetGeometries(entry.asset(), prewarmStaticMeshes);
                             }
                             if (meshSettings.meshArray() != null) {
                                 for (var list : meshSettings.meshArray().values().values()) {
                                     for (var entry : list) {
-                                        var asset = entry.asset();
-                                        if (asset == null) continue;
-                                        for (var lod : asset.lods()) {
-                                            var geom = lod.geometry();
-                                            if (geom != null) {
-                                                prewarmStaticMeshes.add(geom);
-                                            }
-                                        }
+                                        collectStaticMeshAssetGeometries(entry.asset(), prewarmStaticMeshes);
                                     }
                                 }
                             }
                         }
-                        if (gpuSimulated) {
-                            prewarmGpuSprite = true;
-                            prewarmMeshSceneCulling = meshScene;
-                        } else if (binding != null && (meshScene || computeSortingAvailable)) {
-                            var mode = NiagaraGpuMeshSorting.cpuDispatchMode(
-                                    binding.emitter(), binding.renderer(), emitter, material, platform);
-                            prewarmCpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
-                            prewarmGpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
-                            prewarmMeshSceneCulling = prewarmGpuSprite && meshScene;
-                        } else if (meshScene) {
-                            prewarmGpuSprite = true;
-                            prewarmMeshSceneCulling = true;
-                        } else {
-                            prewarmCpuSprite = true;
-                        }
                     } else {
-                        var ribbonSettings = emitter.renderer() == EmitterDefinition.Renderer.RIBBON
-                                ? emitter.ribbonSettings() : null;
-                        boolean computeRibbon = binding != null && !gpuSimulated && computeRibbonsAvailable
-                                && ribbonSettings != null
-                                && NiagaraRibbonScalability.useGpuForCpuRibbon(
-                                        ribbonSettings, platform);
-                        gpuRibbon = gpuSimulated || computeRibbon;
-                        disableCull = !gpuRibbon && ribbonSettings != null
-                                && RibbonShapeGeometry.from(
-                                        ribbonSettings.shape()).disableBackfaceCulling();
-                        prewarmCpuSprite = true;
+                        otherGeometryEmitters.add(emitter);
                     }
-                    boolean storesTransmission = isSeparateLayerSafe(material);
-                    var forwardFeatures = ForwardTranslucentLights.features(platform,
-                            materialIndirectLighting(material, true), false);
-                    boolean prewarmSdr = !material.renderSettings().hdr() && mainFormat != hdrFormat && !effectAlwaysLinear;
-                    boolean prewarmDBuffer = hasDecals && receivesDecals && material.receivesDecals()
-                            && material.dbufferTextures() != 0;
-                    boolean prewarmOrderedBeforeDof = effectHasGammaBeforeDof && material.blend().translucent()
-                            && material.translucencyPass() == TranslucencyPass.BEFORE_DOF;
-                    boolean orderedGamma = prewarmOrderedBeforeDof && gammaBatch(material);
-                    LumenGpuFormat orderedFormat = orderedGamma
-                            ? (material.renderSettings().hdr() ? LumenGpuFormat.RGBA16_FLOAT : LumenGpuFormat.RGBA8_UNORM)
-                            : hdrFormat;
-                    try {
-                        if (prewarmCpuSprite) {
-                            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
-                                    storesTransmission, false, gpuRibbon, disableCull, cutout, prewarmDBuffer, receivesDecals,
-                                    meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
-                            if (gpuRibbon) {
-                                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
-                                        storesTransmission, false, false, disableCull, cutout, prewarmDBuffer, receivesDecals,
-                                        meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
-                            }
-                            if (prewarmSdr) {
-                                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
-                                        false, false, gpuRibbon, disableCull, cutout, false, receivesDecals,
-                                        meshScene, false, false, Features.NONE, false);
-                                if (gpuRibbon) {
-                                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
-                                            false, false, false, disableCull, cutout, false, receivesDecals,
-                                            meshScene, false, false, Features.NONE, false);
-                                }
+                    if (kind == EffectMesh.Kind.SPRITE && emitter.spriteCutout() != null) {
+                        prewarmCutouts.add(emitter.spriteCutout());
+                    }
+                    var binding = niagaraByRenderer.get(emitter.name());
+                    var emitterMaterials = collectEmitterMaterials(effect, emitter,
+                            binding != null ? binding.renderer() : null);
+                    for (var material : emitterMaterials) {
+                        prewarmMaterials.add(material);
+                        warmedEffectMaterials.add(material);
+                        if (material.translucencyVolume().usesVolume()) hasTranslucencyVolume = true;
+                        try {
+                            compiled += precompileMaterialForEmitter(device, compiledPipelines, seenDispatches, platform,
+                                    mainFormat, hdrFormat, sceneFlags[1], receivesDecals, effectAlwaysLinear,
+                                    hasGammaBeforeDof, computeSortingAvailable, computeRibbonsAvailable,
+                                    emitter, kind, binding, material);
+                        } catch (RuntimeException ex) {
+                            failed++;
+                            LOGGER.debug("Skipped particle pipeline prewarm for {} ({}): {}",
+                                    material.fragmentShader(), kind, ex.getMessage());
+                        }
+                    }
+                }
+                var fallbackEmitters = !meshEmitters.isEmpty() ? meshEmitters : otherGeometryEmitters;
+                if (!fallbackEmitters.isEmpty()) {
+                    for (var material : effect.materials().values()) {
+                        if (!isPrewarmableGeometryMaterial(material) || !warmedEffectMaterials.add(material)) {
+                            continue;
+                        }
+                        prewarmMaterials.add(material);
+                        if (material.translucencyVolume().usesVolume()) hasTranslucencyVolume = true;
+                        for (var emitter : fallbackEmitters) {
+                            var kind = prewarmEmitterKind(emitter);
+                            if (kind == null) continue;
+                            var binding = niagaraByRenderer.get(emitter.name());
+                            try {
+                                compiled += precompileMaterialForEmitter(device, compiledPipelines, seenDispatches,
+                                        platform, mainFormat, hdrFormat, sceneFlags[1], receivesDecals,
+                                        effectAlwaysLinear, hasGammaBeforeDof, computeSortingAvailable,
+                                        computeRibbonsAvailable, emitter, kind, binding, material);
+                            } catch (RuntimeException ex) {
+                                failed++;
+                                LOGGER.debug("Skipped override material pipeline prewarm for {} ({}): {}",
+                                        material.fragmentShader(), kind, ex.getMessage());
                             }
                         }
-                        if (prewarmGpuSprite) {
-                            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
-                                    storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
-                                    meshScene, prewarmMeshSceneCulling, false, forwardFeatures, false,
-                                    prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
-                            if (prewarmMeshSceneCulling) {
-                                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
-                                        storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
-                                        meshScene, false, false, forwardFeatures, false,
-                                        prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
-                            }
-                            if (prewarmSdr) {
-                                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
-                                        false, true, false, false, cutout, false, receivesDecals,
-                                        meshScene, prewarmMeshSceneCulling, false, Features.NONE, false);
-                                if (prewarmMeshSceneCulling) {
-                                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
-                                            false, true, false, false, cutout, false, receivesDecals,
-                                            meshScene, false, false, Features.NONE, false);
-                                }
-                            }
-                        }
-                    } catch (RuntimeException ex) {
-                        failed++;
-                        LOGGER.debug("Skipped particle pipeline prewarm for {} ({}): {}",
-                                material.fragmentShader(), kind, ex.getMessage());
                     }
                 }
             }
-            if (!externalSceneOwner && (hasParticleLights || hasComponentLights)) {
+            boolean hasComponentLights = sceneFlags[0];
+            boolean hasDecals = sceneFlags[1];
+            if (warmSharedSubsystems && !externalSceneOwner && (hasParticleLights || hasComponentLights)) {
                 compiled += lights.prewarm(resourceGeneration, hdrFormat, 1,
                         hasParticleLights, hasComponentLights, hasDecals);
             }
             if (hasTranslucencyVolume || hasParticleLights || hasComponentLights) {
                 compiled += translucencyLighting.prewarm(hasParticleLights, hasComponentLights, hasTranslucencyVolume);
             }
-            compiled += isolatedSceneColor.prewarm();
+            if (warmSharedSubsystems) {
+                compiled += isolatedSceneColor.prewarm();
+            }
             if (!definitions.isEmpty()) {
                 vertexStreamRing.prewarm();
                 materialExtras.prewarm();
@@ -2829,16 +3041,163 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     }
                 }
             }
+            return new PrewarmStats(compiled, failed, prewarmedMeshes, prewarmStaticMeshes.size(),
+                    hasParticleLights, hasComponentLights);
         } finally {
-            prewarming = false;
+            prewarming = previousPrewarming;
         }
-        prewarmedGeneration = resourceGeneration;
-        prewarmedDevice = deviceId;
-        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
-        LOGGER.info("LumenFX pipeline prewarm [particle]: precompiled {} pipelines (states={}, failed={}, meshes={}/{}, effects={}, computeSort={}, computeRibbon={}, lights={}/{}, generation={}, backend={}) in {} ms",
-                compiled, states.size(), failed, prewarmedMeshes, prewarmStaticMeshes.size(), definitions.size(), computeSortingAvailable, computeRibbonsAvailable,
-                hasParticleLights, hasComponentLights, resourceGeneration,
-                device.getDeviceInfo().backendName(), String.format(Locale.ROOT, "%.2f", elapsedMs));
+    }
+
+    private int precompileMaterialForEmitter(LumenGpuDevice device,
+                                             Set<LumenRenderPipeline> compiledPipelines,
+                                             Set<PrewarmDispatchKey> seenDispatches,
+                                             NiagaraPlatformEnvironment platform,
+                                             LumenGpuFormat mainFormat,
+                                             LumenGpuFormat hdrFormat,
+                                             boolean hasDecals,
+                                             boolean receivesDecals,
+                                             boolean effectAlwaysLinear,
+                                             boolean effectHasGammaBeforeDof,
+                                             boolean computeSortingAvailable,
+                                             boolean computeRibbonsAvailable,
+                                             EmitterDefinition emitter,
+                                             EffectMesh.Kind kind,
+                                             @Nullable PrewarmNiagaraBinding binding,
+                                             MaterialDefinition material) {
+        boolean gpuSimulated = binding != null && binding.gpuSimulated();
+        boolean cutout = kind == EffectMesh.Kind.SPRITE && emitter.spriteCutout() != null;
+        boolean meshScene = kind == EffectMesh.Kind.MESH && emitter.meshSettings() != null
+                && emitter.meshSettings().sceneTransforms()
+                        != MeshRendererSettings.SceneTransforms.LEGACY;
+        boolean gpuRibbon = false;
+        boolean disableCull = false;
+        boolean prewarmCpuSprite = false;
+        boolean prewarmGpuSprite = false;
+        boolean prewarmMeshSceneCulling = false;
+        if (kind == EffectMesh.Kind.SPRITE) {
+            if (gpuSimulated) {
+                prewarmGpuSprite = true;
+            } else if (binding != null && computeSortingAvailable) {
+                var mode = NiagaraGpuSpriteSorting.cpuDispatchMode(
+                        binding.emitter(), binding.renderer(), emitter, material, platform);
+                prewarmCpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+                prewarmGpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+            } else {
+                prewarmCpuSprite = true;
+            }
+        } else if (kind == EffectMesh.Kind.MESH) {
+            if (gpuSimulated) {
+                prewarmGpuSprite = true;
+                prewarmMeshSceneCulling = meshScene;
+            } else if (binding != null && (meshScene || computeSortingAvailable)) {
+                var mode = NiagaraGpuMeshSorting.cpuDispatchMode(
+                        binding.emitter(), binding.renderer(), emitter, material, platform);
+                prewarmCpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.GPU_ALWAYS;
+                prewarmGpuSprite = mode != NiagaraGpuSpriteSorting.CpuDispatchMode.CPU_ONLY;
+                prewarmMeshSceneCulling = prewarmGpuSprite && meshScene;
+            } else if (meshScene) {
+                prewarmGpuSprite = true;
+                prewarmMeshSceneCulling = true;
+            } else {
+                prewarmCpuSprite = true;
+            }
+        } else {
+            var ribbonSettings = emitter.renderer() == EmitterDefinition.Renderer.RIBBON
+                    ? emitter.ribbonSettings() : null;
+            boolean computeRibbon = binding != null && !gpuSimulated && computeRibbonsAvailable
+                    && ribbonSettings != null
+                    && NiagaraRibbonScalability.useGpuForCpuRibbon(
+                            ribbonSettings, platform);
+            gpuRibbon = gpuSimulated || computeRibbon;
+            disableCull = !gpuRibbon && ribbonSettings != null
+                    && RibbonShapeGeometry.from(
+                            ribbonSettings.shape()).disableBackfaceCulling();
+            prewarmCpuSprite = true;
+        }
+        return precompileMaterialDispatch(device, compiledPipelines, seenDispatches, platform,
+                mainFormat, hdrFormat, hasDecals, receivesDecals, effectAlwaysLinear, effectHasGammaBeforeDof,
+                material, kind, prewarmCpuSprite, prewarmGpuSprite, gpuRibbon, disableCull, cutout,
+                meshScene, prewarmMeshSceneCulling);
+    }
+
+    private int precompileMaterialDispatch(LumenGpuDevice device,
+                                           Set<LumenRenderPipeline> compiledPipelines,
+                                           Set<PrewarmDispatchKey> seenDispatches,
+                                           NiagaraPlatformEnvironment platform,
+                                           LumenGpuFormat mainFormat,
+                                           LumenGpuFormat hdrFormat,
+                                           boolean hasDecals,
+                                           boolean receivesDecals,
+                                           boolean effectAlwaysLinear,
+                                           boolean effectHasGammaBeforeDof,
+                                           MaterialDefinition material,
+                                           EffectMesh.Kind kind,
+                                           boolean prewarmCpuSprite,
+                                           boolean prewarmGpuSprite,
+                                           boolean gpuRibbon,
+                                           boolean disableCull,
+                                           boolean cutout,
+                                           boolean meshScene,
+                                           boolean prewarmMeshSceneCulling) {
+        var dispatchKey = new PrewarmDispatchKey(material, kind, prewarmCpuSprite, prewarmGpuSprite,
+                gpuRibbon, disableCull, cutout, receivesDecals, effectAlwaysLinear, effectHasGammaBeforeDof,
+                meshScene, prewarmMeshSceneCulling);
+        if (!seenDispatches.add(dispatchKey)) return 0;
+        boolean storesTransmission = isSeparateLayerSafe(material);
+        var forwardFeatures = ForwardTranslucentLights.features(platform,
+                materialIndirectLighting(material, true), false);
+        boolean prewarmSdr = !material.renderSettings().hdr() && mainFormat != hdrFormat && !effectAlwaysLinear;
+        boolean prewarmDBuffer = hasDecals && receivesDecals && material.receivesDecals()
+                && material.dbufferTextures() != 0;
+        boolean prewarmOrderedBeforeDof = effectHasGammaBeforeDof && material.blend().translucent()
+                && material.translucencyPass() == TranslucencyPass.BEFORE_DOF;
+        boolean orderedGamma = prewarmOrderedBeforeDof && gammaBatch(material);
+        LumenGpuFormat orderedFormat = orderedGamma
+                ? (material.renderSettings().hdr() ? LumenGpuFormat.RGBA16_FLOAT : LumenGpuFormat.RGBA8_UNORM)
+                : hdrFormat;
+        int compiled = 0;
+        if (prewarmCpuSprite) {
+            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                    storesTransmission, false, gpuRibbon, disableCull, cutout, prewarmDBuffer, receivesDecals,
+                    meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+            if (gpuRibbon) {
+                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                        storesTransmission, false, false, disableCull, cutout, prewarmDBuffer, receivesDecals,
+                        meshScene, false, false, forwardFeatures, false, prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+            }
+            if (prewarmSdr) {
+                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                        false, false, gpuRibbon, disableCull, cutout, false, receivesDecals,
+                        meshScene, false, false, Features.NONE, false);
+                if (gpuRibbon) {
+                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                            false, false, false, disableCull, cutout, false, receivesDecals,
+                            meshScene, false, false, Features.NONE, false);
+                }
+            }
+        }
+        if (prewarmGpuSprite) {
+            compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                    storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
+                    meshScene, prewarmMeshSceneCulling, false, forwardFeatures, false,
+                    prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+            if (prewarmMeshSceneCulling) {
+                compiled += precompileDrawStateWithVariants(device, compiledPipelines, material, kind, hdrFormat, true,
+                        storesTransmission, true, false, false, cutout, prewarmDBuffer, receivesDecals,
+                        meshScene, false, false, forwardFeatures, false,
+                        prewarmOrderedBeforeDof, orderedFormat, orderedGamma);
+            }
+            if (prewarmSdr) {
+                compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                        false, true, false, false, cutout, false, receivesDecals,
+                        meshScene, prewarmMeshSceneCulling, false, Features.NONE, false);
+                if (prewarmMeshSceneCulling) {
+                    compiled += precompileDrawState(device, compiledPipelines, material, kind, mainFormat, false,
+                            false, true, false, false, cutout, false, receivesDecals,
+                            meshScene, false, false, Features.NONE, false);
+                }
+            }
+        }
         return compiled;
     }
 
@@ -2875,6 +3234,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
         if (!compiledPipelines.add(state.pipeline)) return 0;
         if (material.vertexMaterial() == null) {
             device.precompilePipeline(state.pipeline);
+        } else {
+            device.precompilePipeline(state.pipeline, vertexMaterials);
         }
         int count = 1;
         if (!depthOnly && !state.key.modulationOnly()
@@ -3485,8 +3846,8 @@ public final class EffectGpuRenderer implements AutoCloseable {
                            LumenGpuSampler legacySampler, Minecraft minecraft, LumenGpuBuffer gpuIndices, LumenIndexType gpuIndexType,
                            boolean modulation, OpaqueParticleSurfaces.@Nullable Frame particleSurfaces,
                            @Nullable LumenGpuTextureView readOnlyDepth) {
-        var scissor = LumenFramePipeline.clampedScissor(target.width, target.height);
-        if (LumenFramePipeline.isScissorCollapsed(scissor)) return;
+        var clip = LumenFramePipeline.ViewportClip.intersectTarget(target.width, target.height);
+        if (!clip.isVisible()) return;
         var capture = WorldHdrCapture.INSTANCE;
         var motionTargets = capture.particleMotionTargets();
         boolean motionActive = motionUniforms != null && motionTargets != null;
@@ -3517,7 +3878,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     if (particleSurfaces != null && particleSurfaces.adaptive() != null) {
                         for (var replay : particleSurfaces.adaptive().replays()) {
                             AdaptiveParticleBuffer.copyDepth(encoder, target, replay);
-                            try (var pass = LumenFramePipeline.beginPass(encoder, replay.descriptor(), scissor)) {
+                            try (var pass = clip.openPass(encoder, replay.descriptor())) {
                                 drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft,
                                         gpuIndices, gpuIndexType, false, modulation, particleSurfaces, null, false, null, replay);
                             }
@@ -3526,13 +3887,13 @@ public final class EffectGpuRenderer implements AutoCloseable {
                     var gammaCoverage = gammaBlendTargets.coverage(target);
                     LumenGpuTextureView depthView = readOnlyDepth != null ? readOnlyDepth : target.getDepthTextureView();
                     try (LumenRenderPass pass = gammaCoverage != null
-                            ? LumenFramePipeline.beginPass(encoder, LumenRenderPassDescriptor.create(() -> label)
+                            ? clip.openPass(encoder, LumenRenderPassDescriptor.create(() -> label)
                                     .withColorAttachment(target.getColorTextureView()).withColorAttachment(gammaCoverage)
                                     .withDepthAttachment(depthView)
-                                    .withRenderArea(new LumenRenderPass.RenderArea(0, 0, target.width, target.height)), scissor)
+                                    .withRenderArea(new LumenRenderPass.RenderArea(0, 0, target.width, target.height)))
                             : particleSurfaces == null
-                                ? LumenFramePipeline.beginPass(encoder, label, target.getColorTextureView(), depthView, scissor)
-                                : LumenFramePipeline.beginPass(encoder, particleSurfaces.pass(target, label), scissor)) {
+                                ? clip.openPass(encoder, label, target.getColorTextureView(), depthView)
+                                : clip.openPass(encoder, particleSurfaces.pass(target, label))) {
                         drawBatches(pass, batches, vertices, uniforms, block, transform, legacySampler, minecraft, gpuIndices, gpuIndexType,
                                 false, modulation, particleSurfaces);
                     }
@@ -3552,7 +3913,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                             filteredMotionBatches = motionBatches;
                         }
                         drawMotion(encoder, target, filteredMotionBatches, vertices, uniforms, block, transform, legacySampler,
-                                minecraft, gpuIndices, gpuIndexType, opaqueMotionDepthHolder[0], scissor);
+                                minecraft, gpuIndices, gpuIndexType, opaqueMotionDepthHolder[0], clip.toScissorState());
                     } finally {
                         motionBatches.clear();
                         capture.clearTranslucentMotionPreColorDepth();
@@ -3677,9 +4038,7 @@ public final class EffectGpuRenderer implements AutoCloseable {
                 if (g == 0) {
                     descriptor.withColorAttachment(Objects.requireNonNull(targets.motionOffset()));
                 }
-                try (var pass = scissor != null
-                        ? LumenFramePipeline.beginPass(encoder, descriptor, scissor)
-                        : encoder.createRenderPass(descriptor)) {
+                try (var pass = LumenFramePipeline.ViewportClip.fromScissor(scissor).openPass(encoder, descriptor)) {
                     drawBatches(pass, group, vertices, uniforms, block, transform, sampler, minecraft, gpuIndices, gpuIndexType, true, false, null);
                 }
                 if (g == 0 ? opaqueHasRealMotion : translucentHasRealMotion) {

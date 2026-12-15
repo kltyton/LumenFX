@@ -1,4 +1,6 @@
 package com.kltyton.lumenfx.client.resource.shader;
+import com.kltyton.lumenfx.effect.niagara.parameter.store.ScriptParameterStoreDefinition;
+import com.kltyton.lumenfx.effect.niagara.VectorProgram;
 
 import com.kltyton.lumenfx.effect.EffectDefinition;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
@@ -74,7 +76,7 @@ public record PreparedNiagaraGaussianSplatShaders(
     }
 
     private static boolean programRequiresGaussianSplat(
-            com.kltyton.lumenfx.effect.niagara.@Nullable VectorProgram program) {
+            @Nullable VectorProgram program) {
         if (program == null) {
             return false;
         }
@@ -91,7 +93,7 @@ public record PreparedNiagaraGaussianSplatShaders(
     }
 
     private static boolean storeRequiresGaussianSplat(
-            com.kltyton.lumenfx.effect.niagara.parameter.store.@Nullable ScriptParameterStoreDefinition store) {
+            @Nullable ScriptParameterStoreDefinition store) {
         if (store == null) {
             return false;
         }

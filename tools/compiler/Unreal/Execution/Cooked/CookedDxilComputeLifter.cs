@@ -44,21 +44,7 @@ internal static partial class CookedDxilComputeLifter
         {
             int reg = ParseReg(res.Register);
             string hlslName = ResolveResourceHlslName(res, diSymbolByIndex);
-            string elemKind = res.Type switch
-            {
-                "Buffer<int>" or "RWBuffer<int>" => "int",
-                "Buffer<int2>" or "RWBuffer<int2>" => "int2",
-                "Buffer<int3>" or "RWBuffer<int3>" => "int3",
-                "Buffer<int4>" or "RWBuffer<int4>" => "int4",
-                "Buffer<uint>" or "RWBuffer<uint>" or "Texture3D<uint>" => "uint",
-                "Buffer<uint2>" or "RWBuffer<uint2>" => "uint2",
-                "Buffer<uint3>" or "RWBuffer<uint3>" => "uint3",
-                "Buffer<uint4>" or "RWBuffer<uint4>" => "uint4",
-                "Buffer<float2>" or "RWBuffer<float2>" => "float2",
-                "Buffer<float3>" or "RWBuffer<float3>" => "float3",
-                "Buffer<float4>" or "RWBuffer<float4>" => "float4",
-                _ => "float"
-            };
+            string elemKind = ParseResourceElemKind(res.Type);
             if (res.BaseType == "UBMT_SRV" || res.Register.StartsWith("t", StringComparison.OrdinalIgnoreCase))
                 srvNames[(reg, res.Space)] = (hlslName, res.Type, elemKind);
             else if (res.BaseType == "UBMT_UAV" || res.Register.StartsWith("u", StringComparison.OrdinalIgnoreCase))
@@ -91,14 +77,25 @@ internal static partial class CookedDxilComputeLifter
             {
                 foreach (CookedViewMember vm in entry.ViewUsedMembers)
                 {
+                    bool isMatrix = vm.Format == "float4x4";
+                    int vecWidth = vm.Format switch
+                    {
+                        "float4x4" or "float4" or "int4" or "uint4" => 4,
+                        "float3" or "int3" or "uint3" => 3,
+                        "float2" or "int2" or "uint2" => 2,
+                        _ => 1
+                    };
+                    string scalarKind = vm.Format.StartsWith("uint", StringComparison.Ordinal) ? "uint"
+                        : vm.Format.StartsWith("int", StringComparison.Ordinal) ? "int"
+                        : "float";
                     slots.Add(new CbSlot(
                         "View_" + vm.FieldName,
-                        "float",
+                        scalarKind,
                         vm.MemberByteOffset,
                         vm.ByteSize,
                         1,
-                        vm.Format == "float3" ? 3 : vm.Format == "float4" ? 4 : vm.Format == "float2" ? 2 : 1,
-                        false));
+                        vecWidth,
+                        isMatrix));
                 }
             }
             else
@@ -161,15 +158,18 @@ internal static partial class CookedDxilComputeLifter
             currentBlock.Instructions.Add(s);
         }
 
-        // Build CFG edges and collect all SSA variable declarations + PHI nodes.
-        var varTypes = new Dictionary<string, string>(StringComparer.Ordinal); // %N -> "float" / "int" / "bool" / "ptr" / "handle" / "cbuf" / "resret"
+        // Build CFG edges and collect all SSA variable declarations, local allocas, handles, GEPs, and PHI nodes.
+        var varTypes = new Dictionary<string, string>(StringComparer.Ordinal); // %N -> "float" / "int" / "bool" / "float4" / "int4" / "uint4"
         var handles = new Dictionary<string, ResBind>(StringComparer.Ordinal);
         var cbLoadHandles = new Dictionary<string, (int CbReg, int Row, string RetKind)>(StringComparer.Ordinal);
-        var resLoadSource = new Dictionary<string, (string Kind, string VarBase)>(StringComparer.Ordinal); // %N -> ("float"|"int"|"uint", hlslVar)
-        var gepTargets = new Dictionary<string, string>(StringComparer.Ordinal); // %ptr -> "GroupSharedIndex[idx]"
+        var localAllocas = new Dictionary<string, (string HlslName, string ElemType, int Count, bool IsArray)>(StringComparer.Ordinal);
+        var gepTargets = new Dictionary<string, string>(StringComparer.Ordinal); // %ptr -> "GroupSharedIndex[uint(idx)]" or "_lfx_alloca_25[idx]"
+        var gepElemTypes = new Dictionary<string, string>(StringComparer.Ordinal); // %ptr -> "float" / "int" / "uint" / "bool"
+        var gepBaseIndex = new Dictionary<string, (string ArrayName, string IndexExpr)>(StringComparer.Ordinal);
         var phisByBlock = new Dictionary<string, List<PhiEntry>>(StringComparer.Ordinal);
         var phiCopiesByEdge = new Dictionary<(string From, string To), List<(string Dest, string Value, string Type)>>();
 
+        // Pass 1: CFG edges, resource handles, local allocas, and PHI nodes.
         foreach (BasicBlock bb in blocks)
         {
             if (bb.Instructions.Count == 0) continue;
@@ -197,6 +197,11 @@ internal static partial class CookedDxilComputeLifter
                     if (handles.TryGetValue(ahSrc, out var b)) handles[ahVar] = b;
                     continue;
                 }
+                if (TryParseAlloca(inst, out string allocaVar, out string elemType, out int count, out bool isArray))
+                {
+                    localAllocas[allocaVar] = ("_lfx_alloca_" + allocaVar.TrimStart('%'), elemType, count, isArray);
+                    continue;
+                }
                 if (TryParsePhi(inst, out PhiEntry phi))
                 {
                     if (!phisByBlock.TryGetValue(bb.Label, out var list))
@@ -212,7 +217,37 @@ internal static partial class CookedDxilComputeLifter
                     }
                     continue;
                 }
-                InferDeclaredType(inst, handles, cbLoadHandles, varTypes);
+            }
+        }
+
+        // Resolve implicit SceneTexturesStruct resources when bound via UniformBuffer ParameterReferences
+        // (e.g., NiagaraDataInterfaceCollisionQuery::QuerySceneDepthGPU reads SceneDepthTexture/GBufferATexture/PointClampSampler).
+        bool hasSceneTexturesDi = entry.DataInterfaceParameters.Any(di =>
+            di.DiClassName is "NiagaraDataInterfaceCollisionQuery" or "NiagaraDataInterfaceGBuffer" or "NiagaraDataInterfaceOcclusion");
+        if (hasSceneTexturesDi)
+        {
+            bool refsT0 = handles.Values.Any(b => b.ClassId == 0 && b.Space == 0 && b.Reg == 0);
+            bool refsT1 = handles.Values.Any(b => b.ClassId == 0 && b.Space == 0 && b.Reg == 1);
+            bool refsS0 = handles.Values.Any(b => b.ClassId == 3 && b.Space == 0 && b.Reg == 0);
+            if (refsT0 && !srvNames.ContainsKey((0, 0)))
+                srvNames[(0, 0)] = ("SceneTexturesStruct_SceneDepthTexture", "Texture2D<float4>", "float4");
+            if (refsT1 && !srvNames.ContainsKey((1, 0)))
+                srvNames[(1, 0)] = ("SceneTexturesStruct_GBufferATexture", "Texture2D<float4>", "float4");
+            if (refsS0 && !samplerNames.ContainsKey((0, 0)))
+                samplerNames[(0, 0)] = "SceneTexturesStruct_PointClampSampler";
+        }
+
+        // Pass 2: GEPs and SSA type inference (after handles, allocas, and implicit resources are resolved).
+        foreach (BasicBlock bb in blocks)
+        {
+            foreach (string inst in bb.Instructions)
+            {
+                if (TryParseCreateHandle(inst, out _, out _) || TryParseAnnotateHandle(inst, out _, out _)
+                    || TryParseAlloca(inst, out _, out _, out _, out _) || inst.Contains(" = phi ", StringComparison.Ordinal))
+                    continue;
+                if (TryParseGep(inst, groupsharedDecls, localAllocas, gepTargets, gepElemTypes, gepBaseIndex, entry.HandleName))
+                    continue;
+                InferDeclaredType(inst, handles, cbLoadHandles, srvNames, varTypes);
             }
         }
 
@@ -316,11 +351,24 @@ internal static partial class CookedDxilComputeLifter
         hlsl.AppendLine($"void {entry.DispatchEntry}(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : SV_GroupThreadID)");
         hlsl.AppendLine("{");
 
+        // Declare function-scope zero-initialized local stack allocations (alloca).
+        foreach (var (_, (hlslName, elemType, count, isArray)) in localAllocas
+            .OrderBy(kv => ParseSsaSortKey(kv.Key))
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            string zero = elemType switch { "bool" => "false", "float" => "0.0", "uint" => "0u", _ => "0" };
+            if (isArray)
+                hlsl.AppendLine($"    {elemType} {hlslName}[{count}] = {{ {string.Join(", ", Enumerable.Repeat(zero, count))} }};");
+            else
+                hlsl.AppendLine($"    {elemType} {hlslName} = {zero};");
+        }
+
         // Declare all SSA locals at top of function so values live cleanly across structured regions & loops.
         // Also declare PHI temp copies when multiple PHIs exist on an edge (parallel copy semantics).
         var orderedVars = varTypes
             .Where(kv => kv.Value is "float" or "int" or "bool" or "float4" or "int4" or "uint4")
-            .OrderBy(kv => int.Parse(kv.Key.AsSpan(1), CultureInfo.InvariantCulture))
+            .OrderBy(kv => ParseSsaSortKey(kv.Key))
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
             .ToList();
         foreach (var (v, ty) in orderedVars)
         {
@@ -338,7 +386,8 @@ internal static partial class CookedDxilComputeLifter
                     break;
                 if (inst.Contains(" = phi ", StringComparison.Ordinal))
                     continue;
-                if (TryParseCreateHandle(inst, out _, out _) || TryParseAnnotateHandle(inst, out _, out _))
+                if (TryParseCreateHandle(inst, out _, out _) || TryParseAnnotateHandle(inst, out _, out _)
+                    || TryParseAlloca(inst, out _, out _, out _, out _))
                     continue;
                 if (TryParseCBufferLoad(inst, out string cbv, out string h, out int row, out string rty))
                 {
@@ -346,15 +395,11 @@ internal static partial class CookedDxilComputeLifter
                         cbLoadHandles[cbv] = (b.Reg, row, rty);
                     continue;
                 }
-                if (TryParseGep(inst, out string gepVar, out string sym, out string idxTok))
-                {
-                    string gsName = groupsharedDecls[sym].HlslName;
-                    gepTargets[gepVar] = $"{gsName}[uint({ResolveInt(idxTok)})]";
+                if (IsGepInstruction(inst))
                     continue;
-                }
                 string? stmt = TranslateInstruction(
                     inst, handles, cbLoadHandles, cbByReg, srvNames, uavNames, samplerNames,
-                    groupsharedDecls, gepTargets, varTypes, entry.HandleName);
+                    groupsharedDecls, localAllocas, gepTargets, gepElemTypes, varTypes, entry.HandleName);
                 if (stmt is not null)
                     hlsl.AppendLine(indent + stmt);
             }
@@ -640,7 +685,9 @@ internal static partial class CookedDxilComputeLifter
         Dictionary<(int Reg, int Space), (string Name, string HlslType, string ElemKind)> uavNames,
         Dictionary<(int Reg, int Space), string> samplerNames,
         Dictionary<string, (string HlslName, int? ArrayLen)> groupsharedDecls,
+        Dictionary<string, (string HlslName, string ElemType, int Count, bool IsArray)> localAllocas,
         Dictionary<string, string> gepTargets,
+        Dictionary<string, string> gepElemTypes,
         Dictionary<string, string> varTypes,
         string handleName)
     {
@@ -771,22 +818,59 @@ internal static partial class CookedDxilComputeLifter
             return $"{opFn}({bufName}[uint({ResolveInt(idxTok)})], {ResolveInt(valTok)}, {dst});";
         }
 
-        // TextureLoad (Texture3D<uint>)
+        // TextureLoad (Texture1D / Texture2D / Texture3D, scalar & vector channels)
         Match tl = TextureLoadRegex().Match(inst);
         if (tl.Success)
         {
             string dst = HlslVar(tl.Groups[1].Value);
-            string hVar = tl.Groups[2].Value;
-            string mip = tl.Groups[3].Value;
-            string c0 = tl.Groups[4].Value;
-            string c1 = tl.Groups[5].Value;
-            string c2 = tl.Groups[6].Value;
+            string rty = tl.Groups[2].Value;
+            string hVar = tl.Groups[3].Value;
+            string mip = tl.Groups[4].Value;
+            string c0 = tl.Groups[5].Value;
+            string c1 = tl.Groups[6].Value;
+            string c2 = tl.Groups[7].Value;
             ResBind b = handles[hVar];
-            var (texName, _, _) = srvNames[(b.Reg, b.Space)];
-            return $"{dst} = uint4({texName}.Load(int4({ResolveInt(c0)}, {ResolveInt(c1)}, {ResolveInt(c2)}, {ResolveInt(mip)})), 0, 0, 0);";
+            var (texName, texType, elemKind) = srvNames[(b.Reg, b.Space)];
+            bool is1D = texType.StartsWith("Texture1D", StringComparison.Ordinal) && !texType.StartsWith("Texture1DArray", StringComparison.Ordinal);
+            bool is2D = texType.StartsWith("Texture2D", StringComparison.Ordinal) && !texType.StartsWith("Texture2DArray", StringComparison.Ordinal);
+            string loadCoord = is1D
+                ? $"int2({ResolveInt(c0)}, {ResolveInt(mip)})"
+                : is2D
+                    ? $"int3({ResolveInt(c0)}, {ResolveInt(c1)}, {ResolveInt(mip)})"
+                    : $"int4({ResolveInt(c0)}, {ResolveInt(c1)}, {ResolveInt(c2)}, {ResolveInt(mip)})";
+            string loadExpr = $"{texName}.Load({loadCoord})";
+            if (rty == "f32")
+            {
+                return elemKind switch
+                {
+                    "float4" => $"{dst} = {loadExpr};",
+                    "float3" => $"{dst} = float4({loadExpr}, 0.0);",
+                    "float2" => $"{dst} = float4({loadExpr}, 0.0, 0.0);",
+                    "float" => $"{dst} = float4({loadExpr}, 0.0, 0.0, 0.0);",
+                    "int4" or "uint4" => $"{dst} = asfloat({loadExpr});",
+                    "int3" or "uint3" => $"{dst} = float4(asfloat({loadExpr}), 0.0);",
+                    "int2" or "uint2" => $"{dst} = float4(asfloat({loadExpr}), 0.0, 0.0);",
+                    _ => $"{dst} = float4(asfloat({loadExpr}), 0.0, 0.0, 0.0);"
+                };
+            }
+            return elemKind switch
+            {
+                "int4" => $"{dst} = {loadExpr};",
+                "int3" => $"{dst} = int4({loadExpr}, 0);",
+                "int2" => $"{dst} = int4({loadExpr}, 0, 0);",
+                "int" => $"{dst} = int4({loadExpr}, 0, 0, 0);",
+                "uint4" => $"{dst} = {loadExpr};",
+                "uint3" => $"{dst} = uint4({loadExpr}, 0);",
+                "uint2" => $"{dst} = uint4({loadExpr}, 0, 0);",
+                "uint" => $"{dst} = uint4({loadExpr}, 0, 0, 0);",
+                "float4" => $"{dst} = asuint({loadExpr});",
+                "float3" => $"{dst} = uint4(asuint({loadExpr}), 0);",
+                "float2" => $"{dst} = uint4(asuint({loadExpr}), 0, 0);",
+                _ => $"{dst} = uint4(asuint({loadExpr}), 0, 0, 0);"
+            };
         }
 
-        // SampleLevel (Texture3D)
+        // SampleLevel (Texture1D / Texture2D / Texture3D / Texture2DArray / TextureCube)
         Match sl = SampleLevelRegex().Match(inst);
         if (sl.Success)
         {
@@ -799,29 +883,104 @@ internal static partial class CookedDxilComputeLifter
             string lod = sl.Groups[7].Value;
             ResBind tb = handles[texH];
             ResBind sb = handles[sampH];
-            var (texName, _, _) = srvNames[(tb.Reg, tb.Space)];
+            var (texName, texType, elemKind) = srvNames[(tb.Reg, tb.Space)];
             string sampName = samplerNames[(sb.Reg, sb.Space)];
-            return $"{dst} = {texName}.SampleLevel({sampName}, float3({ResolveFloat(u)}, {ResolveFloat(v)}, {ResolveFloat(w)}), {ResolveFloat(lod)});";
+            bool is1D = texType.StartsWith("Texture1D", StringComparison.Ordinal) && !texType.StartsWith("Texture1DArray", StringComparison.Ordinal);
+            bool is2D = texType.StartsWith("Texture2D", StringComparison.Ordinal) && !texType.StartsWith("Texture2DArray", StringComparison.Ordinal);
+            string coords = is1D
+                ? ResolveFloat(u)
+                : is2D
+                    ? $"float2({ResolveFloat(u)}, {ResolveFloat(v)})"
+                    : $"float3({ResolveFloat(u)}, {ResolveFloat(v)}, {ResolveFloat(w)})";
+            string sampleExpr = $"{texName}.SampleLevel({sampName}, {coords}, {ResolveFloat(lod)})";
+            return elemKind switch
+            {
+                "float4" => $"{dst} = {sampleExpr};",
+                "float3" => $"{dst} = float4({sampleExpr}, 0.0);",
+                "float2" => $"{dst} = float4({sampleExpr}, 0.0, 0.0);",
+                "float" => $"{dst} = float4({sampleExpr}, 0.0, 0.0, 0.0);",
+                _ => $"{dst} = {sampleExpr};"
+            };
         }
 
-        // Groupshared load
+        // TextureGather (opcode 73: GatherRed / GatherGreen / GatherBlue / GatherAlpha)
+        Match tg = TextureGatherRegex().Match(inst);
+        if (tg.Success)
+        {
+            string dst = HlslVar(tg.Groups[1].Value);
+            string texH = tg.Groups[3].Value;
+            string sampH = tg.Groups[4].Value;
+            string u = tg.Groups[5].Value;
+            string v = tg.Groups[6].Value;
+            string c2 = tg.Groups[7].Value;
+            string off0Expr = ResolveInt(tg.Groups[9].Value);
+            string off1Expr = ResolveInt(tg.Groups[10].Value);
+            int chan = int.Parse(tg.Groups[11].Value.Trim(), CultureInfo.InvariantCulture);
+            string method = chan switch
+            {
+                0 => "GatherRed",
+                1 => "GatherGreen",
+                2 => "GatherBlue",
+                3 => "GatherAlpha",
+                _ => throw new ConversionException($"Unsupported DXIL textureGather channel {chan} in {handleName}")
+            };
+            ResBind tb = handles[texH];
+            ResBind sb = handles[sampH];
+            var (texName, texType, _) = srvNames[(tb.Reg, tb.Space)];
+            string sampName = samplerNames[(sb.Reg, sb.Space)];
+            bool is3Coord = texType.StartsWith("Texture2DArray", StringComparison.Ordinal)
+                || texType.StartsWith("TextureCube", StringComparison.Ordinal);
+            string coords = is3Coord
+                ? $"float3({ResolveFloat(u)}, {ResolveFloat(v)}, {ResolveFloat(c2)})"
+                : $"float2({ResolveFloat(u)}, {ResolveFloat(v)})";
+            bool hasOffset = off0Expr != "0" || off1Expr != "0";
+            string call = hasOffset
+                ? $"{texName}.{method}({sampName}, {coords}, int2({off0Expr}, {off1Expr}))"
+                : $"{texName}.{method}({sampName}, {coords})";
+            return $"{dst} = {call};";
+        }
+
+        // Load (addrspace(3) groupshared & addrspace(0) local alloca)
         Match ld = LoadRegex().Match(inst);
         if (ld.Success)
         {
             string dst = HlslVar(ld.Groups[1].Value);
-            string ptr = ld.Groups[2].Value;
-            string target = ResolveGroupSharedPtr(ptr, gepTargets, groupsharedDecls);
-            return $"{dst} = int({target});";
+            string llvmTy = ld.Groups[2].Value;
+            string addrSpace = ld.Groups[3].Value;
+            string ptr = ld.Groups[4].Value;
+            if (addrSpace == "3")
+            {
+                string target = ResolveGroupSharedPtr(ptr, gepTargets, groupsharedDecls);
+                return $"{dst} = int({target});";
+            }
+            string localTarget = ResolveLocalPtr(ptr, gepTargets, gepElemTypes, localAllocas, handleName, out string elemTy);
+            string dstTy = HlslTypeFromLlvm(llvmTy);
+            if (elemTy == "uint" && dstTy == "int") return $"{dst} = int({localTarget});";
+            if (elemTy == "float" && dstTy == "int") return $"{dst} = asint({localTarget});";
+            if (elemTy == "int" && dstTy == "float") return $"{dst} = asfloat({localTarget});";
+            return $"{dst} = {localTarget};";
         }
 
-        // Groupshared store
+        // Store (addrspace(3) groupshared & addrspace(0) local alloca)
         Match st = StoreRegex().Match(inst);
         if (st.Success)
         {
-            string valTok = st.Groups[1].Value;
-            string ptr = st.Groups[2].Value;
-            string target = ResolveGroupSharedPtr(ptr, gepTargets, groupsharedDecls);
-            return $"{target} = uint({ResolveInt(valTok)});";
+            string llvmTy = st.Groups[1].Value;
+            string valTok = st.Groups[2].Value;
+            string addrSpace = st.Groups[3].Value;
+            string ptr = st.Groups[4].Value;
+            if (addrSpace == "3")
+            {
+                string target = ResolveGroupSharedPtr(ptr, gepTargets, groupsharedDecls);
+                return $"{target} = uint({ResolveInt(valTok)});";
+            }
+            string localTarget = ResolveLocalPtr(ptr, gepTargets, gepElemTypes, localAllocas, handleName, out string elemTy);
+            string valTy = HlslTypeFromLlvm(llvmTy);
+            string valExpr = ResolveTyped(valTok, valTy);
+            if (elemTy == "uint" && valTy == "int") valExpr = $"uint({valExpr})";
+            else if (elemTy == "float" && valTy == "int") valExpr = $"asfloat({valExpr})";
+            else if (elemTy == "int" && valTy == "float") valExpr = $"asint({valExpr})";
+            return $"{localTarget} = {valExpr};";
         }
 
         // Bitcast
@@ -1033,7 +1192,13 @@ internal static partial class CookedDxilComputeLifter
             throw new ConversionException($"Unsupported DXIL tertiary op {op}");
         }
 
-        // Dot3 / Dot4
+        // Dot2 / Dot3 / Dot4
+        Match dot2 = DxDot2Regex().Match(inst);
+        if (dot2.Success)
+        {
+            string dst = HlslVar(dot2.Groups[1].Value);
+            return $"{dst} = dot(float2({ResolveFloat(dot2.Groups[2].Value)}, {ResolveFloat(dot2.Groups[3].Value)}), float2({ResolveFloat(dot2.Groups[4].Value)}, {ResolveFloat(dot2.Groups[5].Value)}));";
+        }
         Match dot3 = DxDot3Regex().Match(inst);
         if (dot3.Success)
         {
@@ -1054,6 +1219,7 @@ internal static partial class CookedDxilComputeLifter
         string inst,
         Dictionary<string, ResBind> handles,
         Dictionary<string, (int CbReg, int Row, string RetKind)> cbLoadHandles,
+        Dictionary<(int Reg, int Space), (string Name, string HlslType, string ElemKind)> srvNames,
         Dictionary<string, string> varTypes)
     {
         if (TryParseCBufferLoad(inst, out string cbv, out string h, out int row, out string rty))
@@ -1081,15 +1247,57 @@ internal static partial class CookedDxilComputeLifter
             return;
         }
         Match tl = TextureLoadRegex().Match(inst);
-        if (tl.Success) { varTypes[tl.Groups[1].Value] = "uint4"; return; }
+        if (tl.Success)
+        {
+            string tlRty = tl.Groups[2].Value;
+            if (tlRty == "f32")
+            {
+                varTypes[tl.Groups[1].Value] = "float4";
+            }
+            else if (handles.TryGetValue(tl.Groups[3].Value, out var tb)
+                && srvNames.TryGetValue((tb.Reg, tb.Space), out var srvInfo)
+                && srvInfo.ElemKind.StartsWith("int", StringComparison.Ordinal))
+            {
+                varTypes[tl.Groups[1].Value] = "int4";
+            }
+            else
+            {
+                varTypes[tl.Groups[1].Value] = "uint4";
+            }
+            return;
+        }
         Match sl = SampleLevelRegex().Match(inst);
         if (sl.Success) { varTypes[sl.Groups[1].Value] = "float4"; return; }
+        Match tg = TextureGatherRegex().Match(inst);
+        if (tg.Success)
+        {
+            string tgRty = tg.Groups[2].Value;
+            if (tgRty == "f32")
+            {
+                varTypes[tg.Groups[1].Value] = "float4";
+            }
+            else if (handles.TryGetValue(tg.Groups[3].Value, out var tb)
+                && srvNames.TryGetValue((tb.Reg, tb.Space), out var srvInfo)
+                && srvInfo.ElemKind.StartsWith("uint", StringComparison.Ordinal))
+            {
+                varTypes[tg.Groups[1].Value] = "uint4";
+            }
+            else
+            {
+                varTypes[tg.Groups[1].Value] = "int4";
+            }
+            return;
+        }
         Match tid = ThreadIdRegex().Match(inst);
         if (tid.Success) { varTypes[tid.Groups[1].Value] = "int"; return; }
         Match atom = AtomicBinOpRegex().Match(inst);
         if (atom.Success) { varTypes[atom.Groups[1].Value] = "int"; return; }
         Match ld = LoadRegex().Match(inst);
-        if (ld.Success) { varTypes[ld.Groups[1].Value] = "int"; return; }
+        if (ld.Success)
+        {
+            varTypes[ld.Groups[1].Value] = ld.Groups[3].Value == "3" ? "int" : HlslTypeFromLlvm(ld.Groups[2].Value);
+            return;
+        }
         Match bc = BitcastRegex().Match(inst);
         if (bc.Success) { varTypes[bc.Groups[1].Value] = HlslTypeFromLlvm(bc.Groups[4].Value); return; }
         Match cast = CastRegex().Match(inst);
@@ -1106,6 +1314,8 @@ internal static partial class CookedDxilComputeLifter
         if (db.Success) { varTypes[db.Groups[1].Value] = db.Groups[2].Value == "f32" ? "float" : "int"; return; }
         Match dt = DxTertiaryRegex().Match(inst);
         if (dt.Success) { varTypes[dt.Groups[1].Value] = "float"; return; }
+        Match dot2 = DxDot2Regex().Match(inst);
+        if (dot2.Success) { varTypes[dot2.Groups[1].Value] = "float"; return; }
         Match dot3 = DxDot3Regex().Match(inst);
         if (dot3.Success) { varTypes[dot3.Groups[1].Value] = "float"; return; }
         Match dot4 = DxDot4Regex().Match(inst);
@@ -1179,6 +1389,30 @@ internal static partial class CookedDxilComputeLifter
         return visited.OrderBy(lbl => blockByLabel[lbl].Id).ToList();
     }
 
+    private static string ParseResourceElemKind(string hlslType)
+    {
+        int lt = hlslType.IndexOf('<');
+        int gt = hlslType.LastIndexOf('>');
+        if (lt >= 0 && gt > lt)
+        {
+            string inner = hlslType[(lt + 1)..gt].Trim();
+            return inner switch
+            {
+                "int" or "int2" or "int3" or "int4" => inner,
+                "uint" or "uint2" or "uint3" or "uint4" => inner,
+                "float" or "float2" or "float3" or "float4" => inner,
+                "half" => "float",
+                "half2" => "float2",
+                "half3" => "float3",
+                "half4" => "float4",
+                _ => "float"
+            };
+        }
+        if (hlslType.StartsWith("Texture", StringComparison.Ordinal))
+            return "float4";
+        return "float";
+    }
+
     private static string ResolveGroupSharedPtr(string ptr, Dictionary<string, string> gepTargets,
         Dictionary<string, (string HlslName, int? ArrayLen)> groupsharedDecls)
     {
@@ -1188,6 +1422,41 @@ internal static partial class CookedDxilComputeLifter
             return gs.HlslName;
         throw new ConversionException($"Unknown groupshared pointer: {ptr}");
     }
+
+    private static string ResolveLocalPtr(
+        string ptr,
+        Dictionary<string, string> gepTargets,
+        Dictionary<string, string> gepElemTypes,
+        Dictionary<string, (string HlslName, string ElemType, int Count, bool IsArray)> localAllocas,
+        string handleName,
+        out string elemType)
+    {
+        if (gepTargets.TryGetValue(ptr, out string? target))
+        {
+            elemType = gepElemTypes.GetValueOrDefault(ptr, "");
+            return target;
+        }
+        if (localAllocas.TryGetValue(ptr, out var alloca))
+        {
+            elemType = alloca.ElemType;
+            return alloca.IsArray ? $"{alloca.HlslName}[0]" : alloca.HlslName;
+        }
+        throw new ConversionException($"Unknown local alloca pointer {ptr} in {handleName}");
+    }
+
+    private static int ParseSsaSortKey(string ssa) =>
+        ssa.Length > 1 && int.TryParse(ssa.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
+            ? n
+            : int.MaxValue;
+
+    private static string HlslTypeFromAllocaElem(string ty) => ty switch
+    {
+        "float" => "float",
+        "i32" => "int",
+        "u32" => "uint",
+        "i1" => "bool",
+        _ => "int"
+    };
 
     private static string CleanGroupSharedName(string rawSym)
     {
@@ -1296,15 +1565,119 @@ internal static partial class CookedDxilComputeLifter
         return true;
     }
 
-    private static bool TryParseGep(string s, out string varName, out string sym, out string idxTok)
+    private static bool TryParseAlloca(string s, out string varName, out string elemType, out int count, out bool isArray)
     {
-        varName = sym = idxTok = "";
-        Match m = GepRegex().Match(s);
-        if (!m.Success) return false;
-        varName = m.Groups[1].Value;
-        sym = m.Groups[2].Value;
-        idxTok = m.Groups[3].Value;
-        return true;
+        varName = elemType = ""; count = 1; isArray = false;
+        Match mArr = AllocaArrayRegex().Match(s);
+        if (mArr.Success)
+        {
+            varName = mArr.Groups[1].Value;
+            count = int.Parse(mArr.Groups[2].Value, CultureInfo.InvariantCulture);
+            elemType = HlslTypeFromAllocaElem(mArr.Groups[3].Value);
+            isArray = true;
+            return true;
+        }
+        Match mScalar = AllocaScalarRegex().Match(s);
+        if (mScalar.Success)
+        {
+            varName = mScalar.Groups[1].Value;
+            elemType = HlslTypeFromAllocaElem(mScalar.Groups[2].Value);
+            count = 1;
+            isArray = false;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsGepInstruction(string s) => s.Contains(" = getelementptr ", StringComparison.Ordinal);
+
+    private static bool TryParseGep(
+        string s,
+        Dictionary<string, (string HlslName, int? ArrayLen)> groupsharedDecls,
+        Dictionary<string, (string HlslName, string ElemType, int Count, bool IsArray)> localAllocas,
+        Dictionary<string, string> gepTargets,
+        Dictionary<string, string> gepElemTypes,
+        Dictionary<string, (string ArrayName, string IndexExpr)> gepBaseIndex,
+        string handleName)
+    {
+        if (!IsGepInstruction(s)) return false;
+
+        // 1. addrspace(3) groupshared array GEP
+        Match mGs = GepRegex().Match(s);
+        if (mGs.Success)
+        {
+            string varName = mGs.Groups[1].Value;
+            string sym = mGs.Groups[2].Value;
+            string idxExpr = $"uint({ResolveInt(mGs.Groups[3].Value)})";
+            string gsName = groupsharedDecls[sym].HlslName;
+            gepTargets[varName] = $"{gsName}[{idxExpr}]";
+            gepElemTypes[varName] = "uint";
+            gepBaseIndex[varName] = (gsName, idxExpr);
+            return true;
+        }
+
+        // 2. addrspace(0) local alloca array GEP: getelementptr [inbounds] [N x T], [N x T]* %base, i32 0, i32 %idx
+        Match mArr = GepLocalArrayRegex().Match(s);
+        if (mArr.Success)
+        {
+            string varName = mArr.Groups[1].Value;
+            string baseVar = mArr.Groups[3].Value;
+            string idxExpr = ResolveInt(mArr.Groups[4].Value);
+            if (!localAllocas.TryGetValue(baseVar, out var alloca))
+                throw new ConversionException($"Unknown local alloca base {baseVar} in GEP of {handleName}: {s}");
+            gepTargets[varName] = $"{alloca.HlslName}[{idxExpr}]";
+            gepElemTypes[varName] = alloca.ElemType;
+            gepBaseIndex[varName] = (alloca.HlslName, idxExpr);
+            return true;
+        }
+
+        // 3. Element-pointer / chained GEP: getelementptr [inbounds] T, T* %base, i32 %idx
+        Match mElem = GepElemRegex().Match(s);
+        if (mElem.Success)
+        {
+            string varName = mElem.Groups[1].Value;
+            string llvmTy = mElem.Groups[2].Value;
+            string baseVar = mElem.Groups[3].Value;
+            string idxExpr = ResolveInt(mElem.Groups[4].Value);
+            if (localAllocas.TryGetValue(baseVar, out var alloca))
+            {
+                if (alloca.IsArray)
+                {
+                    gepTargets[varName] = $"{alloca.HlslName}[{idxExpr}]";
+                    gepBaseIndex[varName] = (alloca.HlslName, idxExpr);
+                }
+                else
+                {
+                    gepTargets[varName] = alloca.HlslName;
+                }
+                gepElemTypes[varName] = alloca.ElemType;
+                return true;
+            }
+            if (gepTargets.TryGetValue(baseVar, out string? existingTarget))
+            {
+                if (idxExpr == "0")
+                {
+                    gepTargets[varName] = existingTarget;
+                    if (gepBaseIndex.TryGetValue(baseVar, out var bi))
+                        gepBaseIndex[varName] = bi;
+                }
+                else if (gepBaseIndex.TryGetValue(baseVar, out var bi))
+                {
+                    string combined = bi.IndexExpr == "0" ? idxExpr : $"({bi.IndexExpr} + {idxExpr})";
+                    gepTargets[varName] = $"{bi.ArrayName}[{combined}]";
+                    gepBaseIndex[varName] = (bi.ArrayName, combined);
+                }
+                else
+                {
+                    gepTargets[varName] = existingTarget;
+                }
+                gepElemTypes[varName] = gepElemTypes.GetValueOrDefault(baseVar, HlslTypeFromAllocaElem(llvmTy));
+                return true;
+            }
+            throw new ConversionException($"Unknown GEP base pointer {baseVar} in {handleName}: {s}");
+        }
+
+        throw new ConversionException($"Unsupported DXIL getelementptr in {handleName}: {s}");
     }
 
     private static bool TryParsePhi(string s, out PhiEntry entry)
@@ -1350,7 +1723,11 @@ internal static partial class CookedDxilComputeLifter
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.Handle\s+@dx\.op\.annotateHandle\(i32\s+216,\s*%dx\.types\.Handle\s+(%\d+),")] private static partial Regex AnnotateHandleRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.CBufRet\.(\w+)\s+@dx\.op\.cbufferLoadLegacy\.\w+\(i32\s+59,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+(\d+)\)")] private static partial Regex CBufferLoadRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.CBufRet\.(\w+)\s+@dx\.op\.cbufferLoadLegacy\.\w+\(i32\s+59,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+(%\d+)\)")] private static partial Regex DynamicCBufferLoadRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*getelementptr\s+(?:inbounds\s+)?\[\d+\s+x\s+i32\],\s*\[\d+\s+x\s+i32\]\s+addrspace\(3\)\*\s+(@""[^""]+""),\s*i32\s+0,\s*i32\s+([^\s,;]+)")] private static partial Regex GepRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*alloca\s+\[(\d+)\s+x\s+(\w+)\]")] private static partial Regex AllocaArrayRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*alloca\s+(\w+)\b")] private static partial Regex AllocaScalarRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*getelementptr\s+(?:inbounds\s+)?\[\d+\s+x\s+i32\],\s*\[\d+\s+x\s+i32\]\s+addrspace\(3\)\*\s+(@""[^""]+""),\s*i32\s+0,\s*i32\s+([^\s,;]+)")] private static partial Regex GepRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*getelementptr\s+(?:inbounds\s+)?\[\d+\s+x\s+(\w+)\],\s*\[\d+\s+x\s+\w+\]\*\s+(%\w+),\s*i32\s+0,\s*i32\s+([^\s,;]+)")] private static partial Regex GepLocalArrayRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*getelementptr\s+(?:inbounds\s+)?(\w+),\s*\w+\*\s+(%\w+),\s*i32\s+([^\s,;]+)")] private static partial Regex GepElemRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*phi\s+(\w+)\s+(.+)$")] private static partial Regex PhiHeadRegex();
     [GeneratedRegex(@"\[\s*([^,\]]+),\s*(%\d+)\s*\]")] private static partial Regex PhiPairRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+i32\s+@dx\.op\.(threadId|threadIdInGroup)\.i32\(i32\s+\d+,\s*i32\s+(\d+)\)")] private static partial Regex ThreadIdRegex();
@@ -1358,10 +1735,11 @@ internal static partial class CookedDxilComputeLifter
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.(\w+)\s+@dx\.op\.bufferLoad\.\w+\(i32\s+68,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+([^,]+),")] private static partial Regex BufferLoadRegex();
     [GeneratedRegex(@"^call\s+void\s+@dx\.op\.bufferStore\.(\w+)\(i32\s+69,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+([^,]+),\s*i32\s+[^,]+,\s*\w+\s+([^,]+),")] private static partial Regex BufferStoreRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+i32\s+@dx\.op\.atomicBinOp\.i32\(i32\s+78,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+(\d+),\s*i32\s+([^,]+),\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+([^)]+)\)")] private static partial Regex AtomicBinOpRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.\w+\s+@dx\.op\.textureLoad\.\w+\(i32\s+66,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),")] private static partial Regex TextureLoadRegex();
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.(\w+)\s+@dx\.op\.textureLoad\.\w+\(i32\s+66,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),")] private static partial Regex TextureLoadRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleLevel\.f32\(i32\s+62,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^)]+)\)")] private static partial Regex SampleLevelRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*load\s+i32,\s*i32\s+addrspace\(3\)\*\s+([^,\s]+)")] private static partial Regex LoadRegex();
-    [GeneratedRegex(@"^store\s+i32\s+([^,]+),\s*i32\s+addrspace\(3\)\*\s+([^,\s]+)")] private static partial Regex StoreRegex();
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.(\w+)\s+@dx\.op\.textureGather\.\w+\(i32\s+73,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^,]+),\s*i32\s+([^)]+)\)")] private static partial Regex TextureGatherRegex();
+    [GeneratedRegex(@"^(%\w+)\s*=\s*load\s+(\w+),\s*\w+(?:\s+addrspace\((\d+)\))?\*\s+([^,\s;]+)")] private static partial Regex LoadRegex();
+    [GeneratedRegex(@"^store\s+(\w+)\s+([^,]+),\s*\w+(?:\s+addrspace\((\d+)\))?\*\s+([^,\s;]+)")] private static partial Regex StoreRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*bitcast\s+(\w+)\s+(\S+)\s+to\s+(\w+)")] private static partial Regex BitcastRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*(zext|sext|sitofp|uitofp|fptosi|fptoui)\s+(\w+)\s+(\S+)\s+to\s+\w+")] private static partial Regex CastRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*select\s+i1\s+([^,]+),\s*(\w+)\s+([^,]+),\s*\w+\s+([^\s;]+)")] private static partial Regex SelectRegex();
@@ -1370,6 +1748,7 @@ internal static partial class CookedDxilComputeLifter
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+float\s+@dx\.op\.unary\.f32\(i32\s+(\d+),\s*float\s+([^)]+)\)")] private static partial Regex DxUnaryRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+\w+\s+@dx\.op\.binary\.(\w+)\(i32\s+(\d+),\s*\w+\s+([^,]+),\s*\w+\s+([^)]+)\)")] private static partial Regex DxBinaryRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+float\s+@dx\.op\.tertiary\.f32\(i32\s+(\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^)]+)\)")] private static partial Regex DxTertiaryRegex();
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+float\s+@dx\.op\.dot2\.f32\(i32\s+54,\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^)]+)\)")] private static partial Regex DxDot2Regex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+float\s+@dx\.op\.dot3\.f32\(i32\s+55,\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^)]+)\)")] private static partial Regex DxDot3Regex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+float\s+@dx\.op\.dot4\.f32\(i32\s+56,\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^)]+)\)")] private static partial Regex DxDot4Regex();
 }

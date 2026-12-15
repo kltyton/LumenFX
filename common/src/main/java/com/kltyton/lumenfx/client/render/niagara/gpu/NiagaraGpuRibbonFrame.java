@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame;
 
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
@@ -12,7 +13,7 @@ public record NiagaraGpuRibbonFrame(MaterialDefinition material, int sortOrder, 
                                     LumenGpuBuffer sorted, LumenGpuBuffer groups, LumenGpuBuffer packed, LumenGpuBuffer tangents,
                                     LumenGpuBuffer indirect, LumenGpuBuffer sliceVertices, LumenGpuBuffer indices,
                                      LumenGpuBufferSlice drawArguments, boolean receivesDecals,
-                                     com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive,
+                                     @Nullable MaterialPrimitiveFrame materialPrimitive,
                                      boolean firstPerson, boolean readsPartialDepth) {
     public NiagaraGpuRibbonFrame withPointShadowIndices(NiagaraGpuRibbonIndices.Output output) {
         return new NiagaraGpuRibbonFrame(material, sortOrder, coverage, depth, disableCull, uniforms, floatData, halfData,
@@ -25,7 +26,7 @@ public record NiagaraGpuRibbonFrame(MaterialDefinition material, int sortOrder, 
                                  LumenGpuBufferSlice uniforms, LumenGpuBuffer floatData, LumenGpuBuffer halfData,
                                  LumenGpuBuffer sorted, LumenGpuBuffer groups, LumenGpuBuffer packed, LumenGpuBuffer tangents,
                                  LumenGpuBuffer indirect, LumenGpuBuffer sliceVertices, LumenGpuBuffer indices, LumenGpuBufferSlice drawArguments,
-                                 boolean receivesDecals, com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitive) {
+                                 boolean receivesDecals, @Nullable MaterialPrimitiveFrame primitive) {
         this(material, sortOrder, coverage, depth, disableCull, uniforms, floatData, halfData, sorted, groups, packed, tangents,
                 indirect, sliceVertices, indices, drawArguments, receivesDecals, primitive, false, false);
     }

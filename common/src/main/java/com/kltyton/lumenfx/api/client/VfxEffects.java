@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.api.client.water.NiagaraWaterScene;
 import com.kltyton.lumenfx.api.client.physics.NiagaraChaosScene;
 import com.kltyton.lumenfx.api.client.physics.NiagaraChaosScene.EventDemand;
 import com.kltyton.lumenfx.api.client.groom.NiagaraGroomAsset;
+import java.util.Collection;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import com.kltyton.lumenfx.api.client.physics.AuthoredPhysicsFieldComponent;
@@ -49,6 +50,77 @@ public final class VfxEffects {
      */
     public static boolean prewarmGpuEngine() {
         return VfxEngine.INSTANCE.prewarmGpuEngine();
+    }
+
+    /**
+     * Prewarms loaded render pipelines, auxiliary targets, static meshes, and GPU compute programs.
+     *
+     * <p>Executes synchronously when called on the render thread (returning {@code true} once finished) and
+     * marshals asynchronously to the render thread via {@link net.minecraft.client.Minecraft#execute(Runnable)}
+     * when called off-thread (returning {@code false}). Safe to call during client startup, after resource
+     * reload, or prior to combat playback.</p>
+     *
+     * @return {@code true} if prewarm completed synchronously on the render thread; {@code false} if deferred
+     *         or if the GPU backend is not yet ready
+     */
+    public static boolean prewarmRenderPipelines() {
+        return VfxEngine.INSTANCE.prewarmRenderPipelines();
+    }
+
+    /**
+     * Registers a client-side hook invoked on the render thread during each engine prewarm cycle after
+     * resource reload. Safe to call during mod initialization from any thread.
+     *
+     * @param hook non-null callback executed during {@link #prewarmRenderPipelines()}
+     */
+    public static void registerPrewarmHook(Runnable hook) {
+        VfxEngine.INSTANCE.registerPrewarmHook(hook);
+    }
+
+    /**
+     * Prewarms all materials (including mesh override and vertex-material variants), static meshes, and GPU
+     * compute simulation stages for a specific loaded effect ID.
+     *
+     * <p>Executes synchronously on the render thread; when invoked off-thread for a loaded effect, schedules
+     * execution on the render thread via {@link net.minecraft.client.Minecraft#execute(Runnable)} and returns
+     * {@code 0}.</p>
+     *
+     * @param effect loaded effect identifier
+     * @return number of prewarmed pipelines/stages, or {@code 0} if deferred, unknown, or GPU is unavailable
+     */
+    public static int prewarmEffect(Identifier effect) {
+        return VfxEngine.INSTANCE.prewarmEffect(effect);
+    }
+
+    /**
+     * Batch-prewarms all materials (including mesh override and vertex-material variants), static meshes, and
+     * GPU compute simulation stages for a collection of loaded effect IDs.
+     *
+     * <p>Executes synchronously on the render thread; when invoked off-thread with at least one loaded effect,
+     * marshals a single batch task to the render thread via
+     * {@link net.minecraft.client.Minecraft#execute(Runnable)} and returns {@code 0}.</p>
+     *
+     * @param effects collection of effect identifiers to prewarm
+     * @return total number of prewarmed pipelines/stages, or {@code 0} if deferred, empty, unknown, or GPU is unavailable
+     */
+    public static int prewarmEffects(Collection<Identifier> effects) {
+        return VfxEngine.INSTANCE.prewarmEffects(effects);
+    }
+
+    /**
+     * Prewarms graphics pipelines and sampler caches for a single named material key within a loaded effect ID.
+     *
+     * <p>Executes synchronously on the render thread; when invoked off-thread for a loaded effect and material,
+     * marshals execution to the render thread via {@link net.minecraft.client.Minecraft#execute(Runnable)} and
+     * returns {@code false}.</p>
+     *
+     * @param effect loaded effect identifier
+     * @param materialKey material key declared in the effect's {@code materials} map
+     * @return {@code true} if prewarm completed synchronously on the render thread; {@code false} if deferred,
+     *         unknown, or GPU is unavailable
+     */
+    public static boolean prewarmMaterial(Identifier effect, String materialKey) {
+        return VfxEngine.INSTANCE.prewarmMaterial(effect, materialKey);
     }
 
     public static EffectHandle spawn(ClientLevel level, Identifier effect, Vec3 position, long seed) {

@@ -1,4 +1,6 @@
 package com.kltyton.lumenfx.client.render;
+import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveFrame;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshEmitterSceneData;
 
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
@@ -81,7 +83,7 @@ public final class EffectMesh {
     private @Nullable UnityRendererBinding unityRenderer;
     private long unityInstanceId;
     private boolean directionalRibbonBasis;
-    private com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene;
+    private @Nullable MeshEmitterSceneData emitterScene;
     /** Opaque ownership token restricting {@link EffectMesh} unfreeze to the snapshot that froze it (C03). */
     public static final class FreezeToken {
     }
@@ -90,7 +92,7 @@ public final class EffectMesh {
         return new FreezeToken();
     }
 
-    private com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive;
+    private @Nullable MaterialPrimitiveFrame materialPrimitive;
     private @Nullable MaterialParametersOverride materialParameters;
     private volatile @Nullable FreezeToken freezeOwner;
 
@@ -145,10 +147,10 @@ public final class EffectMesh {
     void unityRenderer(@Nullable UnityRendererBinding value) { checkMutable(); unityRenderer = value; }
     long unityInstanceId() { return unityInstanceId; }
     void unityInstanceId(long value) { checkMutable(); unityInstanceId = value; }
-    public com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData emitterScene() { return emitterScene; }
-    public void emitterScene(com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshEmitterSceneData value) { checkMutable(); emitterScene = value; }
-    public com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame materialPrimitive() { return materialPrimitive; }
-    public void materialPrimitive(com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame frame) { checkMutable(); materialPrimitive = frame; }
+    public @Nullable MeshEmitterSceneData emitterScene() { return emitterScene; }
+    public void emitterScene(@Nullable MeshEmitterSceneData value) { checkMutable(); emitterScene = value; }
+    public @Nullable MaterialPrimitiveFrame materialPrimitive() { return materialPrimitive; }
+    public void materialPrimitive(@Nullable MaterialPrimitiveFrame frame) { checkMutable(); materialPrimitive = frame; }
     public @Nullable MaterialParametersOverride materialParameters() { return materialParameters; }
     public void materialParameters(@Nullable MaterialParametersOverride value) { checkMutable(); materialParameters = value; }
     void macroUV(Vec3 position, double radius) { checkMutable(); actorPosition = position; macroUVRadius = radius; }

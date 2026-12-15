@@ -17,6 +17,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.kltyton.lumenfx.LumenFx;
@@ -70,6 +71,7 @@ import com.kltyton.lumenfx.effect.render.light.scene.VolumetricLightmap;
 import com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters;
 import com.kltyton.lumenfx.effect.render.mesh.NaniteMaterialSource;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
+import com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenScissorState;
@@ -241,7 +243,7 @@ public final class BakedShaderAssetsTest {
             String modsToml = new String(readBytesResource("/META-INF/neoforge.mods.toml"), StandardCharsets.UTF_8);
             assertDependency(modsToml, "iris", "optional", isIris112 ? "[1.12.0,)" : "[1.11.4,)");
             assertDependency(modsToml, "sodium", "optional", "[0.9.2,)");
-            var allowedModIds = java.util.Set.of("lumenfx", "neoforge", "minecraft", "iris", "sodium");
+            var allowedModIds = Set.of("lumenfx", "neoforge", "minecraft", "iris", "sodium");
             int modIdPos = 0;
             while ((modIdPos = modsToml.indexOf("modId=\"", modIdPos)) >= 0) {
                 int idStart = modIdPos + "modId=\"".length();
@@ -481,7 +483,7 @@ public final class BakedShaderAssetsTest {
         assertEquals(0.5, (origin2.z + localRoot2.z) - (origin1.z + localRoot1.z), 1e-6);
 
         // Verify double-precision world-space SolidBox translates cleanly into local floating-origin coordinates.
-        var farBox = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.SolidBox(
+        var farBox = new UnityParticleContacts.SolidBox(
                 farBase + 0.25, 64.0, -farBase + 0.125, farBase + 0.75, 65.0, -farBase + 0.625, 1L);
         assertEquals(0.25, farBox.minX() - origin1.x, 1e-6);
         assertEquals(0.75, farBox.maxX() - origin1.x, 1e-6);

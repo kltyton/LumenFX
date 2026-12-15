@@ -22,8 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * LumenFX frame-level pass helpers: fullscreen triangle pipelines, viewport-clamped
- * scissor pass opening, and end-of-frame deferred disposal queue.
+ * LumenFX frame-level pass helpers: fullscreen triangle pipelines, zero-allocation
+ * viewport clip regions, and end-of-frame deferred disposal queue.
  */
 public final class LumenFramePipeline {
     private static final Logger LOG = LoggerFactory.getLogger(LumenFramePipeline.class);
@@ -31,7 +31,55 @@ public final class LumenFramePipeline {
 
     private static final ArrayDeque<AutoCloseable> PENDING_CLOSES = new ArrayDeque<>();
 
-    private LumenFramePipeline() { }
+    /** Immutable render-target clip region avoiding per-draw scissor allocations on unclipped world passes. */
+    public record ViewportClip(boolean clipped, int x, int y, int width, int height) {
+        public static final ViewportClip UNCLIPPED = new ViewportClip(false, 0, 0, 0, 0);
+        public static final ViewportClip EMPTY = new ViewportClip(true, 0, 0, 0, 0);
+
+        public static ViewportClip intersectTarget(int targetWidth, int targetHeight) {
+            if (targetWidth <= 0 || targetHeight <= 0) return EMPTY;
+            LumenScissorState active = LumenGpu.getScissorStateForRenderTypeDraws();
+            if (active == null || !active.enabled()) return UNCLIPPED;
+            int minX = Math.max(0, active.x());
+            int minY = Math.max(0, active.y());
+            int maxX = Math.min(targetWidth, active.x() + active.width());
+            int maxY = Math.min(targetHeight, active.y() + active.height());
+            if (maxX <= minX || maxY <= minY) return EMPTY;
+            return new ViewportClip(true, minX, minY, maxX - minX, maxY - minY);
+        }
+
+        public static ViewportClip fromScissor(@Nullable LumenScissorState scissor) {
+            if (scissor == null || !scissor.enabled()) return UNCLIPPED;
+            if (scissor.width() <= 0 || scissor.height() <= 0) return EMPTY;
+            return new ViewportClip(true, scissor.x(), scissor.y(), scissor.width(), scissor.height());
+        }
+
+        public boolean isVisible() {
+            return !clipped || (width > 0 && height > 0);
+        }
+
+        public @Nullable LumenScissorState toScissorState() {
+            if (!clipped) return null;
+            var state = new LumenScissorState();
+            state.enable(x, y, width, height);
+            return state;
+        }
+
+        public LumenRenderPass openPass(LumenCommandEncoder encoder, LumenRenderPassDescriptor descriptor) {
+            LumenRenderPass pass = encoder.createRenderPass(descriptor);
+            if (clipped) pass.enableScissor(x, y, width, height);
+            return pass;
+        }
+
+        public LumenRenderPass openPass(LumenCommandEncoder encoder, String passName,
+                                        LumenGpuTextureView color, @Nullable LumenGpuTextureView depth) {
+            LumenRenderPass pass = (depth == null)
+                    ? encoder.createRenderPass(() -> passName, color, Optional.empty())
+                    : encoder.createRenderPass(() -> passName, color, Optional.empty(), depth, OptionalDouble.empty());
+            if (clipped) pass.enableScissor(x, y, width, height);
+            return pass;
+        }
+    }
 
     public static LumenRenderPipeline.Builder fullscreenPipeline(Identifier fragmentShader) {
         var builder = LumenRenderPipeline.builder();
@@ -57,48 +105,6 @@ public final class LumenFramePipeline {
             binder.accept(pass);
             pass.draw(3, 1, 0, 0);
         }
-    }
-
-    public static @Nullable LumenScissorState clampedScissor(int viewportW, int viewportH) {
-        LumenScissorState current = LumenGpu.getScissorStateForRenderTypeDraws();
-        if (current == null || !current.enabled()) {
-            return null;
-        }
-        int maxW = Math.max(0, viewportW);
-        int maxH = Math.max(0, viewportH);
-        int x0 = Math.max(0, Math.min(current.x(), maxW));
-        int y0 = Math.max(0, Math.min(current.y(), maxH));
-        int x1 = Math.max(x0, Math.min(current.x() + current.width(), maxW));
-        int y1 = Math.max(y0, Math.min(current.y() + current.height(), maxH));
-        LumenScissorState result = new LumenScissorState();
-        result.enable(x0, y0, x1 - x0, y1 - y0);
-        return result;
-    }
-
-    public static boolean isScissorCollapsed(@Nullable LumenScissorState scissor) {
-        if (scissor == null || !scissor.enabled()) return false;
-        return scissor.width() <= 0 || scissor.height() <= 0;
-    }
-
-    public static LumenRenderPass beginPass(LumenCommandEncoder encoder, LumenRenderPassDescriptor descriptor,
-                                            @Nullable LumenScissorState scissor) {
-        return applyScissor(encoder.createRenderPass(descriptor), scissor);
-    }
-
-    public static LumenRenderPass beginPass(LumenCommandEncoder encoder, String passName,
-                                            LumenGpuTextureView color, @Nullable LumenGpuTextureView depth,
-                                            @Nullable LumenScissorState scissor) {
-        LumenRenderPass pass = (depth == null)
-                ? encoder.createRenderPass(() -> passName, color, Optional.empty())
-                : encoder.createRenderPass(() -> passName, color, Optional.empty(), depth, OptionalDouble.empty());
-        return applyScissor(pass, scissor);
-    }
-
-    private static LumenRenderPass applyScissor(LumenRenderPass pass, @Nullable LumenScissorState scissor) {
-        if (scissor != null && scissor.enabled()) {
-            pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
-        }
-        return pass;
     }
 
     public static void deferRelease(@Nullable AutoCloseable handle) {

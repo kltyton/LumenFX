@@ -171,6 +171,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -423,7 +424,7 @@ public final class VfxEngine {
 
     private record PostOpaqueWork(EffectInstance instance, boolean finishHost) { }
     private record PostOpaqueFrame(List<PostOpaqueWork> work, NiagaraGpuView.Frame view, NiagaraGpuView.@Nullable Frame previousView,
-                                   com.kltyton.lumenfx.client.render.mesh.@Nullable MeshView meshView, float ribbonLodDistanceFactor,
+                                   @Nullable MeshView meshView, float ribbonLodDistanceFactor,
                                    boolean lowLatency) { }
 
     /** Owns the old and current simulation results until the native rendering phases have consumed them. */
@@ -568,7 +569,7 @@ public final class VfxEngine {
     private final CopyOnWriteArrayList<Runnable> prewarmHooks =
             new CopyOnWriteArrayList<>();
     private long prewarmedNiagaraDefinitionGeneration = -1L;
-    private boolean niagaraExecutionPrewarmed;
+    private volatile boolean niagaraExecutionPrewarmed;
     private long lastBudgetFrameSequence = Long.MIN_VALUE;
     private long distanceFieldNeedGeneration = -1L;
     private @Nullable NiagaraPlatformEnvironment distanceFieldNeedPlatform;
@@ -1058,6 +1059,209 @@ public final class VfxEngine {
         prewarmHooks.addIfAbsent(hook);
     }
 
+    private boolean isComputeSortingAvailable(Resources snapshot, LumenGpuDevice device) {
+        boolean supportsCompute = ComputeRuntime.supportsStorageBufferKernels(device);
+        return supportsCompute && (niagaraPrograms != null
+                || (snapshot.niagaraDrawShaders() != null && snapshot.niagaraSortShaders() != null));
+    }
+
+    private boolean isComputeRibbonsAvailable(Resources snapshot, LumenGpuDevice device) {
+        if (niagaraPrograms != null) {
+            return niagaraPrograms.supportsRibbonGeneration();
+        }
+        return ComputeRuntime.supportsStorageBufferKernels(device)
+                && snapshot.niagaraDrawShaders() != null
+                && snapshot.niagaraIdShaders() != null
+                && snapshot.niagaraSortShaders() != null
+                && !snapshot.niagaraSortShaders().ribbonStages().isEmpty();
+    }
+
+    private Predicate<EffectDefinition> linearTargetPredicate(Resources snapshot, NiagaraPlatformEnvironment platform) {
+        return effect -> snapshot.particleViews().containsKey(effect)
+                || (computeDefinitionCapabilities(effect, platform) & LINEAR_SCENE_CAPABILITIES) != 0;
+    }
+
+    private static int prewarmGpuSimulationStages(NiagaraGpuPrograms programs,
+                                                  Identifier shaderId,
+                                                  PreparedNiagaraShaders preparedShader) {
+        int stagesWarmed = 0;
+        for (var stageEntry : preparedShader.stages().entrySet()) {
+            int stageIndex = stageEntry.getKey();
+            for (String variantKey : stageEntry.getValue().keySet()) {
+                try {
+                    programs.stage(shaderId, stageIndex, variantKey);
+                    stagesWarmed++;
+                } catch (RuntimeException ex) {
+                    LOGGER.debug("Skipped Niagara GPU simulation stage prewarm {}/{}/{}: {}",
+                            shaderId, stageIndex, variantKey, ex.getMessage());
+                }
+            }
+        }
+        return stagesWarmed;
+    }
+
+    private int prewarmNiagaraEffectGpuStages(Resources snapshot, NiagaraGpuPrograms programs, EffectDefinition effect) {
+        var niagara = effect.niagara();
+        if (niagara == null) return 0;
+        int warmed = 0;
+        boolean statelessWarmed = false;
+        for (var emitter : niagara.emitters()) {
+            if (emitter.simulation() instanceof NiagaraDefinition.StatelessSimulation stateless
+                    && stateless.target().equals("GPUComputeSim")) {
+                if (!statelessWarmed && snapshot.statelessShaders() != null) {
+                    try {
+                        programs.stateless();
+                        programs.statelessNoise();
+                        programs.statelessData();
+                        warmed++;
+                        statelessWarmed = true;
+                    } catch (RuntimeException ex) {
+                        LOGGER.debug("Skipped Niagara GPU stateless prewarm for {}: {}",
+                                emitter.name(), ex.getMessage());
+                    }
+                }
+            } else if (emitter.simulation() instanceof NiagaraDefinition.GpuSimulation gpu) {
+                var shaderId = NiagaraGpuBatchDispatcher.shaderId(gpu);
+                var preparedShader = snapshot.niagaraShaders().get(shaderId);
+                if (preparedShader != null) {
+                    NiagaraGpuBatchDispatcher.prewarmStaticBinding(preparedShader, gpu.metadataView());
+                    warmed += prewarmGpuSimulationStages(programs, shaderId, preparedShader);
+                }
+            }
+        }
+        return warmed;
+    }
+
+    /**
+     * Prewarms all materials (including override and vertex materials), static meshes, and GPU compute programs
+     * for a single loaded effect ID. Executes synchronously on the render thread or marshals via
+     * {@link Minecraft#execute(Runnable)} when called off-thread.
+     */
+    public int prewarmEffect(@Nullable Identifier id) {
+        if (id == null) return 0;
+        return prewarmEffects(List.of(id));
+    }
+
+    /**
+     * Batch-prewarms all materials (including override and vertex materials), static meshes, and GPU compute
+     * programs for the specified loaded effect IDs. Executes synchronously on the render thread or marshals via
+     * {@link Minecraft#execute(Runnable)} when called off-thread.
+     */
+    public int prewarmEffects(@Nullable Collection<Identifier> ids) {
+        if (ids == null || ids.isEmpty()) return 0;
+        Resources snapshot = resources;
+        var matchedIds = new LinkedHashSet<Identifier>();
+        for (var id : ids) {
+            if (id != null && snapshot.definitions().containsKey(id)) {
+                matchedIds.add(id);
+            }
+        }
+        if (matchedIds.isEmpty() || !LumenGpu.isInstalled()) {
+            return 0;
+        }
+        if (!LumenGpu.isOnRenderThread()) {
+            List<Identifier> deferred = List.copyOf(matchedIds);
+            var mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> prewarmEffects(deferred));
+            }
+            return 0;
+        }
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) {
+            return 0;
+        }
+        snapshot = resources;
+        var definitions = new ArrayList<EffectDefinition>(matchedIds.size());
+        var seenDefs = new LinkedHashSet<EffectDefinition>();
+        for (var id : matchedIds) {
+            var def = snapshot.definitions().get(id);
+            if (def != null && seenDefs.add(def)) {
+                definitions.add(def);
+            }
+        }
+        if (definitions.isEmpty()) {
+            return 0;
+        }
+        var platform = NiagaraPlatforms.snapshot();
+        boolean computeSortingAvailable = isComputeSortingAvailable(snapshot, device);
+        boolean computeRibbonsAvailable = isComputeRibbonsAvailable(snapshot, device);
+        int warmed = renderer.prewarmEffectDefinitions(snapshot.generation(), definitions,
+                computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform));
+        var skeletalMeshes = new LinkedHashSet<SkeletalMeshAsset>();
+        boolean hasNiagara = false;
+        for (var effect : definitions) {
+            var niagara = effect.niagara();
+            if (niagara != null) {
+                hasNiagara = true;
+                skeletalMeshes.addAll(niagara.skeletalMeshInputs().values());
+            }
+        }
+        if (!skeletalMeshes.isEmpty()) {
+            skeletalMeshStreaming.prewarm(skeletalMeshes);
+            NiagaraGpuSkeletalMeshBindings.prewarm(skeletalMeshes);
+        }
+        if (jsonGpuEngine.isAvailable()) {
+            jsonGpuEngine.prewarmEffects(definitions);
+        }
+        if (hasNiagara) {
+            NiagaraRuntimePrewarm.prewarmDefinitions(definitions);
+            NiagaraRuntimePrewarm.prewarmRuntimeClassesOnce();
+            var programs = niagaraPrograms;
+            if (programs != null) {
+                for (var effect : definitions) {
+                    warmed += prewarmNiagaraEffectGpuStages(snapshot, programs, effect);
+                }
+                warmed += programs.prewarmSortAndIdStages();
+            }
+        }
+        return warmed;
+    }
+
+    /**
+     * Prewarms a single named material key within a loaded effect ID. Executes synchronously on the render
+     * thread or marshals via {@link Minecraft#execute(Runnable)} when called off-thread.
+     */
+    public boolean prewarmMaterial(@Nullable Identifier id, @Nullable String materialKey) {
+        if (id == null || materialKey == null || materialKey.isEmpty()) return false;
+        Resources snapshot = resources;
+        var effect = snapshot.definitions().get(id);
+        if (effect == null || !effect.materials().containsKey(materialKey) || !LumenGpu.isInstalled()) {
+            return false;
+        }
+        if (!LumenGpu.isOnRenderThread()) {
+            var mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> prewarmMaterial(id, materialKey));
+            }
+            return false;
+        }
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) {
+            return false;
+        }
+        snapshot = resources;
+        effect = snapshot.definitions().get(id);
+        if (effect == null || !effect.materials().containsKey(materialKey)) {
+            return false;
+        }
+        var platform = NiagaraPlatforms.snapshot();
+        return renderer.prewarmEffectMaterial(snapshot.generation(), effect, materialKey,
+                isComputeSortingAvailable(snapshot, device), isComputeRibbonsAvailable(snapshot, device),
+                linearTargetPredicate(snapshot, platform));
+    }
+
+    private void ensureNiagaraExecutionPrewarmed() {
+        if (niagaraExecutionPrewarmed) return;
+        if (!LumenGpu.isInstalled() || !LumenGpu.isOnRenderThread()) return;
+        var mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null) return;
+        if (LumenGpu.tryGetDevice() == null) return;
+        Resources snapshot = resources;
+        if (snapshot.definitions().isEmpty()) return;
+        prewarmNiagaraExecution(snapshot, niagaraPrograms);
+    }
+
     /**
      * Prewarms render graphics pipelines (composite, world surface capture, and loaded effect draw states)
      * on the render thread outside any pass so first combat playback avoids synchronous shader compilation stalls.
@@ -1200,16 +1404,10 @@ public final class VfxEngine {
                     visCompiled, mainWidth, mainHeight, device.getDeviceInfo().backendName(),
                     String.format(Locale.ROOT, "%.2f", (System.nanoTime() - visStartNs) / 1_000_000.0));
         }
-        boolean supportsCompute = ComputeRuntime.supportsStorageBufferKernels(device);
-        boolean computeSortingAvailable = supportsCompute && (niagaraPrograms != null
-                || (snapshot.niagaraDrawShaders() != null && snapshot.niagaraSortShaders() != null));
-        boolean computeRibbonsAvailable = niagaraPrograms != null ? niagaraPrograms.supportsRibbonGeneration()
-                : supportsCompute && snapshot.niagaraDrawShaders() != null && snapshot.niagaraIdShaders() != null
-                        && snapshot.niagaraSortShaders() != null && !snapshot.niagaraSortShaders().ribbonStages().isEmpty();
+        boolean computeSortingAvailable = isComputeSortingAvailable(snapshot, device);
+        boolean computeRibbonsAvailable = isComputeRibbonsAvailable(snapshot, device);
         renderer.prewarmEffects(snapshot.generation(), snapshot.definitions().values(),
-                computeSortingAvailable, computeRibbonsAvailable,
-                effect -> snapshot.particleViews().containsKey(effect)
-                        || (computeDefinitionCapabilities(effect, platform) & LINEAR_SCENE_CAPABILITIES) != 0);
+                computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform));
         if (jsonGpuEngine.isAvailable()) {
             jsonGpuEngine.prewarmEffects(snapshot.definitions().values());
         }
@@ -1271,6 +1469,7 @@ public final class VfxEngine {
         var platform = NiagaraPlatforms.snapshot();
         int gpuEmitterCount = 0;
         int totalEmitterCount = 0;
+        int simStagesWarmed = 0;
         boolean hasSprite = false;
         boolean hasMesh = false;
         boolean hasRibbon = false;
@@ -1314,6 +1513,7 @@ public final class VfxEngine {
                     if (preparedShader != null) {
                         NiagaraGpuBatchDispatcher
                                 .prewarmStaticBinding(preparedShader, meta);
+                        simStagesWarmed += prewarmGpuSimulationStages(programs, shaderId, preparedShader);
                         if ((NiagaraGpuBatchDispatcher
                                 .opaqueInputs(preparedShader, meta, platform)
                                 & NiagaraGpuBatchDispatcher.POST_OPAQUE_SCENE) != 0) {
@@ -1412,9 +1612,9 @@ public final class VfxEngine {
         if (gpuEmitterCount > 0 || hasSprite || hasMesh || hasRibbon || hasSplat) {
             programs.prewarmDefaults(LumenGpu.getDevice().createCommandEncoder());
             int sortCompiled = programs.prewarmSortAndIdStages();
-            if (sortCompiled > 0) {
-                LOGGER.info("LumenFX pipeline prewarm [niagara_compute]: precompiled {} sort/id/ribbon/splat compute kernels (skeletal={})",
-                        sortCompiled, hasSkeletalMesh);
+            if (sortCompiled > 0 || simStagesWarmed > 0) {
+                LOGGER.info("LumenFX pipeline prewarm [niagara_compute]: precompiled {} sort/id/ribbon/splat and {} emitter simulation compute stages (skeletal={})",
+                        sortCompiled, simStagesWarmed, hasSkeletalMesh);
             }
         }
     }
@@ -1439,8 +1639,12 @@ public final class VfxEngine {
         var device = LumenGpu.tryGetDevice();
         if (level == null || device == null || !LumenGpu.isOnRenderThread()) return;
         var allDefinitions = snapshot.definitions().values();
+        if (allDefinitions.isEmpty()) return;
         var selected = selectWarmupDefinitions(allDefinitions);
-        if (selected.isEmpty()) return;
+        if (selected.isEmpty()) {
+            niagaraExecutionPrewarmed = true;
+            return;
+        }
         niagaraExecutionPrewarmed = true;
         long startNs = System.nanoTime();
         boolean hadCameraShakes = VfxCameraShakes.activeCount() > 0;
@@ -1941,6 +2145,7 @@ public final class VfxEngine {
         if (renderPipelinesPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
             prewarmRenderPipelines();
         }
+        ensureNiagaraExecutionPrewarmed();
         if (niagaraPrograms != null && resourcesNeedGlobalDistanceField()
                 && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
             var level = Minecraft.getInstance().level;
@@ -3370,6 +3575,7 @@ public final class VfxEngine {
             if (renderPipelinesPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
                 prewarmRenderPipelines();
             }
+            ensureNiagaraExecutionPrewarmed();
             return prepareRenderFrame(view, modelView, target, sceneInputs);
         } finally {
             LumenGlobalFxBudget.INSTANCE.recordSimulationNanos(System.nanoTime() - simStart);

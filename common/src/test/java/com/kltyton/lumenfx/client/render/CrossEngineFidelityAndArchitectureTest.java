@@ -57,8 +57,13 @@ import net.minecraft.world.level.ChunkPos;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowPipelines;
 import com.kltyton.lumenfx.client.render.material.vertex.MaterialVertexShaders;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuView;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
+import com.kltyton.lumenfx.client.simulation.niagara.NiagaraCameraFrame;
+import com.kltyton.lumenfx.gpu.buffer.LumenAutoIndexBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenIndexType;
+import com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
@@ -66,6 +71,8 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenShaderType;
 import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import com.mojang.blaze3d.preprocessor.GlslPreprocessor;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Assertions;
@@ -904,5 +911,129 @@ final class CrossEngineFidelityAndArchitectureTest {
                 .withShaderDefine("LFX_NANITE_MATERIAL", 1)
                 .build();
         assertNull(ParticleShadowPipelines.vertexNormalDefine(naniteFullscreen, false));
+    }
+
+    @Test
+    void autoIndexBufferGeneratesIdentityIndicesForNonQuadTopologiesAndQuadFansForQuads() {
+        ByteBuffer triangles = ByteBuffer.allocate(6 * LumenIndexType.SHORT.bytes).order(ByteOrder.LITTLE_ENDIAN);
+        LumenAutoIndexBuffer.fillIndices(LumenPrimitiveTopology.TRIANGLES, triangles, 6, LumenIndexType.SHORT);
+        triangles.flip();
+        short[] triangleIndices = new short[6];
+        for (int i = 0; i < 6; i++) triangleIndices[i] = triangles.getShort();
+        assertArrayEquals(new short[] {0, 1, 2, 3, 4, 5}, triangleIndices);
+
+        ByteBuffer trianglesInt = ByteBuffer.allocate(6 * LumenIndexType.INT.bytes).order(ByteOrder.LITTLE_ENDIAN);
+        LumenAutoIndexBuffer.fillIndices(LumenPrimitiveTopology.TRIANGLES, trianglesInt, 6, LumenIndexType.INT);
+        trianglesInt.flip();
+        int[] triangleIntIndices = new int[6];
+        for (int i = 0; i < 6; i++) triangleIntIndices[i] = trianglesInt.getInt();
+        assertArrayEquals(new int[] {0, 1, 2, 3, 4, 5}, triangleIntIndices);
+
+        ByteBuffer debugLines = ByteBuffer.allocate(6 * LumenIndexType.SHORT.bytes).order(ByteOrder.LITTLE_ENDIAN);
+        LumenAutoIndexBuffer.fillIndices(LumenPrimitiveTopology.DEBUG_LINES, debugLines, 6, LumenIndexType.SHORT);
+        debugLines.flip();
+        short[] debugLineIndices = new short[6];
+        for (int i = 0; i < 6; i++) debugLineIndices[i] = debugLines.getShort();
+        assertArrayEquals(new short[] {0, 1, 2, 3, 4, 5}, debugLineIndices);
+
+        ByteBuffer quads = ByteBuffer.allocate(6 * LumenIndexType.SHORT.bytes).order(ByteOrder.LITTLE_ENDIAN);
+        LumenAutoIndexBuffer.fillIndices(LumenPrimitiveTopology.QUADS, quads, 6, LumenIndexType.SHORT);
+        quads.flip();
+        short[] quadIndices = new short[6];
+        for (int i = 0; i < 6; i++) quadIndices[i] = quads.getShort();
+        assertArrayEquals(new short[] {0, 1, 2, 2, 3, 0}, quadIndices);
+
+        ByteBuffer quadsInt = ByteBuffer.allocate(12 * LumenIndexType.INT.bytes).order(ByteOrder.LITTLE_ENDIAN);
+        LumenAutoIndexBuffer.fillIndices(LumenPrimitiveTopology.QUADS, quadsInt, 12, LumenIndexType.INT);
+        quadsInt.flip();
+        int[] quadIntIndices = new int[12];
+        for (int i = 0; i < 12; i++) quadIntIndices[i] = quadsInt.getInt();
+        assertArrayEquals(new int[] {0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4}, quadIntIndices);
+    }
+
+    @Test
+    void cpuSpriteSubImagePackingWritesCellCoordinatesAndWrapsModuloAtlasSize() {
+        float[] packed = new float[8];
+
+        // 1x4 atlas: subImage = 0
+        assertEquals(0f, EffectMeshBuilder.packSubImageUvs(0f, 1f, 4f, true, packed, 0, 4), 1e-6f);
+        assertArrayEquals(new float[] {0f, 0f, 1f, 0.25f, 0f, 1f, 1f, 0.25f}, packed, 1e-6f);
+        assertSubImageCellRange(packed, 0, 0f, 1f, 0f, 0.25f);
+
+        // 1x4 atlas: subImage = 2
+        assertEquals(0f, EffectMeshBuilder.packSubImageUvs(2f, 1f, 4f, true, packed, 0, 4), 1e-6f);
+        assertArrayEquals(new float[] {0f, 2f, 1f, 0.25f, 0f, 3f, 1f, 0.25f}, packed, 1e-6f);
+        assertSubImageCellRange(packed, 0, 0f, 1f, 0.50f, 0.75f);
+
+        // 1x4 atlas: subImage = 3.25 wraps next frame 3 -> 0
+        assertEquals(0.25f, EffectMeshBuilder.packSubImageUvs(3.25f, 1f, 4f, true, packed, 0, 4), 1e-6f);
+        assertArrayEquals(new float[] {0f, 3f, 1f, 0.25f, 0f, 0f, 1f, 0.25f}, packed, 1e-6f);
+        assertSubImageCellRange(packed, 0, 0f, 1f, 0.75f, 1.0f);
+        assertSubImageCellRange(packed, 4, 0f, 1f, 0.0f, 0.25f);
+        assertEquals(0f, EffectMeshBuilder.packSubImageUvs(3.25f, 1f, 4f, false, packed, 0, 4), 1e-6f);
+
+        // 8x4 atlas: subImage = 9.25 -> frame0=(1,1), frame1=(2,1)
+        assertEquals(0.25f, EffectMeshBuilder.packSubImageUvs(9.25f, 8f, 4f, true, packed, 0, 4), 1e-6f);
+        assertArrayEquals(new float[] {1f, 1f, 0.125f, 0.25f, 2f, 1f, 0.125f, 0.25f}, packed, 1e-6f);
+        assertSubImageCellRange(packed, 0, 0.125f, 0.25f, 0.25f, 0.50f);
+        assertSubImageCellRange(packed, 4, 0.25f, 0.375f, 0.25f, 0.50f);
+
+        // 8x4 atlas: subImage = 31.5 -> frame0=(7,3), frame1 wraps modulo 32 to (0,0)
+        assertEquals(0.5f, EffectMeshBuilder.packSubImageUvs(31.5f, 8f, 4f, true, packed, 0, 4), 1e-6f);
+        assertArrayEquals(new float[] {7f, 3f, 0.125f, 0.25f, 0f, 0f, 0.125f, 0.25f}, packed, 1e-6f);
+        assertSubImageCellRange(packed, 0, 0.875f, 1.0f, 0.75f, 1.0f);
+        assertSubImageCellRange(packed, 4, 0.0f, 0.125f, 0.0f, 0.25f);
+    }
+
+    private static void assertSubImageCellRange(float[] packed, int offset,
+                                                float expectedMinU, float expectedMaxU,
+                                                float expectedMinV, float expectedMaxV) {
+        // Matches niagara_sprite_main.glsl SubUVControl.y > 0.5: (AtlasUV.xy + sampleUV) * AtlasUV.zw
+        float minU = (packed[offset] + 0f) * packed[offset + 2];
+        float maxU = (packed[offset] + 1f) * packed[offset + 2];
+        float minV = (packed[offset + 1] + 0f) * packed[offset + 3];
+        float maxV = (packed[offset + 1] + 1f) * packed[offset + 3];
+        assertEquals(expectedMinU, minU, 1e-6f);
+        assertEquals(expectedMaxU, maxU, 1e-6f);
+        assertEquals(expectedMinV, minV, 1e-6f);
+        assertEquals(expectedMaxV, maxV, 1e-6f);
+    }
+
+    @Test
+    void gpuSpriteVertexShaderWrapsSubImageFramesModuloAtlasCount() throws IOException {
+        try (InputStream stream = CrossEngineFidelityAndArchitectureTest.class
+                .getResourceAsStream("/assets/lumenfx/shaders/core/niagara_gpu_sprite.vsh")) {
+            assertNotNull(stream, "Missing niagara_gpu_sprite.vsh resource");
+            String source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(source.contains("max(1.0, Atlas.x * Atlas.y)"),
+                    "niagara_gpu_sprite.vsh must compute total frame count via max(1.0, Atlas.x * Atlas.y)");
+            assertTrue(source.contains("mod(baseFrame, totalFrames)"),
+                    "niagara_gpu_sprite.vsh must wrap first frame modulo totalFrames");
+            assertTrue(source.contains("mod(baseFrame + 1.0, totalFrames)"),
+                    "niagara_gpu_sprite.vsh must wrap next frame modulo totalFrames");
+        }
+    }
+
+    @Test
+    void niagaraGpuViewSuppliesGlobalVirtualTextureAndMaterialMipBias() {
+        var camera = NiagaraCameraFrame.capture(Vec3.ZERO, new Quaternionf(), (float) Math.toRadians(70.0), 1920, 1080, 10f);
+        var modelView = new Matrix4f().identity();
+        var projection = new Matrix4f().perspective((float) Math.toRadians(70.0), 16f / 9f, 0.1f, 200f);
+        var view = new NiagaraGpuView(new NiagaraGpuView.Frame(camera, modelView, projection, projection, projection, 1920, 1080),
+                null, false);
+
+        byte[] vtMipBias = view.value("View_GlobalVirtualTextureMipBias");
+        assertNotNull(vtMipBias);
+        assertEquals(16, vtMipBias.length);
+        ByteBuffer vtBuf = ByteBuffer.wrap(vtMipBias).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(0f, vtBuf.getFloat(), 1e-6f);
+        assertEquals(0f, vtBuf.getFloat(), 1e-6f);
+        assertEquals(0f, vtBuf.getFloat(), 1e-6f);
+        assertEquals(0f, vtBuf.getFloat(), 1e-6f);
+
+        byte[] materialMipBias = view.value("View_MaterialTextureMipBias");
+        assertNotNull(materialMipBias);
+        assertEquals(4, materialMipBias.length);
+        assertEquals(0f, ByteBuffer.wrap(materialMipBias).order(ByteOrder.LITTLE_ENDIAN).getFloat(), 1e-6f);
     }
 }

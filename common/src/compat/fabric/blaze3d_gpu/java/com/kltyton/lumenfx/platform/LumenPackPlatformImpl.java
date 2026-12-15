@@ -1,6 +1,5 @@
 package com.kltyton.lumenfx.platform;
 
-import com.kltyton.lumenfx.platform.LumenPackPlatform.ModContentRoot;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,13 +11,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PathPackResources;
-import net.minecraft.server.packs.repository.Pack;
-import net.minecraft.server.packs.repository.PackCompatibility;
 import net.minecraft.server.packs.repository.PackSource;
-import net.minecraft.world.flag.FeatureFlagSet;
 
-import net.minecraft.server.packs.FilePackResources;
-import net.minecraft.server.packs.PackSelectionConfig;
 final class LumenPackPlatformImpl {
 
     static List<PackResources> openInstalledModAssetPacks() {
@@ -41,34 +35,5 @@ final class LumenPackPlatformImpl {
             }
             throw failure;
         }
-    }
-
-    static List<ModContentRoot> installedModRoots() {
-        List<ModContentRoot> roots = new ArrayList<>();
-        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            String modId = mod.getMetadata().getId();
-            for (Path root : mod.getRootPaths()) {
-                roots.add(new ModContentRoot(modId, root));
-            }
-        }
-        return roots;
-    }
-
-    static Pack.Metadata createHiddenBuiltinPackMetadata(Component title) {
-        return new Pack.Metadata(title, PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), List.of());
-    }
-
-    static Pack createFilePack(String id, String name, Path file) {
-        var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
-        return new Pack(location, new FilePackResources.FileResourcesSupplier(file),
-                createHiddenBuiltinPackMetadata(Component.literal(name)),
-                new PackSelectionConfig(true, Pack.Position.BOTTOM, true));
-    }
-
-    static Pack createDirPack(String id, String name, Path directory) {
-        var location = new PackLocationInfo(id, Component.literal(name), PackSource.BUILT_IN, Optional.empty());
-        return new Pack(location, new PathPackResources.PathResourcesSupplier(directory),
-                createHiddenBuiltinPackMetadata(Component.literal(name)),
-                new PackSelectionConfig(true, Pack.Position.BOTTOM, true));
     }
 }

@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.effect.niagara;
+import com.kltyton.lumenfx.effect.render.component.ComponentRendererSettings;
 
 import com.kltyton.lumenfx.effect.niagara.component.NiagaraComponentPoolSettings;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
@@ -476,7 +477,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                            @Nullable String enabledBinding, String sourceMode,
                            Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
                            float pivotX, float pivotY, float facingBlendMin, float facingBlendMax, ParticleMotionSettings motion,
-                           com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
+                           @Nullable ComponentRendererSettings component,
                            @Nullable SurfaceMaterialBinding surfaceMaterialBinding, GpuTranslucentLatency gpuTranslucentLatency,
                            boolean allowInCullProxies) {
         public Renderer(String name, SpriteCoverage coverage, float subImageColumns, float subImageRows,
@@ -490,7 +491,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         @Nullable String enabledBinding, String sourceMode, Map<String, RendererAttributeBinding> attributeBindings,
                         String alignment, String facingMode, float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
                         ParticleMotionSettings motion,
-                        com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
+                        @Nullable ComponentRendererSettings component,
                         @Nullable SurfaceMaterialBinding surfaceMaterialBinding, GpuTranslucentLatency gpuTranslucentLatency) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
                     subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding,
@@ -512,7 +513,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         @Nullable String enabledBinding, String sourceMode, Map<String, RendererAttributeBinding> attributeBindings,
                         String alignment, String facingMode, float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
                         ParticleMotionSettings motion,
-                        com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component,
+                        @Nullable ComponentRendererSettings component,
                         @Nullable SurfaceMaterialBinding surfaceMaterialBinding) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
                     subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding,
@@ -535,7 +536,7 @@ public record NiagaraDefinition(VectorProgram systemSpawn, VectorProgram systemU
                         Map<String, RendererAttributeBinding> attributeBindings, String alignment, String facingMode,
                         float pivotX, float pivotY, float facingBlendMin, float facingBlendMax,
                         ParticleMotionSettings motion,
-                        com.kltyton.lumenfx.effect.render.component.@Nullable ComponentRendererSettings component) {
+                        @Nullable ComponentRendererSettings component) {
             this(name, coverage, subImageColumns, subImageRows, subImageBlend, subImageBinding, subImageParticleBinding,
                     subImageDefault, uvScaleBinding, uvScaleParticleBinding, dynamicParameterBinding, dynamicParameterParticleBinding,
                     dynamicParameterChannelMask, ribbonLinkBinding, ribbonIdBinding, ribbonUniqueFallback, sortOnlyWhenTranslucent,

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="docs/publishing/releases/0.4.8.md">0.4.8 更新日志</a> | <a href="https://github.com/kltyton/LumenFX/wiki/Home-zh">中文 Wiki</a> | <a href="examples/showcase-pack/README.md">示例特效包（27 组）</a> | <a href="examples/vanilla-entity-surfaces/README.md">原版实体材质包</a> | <a href="examples/riverlight-pack/README.md">江上星河</a> | <a href="docs/wiki/AI-Agent-Skill-zh.md">AI Skill</a>
+  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="docs/publishing/releases/0.4.8.1.md">0.4.8.1 更新日志</a> | <a href="https://github.com/kltyton/LumenFX/wiki/Home-zh">中文 Wiki</a> | <a href="examples/showcase-pack/README.md">示例特效包（27 组）</a> | <a href="examples/vanilla-entity-surfaces/README.md">原版实体材质包</a> | <a href="examples/riverlight-pack/README.md">江上星河</a> | <a href="docs/wiki/AI-Agent-Skill-zh.md">AI Skill</a>
 </p>
 
 ---
@@ -124,7 +124,7 @@ HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积�
 
 ---
 
-## 支持版本与加载器（`0.4.8`）
+## 支持版本与加载器（`0.4.8.1`）
 
 | Minecraft | 加载器 | Maven Artifact ID | Java | 图形后端 |
 | :---: | :---: | :--- | :---: | :--- |
@@ -154,7 +154,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.8'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.8.1'
 }
 ```
 
@@ -210,7 +210,7 @@ LumenFX/
 
 ## 文档与离线工具
 
-- [0.4.8 更新日志](docs/publishing/releases/0.4.8.md) · [0.4.7 更新日志](docs/publishing/releases/0.4.7.md)
+- [0.4.8.1 更新日志](docs/publishing/releases/0.4.8.1.md) · [0.4.8 更新日志](docs/publishing/releases/0.4.8.md) · [0.4.7 更新日志](docs/publishing/releases/0.4.7.md)
 - [官方粒子示例包](examples/showcase-pack/README.md) · [江上星河特效包](examples/riverlight-pack/README.md) · [原版实体材质包](examples/vanilla-entity-surfaces/README.md) · [原版方块基础 PBR](examples/vanilla-block-surfaces/README.md)
 - [AI Agent Skill（`lumenfx-vfx`）](docs/wiki/AI-Agent-Skill-zh.md)
 - Wiki：[首页](docs/wiki/Home-zh.md) · [快速入门](docs/wiki/Getting-Started-zh.md) · [实体动态 PBR](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md) · [UE 材质烘焙](docs/wiki/UE-Entity-Material-Baking.md) · [效果 JSON / GLSL](docs/wiki/Effect-Format-Reference-zh.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow-zh.md) · [GeckoLib / KBR 关键帧](docs/wiki/GeckoLib-and-KBR-Keyframes-zh.md) · [图形后端与兼容](docs/wiki/Graphics-Backends-and-Compatibility-zh.md) · [许可说明](docs/wiki/Licensing-zh.md)

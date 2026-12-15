@@ -74,7 +74,9 @@ public final class UnityParticleContacts {
 
     private static final AtomicInteger BLOCK_TAG_EPOCH = new AtomicInteger(1);
     private static final double TICKS_PER_SECOND = 20.0;
-    private static final double MAX_ENTITY_TICK_JUMP = 4.0;
+    private static final double ENTITY_BROADPHASE_PAD = 2.5;
+    private static final double KINEMATIC_COHERENCE_LIMIT = 1.75;
+    private static final double MAX_TRANSFER_STEP = 3.25;
     private static final double PLANE_2D_THICKNESS = 1e-4;
     private static final double SWEEP_EPS = 1e-9;
     private static final double SEPARATION_EPS = 1e-5;
@@ -434,7 +436,7 @@ public final class UnityParticleContacts {
 
     private List<MovingEntityBox> sampleWorldEntities(Level level, AABB bounds, int limit,
                                                       double now, double hostSecScale) {
-        var found = level.getEntities((Entity) null, bounds.inflate(MAX_ENTITY_TICK_JUMP), entity ->
+        var found = level.getEntities((Entity) null, bounds.inflate(ENTITY_BROADPHASE_PAD), entity ->
                 entity.isAlive() && !entity.isSpectator()
                         && (entity.isPickable() || LumenMcCompat.canBeCollidedWith(entity))
                         && matchesEntityLayer(entity));
@@ -446,17 +448,34 @@ public final class UnityParticleContacts {
         }
         int count = Math.min(limit, found.size());
         List<MovingEntityBox> result = new ArrayList<>(count);
-        double partial = LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0.0, 1.0);
+        double backStep = LumenMath.clamp(now * TICKS_PER_SECOND - level.getGameTime(), 0.0, 1.0) - 1.0;
         double velScale = TICKS_PER_SECOND * hostSecScale;
+        double maxTransferSq = MAX_TRANSFER_STEP * MAX_TRANSFER_STEP;
         for (int i = 0; i < count; i++) {
             Entity e = found.get(i);
-            double mx = e.getX() - e.xo, my = e.getY() - e.yo, mz = e.getZ() - e.zo;
-            if (mx * mx + my * my + mz * mz > MAX_ENTITY_TICK_JUMP * MAX_ENTITY_TICK_JUMP) {
-                mx = my = mz = 0.0;
+            Vec3 kinematic = e.getDeltaMovement();
+            double stepX = e.getX() - e.xo;
+            double stepY = e.getY() - e.yo;
+            double stepZ = e.getZ() - e.zo;
+            double stepSq = stepX * stepX + stepY * stepY + stepZ * stepZ;
+            double coherentBound = kinematic.length() + KINEMATIC_COHERENCE_LIMIT;
+            boolean teleported = stepSq > coherentBound * coherentBound;
+
+            AABB box = teleported
+                    ? e.getBoundingBox()
+                    : e.getBoundingBox().move(stepX * backStep, stepY * backStep, stepZ * backStep);
+            double vx = teleported ? kinematic.x : stepX;
+            double vy = teleported ? kinematic.y : stepY;
+            double vz = teleported ? kinematic.z : stepZ;
+            double speedSq = vx * vx + vy * vy + vz * vz;
+            if (speedSq > maxTransferSq) {
+                double clampScale = MAX_TRANSFER_STEP / Math.sqrt(speedSq);
+                vx *= clampScale;
+                vy *= clampScale;
+                vz *= clampScale;
             }
-            AABB box = e.getBoundingBox().move(mx * (partial - 1.0), my * (partial - 1.0), mz * (partial - 1.0));
             result.add(new MovingEntityBox(e.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
-                    mx * velScale, my * velScale, mz * velScale));
+                    vx * velScale, vy * velScale, vz * velScale));
         }
         return result;
     }
@@ -478,14 +497,14 @@ public final class UnityParticleContacts {
                     if (cellEntries == null) {
                         double x0 = cx * (double) cellSize, y0 = cy * (double) cellSize, z0 = cz * (double) cellSize;
                         AABB cellBox = new AABB(x0, y0, z0, x0 + cellSize, y0 + cellSize, z0 + cellSize)
-                                .inflate(MAX_ENTITY_TICK_JUMP);
+                                .inflate(ENTITY_BROADPHASE_PAD);
                         cellEntries = source.query(cellBox, Integer.MAX_VALUE, entitySampleTime, hostSecPerSimSec);
                         entityCellCache.put(cellKey, cellEntries);
                     }
                     for (MovingEntityBox e : cellEntries) {
-                        if (e.maxX + MAX_ENTITY_TICK_JUMP >= bounds.minX && e.minX - MAX_ENTITY_TICK_JUMP <= bounds.maxX
-                                && e.maxY + MAX_ENTITY_TICK_JUMP >= bounds.minY && e.minY - MAX_ENTITY_TICK_JUMP <= bounds.maxY
-                                && e.maxZ + MAX_ENTITY_TICK_JUMP >= bounds.minZ && e.minZ - MAX_ENTITY_TICK_JUMP <= bounds.maxZ) {
+                        if (e.maxX + ENTITY_BROADPHASE_PAD >= bounds.minX && e.minX - ENTITY_BROADPHASE_PAD <= bounds.maxX
+                                && e.maxY + ENTITY_BROADPHASE_PAD >= bounds.minY && e.minY - ENTITY_BROADPHASE_PAD <= bounds.maxY
+                                && e.maxZ + ENTITY_BROADPHASE_PAD >= bounds.minZ && e.minZ - ENTITY_BROADPHASE_PAD <= bounds.maxZ) {
                             if (dedup == null) dedup = new HashMap<>();
                             dedup.putIfAbsent(e.entityId, e);
                         }
@@ -579,7 +598,7 @@ public final class UnityParticleContacts {
                 default -> Math.max(hx, hy);
             };
             double reach = activeTravel * Math.max(1.0, bounce) + planarR
-                    + Math.abs(entityEndOffset) * hostSecPerSimSec * TICKS_PER_SECOND * MAX_ENTITY_TICK_JUMP;
+                    + Math.abs(entityEndOffset) * hostSecPerSimSec * TICKS_PER_SECOND * MAX_TRANSFER_STEP;
             double rx = freeAxis == 0 ? hx : reach;
             double ry = freeAxis == 1 ? hy : reach;
             double rz = freeAxis == 2 ? hz : reach;

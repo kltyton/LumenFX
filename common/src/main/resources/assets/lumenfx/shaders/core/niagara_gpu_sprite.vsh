@@ -147,9 +147,11 @@ void lfx_load_particle() {
 #endif
     float subImage = lfx_particle_float(Attribute2.x, 0, particle, Atlas.z);
     SpriteSubImage = subImage;
-    float fraction = subImage - floor(subImage);
-    float first = subImage - fraction + 0.5;
-    float next = first + 1.0;
+    float baseFrame = floor(subImage);
+    float fraction = subImage - baseFrame;
+    float totalFrames = max(1.0, Atlas.x * Atlas.y);
+    float first = mod(baseFrame, totalFrames) + 0.5;
+    float next = mod(baseFrame + 1.0, totalFrames) + 0.5;
     vec2 reciprocal = 1.0 / Atlas.xy;
     AtlasUV = vec4(floor(first - Atlas.x * trunc(first / Atlas.x)), floor(first * reciprocal.x), reciprocal);
     AtlasNextUV = vec4(floor(next - Atlas.x * trunc(next / Atlas.x)), floor(next * reciprocal.x), reciprocal);

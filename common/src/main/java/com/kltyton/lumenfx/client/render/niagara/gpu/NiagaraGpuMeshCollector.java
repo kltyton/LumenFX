@@ -1,4 +1,6 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshSceneView;
+import com.kltyton.lumenfx.client.render.mesh.scene.MeshScenePrograms;
 
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowGeometry;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.PointShadowParticleView;
@@ -327,8 +329,8 @@ public final class NiagaraGpuMeshCollector implements AutoCloseable {
     }
 
     public List<NiagaraGpuMeshFrame> prepare(LumenCommandEncoder encoder, List<Task> tasks,
-            com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshScenePrograms scenePrograms,
-            com.kltyton.lumenfx.client.render.mesh.scene.@Nullable MeshSceneView sceneView,
+            @Nullable MeshScenePrograms scenePrograms,
+            @Nullable MeshSceneView sceneView,
             @Nullable NiagaraGpuView nativeView) {
         LumenGpu.assertOnRenderThread();
         if (closed) throw new IllegalStateException("Niagara mesh collector is closed");

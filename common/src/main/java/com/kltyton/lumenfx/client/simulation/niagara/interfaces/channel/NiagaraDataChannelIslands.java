@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.simulation.niagara.interfaces.channel;
+import net.minecraft.client.multiplayer.ClientLevel;
 
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.api.client.VfxEffects;
@@ -22,7 +23,7 @@ import net.minecraft.resources.Identifier;
 /** The active islands and handler systems of one spatial data channel. */
 final class NiagaraDataChannelIslands {
     @FunctionalInterface
-    interface Spawner { EffectHandle spawn(net.minecraft.client.multiplayer.@Nullable ClientLevel level,
+    interface Spawner { EffectHandle spawn(@Nullable ClientLevel level,
                                            Identifier id, Vec3 position, long seed); }
 
     private final World world;

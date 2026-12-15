@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.api.client;
+import java.util.function.Consumer;
 
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentEvent;
@@ -569,21 +570,21 @@ public final class EffectHandle implements AutoCloseable {
     private volatile Map<Identifier, StaticMeshGeometry> unityEmissionGeometry = Map.of();
     private volatile Map<String, FieldState> unityForceFields = Map.of();
     private volatile Map<String, List<UnityTrigger.Collider>> unityTriggerColliders = Map.of();
-    private volatile java.util.function.@Nullable Consumer<UnityParticleTriggerEvent> unityTriggerListener;
-    private volatile java.util.function.@Nullable Consumer<UnityParticleCollisionEvent> unityCollisionListener;
+    private volatile @Nullable Consumer<UnityParticleTriggerEvent> unityTriggerListener;
+    private volatile @Nullable Consumer<UnityParticleCollisionEvent> unityCollisionListener;
     private volatile @Nullable Identifier effectId;
-    private volatile java.util.function.@Nullable Consumer<UnityParticleCollisionEvent.ForceImpact> unityColliderForceListener;
-    private volatile java.util.function.@Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener;
+    private volatile @Nullable Consumer<UnityParticleCollisionEvent.ForceImpact> unityColliderForceListener;
+    private volatile @Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener;
 
     public @Nullable Identifier effectId() { return effectId; }
     public void setEffectId(@Nullable Identifier effectId) { this.effectId = effectId; }
 
     /** Receives Niagara Component Renderer lifecycle and property binding updates on the client thread. */
-    public void setNiagaraComponentListener(java.util.function.@Nullable Consumer<NiagaraComponentEvent> listener) {
+    public void setNiagaraComponentListener(@Nullable Consumer<NiagaraComponentEvent> listener) {
         niagaraComponentListener = listener;
     }
 
-    public java.util.function.@Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener() {
+    public @Nullable Consumer<NiagaraComponentEvent> niagaraComponentListener() {
         return niagaraComponentListener;
     }
 
@@ -1370,7 +1371,7 @@ public final class EffectHandle implements AutoCloseable {
 
     public List<String> consumeUnitySubEmitterRequests() { return unitySubEmitterRequests.getAndSet(List.of()); }
 
-    public void setUnityTriggerListener(java.util.function.@Nullable Consumer<UnityParticleTriggerEvent> listener) {
+    public void setUnityTriggerListener(@Nullable Consumer<UnityParticleTriggerEvent> listener) {
         unityTriggerListener = listener;
     }
 
@@ -1416,7 +1417,7 @@ public final class EffectHandle implements AutoCloseable {
     }
 
     /** Receives each authored collision message after the simulation frame, on the client thread. */
-    public void setUnityCollisionListener(java.util.function.@Nullable Consumer<UnityParticleCollisionEvent> listener) {
+    public void setUnityCollisionListener(@Nullable Consumer<UnityParticleCollisionEvent> listener) {
         unityCollisionListener = listener;
     }
 
@@ -1427,7 +1428,7 @@ public final class EffectHandle implements AutoCloseable {
 
     /** Receives authored Unity colliderForce impulses computed on entity collisions. */
     public void setUnityColliderForceListener(
-            java.util.function.@Nullable Consumer<UnityParticleCollisionEvent.ForceImpact> listener) {
+            @Nullable Consumer<UnityParticleCollisionEvent.ForceImpact> listener) {
         unityColliderForceListener = listener;
     }
 

@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.client.render.translucency;
+import net.minecraft.world.level.Level;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.light.ParticleLightBuffers;
@@ -94,7 +95,7 @@ public final class TranslucencyLightingVolume implements AutoCloseable {
      * Synthesizes a fallback host-world sun + hemisphere sky-bounce pair for scenes that use volumetric
      * translucent lighting without authored Unreal directional/point/particle light components.
      */
-    public static DirectionalLights hostWorldFallbackLights(net.minecraft.world.level.@Nullable Level level) {
+    public static DirectionalLights hostWorldFallbackLights(@Nullable Level level) {
         if (level == null) return DirectionalLights.EMPTY;
         var dim = level.dimensionType();
         return buildHostWorldFallbackLights(dim.hasSkyLight(), level.getSkyDarken(), level.getRainLevel(1.0f), dim.ambientLight());

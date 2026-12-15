@@ -1,4 +1,5 @@
 package com.kltyton.lumenfx.host;
+import net.minecraft.client.particle.SpriteSet;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
@@ -217,7 +218,7 @@ public final class LumenMcCompat {
                 .getClampToEdge(LumenFilterMode.NEAREST);
     }
 
-    public static net.minecraft.core.@Nullable SectionPos landscapeCenterSection(Minecraft mc) {
+    public static @Nullable SectionPos landscapeCenterSection(Minecraft mc) {
         var cam = mainCamera();
         return cam == null ? null : SectionPos.of(cam.getBlockPosition());
     }
@@ -226,7 +227,7 @@ public final class LumenMcCompat {
         return mc.options.getEffectiveRenderDistance();
     }
 
-    public static net.minecraft.client.particle.@Nullable SpriteSet particleSpriteSet(ResourceLocation id) {
+    public static @Nullable SpriteSet particleSpriteSet(ResourceLocation id) {
         return Minecraft.getInstance().particleEngine.spriteSets.get(id);
     }
 
@@ -275,7 +276,7 @@ public final class LumenMcCompat {
     public static int maxSectionExclusive(Level level) { return level.getMaxSection(); }
     public static int maxSectionInclusive(Level level) { return level.getMaxSection() - 1; }
 
-    public static net.minecraft.sounds.@Nullable SoundEvent soundEvent(ResourceLocation id) {
+    public static @Nullable SoundEvent soundEvent(ResourceLocation id) {
         return BuiltInRegistries.SOUND_EVENT.get(id);
     }
 

@@ -151,7 +151,7 @@ public final class WorldHdrCapture {
     private final Matrix4f baseCameraProjection = new Matrix4f();
     private final Vector4f cameraNearPoint = new Vector4f();
     private boolean projectionCaptured;
-    private com.kltyton.lumenfx.client.render.scene.material.@Nullable FirstPersonMaterialView firstPersonMaterialView;
+    private @Nullable FirstPersonMaterialView firstPersonMaterialView;
     private final Matrix4f firstPersonProjectionMatrix = new Matrix4f();
     private boolean nearClipCaptured;
     private float nearClipCm;
@@ -495,7 +495,7 @@ public final class WorldHdrCapture {
     public boolean executeTranslucentMotionLog(
             LumenCommandEncoder encoder, LumenRenderTarget scene,
             CoverageTargets targets,
-            com.kltyton.lumenfx.gpu.@Nullable LumenScissorState scissor,
+            @Nullable LumenScissorState scissor,
             List<TranslucentMotionReplayLog.DrawSpec> draws,
             long maxPrimitives,
             BiConsumer<LumenRenderPass,
@@ -514,7 +514,7 @@ public final class WorldHdrCapture {
             CoverageTargets targets,
             MaterialDepth.Compare compare, boolean writesColorDepth,
             int instanceBase, int indirectOffsetUints, boolean indirectGuard,
-            com.kltyton.lumenfx.gpu.@Nullable LumenScissorState scissor,
+            @Nullable LumenScissorState scissor,
             BiConsumer<LumenRenderPass, LumenGpuBufferSlice> drawPrimitive) {
         if (!particleMotionActive()) throw new IllegalStateException("Particle velocity frame is not prepared");
         geometryMotion.runTranslucentStepPrimitive(encoder, scene, targets, compare, writesColorDepth,
@@ -653,7 +653,7 @@ public final class WorldHdrCapture {
         firstPersonMaterialView = Objects.requireNonNull(view, "view");
     }
 
-    public com.kltyton.lumenfx.client.render.scene.material.@Nullable FirstPersonMaterialView firstPersonMaterialView() {
+    public @Nullable FirstPersonMaterialView firstPersonMaterialView() {
         return firstPersonMaterialView;
     }
 

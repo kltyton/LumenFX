@@ -496,7 +496,7 @@ public final class EffectMeshBuilder {
     }
 
     private static boolean canShareOpaqueBatch(MaterialDefinition material, EmitterInstance.Snapshot snapshot,
-                                               com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitiveFrame,
+                                               @Nullable MaterialPrimitiveFrame primitiveFrame,
                                                boolean directionalBasis) {
         return primitiveFrame == null
                 && !directionalBasis
@@ -702,7 +702,7 @@ public final class EffectMeshBuilder {
         return count;
     }
 
-    private static com.kltyton.lumenfx.client.render.scene.material.@Nullable MaterialPrimitiveFrame primitiveFrame(
+    private static @Nullable MaterialPrimitiveFrame primitiveFrame(
             EmitterInstance.Snapshot snapshot, MaterialDefinition material) {
         var particles = snapshot.nativeParticles();
         var previous = particles == null ? snapshot.input().pose() : particles.previousOwnerPose();
@@ -1962,28 +1962,35 @@ public final class EffectMeshBuilder {
         out.set(col * invCols, row * invRows, (col + 1) * invCols, (row + 1) * invRows);
     }
 
-    private static float packSubImageUvs(float subImage, float columns, float rows, boolean blend,
-                                         float[] data, int uv0Offset, int uv1Offset) {
+    static float packSubImageUvs(float subImage, float columns, float rows, boolean blend,
+                                 float[] data, int uv0Offset, int uv1Offset) {
         float cols = Float.isFinite(columns) && columns > 0f ? columns : 1f;
         float rowCount = Float.isFinite(rows) && rows > 0f ? rows : 1f;
         float invCols = 1f / cols;
         float invRows = 1f / rowCount;
+        float total = Math.max(1f, cols * rowCount);
         float index = Float.isFinite(subImage) ? subImage : 0f;
         float frame0 = (float) Math.floor(index);
         float frac = index - frame0;
-        writeSubImageRect(frame0, cols, invCols, invRows, data, uv0Offset);
-        writeSubImageRect(frame0 + 1f, cols, invCols, invRows, data, uv1Offset);
+        writeSubImageCell(wrapSubImageFrame(frame0, total), cols, invCols, invRows, data, uv0Offset);
+        writeSubImageCell(wrapSubImageFrame(frame0 + 1f, total), cols, invCols, invRows, data, uv1Offset);
         return blend ? frac : 0f;
     }
 
-    private static void writeSubImageRect(float frame, float cols, float invCols, float invRows,
+    private static float wrapSubImageFrame(float frame, float total) {
+        float wrapped = frame - total * (float) Math.floor(frame / total);
+        return wrapped < 0f || wrapped >= total ? 0f : wrapped;
+    }
+
+    private static void writeSubImageCell(float frame, float cols, float invCols, float invRows,
                                           float[] data, int offset) {
-        float col = frame % cols;
-        float row = (float) Math.floor(frame * invCols);
-        data[offset] = col * invCols;
-        data[offset + 1] = row * invRows;
-        data[offset + 2] = (col + 1f) * invCols;
-        data[offset + 3] = (row + 1f) * invRows;
+        float centered = frame + 0.5f;
+        float row = (float) Math.floor(centered * invCols);
+        float col = Math.max(0f, (float) Math.floor(centered - cols * row));
+        data[offset] = col;
+        data[offset + 1] = row;
+        data[offset + 2] = invCols;
+        data[offset + 3] = invRows;
     }
 
     private static double cubicHermite(double p0, double p1, double m0, double m1, double t) {

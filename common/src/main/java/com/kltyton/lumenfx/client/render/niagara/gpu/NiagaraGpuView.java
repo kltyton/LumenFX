@@ -141,6 +141,8 @@ public final class NiagaraGpuView {
                     1f-.5f/current.width(), 1f-.5f/current.height());
             case "ScreenPositionScaleBias" -> floats(.5f, -.5f, .5f, .5f);
             case "LightProbeSizeRatioAndInvSizeRatio" -> floats(1, 1, 1, 1);
+            case "GlobalVirtualTextureMipBias" -> floats(0f, 0f, 0f, 0f);
+            case "MaterialTextureMipBias" -> floats(0f);
             case "ViewRectMin" -> floats(0, 0, 0, 0);
             case "ViewRectMinAndSize" -> ints(0, 0, current.width(), current.height());
             case "NearPlane" -> floats(camera.nearPlane());
