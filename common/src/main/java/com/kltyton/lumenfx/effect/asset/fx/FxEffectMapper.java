@@ -22,7 +22,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 
 /**
- * Clean-room compiler translating parsed {@code .fx} NBT archives ({@link FxScene}) into
+ * Standalone compiler translating parsed {@code .fx} NBT archives ({@link FxScene}) into
  * standard LumenFX {@code format_version = 1} effect JSON for native execution on {@code VfxEngine}.
  */
 public final class FxEffectMapper {

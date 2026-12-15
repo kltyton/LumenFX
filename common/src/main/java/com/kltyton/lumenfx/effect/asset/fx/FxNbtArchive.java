@@ -16,9 +16,9 @@ import net.minecraft.nbt.Tag;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Clean-room, standalone reader for {@code .fx} NBT archive files.
+ * Standalone pure-Java reader for {@code .fx} NBT archive files.
  * Decodes scene nodes, numeric curves, color gradients, emission schedules, shapes,
- * physics modifiers, and material parameters into immutable records with zero third-party code.
+ * physics modifiers, and material parameters into immutable records.
  */
 public final class FxNbtArchive {
     public static final double TICKS_PER_SECOND = 20.0;

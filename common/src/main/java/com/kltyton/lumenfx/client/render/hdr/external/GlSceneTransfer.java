@@ -5,9 +5,55 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 
-/** Converts framebuffer attachment formats without taking ownership of shaderpack textures. */
+/**
+ * Performs cross-format OpenGL framebuffer blits between external shaderpack textures
+ * and LumenFX-owned attachments without taking ownership of host textures.
+ */
 public final class GlSceneTransfer implements AutoCloseable {
-    private int readFramebuffer, drawFramebuffer;
+    private final int[] fboPair = new int[2]; // [0] = read FBO, [1] = draw FBO
+
+    private record Surface(int glName, int glTarget, int width, int height) {
+        void validate(String role) {
+            if (glName <= 0) {
+                throw new IllegalArgumentException("Invalid OpenGL texture handle for " + role + ": " + glName);
+            }
+            if (width <= 0 || height <= 0) {
+                throw new IllegalArgumentException("Non-positive dimensions for " + role + ": " + width + "x" + height);
+            }
+        }
+    }
+
+    private static final class SavedGlBlitState implements AutoCloseable {
+        private final int priorReadFbo;
+        private final int priorDrawFbo;
+        private final boolean priorScissor;
+        private final boolean priorSrgb;
+        private final int attachmentPoint;
+        private final int srcTarget;
+        private final int dstTarget;
+
+        SavedGlBlitState(int attachmentPoint, int srcTarget, int dstTarget) {
+            this.attachmentPoint = attachmentPoint;
+            this.srcTarget = srcTarget;
+            this.dstTarget = dstTarget;
+            this.priorReadFbo = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
+            this.priorDrawFbo = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
+            this.priorScissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
+            this.priorSrgb = GL11C.glIsEnabled(GL30C.GL_FRAMEBUFFER_SRGB);
+            if (priorScissor) GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+            if (priorSrgb) GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB);
+        }
+
+        @Override
+        public void close() {
+            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, attachmentPoint, srcTarget, 0, 0);
+            GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, attachmentPoint, dstTarget, 0, 0);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, priorReadFbo);
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, priorDrawFbo);
+            if (priorScissor) GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+            if (priorSrgb) GL11C.glEnable(GL30C.GL_FRAMEBUFFER_SRGB);
+        }
+    }
 
     public void importColor(int source, int width, int height, LumenGpuTexture destination) {
         importColor(source, GL11C.GL_TEXTURE_2D, width, height, destination, width, height);
@@ -15,9 +61,10 @@ public final class GlSceneTransfer implements AutoCloseable {
 
     public void importColor(int source, int sourceTarget, int sourceWidth, int sourceHeight,
                             LumenGpuTexture destination, int destinationWidth, int destinationHeight) {
-        transfer(source, sourceTarget, sourceWidth, sourceHeight,
-                destination.glHandle(), GL11C.GL_TEXTURE_2D, destinationWidth, destinationHeight,
-                GL11C.GL_COLOR_BUFFER_BIT);
+        blitSurfaces(
+                new Surface(source, sourceTarget, sourceWidth, sourceHeight),
+                new Surface(destination.glHandle(), GL11C.GL_TEXTURE_2D, destinationWidth, destinationHeight),
+                false);
     }
 
     public void exportColor(LumenGpuTexture source, int destination, int width, int height) {
@@ -26,65 +73,66 @@ public final class GlSceneTransfer implements AutoCloseable {
 
     public void exportColor(LumenGpuTexture source, int sourceWidth, int sourceHeight,
                             int destination, int destinationTarget, int destinationWidth, int destinationHeight) {
-        transfer(source.glHandle(), GL11C.GL_TEXTURE_2D, sourceWidth, sourceHeight,
-                destination, destinationTarget, destinationWidth, destinationHeight,
-                GL11C.GL_COLOR_BUFFER_BIT);
+        blitSurfaces(
+                new Surface(source.glHandle(), GL11C.GL_TEXTURE_2D, sourceWidth, sourceHeight),
+                new Surface(destination, destinationTarget, destinationWidth, destinationHeight),
+                false);
     }
 
     public void transferDepth(LumenGpuTexture source, int sourceWidth, int sourceHeight,
                               LumenGpuTexture destination, int destinationWidth, int destinationHeight) {
-        transfer(source.glHandle(), GL11C.GL_TEXTURE_2D, sourceWidth, sourceHeight,
-                destination.glHandle(), GL11C.GL_TEXTURE_2D, destinationWidth, destinationHeight,
-                GL11C.GL_DEPTH_BUFFER_BIT);
+        blitSurfaces(
+                new Surface(source.glHandle(), GL11C.GL_TEXTURE_2D, sourceWidth, sourceHeight),
+                new Surface(destination.glHandle(), GL11C.GL_TEXTURE_2D, destinationWidth, destinationHeight),
+                true);
     }
 
-    private void transfer(int source, int sourceTarget, int sourceWidth, int sourceHeight,
-                          int destination, int destinationTarget, int destinationWidth, int destinationHeight,
-                          int mask) {
+    private void blitSurfaces(Surface src, Surface dst, boolean depthOnly) {
         LumenGpu.assertOnRenderThread();
-        if (source <= 0 || destination <= 0 || source == destination) {
-            throw new IllegalArgumentException("Scene transfer requires distinct valid attachments");
+        src.validate("source");
+        dst.validate("destination");
+        if (src.glName() == dst.glName()) {
+            throw new IllegalArgumentException("Source and destination textures must be distinct");
         }
-        if (sourceWidth <= 0 || sourceHeight <= 0 || destinationWidth <= 0 || destinationHeight <= 0) {
-            throw new IllegalArgumentException("Scene transfer requires positive dimensions");
-        }
-        int attachment = mask == GL11C.GL_DEPTH_BUFFER_BIT ? GL30C.GL_DEPTH_ATTACHMENT : GL30C.GL_COLOR_ATTACHMENT0;
-        int filter = mask == GL11C.GL_COLOR_BUFFER_BIT
-                && (sourceWidth != destinationWidth || sourceHeight != destinationHeight)
-                ? GL11C.GL_LINEAR : GL11C.GL_NEAREST;
-        int previousRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
-        int previousDraw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
-        boolean scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
-        boolean srgb = GL11C.glIsEnabled(GL30C.GL_FRAMEBUFFER_SRGB);
-        try {
-            if (readFramebuffer == 0) readFramebuffer = GL30C.glGenFramebuffers();
-            if (drawFramebuffer == 0) drawFramebuffer = GL30C.glGenFramebuffers();
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
-            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, attachment, sourceTarget, source, 0);
-            GL11C.glReadBuffer(attachment == GL30C.GL_DEPTH_ATTACHMENT ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0);
-            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
-            GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, attachment, destinationTarget, destination, 0);
-            GL11C.glDrawBuffer(attachment == GL30C.GL_DEPTH_ATTACHMENT ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0);
-            GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
-            GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB);
-            GL30C.glBlitFramebuffer(0, 0, sourceWidth, sourceHeight, 0, 0, destinationWidth, destinationHeight,
-                    mask, filter);
-            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, attachment, sourceTarget, 0, 0);
-            GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, attachment, destinationTarget, 0, 0);
-        } finally {
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
-            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previousDraw);
-            if (scissor) GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
-            else GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
-            if (srgb) GL11C.glEnable(GL30C.GL_FRAMEBUFFER_SRGB);
-            else GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB);
+        ensureFboPair();
+        int attachment = depthOnly ? GL30C.GL_DEPTH_ATTACHMENT : GL30C.GL_COLOR_ATTACHMENT0;
+        int bufferSelect = depthOnly ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0;
+        int bitMask = depthOnly ? GL11C.GL_DEPTH_BUFFER_BIT : GL11C.GL_COLOR_BUFFER_BIT;
+        boolean scaled = src.width() != dst.width() || src.height() != dst.height();
+        int filter = (!depthOnly && scaled) ? GL11C.GL_LINEAR : GL11C.GL_NEAREST;
+
+        try (var ignored = new SavedGlBlitState(attachment, src.glTarget(), dst.glTarget())) {
+            attachEndpoint(GL30C.GL_READ_FRAMEBUFFER, fboPair[0], attachment, src);
+            GL11C.glReadBuffer(bufferSelect);
+            attachEndpoint(GL30C.GL_DRAW_FRAMEBUFFER, fboPair[1], attachment, dst);
+            GL11C.glDrawBuffer(bufferSelect);
+            GL30C.glBlitFramebuffer(
+                    0, 0, src.width(), src.height(),
+                    0, 0, dst.width(), dst.height(),
+                    bitMask, filter);
         }
     }
 
-    @Override public void close() {
+    private void ensureFboPair() {
+        if (fboPair[0] == 0) {
+            fboPair[0] = GL30C.glGenFramebuffers();
+            fboPair[1] = GL30C.glGenFramebuffers();
+        }
+    }
+
+    private static void attachEndpoint(int fboTarget, int fbo, int attachment, Surface surface) {
+        GL30C.glBindFramebuffer(fboTarget, fbo);
+        GL30C.glFramebufferTexture2D(fboTarget, attachment, surface.glTarget(), surface.glName(), 0);
+    }
+
+    @Override
+    public void close() {
         LumenGpu.assertOnRenderThread();
-        if (readFramebuffer != 0) GL30C.glDeleteFramebuffers(readFramebuffer);
-        if (drawFramebuffer != 0) GL30C.glDeleteFramebuffers(drawFramebuffer);
-        readFramebuffer = drawFramebuffer = 0;
+        for (int i = 0; i < fboPair.length; i++) {
+            if (fboPair[i] != 0) {
+                GL30C.glDeleteFramebuffers(fboPair[i]);
+                fboPair[i] = 0;
+            }
+        }
     }
 }
