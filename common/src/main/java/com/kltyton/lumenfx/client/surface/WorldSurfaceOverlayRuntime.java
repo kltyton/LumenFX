@@ -5,9 +5,9 @@ import com.kltyton.lumenfx.api.client.surface.EntitySurfaceState;
 import com.kltyton.lumenfx.api.client.surface.WorldSurfaceOverlay;
 import com.kltyton.lumenfx.api.client.surface.WorldSurfaceOverlay.WorldRenderContext;
 import com.kltyton.lumenfx.client.VfxEngine.FrameInput;
-import com.kltyton.lumenfx.client.render.frame.FrameResourceReleaser;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
-import com.kltyton.lumenfx.client.render.pass.TextureSnapshotCopy;
 import com.kltyton.lumenfx.client.surface.policy.EntitySurfacePolicy;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
 import com.kltyton.lumenfx.gpu.LumenGpu;
@@ -33,7 +33,8 @@ public final class WorldSurfaceOverlayRuntime {
 
     private static final Matrix4f PROJECTION = new Matrix4f();
     private static final Matrix4f PENDING_VIEW = new Matrix4f();
-    private static final TextureSnapshotCopy SCENE_COLOR = new TextureSnapshotCopy("LumenFX surface overlay refraction");
+    private static final LumenGpuTexturePool.StagingTexture SCENE_COLOR =
+            new LumenGpuTexturePool.StagingTexture("LumenFX surface overlay refraction");
 
     private static volatile @Nullable Path configDirectory;
     private static @Nullable ClientLevel activeLevel;
@@ -204,12 +205,12 @@ public final class WorldSurfaceOverlayRuntime {
         @Override
         public @Nullable LumenGpuTextureView copySceneColor(LumenCommandEncoder encoder) {
             var color = target.getColorTextureView();
-            return color == null ? null : SCENE_COLOR.copyOf(encoder, color);
+            return color == null ? null : SCENE_COLOR.stageFull(encoder, color);
         }
 
         @Override
         public void releaseAtFrameEnd(@Nullable AutoCloseable resource) {
-            FrameResourceReleaser.closeAtFrameEnd(resource);
+            LumenFramePipeline.deferRelease(resource);
         }
     }
 }

@@ -2,7 +2,7 @@
   "format_version": 1,
   "materials": {
     "fire_core": {
-      "fragment_shader": "lumenfx_showcase:vfx/kila_flame_wisp",
+      "fragment_shader": "lumenfx_showcase:vfx/solar_corona_plume",
       "blend": "additive",
       "depth_test": true,
       "depth_write": false,

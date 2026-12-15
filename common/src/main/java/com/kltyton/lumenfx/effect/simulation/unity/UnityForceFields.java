@@ -3,8 +3,7 @@ package com.kltyton.lumenfx.effect.simulation.unity;
 import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.effect.unity.UnityExternalForces;
 import com.kltyton.lumenfx.effect.unity.UnityExternalForces.FieldState;
-import com.kltyton.lumenfx.effect.simulation.force.ForceFieldIntegrator;
-import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
+import com.kltyton.lumenfx.effect.unity.UnityExternalForces.VolumeShape;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -204,12 +203,12 @@ public final class UnityForceFields {
         var source = field.source();
         float start = source.start(), end = source.end();
         if (end <= 0 || start > end) return -1f;
-        if (source.shape() == ForceFieldShape.Hemisphere && local.y < 0 || source.shape() == ForceFieldShape.Cylinder
+        if (source.shape() == VolumeShape.HEMISPHERE && local.y < 0 || source.shape() == VolumeShape.CYLINDER
                 && Math.abs(local.y) > field.halfLength()) return -1f;
         float radius = switch (source.shape()) {
-            case Sphere, Hemisphere -> local.length();
-            case Box -> Math.max(Math.abs(local.x), Math.max(Math.abs(local.y), Math.abs(local.z)));
-            case Cylinder -> (float)Math.sqrt(local.x * local.x + local.z * local.z);
+            case SPHERE, HEMISPHERE -> local.length();
+            case BOX -> Math.max(Math.abs(local.x), Math.max(Math.abs(local.y), Math.abs(local.z)));
+            case CYLINDER -> (float)Math.sqrt(local.x * local.x + local.z * local.z);
         };
         if (radius < start || radius > end) return -1f;
         return start == end ? 0f : LumenMath.clamp((radius - start) / (end - start), 0f, 1f);
@@ -219,14 +218,33 @@ public final class UnityForceFields {
         var source = field.source();
         var basis = field.basis();
         var axes = source.direction();
-        scratch.set((float) axes.get(0).sample(normalizedDistance, random),
-                (float) axes.get(1).sample(normalizedDistance, random),
-                (float) axes.get(2).sample(normalizedDistance, random));
-        ForceFieldIntegrator.direction(basis, scratch, velocity, step);
-        Vector3f gravityOffset = source.shape() == ForceFieldShape.Cylinder ? new Vector3f(local.x, 0f, local.z) : local;
-        ForceFieldIntegrator.gravity(basis, gravityOffset, velocity, scratch,
-                (float)source.gravity().sample(normalizedDistance, random),
-                source.gravityFocus() * source.end(), 30f, 1, step);
+        float dx = (float) axes.get(0).sample(normalizedDistance, random);
+        float dy = (float) axes.get(1).sample(normalizedDistance, random);
+        float dz = (float) axes.get(2).sample(normalizedDistance, random);
+        if (step != 0f && (dx != 0f || dy != 0f || dz != 0f)) {
+            scratch.set(dx, dy, dz);
+            basis.transformDirection(scratch);
+            velocity.fma(step, scratch);
+        }
+        float gravityStrength = (float) source.gravity().sample(normalizedDistance, random);
+        if (gravityStrength != 0f && step != 0f) {
+            float gx = local.x;
+            float gy = source.shape() == VolumeShape.CYLINDER ? 0f : local.y;
+            float gz = local.z;
+            float distSq = gx * gx + gy * gy + gz * gz;
+            if (distSq > 1e-12f) {
+                float dist = (float) Math.sqrt(distSq);
+                scratch.set(-gx / dist, -gy / dist, -gz / dist);
+                basis.transformDirection(scratch);
+                float dirLenSq = scratch.lengthSquared();
+                if (dirLenSq > 1e-12f) {
+                    scratch.mul((float) (1.0 / Math.sqrt(dirLenSq)));
+                    float focus = source.gravityFocus() * source.end();
+                    float scale = focus > 1e-6f ? Math.max(-1f, Math.min(1f, (dist - focus) / focus)) : 1f;
+                    velocity.fma(gravityStrength * scale * step, scratch);
+                }
+            }
+        }
         float rotation = (float)source.rotationSpeed().sample(normalizedDistance, random);
         float rotationAttraction = (float)source.rotationAttraction().sample(normalizedDistance, random);
         if (rotation != 0 && rotationAttraction > 0) {
@@ -255,9 +273,17 @@ public final class UnityForceFields {
             }
         }
         float drag = (float)source.drag().sample(normalizedDistance, random);
-        if (drag > 0) {
-            float area = source.dragBySize() ? (float)(Math.PI * (size * 0.5f) * (size * 0.5f)) : 1f;
-            ForceFieldIntegrator.drag(velocity, size, drag, area, step, false, source.dragBySpeed());
+        if (drag > 0 && step > 0) {
+            float speed = velocity.length();
+            if (speed > 1e-6f) {
+                float area = source.dragBySize() ? (float)(Math.PI * (size * 0.5f) * (size * 0.5f)) : 1f;
+                float decel = (source.dragBySpeed() ? drag * area * speed : drag * area) * step;
+                if (decel >= speed) {
+                    velocity.zero();
+                } else {
+                    velocity.mul((speed - decel) / speed);
+                }
+            }
         }
     }
 

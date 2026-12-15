@@ -174,9 +174,9 @@ import com.kltyton.lumenfx.gpu.LumenScissorState;
 import com.kltyton.lumenfx.gpu.buffer.LumenAutoIndexBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenIndexType;
 import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
-import com.kltyton.lumenfx.client.render.geometry.SpriteSheetAtlas;
-import com.kltyton.lumenfx.client.render.pass.RasterPassOpener;
-import com.kltyton.lumenfx.client.render.pass.RenderViewportContext;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
+import com.kltyton.lumenfx.client.render.gpu.LumenTranslucencyComposer;
 import java.nio.ByteBuffer;
 import java.util.Collection;
 import java.util.Collections;
@@ -412,9 +412,9 @@ public final class NiagaraRuntimePrewarm {
             LumenAutoIndexBuffer.class,
             LumenIndexType.class,
             LumenProjectionType.class,
-            SpriteSheetAtlas.class,
-            RasterPassOpener.class,
-            RenderViewportContext.class
+            LumenFramePipeline.class,
+            LumenGpuTexturePool.class,
+            LumenTranslucencyComposer.class
     );
 
     static final List<Class<?>> REQUIRED_RUNTIME_CLASSES = Stream.concat(

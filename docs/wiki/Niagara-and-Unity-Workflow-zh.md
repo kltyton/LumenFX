@@ -4,7 +4,7 @@
 
 # Niagara、Unity、Effekseer 与 `.fx` 工作流
 
-LumenFX 将**离线制作/转换工具链**与**游戏运行 JAR**彻底解耦，同时在库本体内提供纯 Java 的 **Effekseer（`.efkefc` / `.efk`）**、**UE5 `.uasset`** 与独立净室 **`.fx`** 资产运行时加载能力。所有 Unity 脚本、UE 编辑器插件及 .NET 编译工具均不会打入 Minecraft 运行模组包中。
+LumenFX 将**离线制作/转换工具链**与**游戏运行 JAR**彻底解耦，同时在库本体内提供纯 Java 的 **Effekseer（`.efkefc` / `.efk`）**、**UE5 `.uasset`** 与 **`.fx` NBT 档案**运行时加载能力。所有 Unity 脚本、UE 编辑器插件及 .NET 编译工具均不会打入 Minecraft 运行模组包中。
 
 ---
 
@@ -87,12 +87,12 @@ LumenFX 内置**纯 Java Effekseer 运行时**（无需任何原生 JNI 或仅�
 
 ---
 
-## 4. 独立净室 `.fx` 资产兼容
+## 4. 独立 `.fx` NBT 档案加载
 
-LumenFX 通过完全独立的净室 NBT 档案解析与原生 IR 编译层（`com.kltyton.lumenfx.effect.asset.fx.*`）在全部 10 个目标上原生读取 `.fx` 资产，不内置亦不依赖任何 Photon 或 LDLib2 代码与资源：
+LumenFX 内置纯 Java 独立实现的 `.fx` NBT 档案解析与原生 IR 编译层（`com.kltyton.lumenfx.effect.asset.fx.*`），全 10 个目标零外部依赖直接运行：
 
-- 将 `.fx` 文件与对应纹理/模型放入 `assets/<namespace>/lumenfx/effects/<path>.fx`，即可通过统一的 `VfxEffects.spawn(...)` 入口加载与播放。
-- 自动将 `.fx` 档案中的发射器、曲线、形状、碰撞、光束、拖尾、模型粒子与材质声明映射为 LumenFX 原生运行时 IR，并在自然结束、手动 `close()`、切换维度与资源重载（`F3+T`）时安全回收。
+- 将 `.fx` 文件放入 `assets/<namespace>/lumenfx/effects/<path>.fx`（或 `assets/<namespace>/fx/<path>.fx`），即可通过统一的 `VfxEffects.spawn(...)` 入口加载播放。
+- 自动将档案中的发射器、曲线、形状、光束、拖尾、光源与材质映射为 LumenFX 原生运行时 IR，并在自然结束、手动 `close()`、切换维度与 `F3+T` 重载时安全回收。
 
 ---
 
@@ -102,5 +102,5 @@ LumenFX 通过完全独立的净室 NBT 档案解析与原生 IR 编译层（`co
 
 - **LumenFX JSON v1 可视化编辑**：直接新建与实时预览 `sprite`、`ribbon`、`beam` 与 `.lfmesh` 3D 网格发射器，内置交互式 SVG 曲线与 RGBA 渐变编辑器、光源、体积雾、贴花与碰撞模块。
 - **自定义 GLSL 节点着色器**：支持程序化材质合成与可视化节点着色器编辑，实时 WebGL2 编译诊断（`GLSL OK`）并一键导出 `.fsh`。
-- **跨格式导入与覆盖回写**：支持导入转换 Effekseer（`.efkefc` / `.efk`）、解析 UE5 Niagara `.uasset` 与 Vibrant Visuals `.texture_set.json`、编辑 `.fx` GZIP NBT，并可对 Unity Shuriken / UE Niagara 导出资产做无损参数覆盖回写（完整保留已编译程序与 `.lfsc` / `.lfvf` 引用）。
+- **跨格式导入与覆盖回写**：支持导入转换 Effekseer（`.efkefc` / `.efk`）、解析 UE5 Niagara `.uasset` 与 Vibrant Visuals `.texture_set.json`，并可对 Unity Shuriken / UE Niagara 导出资产做无损参数覆盖回写（完整保留已编译程序与 `.lfsc` / `.lfvf` 引用）。
 - **MC 实时资源包同步与便携分享**：一键同步导出至目标 Minecraft 资源包（配合 `F3+T` 即时预览），在 Blockbench 粒子关键帧中实时预览 `pre_effect_script` 指令（可选联动 AnimCue Studio 与 PAL Bend Player Tools），并支持便携 ZIP 或单文件自包含 `.bbmodel` 分享工程。

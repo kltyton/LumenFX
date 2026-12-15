@@ -1317,7 +1317,7 @@ vec4 lfxSurf_texS(sampler2D s, vec2 uv) { return lfxSurf_applySpecular(texture(s
 vec4 lfxSurf_texLodS(sampler2D s, vec2 uv, float lod) { return lfxSurf_applySpecular(textureLod(s, uv, lod), uv); }
 vec4 lfxSurf_texGradS(sampler2D s, vec2 uv, vec2 dx, vec2 dy) { return lfxSurf_applySpecular(textureGrad(s, uv, dx, dy), uv); }
 
-// Photon uses a fragment LOD bias for entity material samples. Keep that contract when the
+// Photon Shaderpack uses a fragment LOD bias for entity material samples. Keep that contract when the
 // matching sampler is augmented, including the albedo refraction lookup.
 vec4 lfxSurf_texA(sampler2D s, vec2 uv, float bias) {
     vec4 orig = texture(s, uv, bias);

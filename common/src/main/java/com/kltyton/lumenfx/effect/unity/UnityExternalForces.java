@@ -2,9 +2,9 @@ package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ScalarFunction;
 import com.kltyton.lumenfx.effect.noise.VectorFieldVolume;
-import com.kltyton.lumenfx.effect.simulation.force.ForceFieldShape;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -12,6 +12,23 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public record UnityExternalForces(ScalarFunction multiplier, List<Field> fields, List<WindZone> windZones) {
+    public enum VolumeShape {
+        SPHERE,
+        HEMISPHERE,
+        BOX,
+        CYLINDER;
+
+        public static VolumeShape parse(String raw) {
+            return switch (raw.toLowerCase(Locale.ROOT)) {
+                case "sphere" -> SPHERE;
+                case "hemisphere" -> HEMISPHERE;
+                case "box" -> BOX;
+                case "cylinder" -> CYLINDER;
+                default -> throw new IllegalArgumentException("Unknown Unity force field shape: " + raw);
+            };
+        }
+    }
+
     public UnityExternalForces(ScalarFunction multiplier, List<Field> fields) {
         this(multiplier, fields, List.of());
     }
@@ -70,12 +87,12 @@ public record UnityExternalForces(ScalarFunction multiplier, List<Field> fields,
         public static FieldState dynamic(WindZone windZone, @Nullable Basis basis) { return new FieldState(true, basis, null, windZone); }
     }
 
-    public record Field(ForceFieldShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
+    public record Field(VolumeShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
                         float length, List<ScalarFunction> direction, ScalarFunction gravity, float gravityFocus,
                         ScalarFunction rotationSpeed, ScalarFunction rotationAttraction, float randomX, float randomZ,
                         ScalarFunction drag, boolean dragBySize, boolean dragBySpeed, @Nullable VectorFieldVolume volume,
                         ScalarFunction vectorSpeed, ScalarFunction vectorAttraction, @Nullable String sourceId, boolean enabled) {
-        public Field(ForceFieldShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
+        public Field(VolumeShape shape, Vec3 center, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis, float start, float end,
                      float length, List<ScalarFunction> direction, ScalarFunction gravity, float gravityFocus,
                      ScalarFunction rotationSpeed, ScalarFunction rotationAttraction, float randomX, float randomZ,
                      ScalarFunction drag, boolean dragBySize, boolean dragBySpeed, @Nullable VectorFieldVolume volume,

@@ -22,9 +22,9 @@ examples/showcase-pack/
     │   │   ├── aether/           # 8 组 Aether 原创宣传片演出特效（含配套自定义 GLSL）
     │   │   ├── cinema/           # 4 组 Cinema 电影级场景特效（日蚀/极光/雷暴之门/星盘）
     │   │   ├── classic/          # 5 组单特性入门模板特效（结构精简，便于直接复制改写）
-    │   │   ├── photon/           # 5 组核心渲染能力展示场景（动态光源/体积雾/材质/碰撞/3D全息）
+    │   │   ├── core/             # 5 组核心渲染能力展示场景（动态光源/体积雾/材质/碰撞/3D全息）
     │   │   └── bonus/            # 5 组高阶多层复合特效（黑洞/奥术丝带/轨道炮/冰霜新星/樱花圣域）
-    │   └── meshes/               # 6 组自定义 3D .lfmesh 模型（地阵面片、倾斜圆盘、光柱、光扇、狐狸、冰晶）
+    │   └── meshes/               # 6 组自定义 3D .lfmesh 模型（地阵面片、倾斜圆盘、光柱、光扇、棱晶哨兵、冰晶）
     ├── shaders/vfx/              # 28 组 GLSL 330 Core 自定义片元着色器（.fsh）
     └── textures/vfx/             # 6 组程序化 PNG 贴图（柔光、星芒、五芒星阵、冰霜阵、焦痕、樱瓣）
 ```
@@ -70,16 +70,16 @@ examples/showcase-pack/
 | `lumenfx_showcase:classic/emerald_plasma_comet` | 细胞溶解核心着色器 + 噪声扰动翡翠等离子 `ribbon` 拖尾 | [`emerald_plasma_comet.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/classic/emerald_plasma_comet.json) |
 | `lumenfx_showcase:classic/luminous_physics_fountain` | 圆锥发射器 + `gravity` 重力、`drag` 阻力与真实世界方块碰撞 `collision`（反弹/阻尼/寿命衰减） | [`luminous_physics_fountain.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/classic/luminous_physics_fountain.json) |
 
-### 2. Photon 经典对标场景（`lumenfx_showcase:photon/*`）
-完整覆盖动态光照、体积雾与丁达尔光柱、多材质 GLSL 展廊、阶梯物理碰撞与 3D 全息网格群：
+### 2. 核心渲染能力展示场景（`lumenfx_showcase:core/*`）
+完全原创的 LumenFX 核心渲染场景，覆盖动态光照、体积雾与太阳光柱、多材质 GLSL 展台、世界方块碰撞与 3D 棱晶哨兵群：
 
 | 特效 ID | 技术亮点 | 源文件 |
 | :--- | :--- | :--- |
-| `lumenfx_showcase:photon/dynamic_lights_plaza` | 多色动态点光源（`lights`）、体积光晕（`volumes`）、菲涅尔球、竖直光柱与旋转五芒星法阵 | [`dynamic_lights_plaza.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/dynamic_lights_plaza.json) |
-| `lumenfx_showcase:photon/volumetric_temple_shafts` | 3D 体积雾（`volumes`）、定向聚光灯 + 点光源、深度软粒子（`soft_particles`）光束与浮尘 | [`volumetric_temple_shafts.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/volumetric_temple_shafts.json) |
-| `lumenfx_showcase:photon/kila_material_gallery` | 7 种程序化 GLSL 材质（卡通火焰、HDR 光环、闪电电弧、菲涅尔护盾、星辰漩涡、溶解核心、有机火焰）+ 地面五芒星 | [`kila_material_gallery.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/kila_material_gallery.json) |
-| `lumenfx_showcase:photon/particle_collision_stairs` | 真实世界楼梯、半砖与墙面物理碰撞，带重力、弹性反弹与速度阻尼 | [`particle_collision_stairs.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/particle_collision_stairs.json) |
-| `lumenfx_showcase:photon/hologram_fox_swarm` | 自定义 3D `.lfmesh` 低模狐狸群配合动态扫描线着色器（`hologram_scanline.fsh`）与地面光照 | [`hologram_fox_swarm.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/photon/hologram_fox_swarm.json) |
+| `lumenfx_showcase:core/beacon_light_sanctum` | 多色动态点光源（`lights`）、局部体积雾（`volumes`）、螺旋能量柱、晶格护盾球与旋转奥术地阵 | [`beacon_light_sanctum.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/beacon_light_sanctum.json) |
+| `lumenfx_showcase:core/sunwell_volumetric_atrium` | 3D 体积雾（`volumes`）、天顶聚光灯 + 点光源、深度软粒子（`soft_particles`）太阳光柱与浮尘 | [`sunwell_volumetric_atrium.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/sunwell_volumetric_atrium.json) |
+| `lumenfx_showcase:core/glsl_shader_observatory` | 环形展台集中呈现 7 种原创程序化 GLSL 着色器（`cel_ember_bloom`、`shockwave_halo`、`tesla_corona_arc`、`aether_shield_shell`、`nebula_vortex`、`chromatic_shatter`、`solar_corona_plume`） | [`glsl_shader_observatory.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/glsl_shader_observatory.json) |
+| `lumenfx_showcase:core/cascade_collision_foundry` | 熔金火星瀑布与真实世界方块碰撞物理，带重力、弹性反弹、速度阻尼与熔炉点光源 | [`cascade_collision_foundry.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/cascade_collision_foundry.json) |
+| `lumenfx_showcase:core/prism_sentinel_swarm` | 原创 3D `.lfmesh` 棱晶哨兵群配合晶体扫描线着色器（`prism_lattice_scan.fsh`）、环绕丝带与地面青光照明 | [`prism_sentinel_swarm.json`](https://github.com/kltyton/LumenFX/blob/main/examples/showcase-pack/assets/lumenfx_showcase/lumenfx/effects/core/prism_sentinel_swarm.json) |
 
 ### 3. 次世代多层复合特效（`lumenfx_showcase:bonus/*`）
 展示在大型技能、Boss 演出与环境氛围中如何组合多种渲染器、着色器、地面贴花、体积雾与光照：

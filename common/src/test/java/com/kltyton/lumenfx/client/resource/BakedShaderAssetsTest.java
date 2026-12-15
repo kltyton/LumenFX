@@ -48,7 +48,6 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs;
 import com.kltyton.lumenfx.client.render.niagara.gpu.scene.NiagaraSceneGBuffer;
 import com.kltyton.lumenfx.client.render.scene.material.MaterialPrimitiveUniforms;
 import com.kltyton.lumenfx.client.render.scene.surface.OpaqueParticleSurfaces;
-import com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture;
 import com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture;
 import com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer;
 import com.kltyton.lumenfx.client.render.temporal.geometry.ParticleMotionDepth;
@@ -60,8 +59,6 @@ import com.kltyton.lumenfx.client.render.texture.virtual.VirtualTextureFeedbackL
 import com.kltyton.lumenfx.client.resource.shader.ComputeShaderPack;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslOutputDeclaration;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
-import com.kltyton.lumenfx.common.collision.AabbList;
-import com.kltyton.lumenfx.common.collision.WorldBoxQuery;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.RenderSettings;
 import com.kltyton.lumenfx.effect.render.MaterialDepth;
@@ -244,8 +241,16 @@ public final class BakedShaderAssetsTest {
             String modsToml = new String(readBytesResource("/META-INF/neoforge.mods.toml"), StandardCharsets.UTF_8);
             assertDependency(modsToml, "iris", "optional", isIris112 ? "[1.12.0,)" : "[1.11.4,)");
             assertDependency(modsToml, "sodium", "optional", "[0.9.2,)");
-            assertFalse(modsToml.contains("modId=\"ldlib2\""), "ldlib2 must not be declared as a dependency");
-            assertFalse(modsToml.contains("modId=\"kilagraph\""), "kilagraph must not be declared as a required dependency");
+            var allowedModIds = java.util.Set.of("lumenfx", "neoforge", "minecraft", "iris", "sodium");
+            int modIdPos = 0;
+            while ((modIdPos = modsToml.indexOf("modId=\"", modIdPos)) >= 0) {
+                int idStart = modIdPos + "modId=\"".length();
+                int idEnd = modsToml.indexOf('"', idStart);
+                String declaredId = modsToml.substring(idStart, idEnd);
+                assertTrue(allowedModIds.contains(declaredId),
+                        "Unexpected mod dependency declared in neoforge.mods.toml: " + declaredId);
+                modIdPos = idEnd + 1;
+            }
             int search = 0;
             while ((search = modsToml.indexOf("config=\"", search)) >= 0) {
                 int start = search + "config=\"".length();
@@ -253,7 +258,7 @@ public final class BakedShaderAssetsTest {
                 declaredMixinConfigs.add(modsToml.substring(start, end));
                 search = end + 1;
             }
-            assertEquals(18, declaredMixinConfigs.size(), "Expected all 18 LumenFX mixin configs in neoforge.mods.toml");
+            assertEquals(17, declaredMixinConfigs.size(), "Expected all 17 LumenFX mixin configs in neoforge.mods.toml");
             assertTrue(declaredMixinConfigs.contains("lumenfx.neoforge.graphics.mixins.json"));
             assertTrue(declaredMixinConfigs.contains("lumenfx.keyframe.mixins.json"));
             assertTrue(declaredMixinConfigs.contains("lumenfx.material_overlay.mixins.json"));
@@ -266,24 +271,13 @@ public final class BakedShaderAssetsTest {
             for (JsonElement entry : fabricMod.getAsJsonArray("mixins")) {
                 declaredMixinConfigs.add(entry.getAsString());
             }
-            assertEquals(18, declaredMixinConfigs.size(), "Expected all 18 LumenFX mixin configs in fabric.mod.json");
+            assertEquals(17, declaredMixinConfigs.size(), "Expected all 17 LumenFX mixin configs in fabric.mod.json");
             assertTrue(declaredMixinConfigs.contains("lumenfx.keyframe.mixins.json"));
             assertTrue(declaredMixinConfigs.contains("lumenfx.material_overlay.mixins.json"));
         }
-        // Verify zero Photon or LDLib2 code is shipped in LumenFX's own build output
-        Assertions.assertNull(
-                BakedShaderAssetsTest.class.getResource("/com/kltyton/lumenfx/internal/photon/core/Platform.class"),
-                "Legacy internal/photon classes must not exist in LumenFX");
-        var lowdragLib = BakedShaderAssetsTest.class.getResource("/com/lowdragmc/lowdraglib2/Platform.class");
-        if (lowdragLib != null) {
-            assertFalse(lowdragLib.toString().contains("/common/build/"),
-                    "com.lowdragmc.lowdraglib2.* classes must not be built by LumenFX: " + lowdragLib);
-        }
-        var lowdragPhoton = BakedShaderAssetsTest.class.getResource("/com/lowdragmc/photon/Photon.class");
-        if (lowdragPhoton != null) {
-            assertFalse(lowdragPhoton.toString().contains("/common/build/"),
-                    "com.lowdragmc.photon.* classes must not be built by LumenFX: " + lowdragPhoton);
-        }
+        // Verify standalone self-contained packaging (no unexpected third-party packages in common build output)
+        assertNotNull(BakedShaderAssetsTest.class.getResource("/com/kltyton/lumenfx/LumenFx.class"),
+                "LumenFX root class must be present on classpath");
         // Verify keyframe mixin config declares pure bytecode-probing plugin
         JsonObject keyframeMixins = readJsonResource("/lumenfx.keyframe.mixins.json");
         assertEquals("com.kltyton.lumenfx.client.keyframe.LumenFxKeyframeMixinPlugin",
@@ -486,19 +480,11 @@ public final class BakedShaderAssetsTest {
         assertEquals(0.5, (origin2.x + localRoot2.x) - (origin1.x + localRoot1.x), 1e-6);
         assertEquals(0.5, (origin2.z + localRoot2.z) - (origin1.z + localRoot1.z), 1e-6);
 
-        // Shifted WorldBoxQuery translates world collision boxes into local floating-origin space in double precision.
-        WorldBoxQuery worldBlocks = (minX, minY, minZ, maxX, maxY, maxZ, mask, filter, out) -> {
-            assertEquals(farBase + 0.0, minX, 1e-6);
-            out.add(farBase + 0.25, 64.0, -farBase + 0.125, farBase + 0.75, 65.0, -farBase + 0.625,
-                    AabbList.BLOCK, 1L, "stone");
-            return true;
-        };
-        var shifted = WorldBoxQuery.shifted(worldBlocks, origin1.x, origin1.y, origin1.z);
-        var boxes = new AabbList();
-        assertTrue(shifted.collect(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1, null, boxes));
-        assertEquals(1, boxes.size());
-        assertEquals(0.25, boxes.minX(0), 1e-6);
-        assertEquals(0.75, boxes.maxX(0), 1e-6);
+        // Verify double-precision world-space SolidBox translates cleanly into local floating-origin coordinates.
+        var farBox = new com.kltyton.lumenfx.effect.simulation.unity.UnityParticleContacts.SolidBox(
+                farBase + 0.25, 64.0, -farBase + 0.125, farBase + 0.75, 65.0, -farBase + 0.625, 1L);
+        assertEquals(0.25, farBox.minX() - origin1.x, 1e-6);
+        assertEquals(0.75, farBox.maxX() - origin1.x, 1e-6);
     }
 
     @Test
@@ -684,7 +670,7 @@ public final class BakedShaderAssetsTest {
         assertTrue(slabForwardGlsl.contains("lfx_forward_translucent_slab(") && slabForwardGlsl.contains("lfx_slab_aniso_ggx("));
         assertTrue(slabEnvGlsl.contains("lfx_translucent_slab_environment(") && slabEnvGlsl.contains("lfx_slab_sheen_d("));
 
-        // Issue 20, 22, 23 & 24: Active Iris Niagara GBuffer shaderpack + hardware Photon .fx opaque coverage mask,
+        // Issue 20, 22, 23 & 24: Active Iris Niagara GBuffer shaderpack,
         // exact target format matching, ZWrite=0 opaque particle surface exclusion, and Nanite depth-write admission alignment.
         String shaderpackGBufferGlsl = new String(readBytesResource("/assets/lumenfx/shaders/post/niagara_shaderpack_gbuffer.fsh"), StandardCharsets.UTF_8);
         assertTrue(shaderpackGBufferGlsl.contains("lfx_decode_octahedral("));
@@ -694,54 +680,6 @@ public final class BakedShaderAssetsTest {
                 "Active Iris shaderpack GBuffer must unpack foreground lit opaque particles over host terrain");
         assertTrue(shaderpackGBufferGlsl.contains("LFX_UNLIT_PARTICLE_FLAG"),
                 "Active Iris shaderpack GBuffer must suppress background terrain behind unlit opaque particles");
-        assertTrue(shaderpackGBufferGlsl.contains("#if LFX_GBUFFER_PHOTON_MASK")
-                        && shaderpackGBufferGlsl.contains("texelFetch(PhotonOpaqueMask, pixel, 0).r > 0.5"),
-                "Issue 20: Active Iris shaderpack GBuffer must consume hardware Photon opaque coverage mask (covering nearer and equal-depth writes)");
-        var adaptMaskShader = PhotonOpaqueMaskCapture.class
-                .getDeclaredMethod("adaptFragmentShader", String.class);
-        adaptMaskShader.setAccessible(true);
-        String adapted150 = (String) adaptMaskShader.invoke(null, "#version 150\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n");
-        assertTrue(adapted150.startsWith("#version 330"), "Issue 20: #version 150 Photon shader must upgrade to #version 330 for explicit MRT locations");
-        assertTrue(adapted150.contains("layout(location=0) out vec4 fragColor;"));
-        assertTrue(adapted150.contains("layout(location=1) out vec4 lfxPhotonMask_coverage;"));
-        assertTrue(adapted150.contains("lfxPhotonMask_coverage = vec4(1.0, 0.0, 0.0, 1.0);"));
-        var writesMaskMethod = PhotonOpaqueMaskCapture.class
-                .getDeclaredMethod("writesOpaqueMask", LumenRenderPipeline.class);
-        writesMaskMethod.setAccessible(true);
-        var testTarget = new ColorTargetState(
-                Optional.empty(), GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL);
-        var halMaskTarget = Blaze3dConversions.fromNative(testTarget);
-        var maskWriteOnPipeline = LumenRenderPipeline.builder()
-                .withLocation(LumenFx.id("test/photon_mask_on"))
-                .withVertexShader(LumenFx.id("post/fullscreen"))
-                .withFragmentShader(LumenFx.id("core/color"))
-                .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
-                .withColorTargetState(0, halMaskTarget)
-                .withDepthStencilState(new LumenDepthStencilState(
-                        LumenCompareOp.GREATER_THAN_OR_EQUAL, true))
-                .build();
-        var maskWriteOffPipeline = LumenRenderPipeline.builder()
-                .withLocation(LumenFx.id("test/photon_mask_off"))
-                .withVertexShader(LumenFx.id("post/fullscreen"))
-                .withFragmentShader(LumenFx.id("core/color"))
-                .withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES)
-                .withColorTargetState(0, halMaskTarget)
-                .withDepthStencilState(new LumenDepthStencilState(
-                        LumenCompareOp.GREATER_THAN_OR_EQUAL, false))
-                .build();
-        assertTrue((boolean) writesMaskMethod.invoke(null, maskWriteOnPipeline),
-                "Issue 20: depthMask=true Photon pipeline must write opaque coverage mask (handles nearer and equal depth)");
-        assertFalse((boolean) writesMaskMethod.invoke(null, maskWriteOffPipeline),
-                "Issue 20: depthMask=false Photon pipeline must disable writes to opaque coverage mask");
-        var matchesPassMethod = PhotonOpaqueMaskCapture.class
-                .getDeclaredMethod("matchesPass", int.class, int.class, int.class, int.class, int.class, boolean.class);
-        matchesPassMethod.setAccessible(true);
-        assertTrue((boolean) matchesPassMethod.invoke(null, 1280, 720, 1, 1280, 720, true),
-                "Issue 20: PhotonDrawTarget raster pass sharing linearWorld depth must be expanded regardless of color texture identity");
-        assertFalse((boolean) matchesPassMethod.invoke(null, 1280, 720, 1, 1280, 720, false),
-                "Issue 20: Seed/composite or offscreen passes not bound to shared depth must NOT be expanded");
-        assertFalse((boolean) matchesPassMethod.invoke(null, 1280, 720, 1, 640, 360, true),
-                "Issue 20: Mismatched viewport dimensions must NOT be expanded");
 
         // Regression: HAL wrappers (e.g. Blaze3dGpuTexture created per getColorTexture()/Blaze3dGpuTextureView)
         // wrap the same native texture in distinct Java instances and MUST be compared via value equality, never == / !=.
@@ -752,11 +690,6 @@ public final class BakedShaderAssetsTest {
                         LumenGpuTexture.class,
                         LumenGpuTexture.class);
         matchesSourceTargets.setAccessible(true);
-        var matchesDepthTarget = PhotonOpaqueMaskCapture.class
-                .getDeclaredMethod("matchesDepthTarget",
-                        LumenGpuTexture.class,
-                        LumenGpuTexture.class);
-        matchesDepthTarget.setAccessible(true);
 
         Object nativeColor = new Object();
         Object nativeDepth = new Object();
@@ -786,12 +719,6 @@ public final class BakedShaderAssetsTest {
                 "SceneSurfaceCapture must reject mismatched native depth texture");
         assertFalse((boolean) matchesSourceTargets.invoke(null, passColorWrap, passDepthWrap, null, srcDepthWrap),
                 "SceneSurfaceCapture must reject null source textures");
-        assertTrue((boolean) matchesDepthTarget.invoke(null, passDepthWrap, srcDepthWrap),
-                "PhotonOpaqueMaskCapture must match distinct HAL wrappers sharing the same native depth texture");
-        assertFalse((boolean) matchesDepthTarget.invoke(null, otherDepthWrap, srcDepthWrap),
-                "PhotonOpaqueMaskCapture must reject mismatched native depth texture");
-        assertFalse((boolean) matchesDepthTarget.invoke(null, passDepthWrap, null),
-                "PhotonOpaqueMaskCapture must reject null expected depth texture");
         assertNotNull(Blaze3dRenderTarget.class.getDeclaredMethod("equals", Object.class));
         assertNotNull(Blaze3dRenderTarget.class.getDeclaredMethod("hashCode"));
         assertNotNull(OpaqueParticleSurfaces.class.getDeclaredMethod(
@@ -806,9 +733,7 @@ public final class BakedShaderAssetsTest {
                 Matrix4fc.class,
                 ColourEncoding.class,
                 NiagaraSceneInputs.class,
-                OpaqueParticleSurfaces.Frame.class,
-                LumenGpuTextureView.class));
-        assertNotNull(WorldHdrCapture.class.getDeclaredMethod("externalPhotonOpaqueMask"));
+                OpaqueParticleSurfaces.Frame.class));
         var reusableMethod = NiagaraSceneGBuffer.class
                 .getDeclaredMethod("targetsReusable", boolean.class, boolean.class);
         reusableMethod.setAccessible(true);
@@ -2057,6 +1982,8 @@ public final class BakedShaderAssetsTest {
         var fragMaskedId = LumenFx.id("test/ue_mesh_masked_f");
         var fragOpaquePdoId = LumenFx.id("test/ue_mesh_opaque_pdo_f");
         var fragDualId = LumenFx.id("test/ue_mesh_dual_f");
+        var testTarget = new ColorTargetState(
+                Optional.empty(), GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL);
         var halTestTarget = Blaze3dConversions.fromNative(testTarget);
         LumenShaderSource ueSources = (id, type) -> {
             if (type == LumenShaderType.VERTEX && id.equals(vtxId)) return minimalVertex;

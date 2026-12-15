@@ -2,7 +2,7 @@
   "format_version": 1,
   "materials": {
     "vortex_swirl": {
-      "fragment_shader": "lumenfx_showcase:vfx/kila_astral_swirl",
+      "fragment_shader": "lumenfx_showcase:vfx/nebula_vortex",
       "blend": "additive",
       "depth_test": true,
       "depth_write": false,

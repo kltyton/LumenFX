@@ -415,7 +415,7 @@ class UnifiedDirectGlEngineTest {
     }
 
     @Test
-    void allFifteenOfficialShowcasePackEffectsAndFxArchiveNbtCompileOnDirectGl() throws IOException {
+    void allOfficialShowcasePackEffectsAndFxArchivesCompileOnDirectGl() throws IOException {
         Path showcaseRoot = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
         if (!Files.isDirectory(showcaseRoot)) {
             showcaseRoot = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx");
@@ -467,14 +467,14 @@ class UnifiedDirectGlEngineTest {
         assertEquals(0, modelInst.getElements().get(0).offset());
         assertTrue(modelInst.getVertexSize() >= 48);
 
-        // Verify clean-room .fx NBT archive compilation into native LumenFX EffectDefinition
-        CompoundTag legacy = new CompoundTag();
-        legacy.putString("type", "particle");
-        legacy.putString("name", "fx_directgl_test");
-        legacy.putFloat("duration", 40f);
-        legacy.putBoolean("looping", true);
-        legacy.putFloat("emissionRate", 2.5f);
-        var mapped = FxEffectMapper.mapCompound(legacy, "fx_directgl_test");
+        // Verify standalone .fx NBT archive compilation into native LumenFX EffectDefinition
+        CompoundTag fxSample = new CompoundTag();
+        fxSample.putString("type", "particle");
+        fxSample.putString("name", "fx_directgl_test");
+        fxSample.putFloat("duration", 40f);
+        fxSample.putBoolean("looping", true);
+        fxSample.putFloat("emissionRate", 2.5f);
+        var mapped = FxEffectMapper.mapCompound(fxSample, "fx_directgl_test");
         assertEquals(1, mapped.mappedEmitterCount());
         var compiled = EffectJson.read(
                 mapped.effectJson(), id -> null, id -> null, id -> null, id -> null, id -> null,
@@ -895,19 +895,19 @@ class UnifiedDirectGlEngineTest {
                 bbVb.close();
                 assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
-                // --- 6. Real-GPU end-to-end hologram_fox.lfmesh render through production instance_mesh.vsh + color.fsh ---
-                Path foxPath = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/hologram_fox.lfmesh");
-                if (!Files.isRegularFile(foxPath)) {
-                    foxPath = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/hologram_fox.lfmesh");
+                // --- 6. Real-GPU end-to-end prism_sentinel.lfmesh render through production instance_mesh.vsh + color.fsh ---
+                Path sentinelPath = Path.of("../examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/prism_sentinel.lfmesh");
+                if (!Files.isRegularFile(sentinelPath)) {
+                    sentinelPath = Path.of("examples/showcase-pack/assets/lumenfx_showcase/lumenfx/meshes/prism_sentinel.lfmesh");
                 }
-                assertTrue(Files.isRegularFile(foxPath), "Expected hologram_fox.lfmesh");
-                var foxAsset = StaticMeshAssetLoader.fromGeometry(
+                assertTrue(Files.isRegularFile(sentinelPath), "Expected prism_sentinel.lfmesh");
+                var sentinelAsset = StaticMeshAssetLoader.fromGeometry(
                         StaticMeshGeometryLoader.load(
-                                Files.readAllBytes(foxPath), LumenFx.id("hologram_fox")));
-                assertTrue(foxAsset.extendedBounds().extent().y > 50.0, "Fox extent Y must be in cm");
-                assertTrue(foxAsset.extendedBounds().extent().z > 30.0, "Fox extent Z (height) must be in cm");
-                var foxGeom = foxAsset.lods().get(0).geometry();
-                assertNotNull(foxGeom);
+                                Files.readAllBytes(sentinelPath), LumenFx.id("prism_sentinel")));
+                assertTrue(sentinelAsset.extendedBounds().extent().y > 50.0, "Sentinel extent Y must be in cm");
+                assertTrue(sentinelAsset.extendedBounds().extent().z > 30.0, "Sentinel extent Z (height) must be in cm");
+                var sentinelGeom = sentinelAsset.lods().get(0).geometry();
+                assertNotNull(sentinelGeom);
 
                 Path shadersDir = Path.of("../common/src/main/resources/assets");
                 if (!Files.isDirectory(shadersDir)) {
@@ -940,26 +940,26 @@ class UnifiedDirectGlEngineTest {
                 try {
                     DirectGlCommandEncoder meshEnc = (DirectGlCommandEncoder) meshDev.createCommandEncoder();
                     int mAlign = Math.max(256, meshDev.getDeviceInfo().limits().minUniformOffsetAlignment());
-                    // Upload fox vertices (RGBA32F texels) and indices
-                    long vBytes = (long) foxGeom.vertexCount() * foxGeom.vertexTexels() * 16L;
+                    // Upload prism sentinel vertices (RGBA32F texels) and indices
+                    long vBytes = (long) sentinelGeom.vertexCount() * sentinelGeom.vertexTexels() * 16L;
                     ByteBuffer vData = ByteBuffer.allocateDirect((int) vBytes).order(ByteOrder.nativeOrder());
-                    foxGeom.writeVertices(vData);
+                    sentinelGeom.writeVertices(vData);
                     vData.flip();
-                    var foxVertBuf = meshDev.createBuffer(() -> "fox_verts",
+                    var sentinelVertBuf = meshDev.createBuffer(() -> "sentinel_verts",
                             LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, vData);
-                    ByteBuffer iData = ByteBuffer.allocateDirect(foxGeom.indexCount() * 4).order(ByteOrder.nativeOrder());
-                    for (int k = 0; k < foxGeom.indexCount(); k++) iData.putInt(foxGeom.index(k));
+                    ByteBuffer iData = ByteBuffer.allocateDirect(sentinelGeom.indexCount() * 4).order(ByteOrder.nativeOrder());
+                    for (int k = 0; k < sentinelGeom.indexCount(); k++) iData.putInt(sentinelGeom.index(k));
                     iData.flip();
-                    var foxIdxBuf = meshDev.createBuffer(() -> "fox_idx",
+                    var sentinelIdxBuf = meshDev.createBuffer(() -> "sentinel_idx",
                             LumenGpuBuffer.USAGE_INDEX, iData);
                     ByteBuffer infoData = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
-                            .putInt(foxGeom.vertexTexels()).putInt(foxGeom.textureCoordinateCount())
-                            .putInt(foxGeom.wideTextureCoordinates() ? 1 : 0).putInt(0);
+                            .putInt(sentinelGeom.vertexTexels()).putInt(sentinelGeom.textureCoordinateCount())
+                            .putInt(sentinelGeom.wideTextureCoordinates() ? 1 : 0).putInt(0);
                     infoData.flip();
-                    var foxInfoSlice = meshDev.transientMemory().uploadGpu(infoData, mAlign,
+                    var sentinelInfoSlice = meshDev.transientMemory().uploadGpu(infoData, mAlign,
                             LumenGpuBuffer.USAGE_UNIFORM);
 
-                    // Pack 1 fox mesh instance at (0, 0, -2.5) relative to camera, scale 1.8, hot magenta (1.0, 0.11, 0.63, 1.0)
+                    // Pack 1 prism sentinel mesh instance at (0, 0, -2.5) relative to camera, scale 1.8, hot magenta (1.0, 0.11, 0.63, 1.0)
                     ByteBuffer instData = ByteBuffer.allocateDirect(35 * 4).order(ByteOrder.nativeOrder());
                     // Center (XZY cm): mc=(0, -0.4, -2.5) -> xzy_cm=(0, -250, -40)
                     instData.putFloat(0f).putFloat(-250f).putFloat(-40f);
@@ -978,13 +978,13 @@ class UnifiedDirectGlEngineTest {
                     instData.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(1f);
                     instData.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(1f);
                     instData.flip();
-                    var instVb = meshDev.createBuffer(() -> "fox_inst",
+                    var instVb = meshDev.createBuffer(() -> "sentinel_inst",
                             LumenGpuBuffer.USAGE_VERTEX, instData);
 
                     ByteBuffer extraData = ByteBuffer.allocateDirect(40 * 4).order(ByteOrder.nativeOrder());
                     for (int k = 0; k < 40; k++) extraData.putFloat(k >= 36 ? 1f : (k == 0 || k == 1 ? 1f : 0f));
                     extraData.flip();
-                    var extraBuf = meshDev.createBuffer(() -> "fox_extra",
+                    var extraBuf = meshDev.createBuffer(() -> "sentinel_extra",
                             LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, extraData);
                     ByteBuffer extraInfo = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
                             .putInt(0).putInt(40).putInt(1).putInt(0);
@@ -1019,14 +1019,14 @@ class UnifiedDirectGlEngineTest {
                     var frameSlice = meshDev.transientMemory().uploadGpu(frameData, mAlign,
                             LumenGpuBuffer.USAGE_UNIFORM);
 
-                    Matrix4f foxMv = new Matrix4f().lookAt(0f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f);
-                    ByteBuffer foxProjBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
+                    Matrix4f sentinelMv = new Matrix4f().lookAt(0f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f);
+                    ByteBuffer sentinelProjBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()))
                             .putMat4f(perspMat).get();
-                    ByteBuffer foxDynBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
-                            .putMat4f(foxMv).putVec4(1f, 1f, 1f, 1f).putVec3(0f, 0f, 0f).putMat4f(new Matrix4f().identity()).get();
-                    var foxProjSlice = meshDev.transientMemory().uploadGpu(foxProjBuf, mAlign,
+                    ByteBuffer sentinelDynBuf = LumenStd140Builder.intoBuffer(ByteBuffer.allocateDirect(160).order(ByteOrder.nativeOrder()))
+                            .putMat4f(sentinelMv).putVec4(1f, 1f, 1f, 1f).putVec3(0f, 0f, 0f).putMat4f(new Matrix4f().identity()).get();
+                    var sentinelProjSlice = meshDev.transientMemory().uploadGpu(sentinelProjBuf, mAlign,
                             LumenGpuBuffer.USAGE_UNIFORM);
-                    var foxDynSlice = meshDev.transientMemory().uploadGpu(foxDynBuf, mAlign,
+                    var sentinelDynSlice = meshDev.transientMemory().uploadGpu(sentinelDynBuf, mAlign,
                             LumenGpuBuffer.USAGE_UNIFORM);
 
                     LumenVertexFormat meshFmt = LumenVertexFormat.builder(1)
@@ -1044,8 +1044,8 @@ class UnifiedDirectGlEngineTest {
                             .withUniform("NiagaraMeshInfo", LumenUniformType.UNIFORM_BUFFER)
                             .withUniform("NiagaraMeshVertices", LumenUniformType.TEXEL_BUFFER, LumenGpuFormat.RGBA32_FLOAT)
                             .build();
-                    LumenRenderPipeline foxPipe = LumenRenderPipeline.builder()
-                            .withLocation(LumenFx.id("test/hologram_fox_mesh"))
+                    LumenRenderPipeline sentinelPipe = LumenRenderPipeline.builder()
+                            .withLocation(LumenFx.id("test/prism_sentinel_mesh"))
                             .withVertexShader(LumenFx.id("core/instance_mesh"))
                             .withFragmentShader(LumenFx.id("core/color"))
                             .withShaderDefine("LFX_KIND_MESH", 1)
@@ -1070,38 +1070,38 @@ class UnifiedDirectGlEngineTest {
                             .withColorTargetState(new LumenColorTargetState(Optional.empty(), LumenGpuFormat.RGBA8_UNORM, LumenColorTargetState.WRITE_ALL))
                             .withCull(false)
                             .build();
-                    var foxTarget = meshDev.createTexture(() -> "fox_target",
+                    var sentinelTarget = meshDev.createTexture(() -> "sentinel_target",
                             LumenGpuTexture.USAGE_RENDER_ATTACHMENT
                                     | LumenGpuTexture.USAGE_COPY_SRC,
                             LumenGpuFormat.RGBA8_UNORM, 64, 64, 1, 1);
-                    var foxTargetView = meshDev.createTextureView(foxTarget);
-                    try (var pass = meshEnc.createRenderPass(() -> "fox_mesh_pass", foxTargetView,
+                    var sentinelTargetView = meshDev.createTextureView(sentinelTarget);
+                    try (var pass = meshEnc.createRenderPass(() -> "sentinel_mesh_pass", sentinelTargetView,
                             Optional.of(new Vector4f(0f, 0f, 0f, 1f)))) {
-                        pass.setUniform("Projection", foxProjSlice);
-                        pass.setUniform("DynamicTransforms", foxDynSlice);
-                        pass.setPipeline(foxPipe);
+                        pass.setUniform("Projection", sentinelProjSlice);
+                        pass.setUniform("DynamicTransforms", sentinelDynSlice);
+                        pass.setPipeline(sentinelPipe);
                         pass.setUniform("EffectFrame", frameSlice);
                         pass.setUniform("EffectView", viewSlice);
                         pass.setUniform("NiagaraMeshData", meshDataSlice);
-                        pass.setUniform("NiagaraMeshInfo", foxInfoSlice);
-                        pass.setUniform("NiagaraMeshVertices", foxVertBuf);
+                        pass.setUniform("NiagaraMeshInfo", sentinelInfoSlice);
+                        pass.setUniform("NiagaraMeshVertices", sentinelVertBuf);
                         pass.setUniform("NiagaraExtraData", extraBuf);
                         pass.setUniform("NiagaraExtraInfo", extraInfoSlice);
                         pass.setVertexBuffer(0, instVb.slice());
-                        pass.setIndexBuffer(foxIdxBuf, LumenIndexType.INT);
-                        pass.drawIndexed(foxGeom.indexCount(), 1, 0, 0, 0);
+                        pass.setIndexBuffer(sentinelIdxBuf, LumenIndexType.INT);
+                        pass.drawIndexed(sentinelGeom.indexCount(), 1, 0, 0, 0);
                     }
-                    int magentaPixels = countPixelsMatching(foxTarget.glHandle(), 64, 64, 200, 80, 120);
+                    int magentaPixels = countPixelsMatching(sentinelTarget.glHandle(), 64, 64, 200, 80, 120);
                     assertTrue(magentaPixels >= 50,
-                            "hologram_fox.lfmesh must render visible full-scale fox geometry (>=50 magenta pixels), got " + magentaPixels);
+                            "prism_sentinel.lfmesh must render visible full-scale prism geometry (>=50 magenta pixels), got " + magentaPixels);
                     assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
 
-                    foxTargetView.close();
-                    foxTarget.close();
+                    sentinelTargetView.close();
+                    sentinelTarget.close();
                     extraBuf.close();
                     instVb.close();
-                    foxIdxBuf.close();
-                    foxVertBuf.close();
+                    sentinelIdxBuf.close();
+                    sentinelVertBuf.close();
                 } finally {
                     meshDev.close();
                 }

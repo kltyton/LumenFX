@@ -3,7 +3,6 @@ package com.kltyton.lumenfx.client.render.scene.capture.mixin;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.WorldShadowPassScope;
 import com.kltyton.lumenfx.client.render.scene.capture.SceneSurfacePass;
 import com.kltyton.lumenfx.client.render.scene.capture.SceneSurfacePassAccess;
-import com.kltyton.lumenfx.client.render.scene.surface.PhotonOpaqueMaskCapture;
 import com.kltyton.lumenfx.client.render.scene.surface.SceneSurfaceCapture;
 import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -46,7 +45,6 @@ abstract class CommandEncoderSceneCaptureMixin {
             return lumenfx$configure(original.call(backend, descriptor), adaptedPipes, adaptedUniforms);
         }
         var expansion = SceneSurfaceCapture.expand(halDesc);
-        if (expansion == null) expansion = PhotonOpaqueMaskCapture.expand(halDesc);
         if (expansion == null) return original.call(backend, descriptor);
         var finalExp = expansion;
         UnaryOperator<RenderPipeline> adaptedPipes = p -> Blaze3dConversions.toNative(finalExp.pipeline().apply(Blaze3dConversions.fromNative(p)));

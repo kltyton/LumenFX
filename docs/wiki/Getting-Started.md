@@ -12,7 +12,7 @@
 4. Launch the game. Iris / Oculus, Sodium, GeckoLib, KBR, PAL, and AnimCue are all optional.
 
 To try **Entity Dynamic PBR and wet surfaces**:
-- **Entity Materials:** Install **Iris (or Oculus on Forge `1.20.1`)** with an entity-material-capable shader pack (such as iterationRP, Photon, Complementary Reimagined, or BSL) and enable the built-in **LumenFX · Vanilla Entity Materials** pack (and optionally **Vanilla Block Surfaces**) in the resource-pack menu. Universal fallback starts disabled; edit `config/lumenfx/entity-surfaces.json` and press `F3+T` to reload.
+- **Entity Materials:** Install **Iris (or Oculus on Forge `1.20.1`)** with an entity-material-capable shader pack (such as iterationRP, Photon Shaderpack, Complementary Reimagined, or BSL) and enable the built-in **LumenFX · Vanilla Entity Materials** pack (and optionally **Vanilla Block Surfaces**) in the resource-pack menu. Universal fallback starts disabled; edit `config/lumenfx/entity-surfaces.json` and press `F3+T` to reload.
 - **Rain, Puddles & Client Extensions:** For out-of-the-box rainfall, puddles, wet-entity droplets, and roof drips, install the companion mod **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**. Other mods can also hook into `EntitySurfaceOverlays` and `WorldSurfaceOverlay` to drive custom surface states or world overlays; see the [Entity Dynamic PBR Guide](Entity-Dynamic-PBR-Surface.md).
 
 > On **Minecraft 26.2 & 26.3**, there is no separate "Vulkan edition" or "OpenGL edition". One unified JAR dynamically selects Vulkan when supported and falls back to OpenGL automatically when needed.
@@ -76,7 +76,7 @@ dependencies {
 
 ## Java Client API Quick Start
 
-All effect formats (LumenFX JSON, Effekseer `.efkefc` / `.efk`, Unity exports, Niagara compilations & `.uasset`, and clean-room `.fx` archives) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`. For Effekseer effects with dynamic inputs or triggers, use `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` (`spawn`, `setDynamicInput`, `sendTrigger`). Dynamic entity surface controls and normal baking live in `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`, while camera shakes and material slot overlays are exposed via `VfxCameraShakes` and `MaterialSlotOverlays`.
+All effect formats (LumenFX JSON, Effekseer `.efkefc` / `.efk`, standalone `.fx` NBT archives, Unity exports, and Niagara compilations & `.uasset`) share the same client entry point: `com.kltyton.lumenfx.api.client.VfxEffects`. For Effekseer effects with dynamic inputs or triggers, use `com.kltyton.lumenfx.api.client.effekseer.EffekseerEffects` (`spawn`, `setDynamicInput`, `sendTrigger`). Dynamic entity surface controls and normal baking live in `com.kltyton.lumenfx.api.client.surface.EntitySurfaceOverlays`, while camera shakes and material slot overlays are exposed via `VfxCameraShakes` and `MaterialSlotOverlays`.
 
 ### Spawning an Effect
 

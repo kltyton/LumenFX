@@ -39,7 +39,7 @@ class GlobalFxBudgetAndMemoryPoolTest {
         budget.reset();
         budget.configure(1000, 3.5f, 4.0f);
         budget.recordActiveParticles(LumenGlobalFxBudget.EngineKind.STANDARD_VFX, 600);
-        budget.recordActiveParticles(LumenGlobalFxBudget.EngineKind.PHOTON, 350);
+        budget.recordActiveParticles(LumenGlobalFxBudget.EngineKind.NIAGARA, 350);
         budget.beginFrame(); // computes combinedPressure = 950/1000 = 0.95
         assertTrue(budget.combinedPressure() >= 0.94f);
         int throttled = budget.scaleSpawnCount(100, LumenDynamicLodPolicy.Tier.REDUCED);

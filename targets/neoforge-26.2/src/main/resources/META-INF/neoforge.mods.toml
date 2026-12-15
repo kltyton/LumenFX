@@ -58,9 +58,6 @@ config="lumenfx.sodium.mixins.json"
 config="lumenfx.playback.mixins.json"
 
 [[mixins]]
-config="lumenfx.collision.mixins.json"
-
-[[mixins]]
 config="lumenfx.keyframe.mixins.json"
 
 [[dependencies.lumenfx]]

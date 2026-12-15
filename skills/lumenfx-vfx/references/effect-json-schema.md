@@ -11,7 +11,6 @@ For an effect ID `<namespace>:<path>` (e.g. `my_mod:magic/frost_step`):
 | Asset Type | Exact Resource Path | JSON Reference Form |
 | --- | --- | --- |
 | LumenFX JSON v1 | `assets/<ns>/lumenfx/effects/<path>.json` | Effect ID `<ns>:<path>` |
-| Photon `.fx` | `assets/<ns>/lumenfx/effects/<path>.fx` | Effect ID `<ns>:<path>` |
 | Custom Fragment Shader | `assets/<ns>/shaders/<shader_path>.fsh` | `"fragment_shader": "<ns>:<shader_path>"` (e.g. `my_mod:vfx/ring`) |
 | Custom Vertex Material | `assets/<ns>/shaders/<shader_path>.vsh` | `"vertex_material": "<ns>:<shader_path>"` |
 | Texture | `assets/<ns>/textures/<tex_path>.png` | `"Sampler0": "<ns>:textures/<tex_path>.png"` |

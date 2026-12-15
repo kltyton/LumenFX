@@ -7,7 +7,6 @@ import com.kltyton.lumenfx.client.surface.command.EntitySurfaceDebugCommand;
 import com.kltyton.lumenfx.loader.forge.resource.VanillaSurfacePack;
 import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
-import com.kltyton.lumenfx.common.collision.ServerCollisionWorldEvents;
 import com.kltyton.lumenfx.common.force.ServerColliderForceAuthority;
 import com.kltyton.lumenfx.common.force.ServerColliderForceSpecs;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -44,17 +43,6 @@ public final class LumenFxForge1201Mod {
         MinecraftForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level) {
                 ServerColliderForceAuthority.unload(level);
-                ServerCollisionWorldEvents.onLevelUnload(level);
-            }
-        });
-        MinecraftForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
-            if (event.getLevel() instanceof ServerLevel level) {
-                ServerCollisionWorldEvents.onChunkChanged(level, event.getChunk().getPos());
-            }
-        });
-        MinecraftForge.EVENT_BUS.addListener((ChunkEvent.Unload event) -> {
-            if (event.getLevel() instanceof ServerLevel level) {
-                ServerCollisionWorldEvents.onChunkChanged(level, event.getChunk().getPos());
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {

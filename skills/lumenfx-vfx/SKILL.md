@@ -2,7 +2,7 @@
 name: lumenfx-vfx
 description: >-
   Author, validate, optimize, and integrate real-time Minecraft particle VFX for LumenFX
-  (JSON v1 effects, cross-version GLSL 330 fragment shaders, Effekseer .efkefc/.efk, Photon .fx,
+  (JSON v1 effects, cross-version GLSL 330 fragment shaders, Effekseer .efkefc/.efk, .fx NBT archives,
   Unity Shuriken UPM exports, UE5 Niagara compilations & .uasset, Blockbench ParticleCue Studio
   overrides, and Java VfxEffects / EffekseerEffects / EffectHandle / LumenFxKeyframeBridge APIs
   across Minecraft 1.20.1–26.3).
@@ -29,10 +29,9 @@ For an entity skin, material, or garment, start with [Entity surface authoring](
 
 1. **Choose the Authoring Route**:
    - **Hand-authored / AI-authored Native JSON + Custom GLSL**: Fast, lightweight, version-control friendly. Put JSON at `assets/<ns>/lumenfx/effects/<path>.json` and custom shaders at `assets/<ns>/shaders/vfx/<name>.fsh`.
-   - **Blockbench Visual Authoring (`ParticleCue Studio`)**: Interactive curves/gradients, KilaMaterial 6-module composer, KilaGraph GLSL node editor, and animation `Locator` preview.
+   - **Blockbench Visual Authoring (`ParticleCue Studio`)**: Interactive curves/gradients, procedural GLSL material composer, node shader editor, and animation `Locator` preview.
    - **Effekseer `.efkefc` / `.efk`**: Pure-Java runtime loading from `assets/<ns>/effeks/<path>.efkefc` or `assets/<ns>/lumenfx/effects/<path>.efkefc` (plus standalone `EffekseerConverterCli`).
    - **Unity Shuriken (`tools/unity/`) / UE5 Niagara (`tools/unreal/` + `tools/compiler/` + `.uasset` CLI)**: For complex simulations, GPU compute, SimCaches (`.lfsc`), or 3D vector fields (`.lfvf`).
-   - **Photon `.fx`**: Legacy/existing Photon effects placed at `assets/<ns>/lumenfx/effects/<path>.fx`.
 2. **Lock the Target Compatibility Profile**:
    - **Cross-Version Safe (`--target all`, Default & Recommended)**: Strictly valid on **both** `26.2 / 26.3` (`EffectJson.java` + GLSL 330) **and** `1.20.1–26.1.2` (`ProductionEffectParser.java` + `DirectGlCustomMaterialCompiler.java`).
    - **26.2 / 26.3 Only (`--target 26.2`)**: Strict `EffectJson` schema + full `#version 330` shaders.
@@ -86,7 +85,7 @@ Load only the reference needed for the current task:
 | Complete `format_version: 1` JSON schema, curves, shapes, bursts, ribbons, meshes, lights, 26.2 vs `opengl_direct` differences, and error-to-fix table | [references/effect-json-schema.md](references/effect-json-schema.md) |
 | Writing cross-version `#version 330` `.fsh` shaders, vertex varyings, `EffectFrame` UBO, `#moj_import`, procedural SDF/Fresnel/noise idioms, HDR/fog | [references/custom-glsl-shaders.md](references/custom-glsl-shaders.md) |
 | 6-layer VFX visual stack, blackbody value ladder, 3-phase timing, batch coalescing, and multi-instance concurrency budgets | [references/aesthetics-timing-and-performance.md](references/aesthetics-timing-and-performance.md) |
-| Java `VfxEffects` / `EffectHandle` / `LumenFxKeyframeBridge` APIs, GeckoLib/KBR/PAL/AnimCue integration, Unity UPM, UE5 Niagara, Photon `.fx`, ParticleCue Studio | [references/java-api-and-authoring-pipelines.md](references/java-api-and-authoring-pipelines.md) |
+| Java `VfxEffects` / `EffectHandle` / `LumenFxKeyframeBridge` APIs, GeckoLib/KBR/PAL/AnimCue integration, Unity UPM, UE5 Niagara, Effekseer, ParticleCue Studio | [references/java-api-and-authoring-pipelines.md](references/java-api-and-authoring-pipelines.md) |
 
 ### Verified Starter Templates (`examples/`)
 

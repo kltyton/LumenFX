@@ -3,24 +3,18 @@ package com.kltyton.lumenfx.client.simulation.niagara.interfaces;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld;
 import com.kltyton.lumenfx.client.scene.physics.MinecraftChaosBridge;
 import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
-import com.kltyton.lumenfx.common.collision.CollisionHit;
-import com.kltyton.lumenfx.common.collision.CollisionRaycaster;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import com.kltyton.lumenfx.host.LumenMcCompat;
+import java.util.List;
+import java.util.Optional;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.ClipContext.Block;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 /** Maps the engine channels to the shapes and entities available in the Minecraft scene. */
@@ -48,13 +42,10 @@ public record MinecraftNiagaraCollisionWorld(ClientLevel level) implements Niaga
         }
         if (sourceChannel == WORLD_STATIC || sourceChannel == CAMERA || sourceChannel == DESTRUCTIBLE) return closest;
 
-        var contact = new CollisionHit();
-        if (CollisionRaycaster.raycastEntitiesWithVanillaClip(level, start, end,
-                entity -> matchesEntity(entity, sourceChannel), contact)) {
-            var position = new Vec3(contact.px, contact.py, contact.pz);
-            if (closest == null || start.distanceToSqr(position) < start.distanceToSqr(closest.position())) {
-                closest = new Hit(position, new Vec3(contact.nx, contact.ny, contact.nz), contact.rayStartedInside, 0f, 0f, 0);
-            }
+        Hit entityHit = raycastEntities(level, start, end, sourceChannel);
+        if (entityHit != null && (closest == null
+                || start.distanceToSqr(entityHit.position()) < start.distanceToSqr(closest.position()))) {
+            closest = entityHit;
         }
         if (sourceChannel == WORLD_DYNAMIC || sourceChannel == VISIBILITY
                 || sourceChannel == PHYSICS_BODY || sourceChannel == VEHICLE) {
@@ -68,6 +59,52 @@ public record MinecraftNiagaraCollisionWorld(ClientLevel level) implements Niaga
             }
         }
         return closest;
+    }
+
+    private static @Nullable Hit raycastEntities(ClientLevel level, Vec3 start, Vec3 end, int sourceChannel) {
+        AABB sweep = new AABB(start, end).inflate(0.1);
+        List<Entity> candidates = level.getEntities((Entity) null, sweep,
+                entity -> matchesEntity(entity, sourceChannel));
+        if (candidates.isEmpty()) return null;
+
+        Vec3 delta = end.subtract(start);
+        double len = delta.length();
+        Vec3 oppositeDir = len > 1e-9 ? delta.scale(-1.0 / len) : new Vec3(0.0, 1.0, 0.0);
+
+        double bestDistSq = Double.POSITIVE_INFINITY;
+        Hit best = null;
+        for (Entity entity : candidates) {
+            AABB box = entity.getBoundingBox();
+            if (box.contains(start)) {
+                return new Hit(start, oppositeDir, true, 0f, 0f, 0);
+            }
+            Optional<Vec3> clipped = box.clip(start, end);
+            if (clipped.isEmpty()) continue;
+            Vec3 point = clipped.get();
+            double distSq = start.distanceToSqr(point);
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = new Hit(point, surfaceNormal(box, point, oppositeDir), false, 0f, 0f, 0);
+            }
+        }
+        return best;
+    }
+
+    private static Vec3 surfaceNormal(AABB box, Vec3 point, Vec3 fallback) {
+        double dxMin = Math.abs(point.x - box.minX);
+        double dxMax = Math.abs(point.x - box.maxX);
+        double dyMin = Math.abs(point.y - box.minY);
+        double dyMax = Math.abs(point.y - box.maxY);
+        double dzMin = Math.abs(point.z - box.minZ);
+        double dzMax = Math.abs(point.z - box.maxZ);
+        double best = dxMin;
+        Vec3 normal = new Vec3(-1.0, 0.0, 0.0);
+        if (dxMax < best) { best = dxMax; normal = new Vec3(1.0, 0.0, 0.0); }
+        if (dyMin < best) { best = dyMin; normal = new Vec3(0.0, -1.0, 0.0); }
+        if (dyMax < best) { best = dyMax; normal = new Vec3(0.0, 1.0, 0.0); }
+        if (dzMin < best) { best = dzMin; normal = new Vec3(0.0, 0.0, -1.0); }
+        if (dzMax < best) { best = dzMax; normal = new Vec3(0.0, 0.0, 1.0); }
+        return best <= 1e-4 ? normal : fallback;
     }
 
     private static boolean matchesEntity(Entity entity, int channel) {

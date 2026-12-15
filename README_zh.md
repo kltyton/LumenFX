@@ -18,7 +18,7 @@
 
 LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染库，配套官方天气与积水附属模组为 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。
 
-- **开源协议**：原创代码、资产与离线工具采用 [MIT 许可证](LICENSE)；附带的 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 [NOTICE](NOTICE) 与 [许可说明](docs/wiki/Fork-and-Licensing-zh.md)）。`.fx` 资产由独立的 NBT 解析与 IR 转换层加载，历史遗留的 Photon、LDLib2、KilaGraph 与 `expr` 文件均已清理。
+- **开源协议**：原创代码、资产与离线工具采用 [MIT 许可证](LICENSE)；附带的 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 [NOTICE](NOTICE) 与 [许可说明](docs/wiki/Licensing-zh.md)）。
 - **单包多版本**：覆盖 `1.20.1`（Forge / Fabric）和 `1.21.1`、`26.1.2`、`26.2`、`26.3`（NeoForge / Fabric）共 10 个目标，每个目标只发一个 JAR。`26.2` / `26.3` 支持 Vulkan 时默认走 Vulkan，否则自动切回 OpenGL；其余版本走 `LumenGpu` DirectGL。
 - **依赖与兼容**：Fabric 版需要同版本 Fabric API，Forge / NeoForge 版无前置依赖。Iris（`26.3` 支持 `1.12+` Vulkan / OpenGL 双后端）、Oculus、Sodium（兼容 `0.9.4+`）、GeckoLib（4/5）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue 0.1.2+）均为可选兼容；专用服不会加载客户端渲染代码。
 
@@ -26,7 +26,7 @@ LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染�
 
 ## 实体动态 PBR 与扩展接口（`0.4.7`）
 
-配 **Iris（Forge `1.20.1` 用 Oculus）+ 支持实体材质的光影**（如 iterationRP、Photon、Complementary Reimagined、BSL）时，LumenFX 会在保留原生 `GL_NEAREST` 像素边缘与透明度的前提下提供逐像素实体 PBR：
+配 **Iris（Forge `1.20.1` 用 Oculus）+ 支持实体材质的光影**（如 iterationRP、Photon 光影、Complementary Reimagined、BSL）时，LumenFX 会在保留原生 `GL_NEAREST` 像素边缘与透明度的前提下提供逐像素实体 PBR：
 
 - **23 种预设与 10 类光学分区**：通过 `surface_zones` 区分皮肤、眼睛、头发、棉布、尼龙、半透丝袜、虹彩膜、漆皮、真皮和金属，内置 `velvet`、`waxed_canvas`、`glazed_ceramic` 等 23 种预设；支持独立设置粗糙度、镜面、各向异性、清漆、`material.normal_filter`（`linear` / `nearest`）和 `material.height_scale`，并支持导入 UE 材质实例参数与 Unreal Editor 烘焙贴图（[UE 烘焙指南](docs/wiki/UE-Entity-Material-Baking.md) · [AI 材质参考](skills/lumenfx-vfx/references/entity-surfaces.md)）。
 - **跨骨骼连续反光（`block_merge`）与骨骼挂点**：用 `block_merge.surface_groups` 和 `textures.normal` / `textures.connected_normal` 让袖片、靴筒、护甲片跨骨骼和 UV 接缝共享光滑法线，保留原画与独立骨骼动画。实体水珠默认锚定渲染 UV 随动作形变（`wetness.body_projected_water` 默认 `false`），滴落点可通过 `wetness.runoff_outlets` 绑到 `VfxBoneSocketRegistry`，光影视差默认与水珠高度解耦（`wetness.combined_parallax_height: false`）。
@@ -48,40 +48,9 @@ LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染�
 
 ## 实机特效展示（无需光影）
 
-以下 10 组均为 LumenFX 原生粒子引擎实录，资产全部收录在 [`examples/showcase-pack/`](examples/showcase-pack/README.md)。
+以下均为 LumenFX 原生粒子引擎无光影实录，全部 27 组开源示例特效（含覆盖动态光照、体积雾光柱、自定义 GLSL 着色器、真实方块碰撞与 3D `.lfmesh` 网格群的 5 组 `core/*` 场景）均收录在 [`examples/showcase-pack/`](examples/showcase-pack/README.md)。
 
 <table>
-<tr>
-<td width="50%">
-<img src="docs/publishing/screenshots/01_dynamic_lights.gif" alt="动态点光源与聚光灯" /><br/>
-<strong>动态点光源与聚光灯</strong><br/>
-彩色点光源和聚光灯实时照亮方块与建筑立面，搭配菲涅尔球与法阵。
-</td>
-<td width="50%">
-<img src="docs/publishing/screenshots/02_volumetric_light_shafts.gif" alt="体积光与体积雾" /><br/>
-<strong>体积光与体积雾</strong><br/>
-3D 光线步进体积雾、室内暖光与深度软边缘光束。
-</td>
-</tr>
-<tr>
-<td width="50%">
-<img src="docs/publishing/screenshots/03_kila_material_gallery.gif" alt="自定义 GLSL 材质矩阵" /><br/>
-<strong>自定义 GLSL 材质矩阵</strong><br/>
-卡通火球、能量环、分支电弧、菲涅尔护盾、星界漩涡、蜂窝溶解与发光法阵。
-</td>
-<td width="50%">
-<img src="docs/publishing/screenshots/04_particle_collision.gif" alt="粒子世界碰撞" /><br/>
-<strong>粒子世界碰撞</strong><br/>
-粒子沿楼梯、半砖与石墙碰撞弹跳、逐级滚落。
-</td>
-</tr>
-<tr>
-<td colspan="2" align="center">
-<img src="docs/publishing/screenshots/05_hologram_fox_swarm.gif" width="780" alt="3D 网格粒子群" /><br/>
-<strong>3D 网格粒子群（<code>.lfmesh</code> / glTF）</strong><br/>
-自定义 3D 模型作为粒子渲染，叠加扫描线着色器与地面照明。
-</td>
-</tr>
 <tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/06_supernova_black_hole.gif" alt="黑洞与吸积盘" /><br/>
@@ -119,7 +88,7 @@ HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积�
 
 ## 核心特性
 
-- **多引擎资源播放**：通过 `VfxEffects` 统一播放 LumenFX JSON、纯 Java Effekseer（`.efkefc` / `.efk`）、`.fx`、Unity ParticleSystem 导出资源和 UE5 Niagara（CPU VectorVM、GPU SPIR-V 计算、`.uasset`、SimCache）。
+- **多引擎资源播放**：通过 `VfxEffects` 统一播放 LumenFX JSON、纯 Java Effekseer（`.efkefc` / `.efk`）、`.fx` NBT 档案、Unity ParticleSystem 导出资源和 UE5 Niagara（CPU VectorVM、GPU SPIR-V 计算、`.uasset`、SimCache）。
 - **渲染器与扩展**：支持 Sprite、Ribbon（支持 `CustomSideVector` / `setBladeSegment` 刀光扫描）、Beam、3D Mesh、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾、延迟贴花、动态点光源/聚光灯、软粒子、全屏后处理（`PostProcessEffectComponent`）、Perlin 噪声镜头震动（`CameraShakeSourceEffectComponent`）、模型材质槽覆写（`MaterialSlotOverlays`）、自定义 GLSL 材质、实例级参数覆写、3D OpenAL 音效与内置 HDR 泛光。
 - **GPU Niagara 与 Iris 兼容**：GPU Niagara 粒子直接从存储缓冲绘制并做 GPU 排序；支持半透明实体后深度与折射采样、Iris 动态 `colortexN`、`AFTER_DOF` 合成与线性 HDR 交接。
 - **性能与工具链**：无锁工作窃取线程池、提取/渲染快照分离、进图全量管线预热与 Iris 着色器分析缓存、粒子预算与距离 LOD、方块变更失效的碰撞缓存、集中显存池、6-DOF 骨骼插槽（`VfxBoneSocketRegistry`）、离屏预览视口（`VfxViewportRenderer`）、移动参考系与 `/tick` 变速支持。
@@ -215,7 +184,7 @@ LumenFX/
 - [0.4.8 更新日志](docs/publishing/releases/0.4.8.md) · [0.4.7 更新日志](docs/publishing/releases/0.4.7.md)
 - [官方粒子示例包](examples/showcase-pack/README.md) · [江上星河特效包](examples/riverlight-pack/README.md) · [原版实体材质包](examples/vanilla-entity-surfaces/README.md) · [原版方块基础 PBR](examples/vanilla-block-surfaces/README.md)
 - [AI Agent Skill（`lumenfx-vfx`）](docs/wiki/AI-Agent-Skill-zh.md)
-- Wiki：[首页](docs/wiki/Home-zh.md) · [快速入门](docs/wiki/Getting-Started-zh.md) · [实体动态 PBR](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md) · [UE 材质烘焙](docs/wiki/UE-Entity-Material-Baking.md) · [效果 JSON / GLSL](docs/wiki/Effect-Format-Reference-zh.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow-zh.md) · [GeckoLib / KBR 关键帧](docs/wiki/GeckoLib-and-KBR-Keyframes-zh.md) · [图形后端与兼容](docs/wiki/Graphics-Backends-and-Compatibility-zh.md) · [许可说明](docs/wiki/Fork-and-Licensing-zh.md)
+- Wiki：[首页](docs/wiki/Home-zh.md) · [快速入门](docs/wiki/Getting-Started-zh.md) · [实体动态 PBR](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md) · [UE 材质烘焙](docs/wiki/UE-Entity-Material-Baking.md) · [效果 JSON / GLSL](docs/wiki/Effect-Format-Reference-zh.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow-zh.md) · [GeckoLib / KBR 关键帧](docs/wiki/GeckoLib-and-KBR-Keyframes-zh.md) · [图形后端与兼容](docs/wiki/Graphics-Backends-and-Compatibility-zh.md) · [许可说明](docs/wiki/Licensing-zh.md)
 - 离线工具（不打入游戏 JAR）：[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio) · [Unity UPM 插件](tools/unity/README.md) · [UE5 导出插件](tools/unreal/LumenFxExporter/README_zh.md) · [Niagara 离线编译器](tools/compiler/README.md)
 
 ---

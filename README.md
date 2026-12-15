@@ -18,7 +18,7 @@
 
 LumenFX is a client-side VFX and dynamic entity PBR rendering library for Minecraft. Its official companion rain and wet-surface mod is **[Luoyu (落雨)](https://github.com/kltyton/Luoyu)**.
 
-- **License:** Original code, assets, and offline tools are [MIT-licensed](LICENSE); bundled Unreal shader compatibility code follows the Unreal Engine EULA (see [NOTICE](NOTICE) and [Licensing](docs/wiki/Fork-and-Licensing.md)). `.fx` archives run on an independent NBT reader and IR mapper; all legacy Photon, LDLib2, KilaGraph, and `expr` files have been removed.
+- **License:** Original code, assets, and offline tools are [MIT-licensed](LICENSE); bundled Unreal shader compatibility code follows the Unreal Engine EULA (see [NOTICE](NOTICE) and [Licensing](docs/wiki/Licensing.md)).
 - **One JAR per Target:** Covers `1.20.1` (Forge / Fabric) and `1.21.1`, `26.1.2`, `26.2`, `26.3` (NeoForge / Fabric). `26.2` / `26.3` default to Vulkan when available and fall back to OpenGL automatically; older versions run on `LumenGpu` DirectGL.
 - **Dependencies & Compatibility:** Fabric requires matching Fabric API; Forge / NeoForge have no required dependencies. Iris (including `1.12+` Vulkan and OpenGL on `26.3`), Oculus, Sodium (including `0.9.4+`), GeckoLib (4/5), KBR / KBR-Lite, PAL / PALMore, and AnimCue (0.1.2+) are optional; client rendering stays isolated from dedicated servers.
 
@@ -26,7 +26,7 @@ LumenFX is a client-side VFX and dynamic entity PBR rendering library for Minecr
 
 ## Entity Dynamic PBR & Client Extension APIs (`0.4.7`)
 
-With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack (iterationRP, Photon, Complementary Reimagined, BSL), entities retain crisp `GL_NEAREST` pixels and source alpha while gaining per-fragment PBR shading:
+With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shader pack (iterationRP, Photon Shaderpack, Complementary Reimagined, BSL), entities retain crisp `GL_NEAREST` pixels and source alpha while gaining per-fragment PBR shading:
 
 - **23 Presets & 10 Material Zones:** Author per-region optics via `surface_zones` (skin, eyes, hair, cotton, nylon, sheer fabric, iridescent film, glossy patent leather, leather, brushed metal) and 23 base presets (`velvet`, `waxed_canvas`, `glazed_ceramic`, etc.). Configure roughness, specular, anisotropy, clear coat, `material.normal_filter` (`linear` / `nearest`), and `material.height_scale`, or import UE material parameters and Unreal Editor glTF bakes ([UE Baking Guide](docs/wiki/UE-Entity-Material-Baking.md) · [AI Authoring Reference](skills/lumenfx-vfx/references/entity-surfaces.md)).
 - **Cross-Bone Connected Surfaces (`block_merge`) & Sockets:** Use `block_merge.surface_groups` and `textures.normal` / `textures.connected_normal` to share smooth normals across bones and UV seams without changing textures or bone animations. Surface droplets anchor to interpolated triangle UVs by default (`wetness.body_projected_water: false`), drip tips bind to `VfxBoneSocketRegistry` via `wetness.runoff_outlets`, and shader parallax skips water-height taps by default (`wetness.combined_parallax_height: false`).
@@ -48,40 +48,9 @@ With **Iris (or Oculus on Forge `1.20.1`)** and an entity-material-capable shade
 
 ## Visual Showcase (No Shader Pack Required)
 
-All 10 captures run on LumenFX's native particle renderer. Assets are in [`examples/showcase-pack/`](examples/showcase-pack/README.md).
+All captures below run on LumenFX's native particle renderer with no shader pack. All 27 open-source showcase effects—including the 5 `core/*` scenes covering dynamic lights, volumetric fog shafts, custom GLSL shaders, real-time block collision, and 3D `.lfmesh` swarms—live in [`examples/showcase-pack/`](examples/showcase-pack/README.md).
 
 <table>
-<tr>
-<td width="50%">
-<img src="docs/publishing/screenshots/01_dynamic_lights.gif" alt="Dynamic Lights" /><br/>
-<strong>Dynamic Point &amp; Spot Lights</strong><br/>
-Colored point and spot lights illuminating world blocks alongside Fresnel orbs and sigils.
-</td>
-<td width="50%">
-<img src="docs/publishing/screenshots/02_volumetric_light_shafts.gif" alt="Volumetric Lights and Fog" /><br/>
-<strong>Volumetric Lights &amp; Fog Volumes</strong><br/>
-3D raymarched fog volumes, warm interior lights, and depth-soft light shafts.
-</td>
-</tr>
-<tr>
-<td width="50%">
-<img src="docs/publishing/screenshots/03_kila_material_gallery.gif" alt="Custom GLSL Materials" /><br/>
-<strong>Custom GLSL Material Matrix</strong><br/>
-Toon fireballs, energy rings, branching lightning, Fresnel shields, vortices, dissolve cores, and ground seals.
-</td>
-<td width="50%">
-<img src="docs/publishing/screenshots/04_particle_collision.gif" alt="Particle Collision" /><br/>
-<strong>Particle World Collision</strong><br/>
-Gravity-driven particles bouncing and cascading down stairs, slabs, and walls.
-</td>
-</tr>
-<tr>
-<td colspan="2" align="center">
-<img src="docs/publishing/screenshots/05_hologram_fox_swarm.gif" width="780" alt="3D Mesh Swarms" /><br/>
-<strong>3D Mesh Swarms (<code>.lfmesh</code> / glTF)</strong><br/>
-Custom 3D models rendered as particle swarms with scanline shaders and ground illumination.
-</td>
-</tr>
 <tr>
 <td width="50%">
 <img src="docs/publishing/screenshots/06_supernova_black_hole.gif" alt="Black Hole" /><br/>
@@ -119,7 +88,7 @@ Noise-driven cherry petals, HDR warm fireflies, localized lighting, and moonlit 
 
 ## Core Capabilities
 
-- **Multi-Engine Runtime:** One `VfxEffects` API for LumenFX JSON, pure-Java Effekseer (`.efkefc` / `.efk`), `.fx` archives, Unity ParticleSystem exports, and UE5 Niagara (CPU VectorVM, GPU SPIR-V compute, `.uasset`, SimCache).
+- **Multi-Engine Runtime:** One `VfxEffects` API for LumenFX JSON, pure-Java Effekseer (`.efkefc` / `.efk`), `.fx` NBT archives, Unity ParticleSystem exports, and UE5 Niagara (CPU VectorVM, GPU SPIR-V compute, `.uasset`, SimCache).
 - **Renderers & Post-FX:** Sprites, Ribbons (including melee `setBladeSegment`), Beams, 3D Meshes, Nanite cluster LOD, 3D Gaussian Splatting, RVT, Groom hair, Volumetric Fog, Deferred Decals, Dynamic Point/Spot Lights, Depth Soft Particles, Fullscreen Post-Processing (`PostProcessEffectComponent`), Perlin Camera Shakes (`CameraShakeSourceEffectComponent`), Material Slot Overlays (`MaterialSlotOverlays`), custom GLSL shaders, per-instance overrides, 3D OpenAL Spatial Audio, and built-in HDR Bloom.
 - **GPU Niagara & Iris Integration:** Zero-readback GPU Niagara rendering & distance sorting, post-translucent-entity depth and refraction capture, dynamic Iris `colortexN`, `AFTER_DOF` deferred compositing, and linear HDR handoff.
 - **Performance & Interop:** Lock-free multi-threaded simulation, snapshot extraction, startup pipeline prewarm & Iris shader-analysis caching, particle budgets & distance LOD, block-change-invalidated collision caches, GPU memory pooling, 6-DOF bone sockets (`VfxBoneSocketRegistry`), offscreen UI preview (`VfxViewportRenderer`), moving reference frames, and `/tick` clock support.
@@ -215,7 +184,7 @@ LumenFX/
 - [0.4.8 Release Notes](docs/publishing/releases/0.4.8.md) · [0.4.7 Release Notes](docs/publishing/releases/0.4.7.md)
 - [Showcase Pack](examples/showcase-pack/README.md) · [Riverlight Pack](examples/riverlight-pack/README.md) · [Vanilla Entity Materials](examples/vanilla-entity-surfaces/README.md) · [Vanilla Block Surfaces](examples/vanilla-block-surfaces/README.md)
 - [AI Agent Skill (`lumenfx-vfx`)](docs/wiki/AI-Agent-Skill.md)
-- Wiki: [Home](docs/wiki/Home.md) · [Getting Started](docs/wiki/Getting-Started.md) · [Entity Dynamic PBR](docs/wiki/Entity-Dynamic-PBR-Surface.md) · [UE Baking](docs/wiki/UE-Entity-Material-Baking.md) · [Effect JSON / GLSL](docs/wiki/Effect-Format-Reference.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow.md) · [GeckoLib / KBR Keyframes](docs/wiki/GeckoLib-and-KBR-Keyframes.md) · [Graphics Backends](docs/wiki/Graphics-Backends-and-Compatibility.md) · [Licensing](docs/wiki/Fork-and-Licensing.md)
+- Wiki: [Home](docs/wiki/Home.md) · [Getting Started](docs/wiki/Getting-Started.md) · [Entity Dynamic PBR](docs/wiki/Entity-Dynamic-PBR-Surface.md) · [UE Baking](docs/wiki/UE-Entity-Material-Baking.md) · [Effect JSON / GLSL](docs/wiki/Effect-Format-Reference.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow.md) · [GeckoLib / KBR Keyframes](docs/wiki/GeckoLib-and-KBR-Keyframes.md) · [Graphics Backends](docs/wiki/Graphics-Backends-and-Compatibility.md) · [Licensing](docs/wiki/Licensing.md)
 - Offline tools (never bundled in JARs): [ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio) · [Unity UPM Plugin](tools/unity/README.md) · [UE5 Exporter](tools/unreal/LumenFxExporter/README.md) · [Niagara CLI Compiler](tools/compiler/README.md)
 
 ---

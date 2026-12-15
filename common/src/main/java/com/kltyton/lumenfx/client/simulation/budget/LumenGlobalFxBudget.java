@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /**
  * Unified cross-engine particle budget coordinator governing all LumenFX particle pipelines
- * (Sprite/Mesh/Ribbon, Photon, Effekseer, GPU JSON, and Niagara). Combines rolling simulation/render
+ * (Sprite/Mesh/Ribbon, Effekseer, GPU JSON, and Niagara). Combines rolling simulation/render
  * frame times, active particle count ceilings, and {@link LumenGpuMemoryTracker} VRAM pressure to
  * compute smooth spawn scaling and dynamic LOD degradation.
  */
@@ -18,7 +18,6 @@ public final class LumenGlobalFxBudget {
 
     public enum EngineKind {
         STANDARD_VFX,
-        PHOTON,
         EFFEKSEER,
         GPU_JSON,
         NIAGARA

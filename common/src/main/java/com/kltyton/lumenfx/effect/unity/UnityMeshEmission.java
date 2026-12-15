@@ -2,13 +2,12 @@ package com.kltyton.lumenfx.effect.unity;
 
 import com.kltyton.lumenfx.effect.curve.ColorFunction.Color;
 import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
-import com.kltyton.lumenfx.effect.simulation.shape.EmissionArcMode;
-import com.kltyton.lumenfx.effect.simulation.shape.MeshEmissionDomain;
-import com.kltyton.lumenfx.effect.simulation.shape.ShapeSampling;
+import com.kltyton.lumenfx.effect.unity.UnityShapeSettings.ArcMode;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import net.minecraft.resources.Identifier;
@@ -20,13 +19,28 @@ import java.util.Comparator;
 
 /** Immutable selection table for an authored mesh used as a Unity particle birth surface. */
 public final class UnityMeshEmission {
+    public enum Domain {
+        VERTEX,
+        EDGE,
+        TRIANGLE;
+
+        public static Domain parse(String raw) {
+            return switch (raw.toLowerCase(Locale.ROOT)) {
+                case "vertex" -> VERTEX;
+                case "edge" -> EDGE;
+                case "triangle" -> TRIANGLE;
+                default -> throw new IllegalArgumentException("Unknown Unity mesh emission domain: " + raw);
+            };
+        }
+    }
+
     public record Sample(Vec3 position, Vec3 direction, @Nullable Color color) { }
 
     private record Primitive(int a, int b, int c, Vec3 fallbackNormal, @Nullable Color tint, double limit) { }
 
     private final StaticMeshGeometry geometry;
-    private final MeshEmissionDomain placement;
-    private final EmissionArcMode vertexMode;
+    private final Domain placement;
+    private final ArcMode vertexMode;
     private final int materialSection;
     private final double normalOffset;
     private final boolean useVertexColor;
@@ -38,24 +52,24 @@ public final class UnityMeshEmission {
     private final Vec3[] positions;
     private final List<Primitive> primitives;
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, Domain placement, ArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal) {
         this(geometry, placement, vertexMode, materialSection, normalOffset, useVertexColor, scale, texture, edgeTraversal, List.of());
     }
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, Domain placement, ArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal, List<Color> sectionTints) {
         this(geometry, placement, vertexMode, materialSection, normalOffset, useVertexColor, scale, texture,
                 edgeTraversal, sectionTints, null);
     }
 
-    public UnityMeshEmission(StaticMeshGeometry geometry, MeshEmissionDomain placement, EmissionArcMode vertexMode, int materialSection, double normalOffset,
+    public UnityMeshEmission(StaticMeshGeometry geometry, Domain placement, ArcMode vertexMode, int materialSection, double normalOffset,
                              boolean useVertexColor, Vec3 scale, @Nullable UnityShapeTexture texture,
                              UnityShapeSettings.@Nullable Traversal edgeTraversal, List<Color> sectionTints,
                              @Nullable Identifier sourceId) {
-        if (geometry == null || placement == null || vertexMode == null || vertexMode == EmissionArcMode.BurstSpread
+        if (geometry == null || placement == null || vertexMode == null || vertexMode == ArcMode.BURST_SPREAD
                 || materialSection < -1 || !Double.isFinite(normalOffset))
             throw new IllegalArgumentException("Invalid Unity mesh emission source");
         this.geometry = geometry;
@@ -68,7 +82,7 @@ public final class UnityMeshEmission {
         this.sectionTints = List.copyOf(sectionTints);
         this.scale = Objects.requireNonNull(scale);
         this.sourceId = sourceId;
-        if (edgeTraversal != null && (placement != MeshEmissionDomain.Edge || edgeTraversal.mode() == EmissionArcMode.BurstSpread))
+        if (edgeTraversal != null && (placement != Domain.EDGE || edgeTraversal.mode() == ArcMode.BURST_SPREAD))
             throw new IllegalArgumentException("Invalid Unity mesh edge traversal");
         this.edgeTraversal = edgeTraversal;
         if (texture != null && geometry.textureCoordinateCount() == 0)
@@ -92,22 +106,22 @@ public final class UnityMeshEmission {
                 Vec3 cross = positions[b].subtract(positions[a]).cross(positions[c].subtract(positions[a]));
                 Vec3 normal = cross.normalize();
                 switch (placement) {
-                    case Vertex -> {
+                    case VERTEX -> {
                         if (vertices.add(a)) append(table, a, a, a, normal, tint, 1);
                         if (vertices.add(b)) append(table, b, b, b, normal, tint, 1);
                         if (vertices.add(c)) append(table, c, c, c, normal, tint, 1);
                     }
-                    case Edge -> {
+                    case EDGE -> {
                         appendEdge(table, edges, a, b, normal, tint);
                         appendEdge(table, edges, b, c, normal, tint);
                         appendEdge(table, edges, c, a, normal, tint);
                     }
-                    case Triangle -> append(table, a, b, c, normal, tint, cross.length() * .5);
+                    case TRIANGLE -> append(table, a, b, c, normal, tint, cross.length() * .5);
                 }
             }
         }
         if (table.isEmpty()) throw new IllegalArgumentException("Unity mesh emission has no usable " + placement + " samples");
-        if (placement == MeshEmissionDomain.Vertex) table.sort(Comparator.comparingInt(Primitive::a));
+        if (placement == Domain.VERTEX) table.sort(Comparator.comparingInt(Primitive::a));
         primitives = List.copyOf(table);
     }
 
@@ -134,18 +148,18 @@ public final class UnityMeshEmission {
 
     private int select(double selection, int particleId) {
         int count = primitives.size();
-        if (placement == MeshEmissionDomain.Vertex) {
+        if (placement == Domain.VERTEX) {
             long ordinal = Integer.toUnsignedLong(particleId);
             return switch (vertexMode) {
-                case Loop -> (int)(ordinal % count);
-                case PingPong -> {
+                case LOOP -> (int)(ordinal % count);
+                case PING_PONG -> {
                     if (count == 1) yield 0;
                     long period = 2L * (count - 1);
                     long phase = ordinal % period;
                     yield (int)Math.min(phase, period - phase);
                 }
-                case Random -> Math.min(count - 1, (int)(selection * count));
-                case BurstSpread -> throw new IllegalStateException("Invalid vertex emission mode");
+                case RANDOM -> Math.min(count - 1, (int)(selection * count));
+                case BURST_SPREAD -> throw new IllegalStateException("Invalid vertex emission mode");
             };
         }
         double value = selection * LumenCollections.last(primitives).limit();
@@ -162,14 +176,14 @@ public final class UnityMeshEmission {
         int index = select(selection, particleId);
         var selected = primitives.get(index);
         double wa = 1, wb = 0, wc = 0;
-        if (placement == MeshEmissionDomain.Edge) {
+        if (placement == Domain.EDGE) {
             if (edgeTraversal != null) {
                 double start = index == 0 ? 0 : primitives.get(index - 1).limit();
                 wb = LumenMath.clamp((selection * LumenCollections.last(primitives).limit() - start) / (selected.limit() - start), 0, 1);
             } else wb = random.nextDouble();
             wa -= wb;
-        } else if (placement == MeshEmissionDomain.Triangle) {
-            double edgeWeight = ShapeSampling.triangleEdgeWeight(random.nextDouble());
+        } else if (placement == Domain.TRIANGLE) {
+            double edgeWeight = 1.0 - Math.sqrt(Math.max(0.0, 1.0 - random.nextDouble()));
             wa = 1 - edgeWeight;
             wc = edgeWeight * random.nextDouble();
             wb = edgeWeight - wc;

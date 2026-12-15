@@ -1,0 +1,262 @@
+{
+  "format_version": 1,
+  "materials": {
+    "cel_ember": {
+      "fragment_shader": "lumenfx_showcase:vfx/cel_ember_bloom",
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": false
+    },
+    "shockwave_ring": {
+      "fragment_shader": "lumenfx_showcase:vfx/shockwave_halo",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.16,
+      "bloom_intensity": 0.44
+    },
+    "tesla_arc": {
+      "fragment_shader": "lumenfx_showcase:vfx/tesla_corona_arc",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.18,
+      "bloom_intensity": 0.42
+    },
+    "aether_shell": {
+      "fragment_shader": "lumenfx_showcase:vfx/aether_shield_shell",
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.12,
+      "bloom_intensity": 0.36
+    },
+    "nebula_swirl": {
+      "fragment_shader": "lumenfx_showcase:vfx/nebula_vortex",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.16,
+      "bloom_intensity": 0.42
+    },
+    "hex_shatter": {
+      "fragment_shader": "lumenfx_showcase:vfx/chromatic_shatter",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.14,
+      "bloom_intensity": 0.40
+    },
+    "corona_plume": {
+      "fragment_shader": "lumenfx_showcase:vfx/solar_corona_plume",
+      "blend": "alpha",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.18,
+      "bloom_intensity": 0.46
+    },
+    "observatory_ring": {
+      "fragment_shader": "lumenfx_showcase:vfx/arcane_mandala",
+      "blend": "additive",
+      "depth_test": true,
+      "depth_write": false,
+      "cull": false,
+      "hdr": true,
+      "emissive_scale": 1.12,
+      "bloom_intensity": 0.38
+    }
+  },
+  "lights": [
+    {
+      "position": [0.0, 2.2, 0.0],
+      "color": [0.64, 0.86, 1.0],
+      "radius": 11.0,
+      "intensity": 0.48,
+      "type": "point"
+    }
+  ],
+  "emitters": [
+    {
+      "name": "observatory_base_mandala",
+      "renderer": "mesh",
+      "material": "observatory_ring",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        { "time": 0.0, "min": 1, "max": 1, "cycles": 1 }
+      ],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 6.4,
+      "height": 6.4,
+      "start_speed": 0.0,
+      "angular_velocity": -12.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [0.0, 0.08, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.55, 0.88, 1.0, 0.82],
+      "mesh": {
+        "entries": [
+          { "asset": "lumenfx_showcase:horizontal_quad" }
+        ]
+      }
+    },
+    {
+      "name": "station_cel_ember",
+      "renderer": "sprite",
+      "material": "cel_ember",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.25,
+      "height": 1.25,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [2.6, 1.5, 0.0], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [1.0, 0.96, 0.90, 1.0]
+    },
+    {
+      "name": "station_shockwave_ring",
+      "renderer": "sprite",
+      "material": "shockwave_ring",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.35,
+      "height": 1.35,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [1.62, 1.7, 2.03], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.86, 0.96, 1.0, 0.95]
+    },
+    {
+      "name": "station_tesla_arc",
+      "renderer": "sprite",
+      "material": "tesla_arc",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.35,
+      "height": 1.35,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-0.58, 1.9, 2.53], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.76, 0.92, 1.0, 0.98]
+    },
+    {
+      "name": "station_aether_shell",
+      "renderer": "sprite",
+      "material": "aether_shell",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.3,
+      "height": 1.3,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-2.34, 1.7, 1.13], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.58, 0.95, 1.0, 0.95]
+    },
+    {
+      "name": "station_nebula_swirl",
+      "renderer": "sprite",
+      "material": "nebula_swirl",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.4,
+      "height": 1.4,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-2.34, 1.5, -1.13], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.85, 0.80, 1.0, 0.96]
+    },
+    {
+      "name": "station_hex_shatter",
+      "renderer": "sprite",
+      "material": "hex_shatter",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.35,
+      "height": 1.35,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [-0.58, 1.7, -2.53], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [0.72, 1.0, 0.90, 0.96]
+    },
+    {
+      "name": "station_corona_plume",
+      "renderer": "sprite",
+      "material": "corona_plume",
+      "local_space": true,
+      "duration": 20.0,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [{ "time": 0.0, "min": 1, "max": 1, "cycles": 1 }],
+      "rate": 0.0,
+      "lifetime": 20.0,
+      "width": 1.35,
+      "height": 1.35,
+      "start_speed": 0.0,
+      "shape": {
+        "type": "point",
+        "unity": { "position": [1.62, 1.9, -2.03], "rotation": [0, 0, 0, 1] }
+      },
+      "color": [1.0, 0.92, 0.78, 0.98]
+    }
+  ]
+}

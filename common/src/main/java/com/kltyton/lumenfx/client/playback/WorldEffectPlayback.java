@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -14,9 +15,23 @@ import org.jspecify.annotations.Nullable;
 
 /** Owns the world effect handles on the client thread. Each effect advances at its authored cadence. */
 public final class WorldEffectPlayback {
+    private static final AtomicInteger WORLD_RESET_EPOCH = new AtomicInteger(1);
+
+    public static int worldResetEpoch() {
+        return WORLD_RESET_EPOCH.get();
+    }
+
+    public static void markParticlesCleared() {
+        WORLD_RESET_EPOCH.incrementAndGet();
+    }
+
+    public static void onParticleEngineTick() {
+        // Reserved for client particle-engine tick synchronization.
+    }
+
     public record Scope(ClientLevel level, long resourceGeneration, int particleGeneration) {
         public static Scope capture(ClientLevel level, long resourceGeneration) {
-            return new Scope(level, resourceGeneration, ParticleWorldClock.INSTANCE.generation());
+            return new Scope(level, resourceGeneration, worldResetEpoch());
         }
 
         public boolean current(@Nullable ClientLevel level, long resourceGeneration, int particleGeneration) {

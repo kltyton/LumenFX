@@ -2,7 +2,7 @@
   "format_version": 1,
   "materials": {
     "plasma_head": {
-      "fragment_shader": "lumenfx_showcase:vfx/kila_dissolve_core",
+      "fragment_shader": "lumenfx_showcase:vfx/chromatic_shatter",
       "blend": "additive",
       "depth_test": true,
       "depth_write": false,

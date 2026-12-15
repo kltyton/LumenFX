@@ -17,7 +17,7 @@ import com.kltyton.lumenfx.gpu.gl.DirectGlLumenGpuBackend;
 import com.kltyton.lumenfx.gpu.pipeline.LumenProjectionType;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.host.LumenCameraState;
-import com.kltyton.lumenfx.client.render.pass.SceneDepthSnapshot;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.host.LumenMcCompat;
 import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
 import com.kltyton.lumenfx.client.surface.profile.EntitySurfaceProfileLoader;
@@ -209,9 +209,9 @@ public final class DirectGlHostRuntime {
             capture.prepareProjection(new Matrix4f(projection), mc.isPaused());
             capture.captureCameraProjection(projection);
             if (capture.capturingNative()) {
-                SceneDepthSnapshot.demand();
+                LumenGpuTexturePool.requestSceneDepth();
             }
-            SceneDepthSnapshot.capture();
+            LumenGpuTexturePool.captureMainSceneDepth();
             frame = VfxEngine.INSTANCE.capture(level, camState, timeSec);
             capture.beginComposition();
             if (frame != null) {

@@ -4,8 +4,7 @@ import com.kltyton.lumenfx.api.client.EffectHandle.Pose;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance.Snapshot;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard.Alignment;
-import com.kltyton.lumenfx.client.render.geometry.BillboardBasis;
-import com.kltyton.lumenfx.effect.render.BillboardMode;
+import com.kltyton.lumenfx.effect.unity.UnityBillboard.FacingMode;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -39,14 +38,14 @@ public final class UnityBillboardInstances {
     public void pack(UnityBillboard billboard, Snapshot snapshot, int row, float[] data, int offset) {
         facing.set(data[offset], data[offset + 1], data[offset + 2]).negate();
         up.set(viewUp);
-        if (billboard.mode() == BillboardMode.StretchedBillboard) {
+        if (billboard.mode() == FacingMode.STRETCHED) {
             stretch(billboard, snapshot, row, data, offset);
             return;
         }
-        if (billboard.mode() == BillboardMode.Horizontal) {
+        if (billboard.mode() == FacingMode.HORIZONTAL) {
             facing.set(0, 1, 0);
             up.set(0, 0, -1);
-        } else if (billboard.mode() == BillboardMode.VerticalBillboard) {
+        } else if (billboard.mode() == FacingMode.VERTICAL) {
             facing.y = 0;
             up.set(0, 1, 0);
         } else {
@@ -81,7 +80,7 @@ public final class UnityBillboardInstances {
     }
 
     private void applyBillboardScale(UnityBillboard billboard, Snapshot snapshot, float[] data, int offset) {
-        if (billboard.mode() != BillboardMode.Billboard || billboard.alignment() != Alignment.VIEW) return;
+        if (billboard.mode() != FacingMode.BILLBOARD || billboard.alignment() != Alignment.VIEW) return;
         var definition = snapshot.simulationDefinition();
         if (!definition.localSpace() && !definition.scaleSizeWithOwner()) return;
         var pose = snapshot.input().pose();
@@ -142,7 +141,7 @@ public final class UnityBillboardInstances {
             stretchView.normalize();
             stretchVelocity.fma(-stretchVelocity.dot(stretchView), stretchView);
         }
-        BillboardBasis.computeStretched(stretchVelocity, stretchView, stretchRight, stretchUp, stretchNormal);
+        buildStretchedFrame(stretchVelocity, stretchView, stretchRight, stretchUp, stretchNormal);
         float width = data[offset + 3];
         float stretch = billboard.lengthScale() == 0 ? 0
                 : width * (billboard.lengthScale() + speedScale * stretchVelocity.length());
@@ -217,6 +216,54 @@ public final class UnityBillboardInstances {
             data[offset + 45] = limits.minimum();
             data[offset + 46] = limits.maximum();
             data[offset + 47] = -1;
+        }
+    }
+
+    private static void buildStretchedFrame(Vector3f vel, Vector3f view,
+                                            Vector3f outRight, Vector3f outUp, Vector3f outNormal) {
+        final float epsSq = 1e-10f;
+        float nx = view.x, ny = view.y, nz = view.z;
+        float nLenSq = nx * nx + ny * ny + nz * nz;
+        if (nLenSq > epsSq) {
+            float invN = (float) (1.0 / Math.sqrt(nLenSq));
+            nx *= invN; ny *= invN; nz *= invN;
+        } else {
+            nx = 0f; ny = 0f; nz = 1f;
+        }
+
+        float vLenSq = vel.lengthSquared();
+        if (vLenSq > epsSq) {
+            float invV = (float) (1.0 / Math.sqrt(vLenSq));
+            outRight.set(vel.x * invV, vel.y * invV, vel.z * invV);
+        } else {
+            float rLenSq = nz * nz + nx * nx;
+            if (rLenSq > epsSq) {
+                float invR = (float) (1.0 / Math.sqrt(rLenSq));
+                outRight.set(nz * invR, 0f, -nx * invR);
+            } else {
+                outRight.set(1f, 0f, 0f);
+            }
+        }
+
+        outUp.set(ny * outRight.z - nz * outRight.y,
+                nz * outRight.x - nx * outRight.z,
+                nx * outRight.y - ny * outRight.x);
+        float upLenSq = outUp.lengthSquared();
+        if (upLenSq <= epsSq) {
+            if (Math.abs(outRight.y) < 0.9f) outUp.set(outRight.z, 0f, -outRight.x);
+            else outUp.set(0f, -outRight.z, outRight.y);
+            upLenSq = outUp.lengthSquared();
+        }
+        outUp.mul((float) (1.0 / Math.sqrt(Math.max(epsSq, upLenSq))));
+
+        outNormal.set(outRight.y * outUp.z - outRight.z * outUp.y,
+                outRight.z * outUp.x - outRight.x * outUp.z,
+                outRight.x * outUp.y - outRight.y * outUp.x);
+        float normLenSq = outNormal.lengthSquared();
+        if (normLenSq > epsSq) {
+            outNormal.mul((float) (1.0 / Math.sqrt(normLenSq)));
+        } else {
+            outNormal.set(nx, ny, nz);
         }
     }
 }

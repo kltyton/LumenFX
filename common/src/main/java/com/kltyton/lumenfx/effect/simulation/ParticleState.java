@@ -6,7 +6,6 @@ import com.kltyton.lumenfx.effect.curve.ScalarFunction;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding.LifetimeLoop;
 import com.kltyton.lumenfx.effect.unity.UnitySpaceTransform;
 import com.kltyton.lumenfx.effect.unity.UnitySpeedModules;
-import com.kltyton.lumenfx.effect.simulation.emission.EmissionClock;
 import java.util.Objects;
 import com.kltyton.lumenfx.effect.noise.ImprovedNoise;
 import net.minecraft.world.phys.Vec3;
@@ -217,7 +216,7 @@ public final class ParticleState {
     }
     public double normalizedAge(double time) {
         var loop = lifetimeLoop;
-        return loop == null ? EmissionClock.normalizedLifetime(appearanceTime(time) - born + collisionAgeOffset, lifetime)
+        return loop == null ? SpawnSchedule.ageFraction(appearanceTime(time) - born + collisionAgeOffset, lifetime)
                 : LumenMath.clamp(loopAge(loop, unwrappedAge(time)), 0, 1);
     }
     public double elapsedLifetime(double time) {
@@ -490,31 +489,31 @@ public final class ParticleState {
                 double size = Math.max(Math.abs(width * sizeScale(0, age, speed, profile)),
                         Math.abs(height * sizeScale(1, age, speed, profile)));
                 if (meshBirth != null) size = Math.max(size, Math.abs(meshBirth.depth() * sizeScale(2, age, speed, profile)));
-                var contact = profile.contacts.move(pointX, pointY, pointZ,
+                var outcome = profile.contacts.move(pointX, pointY, pointZ,
                         moduleDisplacementIncluded ? dx : dx + moduleX, moduleDisplacementIncluded ? dy : dy + moduleY,
                         moduleDisplacementIncluded ? dz : dz + moduleZ,
                         totalX, totalY, totalZ, time, step, size * .5, age,
                         lifetimeLoop != null && retainedInRing ? (1 - normalizedAge(time)) * lifetime : deathTime - time,
                         lifetime, random, retainedInRing && lifetimeLoop == null,
                         profile.collisionImpact == null ? null : impact -> profile.collisionImpact.accept(this, impact));
-                dx = contact.moveX;
-                dy = contact.moveY;
-                dz = contact.moveZ;
-                if (contact.touched) {
+                dx = outcome.dx();
+                dy = outcome.dy();
+                dz = outcome.dz();
+                if (outcome.collided()) {
                     if (multiplier != 0) {
-                        nextSpeedX = contact.svx / multiplier - extraX;
-                        nextSpeedY = contact.svy / multiplier - extraY;
-                        nextSpeedZ = contact.svz / multiplier - extraZ;
+                        nextSpeedX = outcome.velocityX() / multiplier - extraX;
+                        nextSpeedY = outcome.velocityY() / multiplier - extraY;
+                        nextSpeedZ = outcome.velocityZ() / multiplier - extraZ;
                     }
-                    totalX = contact.svx;
-                    totalY = contact.svy;
-                    totalZ = contact.svz;
-                    collisionAgeOffset += contact.lifetimeLost * lifetime;
-                    if (contact.killed) expireAt(time + contact.elapsedOnDeath);
+                    totalX = outcome.velocityX();
+                    totalY = outcome.velocityY();
+                    totalZ = outcome.velocityZ();
+                    collisionAgeOffset += outcome.lifeFractionLost() * lifetime;
+                    if (outcome.expired()) expireAt(time + outcome.deathOffsetSeconds());
                     else if (lifetimeLoop == null)
                         deathTime = Math.max(time + step, born + lifetime - collisionAgeOffset);
                     else if (!retainedInRing)
-                        ringEndTime = deathTime = Math.max(time + step, deathTime - contact.lifetimeLost * lifetime);
+                        ringEndTime = deathTime = Math.max(time + step, deathTime - outcome.lifeFractionLost() * lifetime);
                 }
                 pointX += dx;
                 pointY += dy;

@@ -306,7 +306,7 @@ angle and handles the flat 90-degree limit separately.
 * `External Forces` resolves Particle System Force Fields through the source list and layer
   filter and saves their initial enabled state. Fields inside the selected root retain their transforms, shape, directional forces, gravity,
   vortex, drag and readable vector Texture3D. Unity's Start Range excludes the inner volume, and a
-  cylinder uses the same axial length for both radial boundaries. The force response reuses Photon
+  cylinder uses the same axial length for both radial boundaries. The force response uses LumenFX's
   direction, gravity, vortex and drag. The strength profile inside the influence volume needs
   comparison against the source editor. Linked sub-emitters share the effect-root placement of the
   exported force field, collision planes and trigger volumes.
@@ -369,7 +369,7 @@ exported sorting data. [URP transparent draw order](https://github.com/Unity-Tec
 * Billboard Flip uses the authored X and Y probabilities to mirror a particle's sampling
   within its selected texture frame. Each particle keeps the same choice throughout its life.
   [Unity 2020.3 ParticleSystemRenderer.flip](https://docs.unity3d.com/kr/2020.3/ScriptReference/ParticleSystemRenderer-flip.html)
-* Stretched Billboard uses the shared Photon velocity-aligned basis and preserves length,
+* Stretched Billboard uses LumenFX's velocity-aligned orthonormal basis and preserves length,
   particle velocity and camera velocity scales. Camera velocity comes from consecutive
   rendered world views and restarts when the view changes.
   [Unity 2020.3 ParticleSystemRenderer.cameraVelocityScale](https://docs.unity3d.com/2020.3/Documentation/ScriptReference/ParticleSystemRenderer-cameraVelocityScale.html)
@@ -470,7 +470,7 @@ Each exported texture slot writes its source filter mode (`point` / `linear` / `
   `_EMISSION` keyword controls whether the source emission color and map are exported.
   The particle shader samples `_BaseMap` and `_BaseColor` once.
   Alpha, premultiplied, additive and Multiply materials use the forward particle lighting pass.
-* Plane collisions export planes under the selected root. Photon supplies swept contacts and
+* Plane collisions export planes under the selected root. LumenFX evaluates swept contacts and
   response. The Unity curves control bounce, damping and lifetime loss, and kill speeds apply
   to the exit velocity.
 * Supported `.shadergraph` nodes compile to GLSL with Custom1/Custom2 and SamplerState support.

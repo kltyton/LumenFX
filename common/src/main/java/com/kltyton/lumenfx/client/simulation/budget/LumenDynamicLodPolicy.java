@@ -4,7 +4,7 @@ import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
 
 /**
  * Unified 4-tier distance and pressure-aware dynamic LOD policy shared across all LumenFX
- * particle pipelines (Sprite, Ribbon, Mesh, Photon, Effekseer, GPU JSON, and Niagara).
+ * particle pipelines (Sprite, Ribbon, Mesh, Effekseer, GPU JSON, and Niagara).
  */
 public final class LumenDynamicLodPolicy {
     public enum Tier {

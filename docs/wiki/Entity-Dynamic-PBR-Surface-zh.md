@@ -11,7 +11,7 @@
 - **实体表面材质与衣物滴落**：需要安装 **Iris（Forge `1.20.1` 使用 Oculus）** 及支持实体材质的光影；单独安装 LumenFX 时默认只启用资源包或模组声明的材质配置，也可以在资源包里启用内置「原版实体材质」或在 `config/lumenfx/entity-surfaces.json` 里调整范围。
 - **主流光影推荐设置**（修改后重载光影生效）：
   - **Complementary Reimagined**：在资源包支持中选择 **labPBR**（`RP_MODE=3`）；
-  - **Photon**：同时开启 **Normal Mapping** 与 **Specular Mapping**；
+  - **Photon 光影**：同时开启 **Normal Mapping** 与 **Specular Mapping**；
   - **BSL**：开启 **Advanced Materials** 并选择 **labPBR 1.3**（`MATERIAL_FORMAT=1`）；
   - **iterationRP**：开启实体法线/镜面 PBR 支持即可直接生效。
 - **实体自发光饰件**：发光部件（如 YSM 的 `ysmGlow` 组）仍由原模型渲染器直接提交至光影的发光通道，LumenFX 保留其原始自发光路由，光晕强度与色调由当前光影决定（参考 [YSM 模型制作](https://ysm.cfpa.team/wiki/tph2yetr/) · [Iris PBR 规范](https://shaders.properties/current/how-to/pbr_standards/)）。

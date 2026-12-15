@@ -8,7 +8,6 @@ import com.kltyton.lumenfx.loader.neoforge.resource.VanillaSurfacePack;
 import net.neoforged.neoforge.event.GameShuttingDownEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import com.kltyton.lumenfx.common.collision.ServerCollisionWorldEvents;
 import com.kltyton.lumenfx.common.force.ServerColliderForceAuthority;
 import com.kltyton.lumenfx.common.force.ServerColliderForceSpecs;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -43,17 +42,6 @@ public final class LumenFxNeoForge1211Mod {
         NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level) {
                 ServerColliderForceAuthority.unload(level);
-                ServerCollisionWorldEvents.onLevelUnload(level);
-            }
-        });
-        NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
-            if (event.getLevel() instanceof ServerLevel level) {
-                ServerCollisionWorldEvents.onChunkChanged(level, event.getChunk().getPos());
-            }
-        });
-        NeoForge.EVENT_BUS.addListener((ChunkEvent.Unload event) -> {
-            if (event.getLevel() instanceof ServerLevel level) {
-                ServerCollisionWorldEvents.onChunkChanged(level, event.getChunk().getPos());
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {

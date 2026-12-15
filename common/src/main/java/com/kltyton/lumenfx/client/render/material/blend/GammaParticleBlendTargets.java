@@ -2,7 +2,7 @@ package com.kltyton.lumenfx.client.render.material.blend;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.texture.OwnedColorTarget;
-import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
 import com.kltyton.lumenfx.gpu.pipeline.LumenColorTargetState;
@@ -100,7 +100,7 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
         var format = linear.getColorTexture().getFormat();
         var pipeline = decodePipelines.computeIfAbsent(format, colorFormat -> transferPipeline(colorFormat, true));
         var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
-        FullscreenQuadPass.draw("LumenFX compose Gamma particle pixels", pipeline, linear.getColorTextureView(), pass -> {
+        LumenFramePipeline.runFullscreen("LumenFX compose Gamma particle pixels", pipeline, linear.getColorTextureView(), pass -> {
             pass.bindTexture("ParticleSceneSampler", encodedRun.getColorTextureView(), sampler);
             pass.bindTexture("ParticleCoverageSampler", selected, sampler);
         });
@@ -111,10 +111,10 @@ public final class GammaParticleBlendTargets implements AutoCloseable {
         var bindings = LumenBindGroupLayout.builder().withSampler("ParticleSceneSampler");
         if (decode) bindings.withSampler("ParticleCoverageSampler");
         String operation = decode ? "gamma_blend_to_linear" : "linear_to_gamma_blend";
-        var builder = FullscreenQuadPass.builder(LumenFx.id("post/translucency/" + operation))
+        var builder = LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/translucency/" + operation))
                 .withLocation(LumenFx.id("pipeline/" + operation + "/" + format.name().toLowerCase(Locale.ROOT)))
                 .withBindGroupLayout(bindings.build())
-                .withColorTargetState(FullscreenQuadPass.opaqueTarget(format));
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(format));
         if (!decode) builder.withColorTargetState(1, new LumenColorTargetState(Optional.empty(), COVERAGE_FORMAT, 1));
         return builder.build();
     }

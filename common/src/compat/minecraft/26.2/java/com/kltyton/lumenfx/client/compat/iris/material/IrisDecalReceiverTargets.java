@@ -12,7 +12,7 @@ import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
-import com.kltyton.lumenfx.client.render.pass.FullscreenQuadPass;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import java.util.Optional;
 import java.util.Set;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
@@ -56,7 +56,7 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
     }
 
     private static LumenRenderPipeline pipeline(LumenGpuFormat format, boolean normal) {
-        return FullscreenQuadPass.builder(LumenFx.id("post/iris_projected_material"))
+        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/iris_projected_material"))
                 .withLocation(LumenFx.id(normal ? "pipeline/iris_projected_normal" : "pipeline/iris_projected_roughness"))
                 .withShaderDefine("LFX_PROJECT_NORMAL", normal ? 1 : 0)
                 .withBindGroupLayout(BINDINGS)
@@ -99,7 +99,7 @@ public final class IrisDecalReceiverTargets implements AutoCloseable {
             boolean previousBypass = ImmediateState.bypass;
             ImmediateState.bypass = true;
             try {
-                FullscreenQuadPass.draw("LumenFX projected Iris material", pipeline, resolved.getColorTextureView(), pass -> {
+                LumenFramePipeline.runFullscreen("LumenFX projected Iris material", pipeline, resolved.getColorTextureView(), pass -> {
                     pass.bindTexture("LfxOriginal", source.getColorTextureView(), sampler);
                     pass.bindTexture("LfxDecal", decal, sampler);
                     pass.bindTexture("LfxCapturedDepth", capturedDepth, sampler);

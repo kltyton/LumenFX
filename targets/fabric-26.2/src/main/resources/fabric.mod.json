@@ -31,7 +31,6 @@
     "lumenfx.iris.mixins.json",
     "lumenfx.sodium.mixins.json",
     "lumenfx.playback.mixins.json",
-    "lumenfx.collision.mixins.json",
     "lumenfx.keyframe.mixins.json",
     "lumenfx.fabric.mixins.json"
   ],

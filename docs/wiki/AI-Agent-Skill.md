@@ -23,7 +23,7 @@ skills/lumenfx-vfx/
 │   ├── effect-json-schema.md                    # Source-verified JSON v1 schema + 26.2/26.3 vs 1.20.1–26.1.2 matrix
 │   ├── custom-glsl-shaders.md                   # Cross-version #version 330 .fsh contract, EffectFrame UBO & procedural idioms
 │   ├── aesthetics-timing-and-performance.md     # 6-layer VFX contrast stack, 3-phase timing & multi-instance budgets
-│   ├── java-api-and-authoring-pipelines.md      # VfxEffects, EffectHandle, LumenFxKeyframeBridge, Unity/UE5/Photon/ParticleCue
+│   ├── java-api-and-authoring-pipelines.md      # VfxEffects, EffectHandle, LumenFxKeyframeBridge, Unity/UE5/Effekseer/ParticleCue
 │   └── entity-surfaces.md                       # Entity dynamic PBR zones, connected garments, animation-following rain & UE baking
 ├── scripts/
 │   └── validate_lumenfx_effect.py               # Zero-dependency strict schema, GLSL, asset & budget validator (Python 3)

@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.simulation.EmitterInstance;
 import com.kltyton.lumenfx.effect.render.RibbonSettings;
 import com.kltyton.lumenfx.effect.render.RibbonShapeGeometry;
-import com.kltyton.lumenfx.effect.simulation.trail.TrailCurveMath;
 import java.util.Arrays;
 import com.kltyton.lumenfx.client.transform.NiagaraComponentMatrices;
 
@@ -68,7 +67,7 @@ public final class RibbonMotionBuilder {
             } else { scratch[endpoint * 3] = x; scratch[endpoint * 3 + 1] = y; scratch[endpoint * 3 + 2] = z; }
         }
         for (int axis = 0; axis < 3; axis++) {
-            points[offset + axis] = TrailCurveMath.hermite(rows[a + axis], rows[b + axis],
+            points[offset + axis] = cubicHermite(rows[a + axis], rows[b + axis],
                     scratch[axis] * span, scratch[3 + axis] * span, alpha);
         }
         double tx = mix(currentTangents[tangentA], currentTangents[tangentB], alpha);
@@ -116,6 +115,14 @@ public final class RibbonMotionBuilder {
             target[destination + 3] = mode;
             target[destination + 7] = target[offset + 19 + endpoint * 4] = 0;
         }
+    }
+
+    private static double cubicHermite(double p0, double p1, double m0, double m1, double t) {
+        double t2 = t * t, t3 = t2 * t;
+        return (2.0 * t3 - 3.0 * t2 + 1.0) * p0
+                + (t3 - 2.0 * t2 + t) * m0
+                + (-2.0 * t3 + 3.0 * t2) * p1
+                + (t3 - t2) * m1;
     }
 
     private static double mix(double a, double b, double alpha) { return a + (b - a)*alpha; }

@@ -12,8 +12,8 @@ An effect ID such as `my_mod:magic/fireball` maps to:
 
 - **LumenFX JSON (Unity / Niagara / hand-authored):**
   `assets/my_mod/lumenfx/effects/magic/fireball.json`
-- **Photon `.fx`:**
-  `assets/my_mod/lumenfx/effects/magic/fireball.fx`
+- **`.fx` NBT Archives:**
+  `assets/my_mod/lumenfx/effects/magic/fireball.fx` (or `assets/my_mod/fx/magic/fireball.fx`)
 - **Custom GLSL Fragment Shaders (`my_mod:vfx/plasma`):**
   `assets/my_mod/shaders/vfx/plasma.fsh`
 - **Vector Fields (`my_mod:curl_32`):**

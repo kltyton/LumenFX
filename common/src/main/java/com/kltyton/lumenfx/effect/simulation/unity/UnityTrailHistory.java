@@ -5,7 +5,6 @@ import com.kltyton.lumenfx.effect.simulation.ParticleState;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import com.kltyton.lumenfx.effect.curve.ColorFunction.Color;
 import com.kltyton.lumenfx.effect.unity.UnityParticleTrail;
-import com.kltyton.lumenfx.effect.simulation.trail.TrailLifetime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -146,13 +145,13 @@ public final class UnityTrailHistory {
                 entries.remove();
                 continue;
             }
-            if (trail.head != null && !TrailLifetime.retained(trail.head.expiry() - time)) {
+            if (trail.head != null && trail.head.expiry() <= time) {
                 trail.head = null;
             }
             // Keep the predecessor of the live tail until the last visible part of its segment expires.
             int firstLive = 0;
             while (firstLive < trail.points.size()
-                    && !TrailLifetime.retained(trail.points.get(firstLive).expiry() - time)) {
+                    && trail.points.get(firstLive).expiry() <= time) {
                 firstLive++;
             }
             int livePoints = trail.points.size() - firstLive + (trail.head == null ? 0 : 1);
@@ -160,7 +159,7 @@ public final class UnityTrailHistory {
             int keepPredecessor = firstLive > 0 && livePoints >= (trail.detached ? 2 : 1) ? 1 : 0;
             trail.points.subList(0, firstLive - keepPredecessor).clear();
             trail.points.subList(keepPredecessor, trail.points.size())
-                    .removeIf(point -> !TrailLifetime.retained(point.expiry() - time));
+                    .removeIf(point -> point.expiry() <= time);
             if (trail.detached && trail.points.isEmpty() && trail.head == null) {
                 entries.remove();
             }

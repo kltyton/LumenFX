@@ -4,7 +4,7 @@ import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.render.compute.ComputeUsage;
 import com.kltyton.lumenfx.client.render.motion.shader.MotionShaderLayout;
 import com.kltyton.lumenfx.effect.render.MaterialDepth;
-import com.kltyton.lumenfx.client.render.pass.RasterPassOpener;
+import com.kltyton.lumenfx.client.render.gpu.LumenFramePipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenPrimitiveTopology;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
@@ -309,7 +309,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                 var clearDescriptor = LumenRenderPassDescriptor.create(() -> "LumenFX translucent motion log clear")
                         .withColorAttachment(targets.previousNdc())
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = RasterPassOpener.open(encoder, clearDescriptor, tileScissor)) {
+                try (var pass = LumenFramePipeline.beginPass(encoder, clearDescriptor, tileScissor)) {
                     pass.setPipeline(clearPipeline());
                     pass.setUniform(CLEAR_UNIFORM, Objects.requireNonNull(clearUniformBuffer).slice(0, CLEAR_UNIFORM_BYTES));
                     pass.setUniform(TranslucentMotionLogLayout.NAME, logRange);
@@ -323,7 +323,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                 var captureDescriptor = LumenRenderPassDescriptor.create(() -> "LumenFX translucent motion log capture")
                         .withColorAttachment(targets.previousNdc())
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = RasterPassOpener.open(encoder, captureDescriptor, tileScissor)) {
+                try (var pass = LumenFramePipeline.beginPass(encoder, captureDescriptor, tileScissor)) {
                     captureDrawer.accept(pass, cursor);
                 }
                 cursor.verifyConsumed();
@@ -360,7 +360,7 @@ public final class TranslucentMotionReplayLog implements AutoCloseable {
                         .withColorAttachment(targets.depthCoverage())
                         .withDepthAttachment(motionDepth)
                         .withRenderArea(new LumenRenderPass.RenderArea(0, 0, width, height));
-                try (var pass = RasterPassOpener.open(encoder, resolveDescriptor, tileScissor)) {
+                try (var pass = LumenFramePipeline.beginPass(encoder, resolveDescriptor, tileScissor)) {
                     pass.setPipeline(resolvePipeline());
                     pass.setUniform(TranslucentMotionLogLayout.NAME, logRange);
                     pass.bindTexture("PreColorDepthSampler", preColorView, sampler);

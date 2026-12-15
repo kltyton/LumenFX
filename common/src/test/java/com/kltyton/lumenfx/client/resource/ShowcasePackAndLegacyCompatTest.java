@@ -7,9 +7,9 @@ import com.kltyton.lumenfx.effect.asset.EffectJsonFields;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
 import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
 import com.kltyton.lumenfx.effect.curve.ColorFunction;
-import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
 import com.kltyton.lumenfx.effect.asset.fx.FxNbtArchive;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
 import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.pipeline.LumenVertexFormat;
@@ -40,10 +40,9 @@ import java.lang.reflect.Proxy;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Regression suite covering all real-client blocking findings from runtime-retest-034-7fd6502:
- * Blaze3D transient buffer double-slice prevention, modern VertexFormat column conversion,
- * all 27 official showcase-pack JSON effects + 6 standalone .lfmesh binaries, omitted materials,
- * color stops / RGB, and clean-room .fx NBT archive constant & rising-curve compilation.
+ * Regression suite covering Blaze3D transient buffer double-slice prevention, modern VertexFormat
+ * column conversion, all 27 official showcase-pack JSON effects + 6 standalone .lfmesh binaries,
+ * omitted materials, color stops / RGB, .fx NBT archive compilation, and custom GLSL shader wrapping.
  */
 final class ShowcasePackAndLegacyCompatTest {
 
@@ -100,22 +99,22 @@ final class ShowcasePackAndLegacyCompatTest {
             assertFalse(def.emitters().isEmpty(), "Expected emitters in " + jsonFile.getFileName());
         }
         assertEquals(6, meshCache.size(), "Expected all 6 showcase .lfmesh assets loaded");
-        StaticMeshAsset fox = meshCache.get(Identifier.fromNamespaceAndPath("lumenfx_showcase", "hologram_fox"));
-        assertNotNull(fox, "Expected hologram_fox static mesh loaded");
-        assertTrue(fox.extendedBounds().extent().y > 50.0,
-                "Standalone .lfmesh must be converted to XZY cm source space (extent.y in cm), got " + fox.extendedBounds().extent());
-        assertTrue(fox.extendedBounds().extent().z > 30.0,
-                "Standalone .lfmesh height must map to source Z in cm, got " + fox.extendedBounds().extent());
+        StaticMeshAsset sentinel = meshCache.get(Identifier.fromNamespaceAndPath("lumenfx_showcase", "prism_sentinel"));
+        assertNotNull(sentinel, "Expected prism_sentinel static mesh loaded");
+        assertTrue(sentinel.extendedBounds().extent().y > 50.0,
+                "Standalone .lfmesh must be converted to XZY cm source space (extent.y in cm), got " + sentinel.extendedBounds().extent());
+        assertTrue(sentinel.extendedBounds().extent().z > 30.0,
+                "Standalone .lfmesh height must map to source Z in cm, got " + sentinel.extendedBounds().extent());
 
         // Verify standalone analytic mesh emitter synthesizes uniform depth from width
-        JsonObject foxSwarmJson = JsonParser.parseString(
-                Files.readString(showcaseDir.resolve("photon/hologram_fox_swarm.json"), StandardCharsets.UTF_8)).getAsJsonObject();
-        EffectDefinition foxSwarm = EffectJson.read(foxSwarmJson, id -> null, id -> loadShowcaseMesh(showcaseRoot, meshCache, id),
+        JsonObject sentinelSwarmJson = JsonParser.parseString(
+                Files.readString(showcaseDir.resolve("core/prism_sentinel_swarm.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        EffectDefinition sentinelSwarm = EffectJson.read(sentinelSwarmJson, id -> null, id -> loadShowcaseMesh(showcaseRoot, meshCache, id),
                 id -> null, id -> null, id -> null, id -> null, id -> null, id -> null, id -> null);
-        var foxUnity = foxSwarm.unityRenderers().get("holo_fox_0");
-        assertNotNull(foxUnity);
-        assertNotNull(foxUnity.meshMotion());
-        assertEquals(1.25, foxUnity.meshMotion().depth().sample(0.0, 0.5), 1e-4);
+        var sentinelUnity = sentinelSwarm.unityRenderers().get("sentinel_0");
+        assertNotNull(sentinelUnity);
+        assertNotNull(sentinelUnity.meshMotion());
+        assertEquals(1.25, sentinelUnity.meshMotion().depth().sample(0.0, 0.5), 1e-4);
     }
 
     @Test
@@ -254,24 +253,22 @@ final class ShowcasePackAndLegacyCompatTest {
 
     @Test
     void fxArchiveConstantAndRisingCurveCompileToNativeEffectDefinition() {
-        // 1. Flat short type "particle" + constant emission & startLifetime (ticks -> seconds)
-        CompoundTag legacyClean = new CompoundTag();
-        legacyClean.putString("type", "particle");
-        legacyClean.putString("name", "fx_clean");
-        legacyClean.putFloat("duration", 40f);
-        legacyClean.putBoolean("looping", true);
-        legacyClean.putFloat("emissionRate", 2.0f);
-        legacyClean.putFloat("startLifetime", 30f);
+        CompoundTag flatParticle = new CompoundTag();
+        flatParticle.putString("type", "particle");
+        flatParticle.putString("name", "fx_clean");
+        flatParticle.putFloat("duration", 40f);
+        flatParticle.putBoolean("looping", true);
+        flatParticle.putFloat("emissionRate", 2.0f);
+        flatParticle.putFloat("startLifetime", 30f);
 
-        FxNbtArchive.FxScene singleScene = assertDoesNotThrow(() -> FxNbtArchive.parse(legacyClean, "fx_clean"));
+        FxNbtArchive.FxScene singleScene = assertDoesNotThrow(() -> FxNbtArchive.parse(flatParticle, "fx_clean"));
         assertEquals(1, singleScene.nodes().size());
         assertEquals("fx_clean", singleScene.nodes().get(0).name());
         assertEquals(2.0, singleScene.nodes().get(0).durationSec(), 1e-6);
         assertTrue(singleScene.nodes().get(0).looping());
 
-        // 2. Rising curve .fx with 4-float segments & nested data/config/emission
-        CompoundTag legacyCurve = new CompoundTag();
-        legacyCurve.putString("_type", "particle");
+        CompoundTag curveParticle = new CompoundTag();
+        curveParticle.putString("_type", "particle");
         CompoundTag curveData = new CompoundTag();
         curveData.putString("name", "fx_rising_curve");
         CompoundTag cfg = new CompoundTag();
@@ -291,12 +288,12 @@ final class ShowcasePackAndLegacyCompatTest {
         emission.put("emissionRate", risingRate);
         cfg.put("emission", emission);
         curveData.put("config", cfg);
-        legacyCurve.put("data", curveData);
+        curveParticle.put("data", curveData);
 
         CompoundTag fxRoot = new CompoundTag();
         ListTag fxObjects = new ListTag();
-        fxObjects.add(legacyClean);
-        fxObjects.add(legacyCurve);
+        fxObjects.add(flatParticle);
+        fxObjects.add(curveParticle);
         fxRoot.put("fxObjects", fxObjects);
 
         FxEffectMapper.MappedEffect mapped = assertDoesNotThrow(() -> FxEffectMapper.mapCompound(fxRoot, "test_fx"));
