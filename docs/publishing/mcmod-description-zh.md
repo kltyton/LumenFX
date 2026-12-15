@@ -110,6 +110,19 @@ Minecraft `1.20.1`–`26.3` 的客户端特效与实体动态 PBR 运行库。�
 
 - GitHub：[github.com/kltyton/LumenFX](https://github.com/kltyton/LumenFX)
 - 中文 Wiki：[github.com/kltyton/LumenFX/wiki/Home-zh](https://github.com/kltyton/LumenFX/wiki/Home-zh)
-- Maven：`https://maven.sighs.cc/repository/maven-public/`（`com.kltyton.lumenfx:lumenfx-<加载器>-<MC版本>:0.4.7`）
+- Maven：`https://maven.sighs.cc/repository/maven-public/`（`com.kltyton.lumenfx:lumenfx-<加载器>-<MC版本>:0.4.8`）
 - 许可：原创代码与离线工具为 **MIT**；附带 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 `NOTICE`）。
 - 展示素材致谢：YSM 模型来自 [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click)（初音 1.1 / 安比 1.1 建模 `Tu_tou`，初音技术支持 `sheng_zi`）；外部 LabPBR 包来自 [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click)；Riverlight 序列源素材来自 [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9)（MIT）。第三方角色模型和外部光影/方块包均不包含在发行文件中。
+
+---
+
+## 项目历史、致歉与独立性说明
+
+本项目最早起源于对 **[Photon](https://github.com/Low-Drag-MC/Photon)**（作者：KilaBash / Low-Drag-MC）的代码分叉，早期版本曾直接修改、引用并分发过 Photon 的部分源码与资产。针对早期我们在开源规范与版权尊重上犯下的严重错误，在此公开承认并承担全部责任：
+
+1. **未经沟通与许可即行分叉与二创**：早期版本在未与 Photon 作者沟通、未获明确许可的情况下，直接基于 Photon 源码进行了二次修改与分发。
+2. **仓库缺失 Fork 来源标识**：建库时未通过 GitHub Fork 机制保留上游仓库关联与来源标识。
+3. **包名归属不当**：曾将修改后的 Photon 源码类直接移入本项目自有包路径（`com.kltyton.lumenfx`）之下。
+4. **开源协议变更冲突**：在仓库仍包含 Photon 衍生代码期间，贸然将整个仓库的许可协议变更为 MIT，与上游原有许可条款相冲突。
+
+在收到 Photon 作者的严肃警告与提醒后，我们第一时间彻底肃清了全部与 Photon、LDLib2 及 KilaGraph 相关的源码、着色器、测试与演示资产，并对受影响的模块全部进行了独立重写。**我们刻意保留了仓库完整的 Git 提交历史而不作抹除**，既是为后来者留作警示、提醒社区严守开源协议，也是立此存照、警醒自己绝不再犯类似错误。在此再次向 Photon 作者及社区致以诚挚歉意。自当前独立重构版本起，**LumenFX 已作为完全独立的模组发布，与 Photon 模组无任何代码、资产或归属关系。**

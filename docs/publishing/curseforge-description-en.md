@@ -113,3 +113,16 @@ All captures below run natively on LumenFX (Vulkan 1.4 / OpenGL, no shader pack)
 - Maven: `https://maven.sighs.cc/repository/maven-public/` (`com.kltyton.lumenfx:lumenfx-<loader>-<mc_version>:0.4.8`)
 - License: Original code & offline tools under **MIT**; bundled Unreal shader compatibility code under Unreal Engine EULA (see `NOTICE`).
 - Showcase credits: YSM models by [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click) (`Tu_tou` / `sheng_zi`); external LabPBR pack by [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click); Riverlight source Niagara assets by [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9) (MIT). None of these third-party models or external shader/block packs are included in LumenFX downloads.
+
+---
+
+## Project History, Apology & Independence Statement
+
+LumenFX originally began as a fork of **[Photon](https://github.com/Low-Drag-MC/Photon)** (by KilaBash / Low-Drag-MC), and earlier versions directly modified, referenced, and redistributed parts of Photon's source code and assets. We publicly acknowledge and take full responsibility for our earlier open-source compliance mistakes:
+
+1. Forking and modifying Photon's codebase without prior communication with or consent from the Photon author;
+2. Creating the repository without a GitHub fork badge or clear upstream attribution;
+3. Moving modified classes derived from Photon into LumenFX's own package namespace (`com.kltyton.lumenfx`);
+4. Relicensing the entire repository to MIT while Photon-derived code was still present, conflicting with Photon's original license.
+
+Following the Photon author's warning and reminder, we removed all Photon, LDLib2, and KilaGraph code, shaders, tests, and showcase assets and replaced every affected subsystem with independent LumenFX implementations. **We intentionally keep the full Git commit history intact** as an honest public record, a warning for future developers, and a lasting reminder to ourselves never to repeat these mistakes. We sincerely apologize to the Photon author and community. From the current standalone release onward, **LumenFX is published as a completely independent mod with no code, asset, or affiliation relationship with the Photon mod.**
