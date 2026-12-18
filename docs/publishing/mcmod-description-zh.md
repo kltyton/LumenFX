@@ -94,7 +94,7 @@ Minecraft `1.20.1`–`26.3` 的客户端特效与实体动态 PBR 运行库。�
 
 ---
 
-## 支持版本（`0.4.8.1`）
+## 支持版本（`0.4.8.2`）
 
 | Minecraft | 加载器 | 渲染后端 | 实体动态 PBR 光影说明 |
 | :---: | :---: | :--- | :--- |
@@ -110,7 +110,7 @@ Minecraft `1.20.1`–`26.3` 的客户端特效与实体动态 PBR 运行库。�
 
 - GitHub：[github.com/kltyton/LumenFX](https://github.com/kltyton/LumenFX)
 - 中文 Wiki：[github.com/kltyton/LumenFX/wiki/Home-zh](https://github.com/kltyton/LumenFX/wiki/Home-zh)
-- Maven：`https://maven.sighs.cc/repository/maven-public/`（`com.kltyton.lumenfx:lumenfx-<加载器>-<MC版本>:0.4.8.1`）
+- Maven：`https://maven.sighs.cc/repository/maven-public/`（`com.kltyton.lumenfx:lumenfx-<加载器>-<MC版本>:0.4.8.2`）
 - 许可：原创代码与离线工具为 **MIT**；附带 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 `NOTICE`）。
 - 展示素材致谢：YSM 模型来自 [快乐的小盛子](https://space.bilibili.com/10544873?spm_id_from=333.788.upinfo.detail.click)（初音 1.1 / 安比 1.1 建模 `Tu_tou`，初音技术支持 `sheng_zi`）；外部 LabPBR 包来自 [零雾构想](https://space.bilibili.com/350715147?spm_id_from=333.788.upinfo.detail.click)；Riverlight 序列源素材来自 [Kurie](https://github.com/Kurie-vfx/UE5-VFX-MasterMaterial-Library/tree/d314fa143760d737541b8bbb30b43024a1d73ad9)（MIT）。第三方角色模型和外部光影/方块包均不包含在发行文件中。
 

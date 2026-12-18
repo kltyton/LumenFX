@@ -7,7 +7,6 @@ import com.kltyton.lumenfx.client.surface.adapter.mixin.sprite.RenderTypeSurface
 import com.kltyton.lumenfx.client.surface.adapter.mixin.sprite.RenderTypeFactoryInvoker;
 
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -24,8 +23,8 @@ import org.jspecify.annotations.Nullable;
 public final class NativeSpriteRenderTypeAdapter {
     private static final int MAX_CACHED_TYPES = 2048;
     private static final AtomicInteger NEXT_VARIANT = new AtomicInteger(1);
-    private static final Map<RenderType, Draw> BY_RENDER_TYPE = new WeakHashMap<>();
-    private static final Map<Object, Draw> BY_PREPARED_TYPE = new WeakHashMap<>();
+    // Evicted types can still be queued. Only a full cache clear invalidates their bindings.
+    private static volatile Object generation = new Object();
     private static final LinkedHashMap<SpriteRenderTypeKey, RenderType> CACHED_TYPES =
             new LinkedHashMap<>(256, 0.75F, true) {
                 @Override
@@ -99,27 +98,18 @@ public final class NativeSpriteRenderTypeAdapter {
         });
         builder.setTextureTransform(spriteTransform);
         RenderType result = RenderTypeFactoryInvoker.lumenfx$create("lumenfx_sprite_" + variant, builder.createRenderSetup());
-        BY_RENDER_TYPE.put(result, draw);
+        ((SpriteDrawAccess) (Object) result).lumenfx$bindSprite(new SpriteDrawAccess.Binding(draw, generation));
         return result;
     }
 
-    public static synchronized @Nullable Draw drawFor(RenderType renderType) {
-        return BY_RENDER_TYPE.get(renderType);
-    }
-
-    public static synchronized void associate(Object preparedType, Draw draw) {
-        BY_PREPARED_TYPE.put(preparedType, draw);
-    }
-
-    public static synchronized @Nullable Draw drawForPrepared(Object preparedType) {
-        return BY_PREPARED_TYPE.get(preparedType);
+    static Object generation() {
+        return generation;
     }
 
     public static synchronized void clearCache() {
         CustomGeometryMaterials.clear();
         CACHED_TYPES.clear();
-        BY_RENDER_TYPE.clear();
-        BY_PREPARED_TYPE.clear();
+        generation = new Object();
     }
 
     private record SpriteRenderTypeKey(int entityId, RenderType source, Identifier spriteId, Identifier atlasId) { }

@@ -300,6 +300,9 @@ class RenderPearl263Remapper {
         // Blaze3dConversions converts between gpu.LumenShaderSource/LumenRenderPassDescriptor and Blaze3D's
         // ShaderSource/RenderPassDescriptor, which remap to client.graphics.LumenShaderSource/LumenRenderPassDescriptor on 26.3.
         if (out.contains('class Blaze3dConversions')) {
+            // Carry the LumenGpu shader contract through native pipeline copies without changing resource IDs.
+            out = out.replace('.withLocation(lp.getLocation())',
+                    '.withLocation(lp.getLocation()).withShaderDefine("LUMENFX_GPU_PIPELINE")')
             out = out.replaceAll(/(?m)^import com\.mojang\.blaze3d\.shaders\.ShaderSource;\r?\n/, '')
             out = out.replaceAll(/(?m)^import com\.mojang\.blaze3d\.systems\.RenderPassDescriptor;\r?\n/, '')
             out = out.replaceAll(/(?<![A-Za-z0-9_$.])ShaderSource(?![A-Za-z0-9_])/, 'com.kltyton.lumenfx.client.graphics.LumenShaderSource')
