@@ -9,7 +9,9 @@ def templeRoot = file('../..')
 def commonRoot = new File(templeRoot, 'common')
 def shared = project(':common')
 def javaVersion = java_version as int
-def mappedMixin = loader == 'forge' || (loader == 'fabric' && javaVersion < 25)
+// Loom remaps injections directly when its legacy Mixin processor is disabled.
+def legacyFabricAp = loader == 'fabric' && javaVersion < 25 && loom.mixin.useLegacyMixinAp.get()
+def mappedMixin = loader == 'forge' || legacyFabricAp
 def refmapName = "${mod_id}.refmap.json"
 def extrasVersion = '0.4.1'
 def lombok = 'org.projectlombok:lombok:1.18.46'
@@ -210,8 +212,8 @@ tasks.named('sourcesJar', Jar) {
     exclude 'windows/x64/lumenfx/**'
 }
 
-// Forge 1.20.1 / Fabric <25 Mixin refmap wiring (identical to CompanionCall)
-if (loader == 'fabric' && javaVersion < 25) {
+// Only annotation-processor builds emit an external reference map.
+if (legacyFabricAp) {
     dependencies.add('annotationProcessor', "io.github.llamalad7:mixinextras-common:${extrasVersion}")
     loom.mixin.defaultRefmapName = refmapName
     gradle.projectsEvaluated {

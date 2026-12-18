@@ -1,20 +1,32 @@
 package com.kltyton.lumenfx.client.surface.adapter.mixin.sprite;
 
 import com.kltyton.lumenfx.client.surface.adapter.sprite.NativeSpriteSurfaceContext;
-import com.kltyton.lumenfx.client.surface.adapter.sprite.NativeSpriteRenderTypeAdapter;
+import com.kltyton.lumenfx.client.surface.adapter.sprite.SpriteDrawAccess;
+import com.kltyton.lumenfx.client.surface.adapter.sprite.SpriteDrawAccess.Binding;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 
 /** Restores per-sprite entity identity only while deferred atlas geometry is actually drawn. */
 @Mixin(PreparedRenderType.class)
-abstract class PreparedSpriteDrawContextMixin {
+abstract class PreparedSpriteDrawContextMixin implements SpriteDrawAccess {
+    @Unique
+    private volatile @Nullable Binding lumenfx$spriteBinding;
+
+    @Override
+    public void lumenfx$bindSprite(Binding binding) {
+        lumenfx$spriteBinding = binding;
+    }
+
     @WrapMethod(method = "drawFromBuffer(Lnet/minecraft/client/renderer/StagedVertexBuffer$ExecuteInfo;)V")
     private void lumenfx$withSpriteDrawContext(StagedVertexBuffer.ExecuteInfo info, Operation<Void> original) {
-        NativeSpriteSurfaceContext.Draw draw = NativeSpriteRenderTypeAdapter.drawForPrepared(this);
+        Binding binding = lumenfx$spriteBinding;
+        NativeSpriteSurfaceContext.Draw draw = binding == null ? null : binding.current();
         if (draw == null) {
             original.call(info);
             return;
