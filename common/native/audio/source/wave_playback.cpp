@@ -105,7 +105,11 @@ struct WavePlayback {
 static_assert(std::atomic<uint64_t>::is_always_lock_free);
 
 // OpenAL Soft ALBUFFERCALLBACKTYPESOFT. All storage is retained by the attached voice.
+#if defined(_MSC_VER)
 int __cdecl renderCallback(void* user, void* buffer, int bytes) noexcept {
+#else
+int renderCallback(void* user, void* buffer, int bytes) noexcept {
+#endif
     auto& wave = *static_cast<WavePlayback*>(user);
     const int frameBytes = wave.channels * static_cast<int>(sizeof(float));
     if (bytes < frameBytes) return 0;

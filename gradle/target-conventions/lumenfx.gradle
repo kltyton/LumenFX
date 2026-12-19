@@ -94,10 +94,17 @@ if (loader == 'neoforge') {
     }
 }
 
-// Native Windows x64 JNI math & audio DLLs (bundled for all 10 unified-engine targets)
+// Native Windows x64 JNI math & audio DLLs + prebuilt macOS arm64/x64 dylibs (bundled for all 10 unified-engine targets)
 def nativeOutDir = layout.buildDirectory.dir('generated/nativeResources').get().asFile
 def nativeMathDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_math.dll')
 def nativeAudioDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_audio.dll')
+def prebuiltNativeDir = new File(commonRoot, 'native/prebuilt')
+def macOsDylibs = [
+        new File(prebuiltNativeDir, 'macos/arm64/lumenfx/liblumenfx_math.dylib'),
+        new File(prebuiltNativeDir, 'macos/arm64/lumenfx/liblumenfx_audio.dylib'),
+        new File(prebuiltNativeDir, 'macos/x64/lumenfx/liblumenfx_math.dylib'),
+        new File(prebuiltNativeDir, 'macos/x64/lumenfx/liblumenfx_audio.dylib')
+]
 def packedShadersDir = layout.buildDirectory.dir('generated/packedShaders')
 def packedShadersFile = layout.buildDirectory.file('generated/packedShaders/assets/lumenfx/shaders/compute.lfpack')
 def computeShadersSrcDir = new File(commonRoot, 'src/main/resources/assets/lumenfx/shaders/compute')
@@ -139,6 +146,25 @@ def nativeAudio = tasks.register('compileNativeAudio', Exec) {
     }
 }
 
+def buildNativeMacOs = tasks.register('buildNativeMacOs', Exec) {
+    inputs.files(fileTree(new File(commonRoot, 'native')) {
+                include '**/*.cpp', '**/*.h'
+                exclude 'prebuilt/**'
+            },
+            new File(templeRoot, 'tools/native/Build-NativeMacOS.ps1'))
+    outputs.files(macOsDylibs)
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
+    def buildScript = new File(templeRoot, 'tools/native/Build-NativeMacOS.ps1').absolutePath
+    def nativeRoot = new File(commonRoot, 'native').absolutePath
+    def intermediateDir = layout.buildDirectory.dir('native/macos')
+    doFirst {
+        def jdk = launcher.get().metadata.installationPath.asFile
+        commandLine 'H:/便携工具/开发工具/命令行/PowerShell/7/pwsh.exe', '-NoProfile', '-File',
+                buildScript, '-JavaHome', jdk.absolutePath, '-NativeRoot', nativeRoot,
+                '-OutputRoot', prebuiltNativeDir.absolutePath, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
+    }
+}
+
 def vanillaEntityMaterials = copySpec {
     from(new File(templeRoot, 'examples/vanilla-entity-surfaces'))
     include 'pack.mcmeta', 'README.md',
@@ -162,6 +188,9 @@ tasks.named('processResources', ProcessResources) {
     dependsOn nativeMath, nativeAudio, packComputeShaders
     from(nativeOutDir) {
         exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
+    }
+    from(prebuiltNativeDir) {
+        include 'macos/**/*.dylib'
     }
     from(packedShadersDir)
     into('resourcepacks/vanilla_entity_surfaces') {
@@ -209,7 +238,7 @@ tasks.matching { it.name in ['remapJar', 'reobfJar'] }.configureEach {
 }
 tasks.named('sourcesJar', Jar) {
     dependsOn shared.tasks.named('generateBuildInfo')
-    exclude 'windows/x64/lumenfx/**'
+    exclude 'windows/x64/lumenfx/**', 'macos/**'
 }
 
 // Only annotation-processor builds emit an external reference map.

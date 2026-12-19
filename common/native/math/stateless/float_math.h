@@ -3,7 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <immintrin.h>
+#include "../platform_simd.h"
 #include "../scalar/trigonometry.h"
 
 namespace lumenfx::stateless {

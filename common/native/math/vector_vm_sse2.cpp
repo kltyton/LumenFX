@@ -1,7 +1,6 @@
 #include "vector_vm_ops.h"
 #include <jni.h>
-#include <immintrin.h>
-#include <intrin.h>
+#include "platform_simd.h"
 #include <cmath>
 #include <cstring>
 
@@ -11,6 +10,8 @@ namespace {
 constexpr float kEps = 1.e-8f;
 
 bool detect_avx2() {
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(_MSC_VER)
     int info[4]{};
     __cpuid(info, 0);
     if (info[0] < 7) return false;
@@ -22,6 +23,23 @@ bool detect_avx2() {
     if ((xcr0 & 0x6ULL) != 0x6ULL) return false;
     __cpuidex(info, 7, 0);
     return (info[1] & (1 << 5)) != 0;
+#else
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    __cpuid(0, eax, ebx, ecx, edx);
+    if (eax < 7) return false;
+    __cpuid(1, eax, ebx, ecx, edx);
+    const bool osxsave = (ecx & (1u << 27)) != 0;
+    const bool avx = (ecx & (1u << 28)) != 0;
+    if (!osxsave || !avx) return false;
+    unsigned int xcr0Lo = 0, xcr0Hi = 0;
+    __asm__ volatile("xgetbv" : "=a"(xcr0Lo), "=d"(xcr0Hi) : "c"(0));
+    if ((xcr0Lo & 0x6u) != 0x6u) return false;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    return (ebx & (1u << 5)) != 0;
+#endif
+#else
+    return false;
+#endif
 }
 
 const bool kHasAvx2 = detect_avx2();
@@ -1053,16 +1071,22 @@ Java_com_kltyton_lumenfx_client_simulation_niagara_NativeVectorMath_executeBlock
     if (!usesRandom && padded > kTileLanes) {
         for (int32_t start = 0; start < padded; start += kTileLanes) {
             const int32_t count = (padded - start) < kTileLanes ? (padded - start) : kTileLanes;
+#if defined(__x86_64__) || defined(_M_X64)
             if (lumenfx::vm::kHasAvx2) {
                 lumenfx::vm::execute_block_avx2(slab, regOffsets, regStrides, bytecode, instrCount, start, count, execBase, randomWords);
-            } else {
+            } else
+#endif
+            {
                 lumenfx::vm::execute_block_sse2(slab, regOffsets, regStrides, bytecode, instrCount, start, count, execBase, randomWords);
             }
         }
     } else {
+#if defined(__x86_64__) || defined(_M_X64)
         if (lumenfx::vm::kHasAvx2) {
             lumenfx::vm::execute_block_avx2(slab, regOffsets, regStrides, bytecode, instrCount, 0, padded, execBase, randomWords);
-        } else {
+        } else
+#endif
+        {
             lumenfx::vm::execute_block_sse2(slab, regOffsets, regStrides, bytecode, instrCount, 0, padded, execBase, randomWords);
         }
     }
