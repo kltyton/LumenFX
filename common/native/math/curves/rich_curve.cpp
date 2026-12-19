@@ -1,5 +1,5 @@
 #include <jni.h>
-#include <immintrin.h>
+#include "../platform_simd.h"
 #include <bit>
 #include <cmath>
 #include <cstdint>

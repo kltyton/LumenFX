@@ -1,5 +1,5 @@
 #include "vector_vm_ops.h"
-#include <immintrin.h>
+#include "platform_simd.h"
 #include <cmath>
 #include <cstring>
 

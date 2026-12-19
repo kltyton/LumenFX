@@ -1,3 +1,4 @@
+#if defined(_WIN32)
 #define NOMINMAX
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A00000A
@@ -335,3 +336,24 @@ Java_com_kltyton_lumenfx_client_audio_capture_WindowsProcessAudio_close(JNIEnv*,
     }
     SetEvent(capture->stop);
 }
+#else
+#include <jni.h>
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_kltyton_lumenfx_client_audio_capture_WindowsProcessAudio_open(JNIEnv* env, jclass,
+        jint, jint, jint, jint) {
+    if (jclass type = env->FindClass("java/lang/UnsupportedOperationException"))
+        env->ThrowNew(type, "Windows process loopback audio is only supported on Windows");
+    return 0;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_kltyton_lumenfx_client_audio_capture_WindowsProcessAudio_read(JNIEnv*, jclass, jlong,
+        jint, jlongArray) {
+    return nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_kltyton_lumenfx_client_audio_capture_WindowsProcessAudio_close(JNIEnv*, jclass, jlong) {
+}
+#endif

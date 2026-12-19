@@ -1,6 +1,6 @@
 #include <jni.h>
-#include <immintrin.h>
-#include <intrin.h>
+#include "platform_simd.h"
+#include <bit>
 #include <cstdint>
 #include <cmath>
 
@@ -209,7 +209,7 @@ Java_com_kltyton_lumenfx_client_simulation_niagara_NativeVectorMath_evaluate(
                 }
                 case 13: result = _mm_atan_ps(x); break;
                 case 14: result = _mm_atan2_ps(x, _mm_loadu_ps(reinterpret_cast<const float*>(rightValues))); break;
-                default: __assume(0);
+                default: LFX_UNREACHABLE();
             }
             _mm_storeu_ps(reinterpret_cast<float*>(outScratch + group * 4), result);
         }
@@ -264,15 +264,15 @@ Java_com_kltyton_lumenfx_client_simulation_niagara_BatchRandom_initialize(JNIEnv
 {
     auto* output = static_cast<jint*>(env->GetPrimitiveArrayCritical(words, nullptr));
     if (output == nullptr) return;
-    std::uint64_t state = __rdtsc();
+    std::uint64_t state = lfx_read_cycle_counter();
     const std::uint64_t increment = ((reinterpret_cast<std::uintptr_t>(output) << 32) ^ 0xCAFEF00DD15EA5E5ULL) | 1ULL;
-    state ^= __rdtsc() << 32;
+    state ^= lfx_read_cycle_counter() << 32;
     for (int index = 0; index < 20; ++index) {
         const std::uint64_t old = state;
         state = old * 6364136223846793005ULL + increment;
         const auto shifted = static_cast<std::uint32_t>(((old >> 18) ^ old) >> 27);
         const auto rotation = static_cast<unsigned>(old >> 59);
-        output[index] = static_cast<jint>(_rotr(shifted, rotation));
+        output[index] = static_cast<jint>(std::rotr(shifted, static_cast<int>(rotation)));
     }
     output[20] = static_cast<jint>(increment);
     output[21] = static_cast<jint>(increment >> 32);

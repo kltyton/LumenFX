@@ -12,3 +12,8 @@ LumenFX Attribution & Third-Party License Notice
    Portions of Niagara sorting and offline shader compatibility utilities retain:
    Copyright Epic Games, Inc. All Rights Reserved.
    Governed by the Unreal Engine EULA.
+
+3. sse2neon (`common/native/math/third_party/sse2neon.h`)
+   Copyright (c) 2015-2024 SSE2NEON Contributors.
+   License: MIT License (see `common/native/math/third_party/LICENSE`).
+   Used to compile the ARM64 macOS native math library with NEON SIMD intrinsics.

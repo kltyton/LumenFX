@@ -1,5 +1,5 @@
 #include <jni.h>
-#include <emmintrin.h>
+#include "../platform_simd.h"
 #include <cmath>
 
 extern "C" JNIEXPORT jboolean JNICALL
