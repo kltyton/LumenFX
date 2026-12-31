@@ -98,3 +98,23 @@ inline __m128d _mm_sincos_pd(__m128d* outCos, __m128d x) noexcept {
     return _mm_loadu_pd(s);
 }
 #endif
+
+// The Linux x86-64 baseline (SSE2) has no vector round-to-zero instruction.
+// Keep full float/double range here: converting via a signed int overflows for large angles.
+inline __m128 lfx_truncate_ps(__m128 x) noexcept {
+#if defined(__linux__) && defined(__x86_64__) && !defined(__SSE4_1__)
+    return lfx_svml::apply_unary_ps(x, [](float value) { return std::trunc(value); });
+#else
+    return _mm_round_ps(x, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+#endif
+}
+
+inline __m128d lfx_truncate_pd(__m128d x) noexcept {
+#if defined(__linux__) && defined(__x86_64__) && !defined(__SSE4_1__)
+    alignas(16) double values[2];
+    _mm_storeu_pd(values, x);
+    return _mm_set_pd(std::trunc(values[1]), std::trunc(values[0]));
+#else
+    return _mm_round_pd(x, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+#endif
+}

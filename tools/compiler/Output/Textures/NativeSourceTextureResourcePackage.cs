@@ -9,7 +9,7 @@ namespace LumenFx.Compiler.Output;
 
 public static partial class ResourcePackage
 {
-    private enum NativeSourceTextureKind { LightProfile, CurveExposure, CurveAtlas, TextureArray, TextureCube, TextureCubeArray, TextureVolume, FontPage, EngineLookup, HalfSurface }
+    private enum NativeSourceTextureKind { LightProfile, CurveExposure, CurveAtlas, TextureArray, TextureCube, CookedTextureCube, TextureCubeArray, TextureVolume, FontPage, EngineLookup, HalfSurface }
     private static string WriteNativeSourceTexture(SourceAsset asset, SourceObject texture, string source, string ns, string effect,
         Dictionary<string, byte[]> files, string? oodleDataLibrary, NativeSourceTextureKind kind = NativeSourceTextureKind.LightProfile,
         string? location = null)
@@ -83,6 +83,10 @@ public static partial class ResourcePackage
         if (kind == NativeSourceTextureKind.TextureCube) {
             metadata["source"] = "unreal-texture-cube-source";
             metadata["build_backend"] = "unreal_native";
+        }
+        if (kind == NativeSourceTextureKind.CookedTextureCube) {
+            metadata["source"] = "unreal-texture-cube-source";
+            metadata["build_backend"] = "cooked_passthrough";
         }
         if (kind == NativeSourceTextureKind.TextureCubeArray) {
             var baseLevel = image.Levels.Single(level => level.Block == 0 && level.Layer == 0 && level.Mip == 0);

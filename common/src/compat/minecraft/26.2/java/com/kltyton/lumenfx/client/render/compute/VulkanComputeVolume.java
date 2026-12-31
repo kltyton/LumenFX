@@ -12,6 +12,7 @@ import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.kltyton.lumenfx.effect.niagara.cache.NiagaraCacheVolumeFrame;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureCreation;
 import com.kltyton.lumenfx.client.resource.texture.storage.NativeTextureStorage;
+import com.kltyton.lumenfx.client.resource.texture.storage.SourceVulkanTexture;
 import com.kltyton.lumenfx.client.render.compute.mixin.VulkanCommandBufferAccess;
 import com.kltyton.lumenfx.client.render.compute.format.ComputeColorViews;
 import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
@@ -117,7 +118,8 @@ public final class VulkanComputeVolume extends ComputeVolume {
                 VK12.vkCmdClearColorImage(commands, imageHandle, VK10.VK_IMAGE_LAYOUT_GENERAL, clear, range);
             }
             for (int mip = 0; mip < source.mips().size(); mip++) {
-                GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(), 1L, 16);
+                GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(mip).duplicate(),
+                        SourceVulkanTexture.uploadAlignment(storage), LumenGpuBuffer.USAGE_COPY_SRC);
                 VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
                 region.bufferOffset(staging.offset()).bufferRowLength(0).bufferImageHeight(0);
                 region.imageSubresource().aspectMask(VK10.VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).baseArrayLayer(0).layerCount(1);

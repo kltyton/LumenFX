@@ -37,6 +37,7 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     private int mipLevels;
     private boolean albedoCrispMode;
 
+    private boolean borrowedAlbedo;
     private @Nullable GpuTexture albedoGpu;
     private @Nullable GpuTextureView albedoView;
     private @Nullable GpuTexture normalGpu;
@@ -95,7 +96,11 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
     public @Nullable Object ownerKey() { return ownerKey; }
     public long lastUsedFrame() { return lastUsedFrame; }
     public long lastRenderedFrame() { return lastRenderedFrame; }
-    public boolean hasRenderedContent() { return hasRenderedContent && albedoGpu != null && !albedoGpu.isClosed(); }
+    public boolean hasRenderedContent() {
+        return hasRenderedContent && albedoGpu != null && !albedoGpu.isClosed()
+                && albedoView != null && !albedoView.isClosed();
+    }
+    public boolean borrowsAlbedo() { return borrowedAlbedo; }
     public DynamicSurfaceRenderBinding reusableBinding() { return reusableBinding; }
     public boolean hasCachedMaps() { return cachedMapsValid; }
     public int cachedNativeW() { return cachedNativeW; }
@@ -215,8 +220,29 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
         this.lastWetness = -1.0f;
     }
 
+    /** Distinct views preserve entity policy when two entities share the same albedo texture.
+     * Only the view is ours. Source pixels stay in the host texture, including animation updates. */
+    public void useNativeView(GpuTexture source, boolean crisp) {
+        if (!borrowedAlbedo || albedoGpu != source || !hasRenderedContent()) {
+            releaseGpuTextures();
+            albedoView = RenderSystem.getDevice().createTextureView(source);
+            borrowedAlbedo = true;
+            albedoGpu = source;
+            width = source.getWidth(0);
+            height = source.getHeight(0);
+            albedoTexture.attach(source, albedoView, null, null, null, null, crisp);
+            ensureRegisteredInTextureManager();
+            hasRenderedContent = true;
+        }
+    }
+
     public boolean ensureAllocated(int targetWidth, int targetHeight, boolean crispPixelAlbedo) {
-        if (albedoGpu != null && !albedoGpu.isClosed()
+        return ensureAllocated(targetWidth, targetHeight, crispPixelAlbedo, computeMipLevels(targetWidth, targetHeight));
+    }
+
+    boolean ensureAllocated(int targetWidth, int targetHeight, boolean crispPixelAlbedo, int mips) {
+        if (!borrowedAlbedo && albedoGpu != null && !albedoGpu.isClosed()
+                && albedoView != null && !albedoView.isClosed() && mipLevels == mips
                 && width == targetWidth && height == targetHeight
                 && albedoCrispMode == crispPixelAlbedo) {
             albedoTexture.setFiltering(crispPixelAlbedo);
@@ -226,7 +252,6 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
 
         releaseGpuTextures();
         GpuDevice device = RenderSystem.getDevice();
-        int mips = computeMipLevels(targetWidth, targetHeight);
         int albedoMips = crispPixelAlbedo ? 1 : mips;
         String prefix = "lumenfx_surface_slot_" + index;
 
@@ -332,11 +357,12 @@ public final class DynamicSurfaceSlot implements AutoCloseable {
         GpuTexture oldAlbedoGpu = this.albedoGpu;
         int oldAlbedoId = albedoGlId();
         this.albedoTexture.attach(null, null, null, null, null, null, false);
-        if (oldAlbedoGpu != null || oldAlbedoId > 0) {
+        if (!borrowedAlbedo && (oldAlbedoGpu != null || oldAlbedoId > 0)) {
             IrisSurfaceCompat.onDeleteTexture(oldAlbedoGpu, oldAlbedoId);
         }
         closeQuietly(this.albedoView);
-        closeQuietly(this.albedoGpu);
+        if (!borrowedAlbedo) closeQuietly(this.albedoGpu);
+        borrowedAlbedo = false;
         closeQuietly(this.normalView);
         closeQuietly(this.normalGpu);
         closeQuietly(this.specularView);

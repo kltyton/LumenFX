@@ -277,6 +277,12 @@ public final class NaniteWorldRenderer implements AutoCloseable {
         streamingWorld = world;
     }
 
+    /** Prewarm has no live instance or streaming state. Reject slots that cannot enter native raster. */
+    public static boolean eligibleMaterial(MaterialDefinition material, NiagaraPlatformEnvironment platform) {
+        boolean masked = RasterSettings.bits(platform, "r.Nanite.AllowMaskedMaterials") != 0;
+        return NaniteMaterialAudit.audit(material, masked, false) == NaniteMaterialAudit.Verdict.ELIGIBLE;
+    }
+
     private boolean eligible(NaniteInstanceCollector.Prepared source, RasterSettings settings) {
         var audit = NaniteMaterialAudit.audit(source, settings.masked(), true, false, false);
         if (audit.verdict() != NaniteMaterialAudit.Verdict.ELIGIBLE) return false;

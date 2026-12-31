@@ -4,7 +4,7 @@
 
 # Niagara、Unity、Effekseer 与 `.fx` 工作流
 
-LumenFX 将**离线制作/转换工具链**与**游戏运行 JAR**彻底解耦，同时在库本体内提供纯 Java 的 **Effekseer（`.efkefc` / `.efk`）**、**UE5 `.uasset`** 与 **`.fx` NBT 档案**运行时加载能力。所有 Unity 脚本、UE 编辑器插件及 .NET 编译工具均不会打入 Minecraft 运行模组包中。
+LumenFX 将**离线制作/转换工具链**与**游戏运行 JAR**彻底解耦，同时在库本体内提供纯 Java 的 **Effekseer（`.efkefc` / `.efk`）**、**UE4–UE5.9 `.uasset`** 与 **`.fx` NBT 档案**运行时加载能力。所有 Unity 脚本、UE 编辑器插件及 .NET 编译工具均不会打入 Minecraft 运行模组包中。
 
 ---
 
@@ -50,16 +50,46 @@ Unity 编辑器导出器已封装为标准 Unity Package Manager（UPM）插件�
    dotnet build tools/compiler/LumenFx.Compiler.csproj -o compiler-out
    dotnet compiler-out/LumenFx.Compiler.dll niagara <json-root> /Game/Path/To/NS_MyEffect.NS_MyEffect my_mod:effects/my_effect <png-root> <resources-root> <aliases.json> <render-profile.json> <vector-fields-root> <unreal-source-root>
    ```
-3. 如需为 `.lftex.json` 旁车生成压缩 Mip 纹理，可运行 `./gradlew.bat bakeEffectTextures`。
-4. 将生成的 `assets/<namespace>/lumenfx/...` 放入你的模组或资源包即可播放。
+3. 核对所有 `.lftex.json` 的 `mip_data`。每个引用都必须对应一个 `.lftx` 文件。`niagara` 会导出 PNG 和纹理参数，但不会为编辑器源纹理生成这些 mip。`build_backend` 为 `unreal_native` 时，先用 `tools/unreal/texture_build/Build-TextureBuild.ps1` 和匹配的 UE 源码构建原生工具，然后运行以下命令。`<tools-classpath>` 需包含已编译的 `tools/textures` 工具类、LumenFX 和所需依赖。
+   ```powershell
+   java -cp "<tools-classpath>" com.kltyton.lumenfx.tools.texture.TextureBaker --native <texture-directory> <native-executable> <source.uproject> <target-platform> <mounts.json> <work-directory> <cache-directory>
+   ```
+4. 将生成的 `assets/<namespace>/` 整体放入模组或资源包，包括纹理、着色器和向量场。`.lftx` 校验对应 `.lftex.json` 的 SHA-256，修改参数后需要重新烘焙。
 
-### 方式 C — UE5 `.uasset` 直接加载器与零依赖 CLI
+如果导出 UE5.9 编辑器资产时在 `ReadLocMetadataObject` 处报错，请核对 UAssetAPI 的 `FTextSourceSiteContext` 读取顺序。按 UE5.9 的 `GatherableTextData.cpp`，当包保留编辑器数据且 `FortniteMainBranchObjectVersion` ≥ 260 时，`DevNotes` 位于 `InfoMetaData` 和 `KeyMetaData` 之前。仅按编辑器版本判断可能造成读取错位。
 
-面向 Unreal Engine 4.26–5.9 的 `.uasset`（及可选配对 `.uexp`）Niagara 资源包，LumenFX 在模组 JAR 内直接内置了纯 Java 解析器与独立命令行转换器：
+### 方式 C — 直接转换 `.uasset`
+
+Java 转换器读取带版本和属性标签的 Niagara 与 Cascade 包。有同名 `.uexp` 时，放在 `.uasset` 旁边。把游戏所用的 Gson 和对应的 LumenFX JAR 加入类路径。下面是 Windows 示例，请替换成实际文件名。
 
 ```powershell
-java -cp lumenfx-neoforge-26.2-0.4.7.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
+java -cp "lumenfx-neoforge-26.2-0.4.9.jar;gson.jar" com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli input.uasset effect.json
 ```
+
+第三个参数可传网格映射 JSON，如 `{"/Game/FX/SM_Leaf.SM_Leaf":"demo:fx/leaf"}`。网格槽缺少资源时，转换器会报告路径并跳过该渲染器。第四个参数接收材质映射 JSON，键是完整 Unreal 对象路径，值与 LumenFX 效果的 `materials` 条目一致。只映射材质时，在命令末尾加 `- material-map.json`。
+
+```json
+{
+  "/Game/FX/M_Flame.M_Flame": {
+    "fragment_shader": "lumenfx:core/effect",
+    "textures": { "Sampler0": "demo:textures/fx/flame.png" },
+    "blend": "additive",
+    "depth_test": true,
+    "depth_write": false,
+    "cull": false
+  }
+}
+```
+
+请将映射到的着色器、纹理和网格一起打包。缺失外链材质时，直转保留路径并警告，使用无纹理的 `lumenfx:core/color` 和推断的混合模式。动态渲染目标仍需提供实际输入。
+
+#### 包版本和转换范围
+
+[Epic 的项目迁移说明](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-migration-guide)覆盖 UE4.0–4.27。直读器按 UE5.9 源码 `ObjectVersion.h`、`PackageFileSummary.cpp` 和 `ObjectResource.cpp` 区分包布局。`LegacyFileVersion` 为 −1 至 −9，`FileVersionUE4` 为 214–522，`FileVersionUE5` 为 0（旧包）或 1000–1018。这些数值是文件对象版本，与编辑器的发行版本不同。未记录版本的包以及省略属性标签的烹制包需通过匹配的引擎或带类结构信息的工具导出。
+
+- **Cascade** 按 `ParticleSystem.Emitters` 顺序读取启用的最高细节层级（LOD 0），解析常量、范围、曲线和烘焙查找表。可转换的字段包括发射速率、爆发、寿命、尺寸、旋转、速度、加速度、颜色与序列帧。需要骨骼插槽的 AnimTrail、无界寿命及缺少对应实现的模块会给出诊断。
+- **Niagara** 直转使用可读的标签和缺省值生成精灵、丝带及已映射的网格。`unreal_uasset_metadata` 记录来源、脚本名和警告。依赖编译程序的灯光等渲染器保存在 `compiler_renderers` 中，直接加载这个 JSON 不会执行它们。只有此类渲染器的包不会覆写已有输出。
+- **需要实际灯光或原始 Niagara 脚本时**，请用方式 A 或 B 重新导出原始系统和依赖。离线编译器读取系统和粒子的有效 `CachedScriptVM`、属性布局及数据接口绑定。编辑器包使用 `ScriptRuntimeCompiledDataForEditor`，烹制包使用 `ScriptRuntimeCookedDataMap`。缺少或过期的编译数据需要在对应 Unreal 工程中重新编译并保存。直转生成的 JSON 不能代替原包。
 
 ### 已支持的 Niagara 与离线编译器能力
 

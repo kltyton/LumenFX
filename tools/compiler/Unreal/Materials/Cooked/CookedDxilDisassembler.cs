@@ -30,7 +30,10 @@ internal static class CookedDxilDisassembler
         if (string.IsNullOrWhiteSpace(path)) return false;
         try
         {
-            return File.Exists(ToLongPath(path));
+            if (File.Exists(ToLongPath(path))) return true;
+            if (path.EndsWith(".dxil.ll", StringComparison.OrdinalIgnoreCase))
+                return File.Exists(ToLongPath(path[..^".ll".Length]));
+            return false;
         }
         catch
         {

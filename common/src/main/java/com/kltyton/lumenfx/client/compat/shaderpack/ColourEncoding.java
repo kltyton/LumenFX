@@ -4,7 +4,8 @@ public enum ColourEncoding {
     LINEAR(0),
     SRGB(1),
     GAMMA_2_2(2),
-    UNKNOWN(-1);
+    UNKNOWN(-1),
+    GAMMA_2(3);
 
     private final int shaderCode;
 

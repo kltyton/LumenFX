@@ -13,7 +13,9 @@ public static partial class ResourcePackage
     private static string WriteOriginalTexture(string source, TextureSettings settings, string ns, string effect,
         OriginalTextureSources textures, Dictionary<string, byte[]> files, bool allowCookedMipDownscale = false)
     {
-        (string path, string id) = textures.Resolve(source);
+        (string path, string id) = textures.Resolve(source, preferHdr: settings.CookedCube);
+        if (settings.CookedCube)
+            return WriteHdrCubemap(path, settings, ns, $"textures/lumenfx/{effect}/{id}", files);
         if (Path.GetExtension(path).Equals(".rgba16f", StringComparison.OrdinalIgnoreCase))
             return WriteHalfSurface(path, settings, ns, $"textures/lumenfx/{effect}/{id}", files);
         string location = $"textures/lumenfx/{effect}/{id}.png";

@@ -1,5 +1,8 @@
 package com.kltyton.lumenfx.client.render;
 
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+import com.kltyton.lumenfx.client.render.diagnostic.PixelTrace;
+
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentDraw;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowGeometry;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.ParticleShadowGeometry.CpuSource;
@@ -315,9 +318,9 @@ public final class EffectMeshBuilder {
             }
             if (definition.renderer() == EmitterDefinition.Renderer.LIGHT) {
                 if (snapshot.nativeParticles() != null) {
-                    snapshot.nativeParticles().appendLights(lights);
+                    snapshot.nativeParticles().appendLights(effect.renderSettings().highlightMapping(), lights);
                 } else {
-                    appendCpuLights(snapshot);
+                    appendCpuLights(effect, snapshot);
                 }
                 return;
             }
@@ -448,7 +451,7 @@ public final class EffectMeshBuilder {
             }
     }
 
-    private void appendCpuLights(EmitterInstance.Snapshot snapshot) {
+    private void appendCpuLights(EffectDefinition effect, EmitterInstance.Snapshot snapshot) {
         var definition = snapshot.definition();
         var particles = snapshot.particles();
         if (particles.isEmpty()) return;
@@ -491,7 +494,8 @@ public final class EffectMeshBuilder {
                     settings.inverseSquaredFalloff() ? 0.0f : settings.defaultExponent(),
                     settings.exposureBlend(), settings.affectsTranslucency(),
                     settings.allowMegaLights(), settings.megaLightsCastShadows(),
-                    0.0f, settings.specularScale(), settings.diffuseScale()));
+                    0.0f, settings.specularScale(), settings.diffuseScale(),
+                    effect.renderSettings().highlightMapping()));
         }
     }
 
@@ -954,6 +958,7 @@ public final class EffectMeshBuilder {
         UnityBillboard unity = binding == null ? null : binding.billboard();
         var nativeParticles = snapshot.nativeParticles();
         if (nativeParticles != null && nativeParticles.count() != 0) spriteComponent.prepare(nativeParticles, cameraPosition);
+        boolean traceSprites = PixelTrace.TRACE_SPRITES && MaterialTrace.matches(material.fragmentShader());
         int count = samples(snapshot);
         if (nativeParticles == null) setUnityDepth(mesh, snapshot, binding, count);
         else mesh.depth(MeshDrawSelection.depth(snapshot.input().pose(),
@@ -1077,6 +1082,8 @@ public final class EffectMeshBuilder {
                 data[sub + 1] = 1;
                 data[sub + 2] = particles.uvScale(row, 0); data[sub + 3] = particles.uvScale(row, 1);
                 data[start + 47] = image;
+                if (traceSprites) MaterialTrace.sprite(material.fragmentShader(), row, particles.age(row), data, start,
+                        forwardX, forwardY, forwardZ);
                 if (mesh.key().particleMotion()) {
                     int extraOffset = start / mesh.kind().floatsPerInstance() * mesh.extraFloatsPerInstance();
                     SpriteMotionData.write(mesh.extraValues(), extraOffset + 12,

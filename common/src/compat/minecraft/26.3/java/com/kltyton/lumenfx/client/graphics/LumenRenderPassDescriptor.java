@@ -1,7 +1,10 @@
 package com.kltyton.lumenfx.client.graphics;
 
+import com.kltyton.lumenfx.client.render.texture.layer.TextureLayerViews;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +32,14 @@ public final class LumenRenderPassDescriptor {
 
     public static LumenRenderPassDescriptor create(Supplier<String> label) {
         return new LumenRenderPassDescriptor(label);
+    }
+
+    /** Only a single selected image layer may satisfy the frontend's attachment check. */
+    public static int attachmentLayers(GpuTexture texture, RenderPassDescriptor descriptor, int layers) {
+        if (layers <= 1) return layers;
+        com.kltyton.lumenfx.gpu.LumenRenderPassDescriptor hal =
+                Blaze3dConversions.fromNative(fromRenderPearl(descriptor));
+        return TextureLayerViews.attachmentLayers(texture, hal, layers);
     }
 
     public static LumenRenderPassDescriptor fromRenderPearl(RenderPassDescriptor descriptor) {

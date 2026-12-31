@@ -1,5 +1,6 @@
 #version 330
 #moj_import <lumenfx:srgb.glsl>
+#moj_import <lumenfx:native_highlight_map.glsl>
 
 layout(std140) uniform PostProcessVolumeParams {
     vec4 ColorGamma;   // (r, g, b, a), identity = (1, 1, 1, 1)
@@ -54,10 +55,14 @@ void main() {
         color = max(color + color * grain, vec3(0.0));
     }
 
-#if LFX_WORLD_ENCODING == 2
-    fragColor = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), center.a);
+#if LFX_WORLD_ENCODING == 3
+    fragColor = vec4(sqrt(max(color, vec3(0.0))), center.a);
+#elif LFX_WORLD_ENCODING == 2
+    vec3 mapped = lfxMapNativeHighlights(color);
+    fragColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), center.a);
 #elif LFX_WORLD_ENCODING == 1
-    fragColor = vec4(linearToSrgb(color), center.a);
+    vec3 mapped = lfxMapNativeHighlights(color);
+    fragColor = vec4(linearToSrgb(mapped), center.a);
 #else
     fragColor = vec4(color, center.a);
 #endif

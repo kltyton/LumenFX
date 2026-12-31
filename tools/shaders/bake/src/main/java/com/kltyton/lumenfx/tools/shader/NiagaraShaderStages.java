@@ -1154,7 +1154,7 @@ final class NiagaraShaderStages {
         return result;
     }
 
-    private static void addArrayBuffers(JsonObject stage, JsonObject program, Path shaderSource, Set<String> writableArrays) {
+    static void addArrayBuffers(JsonObject stage, JsonObject program, Path shaderSource, Set<String> writableArrays) {
         final String source;
         try { source = Files.readString(shaderSource, StandardCharsets.UTF_8); }
         catch (IOException error) { throw new BakeException("Cannot read Niagara array shader declarations", error); }
@@ -1181,12 +1181,23 @@ final class NiagaraShaderStages {
             boolean sharedWritable = binding.has("interface_id") && writableArrays.contains(binding.get("interface_id").getAsString());
             for (String suffix : List.of("_ArrayReadBuffer", "_ArrayRWBuffer")) {
                 String name = symbol + suffix;
-                var match = java.util.regex.Pattern.compile("\\b(RWBuffer|Buffer)\\s*<\\s*(float4|float2|float|int|uint)\\s*>\\s+"
+                var match = java.util.regex.Pattern.compile("\\b(RWBuffer|Buffer)\\s*<\\s*(float4|float3|float2|float|int|uint)\\s*>\\s+"
                         + java.util.regex.Pattern.quote(name) + "\\b").matcher(source);
                 if (!match.find()) continue;
                 String original = match.group(1), type = match.group(2);
                 if (match.find()) throw new BakeException("Ambiguous Niagara array buffer declaration " + name);
                 boolean writable = original.equals("RWBuffer");
+                boolean packed = type.equals("float3");
+                if (packed && (writable || sharedWritable || !suffix.equals("_ArrayReadBuffer")
+                        || !interfaceClass.equals("NiagaraDataInterfaceArrayFloat3")
+                        || !binding.has("array_writable") || binding.get("array_writable").getAsBoolean()
+                        || !binding.has("array_data") || !binding.get("array_data").isJsonObject()
+                        || !binding.getAsJsonObject("array_data").has("components")
+                        || !binding.getAsJsonObject("array_data").has("integer")
+                        || binding.getAsJsonObject("array_data").get("integer").getAsBoolean()
+                        || binding.getAsJsonObject("array_data").get("components").getAsInt() != 3)) {
+                    throw new BakeException("Unsupported Niagara float3 array binding " + name);
+                }
                 if (!writable && sharedWritable && suffix.equals("_ArrayReadBuffer")) sharedReads.add(symbol);
                 if (writable && binding.get("class").getAsString().equals("NiagaraDataInterfaceArrayUInt8"))
                     uint8Writes.add(name);
@@ -1194,7 +1205,9 @@ final class NiagaraShaderStages {
                 resource.addProperty("name", name);
                 resource.addProperty("kind", "niagara_array_buffer");
                 resource.addProperty("original_hlsl_type", original + "<" + type + ">");
-                resource.addProperty("hlsl_type", (writable ? "RWStructuredBuffer<" : "StructuredBuffer<") + type + ">");
+                if (packed) resource.addProperty("niagara_buffer_lowering", NiagaraPackedVectorRead.LOWERING);
+                String storage = packed ? "float" : type;
+                resource.addProperty("hlsl_type", (writable ? "RWStructuredBuffer<" : "StructuredBuffer<") + storage + ">");
                 resource.addProperty("stride_bytes", type.equals("float2") ? 8 : type.equals("float4") ? 16 : 4);
                 resource.addProperty("uav", writable);
                 resources.add(resource);

@@ -7,6 +7,14 @@ namespace LumenFx.Compiler.Unreal;
 
 public sealed partial class MaterialCompiler
 {
+    // Scope is part of the static parameter identity. A layer switch must
+    // neither shadow a global renderer override nor disappear from the match.
+    internal static string CookedSwitchKey(string name, JToken? association, int index)
+    {
+        string scope = ParameterAssociation(association);
+        return scope == "GlobalParameter" && index == -1 ? name : $"{scope}[{index}]::{name}";
+    }
+
     private sealed record MaterialChainNode(
         SourceAsset Asset,
         SourceObject Object,
@@ -158,7 +166,13 @@ public sealed partial class MaterialCompiler
         foreach (var ((type, key), token) in parameters)
         {
             if (!string.Equals(key.Association, "GlobalParameter", StringComparison.OrdinalIgnoreCase) && key.Index != -1)
+            {
+                // Preserve the layer identity used by the cooked texture slot. Another
+                // layer or a renderer override can have the exact same parameter name.
+                if (type == InstanceParameterType.Texture && token.Value<string>() is { Length: > 0 } path)
+                    textures.TryAdd(CookedSwitchKey(key.Name, key.Association, key.Index), ApplyTextureAlias(path));
                 continue;
+            }
             switch (type)
             {
                 case InstanceParameterType.Scalar:
@@ -218,7 +232,7 @@ public sealed partial class MaterialCompiler
             return null;
         }
 
-        string AllocateSampler(string texPath, MaterialTextureSamplerSource samplerSource)
+        string AllocateSampler(string texPath, MaterialTextureSamplerSource samplerSource, bool isCube)
         {
             SourceAsset? loadedTex = library.TryLoad(texPath);
             if (loadedTex is not null)
@@ -226,7 +240,42 @@ public sealed partial class MaterialCompiler
                 string objName = texPath.Contains('.') ? texPath.Split('.').Last() : loadedTex.Name.Split('/').Last();
                 texPath = $"{loadedTex.Name}.{objName}";
             }
-            else if (!textureSettings.ContainsKey(texPath))
+            if (isCube)
+            {
+                materialTextureShapes[texPath] = MaterialTextureShape.Cube;
+                bool hasEditorSource = false;
+                if (loadedTex is not null)
+                {
+                    string canonical = texPath.Replace(':', '.');
+                    SourceObject? cubeObj = loadedTex.Objects.FirstOrDefault(value =>
+                        value.ClassName is "TextureCube" or "TextureRenderTargetCube"
+                        && (SourceNameOrder.Equal(canonical, loadedTex.Name)
+                            || SourceNameOrder.Equal(loadedTex.ObjectPath(value.Index), canonical)));
+                    if (cubeObj is not null)
+                    {
+                        hasEditorSource = cubeObj.ClassName == "TextureRenderTargetCube"
+                            || (cubeObj.Properties["Source"] is JObject srcObj && srcObj.Count > 0);
+                    }
+                }
+                if (hasEditorSource)
+                {
+                    renderTargetTextures.Add(texPath);
+                }
+                else if (!textureSettings.ContainsKey(texPath))
+                {
+                    textureSettings[texPath] = new TextureSettings(
+                        texPath, 0, 0, false, TextureMipMode.SimpleAverage, 0, 2, false, false, false,
+                        "TMGS_FromTextureGroup", "TEXTUREGROUP_Effects", "TC_HDR", 1,
+                        TextureFilterMode.Linear, TextureFilterMode.Linear,
+                        TextureAddressMode.Clamp, TextureAddressMode.Clamp,
+                        "PF_FloatRGBA", true, 1, "0", "0", "Default", "false", "2.9.5", false, false)
+                    {
+                        CookedTextureSource = true,
+                        CookedCube = true
+                    };
+                }
+            }
+            else if (loadedTex is null && !textureSettings.ContainsKey(texPath))
             {
                 // Cooked Material.json exports can strip CachedExpressionData so default Texture2D exports
                 // were not crawled into the source closure; retain the real texture asset path with valid neutral settings.
@@ -250,7 +299,7 @@ public sealed partial class MaterialCompiler
         }
 
         CookedMaterialShaderEntry? companionMaskPs = string.Equals(mode, "BLEND_Masked", StringComparison.OrdinalIgnoreCase)
-            ? SelectCompanionMaskPixelShader(matchedSpec, requestedVf)
+            ? SelectCompanionMaskPixelShader(matchedSpec, matchedShader, requestedVf, chain, effectiveSwitches, mode, shadingModel, library.CookedMaterials)
             : null;
 
         var mpcSearchDirList = new List<string>();
@@ -316,12 +365,43 @@ public sealed partial class MaterialCompiler
             return $"lfxCollection{regIdx}";
         }
 
+        CookedMaterialOverrides cookedOverrides = new(scalars, vectors, textures);
+
+        // When a cooked material permutation ships both TBasePassPS* and FDistortionMeshPS for the same VF
+        // (e.g. master materials with a static DistortionMode switch), automatically disambiguate pure-refraction
+        // permutations (constant-zero BasePass -> non-zero Distortion) from emissive/translucent permutations
+        // (constant-zero Distortion -> non-zero BasePass) without relying on asset-name heuristics.
+        CookedMaterialShaderEntry? alternateShader = matchedShader.ShaderType.Contains("Distortion", StringComparison.OrdinalIgnoreCase)
+            ? SelectPixelShader(matchedSpec, requestedVf, usesDistortion: false)
+            : SelectDistortionPixelShader(matchedSpec, requestedVf);
+        if (alternateShader is not null && !ReferenceEquals(alternateShader, matchedShader))
+        {
+            static string ProbeSampler(string _, MaterialTextureSamplerSource __, bool ___) => "Sampler0";
+            CookedDxilMaterialOutput primaryProbe = CookedDxilMaterialCompiler.CompilePixelShader(
+                matchedSpec, matchedShader, activeVertexFactory, mode, cookedOverrides,
+                ResolveFallbackTexture, ProbeSampler, companionMaskPs, _ => "lfxCollection0");
+            bool primaryIsZero = primaryProbe.IsDistortionPass ? primaryProbe.IsZeroDistortion : primaryProbe.IsZeroBasePass;
+            if (primaryIsZero)
+            {
+                CookedDxilMaterialOutput altProbe = CookedDxilMaterialCompiler.CompilePixelShader(
+                    matchedSpec, alternateShader, activeVertexFactory, mode, cookedOverrides,
+                    ResolveFallbackTexture, ProbeSampler, companionMaskPs, _ => "lfxCollection0");
+                bool altIsZero = altProbe.IsDistortionPass ? altProbe.IsZeroDistortion : altProbe.IsZeroBasePass;
+                if (!altIsZero)
+                {
+                    matchedShader = alternateShader;
+                    if (altProbe.IsDistortionPass && string.Equals(refractionMethod, "RM_None", StringComparison.OrdinalIgnoreCase))
+                        refractionMethod = "RM_CookedDistortion";
+                }
+            }
+        }
+
         CookedDxilMaterialOutput compiled = CookedDxilMaterialCompiler.CompilePixelShader(
             matchedSpec,
             matchedShader,
             activeVertexFactory,
             mode,
-            new CookedMaterialOverrides(scalars, vectors, textures),
+            cookedOverrides,
             ResolveFallbackTexture,
             AllocateSampler,
             companionMaskPs,
@@ -346,6 +426,7 @@ public sealed partial class MaterialCompiler
             materialViewUsed |= 2;
             viewUniformUsed = true;
         }
+        materialViewUsed |= compiled.MaterialViewFlags;
         if (compiled.UsesViewUniform)
         {
             viewUniformUsed = true;
@@ -398,8 +479,16 @@ public sealed partial class MaterialCompiler
             shader.AppendLine("float lfx_scene_depth() { return lfx_linear_depth(texture(SceneDepthSampler, lfx_material_fragment_xy() * vec2(Geometry.w, CameraUp.w)).r); }");
         }
         AppendSceneColorLookup(shader);
+        if (sceneColorUsed)
+        {
+            shader.AppendLine("vec4 lfx_raw_scene_color(vec2 uv) {\n#if LFX_SCENE_COLOR\n    return texture(LfxSceneColor, lfx_scene_color_uv(uv));\n#else\n    return vec4(0.0);\n#endif\n}");
+        }
         AppendTextureSamplers(shader);
         MaterialShaderMath.Append(shader);
+        if (compiled.UsesPerlinGradientLut)
+        {
+            shader.AppendLine("vec4 lfx_perlin_gradient_lut(vec2 uv) { vec2 cell = floor(uv * 128.0); vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); vec3 g = normalize(fract((p.xxy + p.yzz) * p.zyx) * 2.0 - 1.0 + vec3(1.0e-4)); return vec4(g * 0.5 + 0.5, 1.0); }");
+        }
         foreach (string sampler in UsedTextureSamplers()) AppendSampler(shader, sampler);
         shader.AppendLine("layout(std140) uniform EffectFrame { vec4 EffectClock; vec4 MaterialParameters; vec4 EffectTimeData; };");
         AppendMaterialCollections(shader, false);
@@ -504,6 +593,7 @@ public sealed partial class MaterialCompiler
             macroUVUsed)
         {
             SourceObject = sourceObject,
+            RenderTargetTextures = new HashSet<string>(renderTargetTextures, StringComparer.Ordinal),
             SceneColor = sceneColorUsed && translucent,
             TranslucencyVolume = translucent ? compiled.TranslucencyVolumeMode : "none",
             MaterialView = materialViewUsed,
@@ -556,6 +646,106 @@ public sealed partial class MaterialCompiler
 
         return matchingVfPixels.FirstOrDefault(s =>
                 s.ShaderType.StartsWith("TBasePassPS", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static CookedMaterialShaderEntry? SelectDistortionPixelShader(
+        CookedMaterialSpec spec,
+        string requestedVf)
+    {
+        return spec.Shaders.FirstOrDefault(s =>
+            string.Equals(s.Frequency, "SF_Pixel", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(s.VertexFactory, requestedVf, StringComparison.OrdinalIgnoreCase)
+            && s.ShaderType.Contains("Distortion", StringComparison.OrdinalIgnoreCase)
+            && CookedDxilDisassembler.PathExists(s.DxilLlPath));
+    }
+
+    private static CookedMaterialShaderEntry? SelectCompanionMaskPixelShader(
+        CookedMaterialSpec matchedSpec,
+        CookedMaterialShaderEntry matchedShader,
+        string requestedVf,
+        IReadOnlyList<MaterialChainNode> chain,
+        IReadOnlyDictionary<string, bool> effectiveSwitches,
+        string mode,
+        string shadingModel,
+        CookedMaterialCatalog catalog)
+    {
+        CookedMaterialShaderEntry? direct = SelectCompanionMaskPixelShader(matchedSpec, requestedVf);
+        if (direct is not null)
+            return direct;
+
+        // Walk compatible ancestor specs in the MI -> MT -> M inheritance chain when the leaf spec
+        // only extracted TBasePassPS without sibling Early-Z / ShadowDepth / HitProxy passes.
+        for (int i = 0; i < chain.Count; i++)
+        {
+            MaterialChainNode node = chain[i];
+            Dictionary<string, bool> nodeEffectiveSwitches = MergeStaticSwitches(chain, i);
+            if (!DictionariesEqual(effectiveSwitches, nodeEffectiveSwitches)
+                || !IsRenderModeCompatibleWithChildren(chain, i, mode, shadingModel))
+            {
+                break;
+            }
+            CookedMaterialSpec? ancestorSpec = catalog.TryFind(node.ObjectPath, node.Asset.Name, node.Object.Name);
+            if (ancestorSpec is null || ReferenceEquals(ancestorSpec, matchedSpec))
+                continue;
+            if (ancestorSpec.HasStaticParametersMetadata && !DictionariesEqual(effectiveSwitches, ancestorSpec.StaticSwitches))
+                continue;
+            CookedMaterialShaderEntry? inherited = SelectCompanionMaskPixelShader(ancestorSpec, requestedVf);
+            if (inherited is not null)
+                return inherited;
+        }
+
+        // Fall back to any catalog spec sharing the exact same ShaderMapHash (identical compiled shader permutation).
+        string effectiveHash = !string.IsNullOrWhiteSpace(matchedShader.ShaderMapHash)
+            ? matchedShader.ShaderMapHash
+            : matchedSpec.ShaderMapHash;
+        if (!string.IsNullOrWhiteSpace(effectiveHash))
+        {
+            foreach (CookedMaterialSpec peer in catalog.FindByShaderMapHash(effectiveHash))
+            {
+                if (ReferenceEquals(peer, matchedSpec)) continue;
+                CookedMaterialShaderEntry? shared = SelectCompanionMaskPixelShader(peer, requestedVf);
+                if (shared is not null)
+                    return shared;
+            }
+        }
+
+        // Fall back to any catalog spec whose BasePass PS DXIL is byte-identical (same length & SHA-256) to matchedShader.
+        string? matchedBasePath = ResolveComparableDxilPath(matchedShader.DxilLlPath);
+        if (!string.IsNullOrWhiteSpace(matchedBasePath))
+        {
+            long matchedLen = new FileInfo(matchedBasePath).Length;
+            byte[]? matchedSha = null;
+            foreach (CookedMaterialSpec peer in catalog.AllDistinctSpecs())
+            {
+                if (ReferenceEquals(peer, matchedSpec)) continue;
+                CookedMaterialShaderEntry? peerBase = SelectPixelShader(peer, requestedVf, usesDistortion: false);
+                if (peerBase is null) continue;
+                string? peerBasePath = ResolveComparableDxilPath(peerBase.DxilLlPath);
+                if (string.IsNullOrWhiteSpace(peerBasePath) || new FileInfo(peerBasePath).Length != matchedLen)
+                    continue;
+                matchedSha ??= System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(matchedBasePath));
+                byte[] peerSha = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(peerBasePath));
+                if (!matchedSha.AsSpan().SequenceEqual(peerSha))
+                    continue;
+                CookedMaterialShaderEntry? identicalPeerMask = SelectCompanionMaskPixelShader(peer, requestedVf);
+                if (identicalPeerMask is not null)
+                    return identicalPeerMask;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ResolveComparableDxilPath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return null;
+        string p = CookedDxilDisassembler.ToLongPath(rawPath);
+        if (p.EndsWith(".dxil.ll", StringComparison.OrdinalIgnoreCase))
+        {
+            string bin = p[..^".ll".Length];
+            if (File.Exists(bin)) return bin;
+        }
+        return File.Exists(p) ? p : null;
     }
 
     private static CookedMaterialShaderEntry? SelectCompanionMaskPixelShader(

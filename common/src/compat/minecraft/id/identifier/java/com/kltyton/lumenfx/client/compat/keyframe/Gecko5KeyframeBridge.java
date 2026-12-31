@@ -4,7 +4,6 @@ import com.kltyton.lumenfx.client.keyframe.KbrParticleProbe;
 import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
@@ -49,7 +48,6 @@ public final class Gecko5KeyframeBridge {
     private static volatile boolean reflectionReady;
 
     private static Method controllerGetNameMethod;
-    private static volatile @Nullable Method keyframeHandlerHandleMethod;
     private static Method eventAnimatableMethod;
     private static Method eventRenderStateMethod;
     private static Method eventControllerMethod;
@@ -85,61 +83,6 @@ public final class Gecko5KeyframeBridge {
     public static void onControllerReset(@Nullable Object controller) {
         if (controller == null) return;
         KeyframeEffectManager.stopForControllerKey(controller);
-    }
-
-    /**
-     * Invokes GeckoLib 5's {@code KeyframeEventHandler.handle(KeyFrameEvent)} inside an exception-safe
-     * {@code try/finally} per-event dispatch scope, propagating any callback exception unchanged.
-     */
-    public static void dispatchWithScope(@Nullable Object owner, @Nullable Object handler, @Nullable Object event) {
-        if (handler == null) return;
-        ClassLoader loader = event != null ? event.getClass().getClassLoader() : handler.getClass().getClassLoader();
-        Method handleMethod = resolveKeyframeHandlerHandle(loader, handler);
-        if (handleMethod == null) {
-            return;
-        }
-        Object token = KeyframeEffectManager.enterDispatchScope(owner);
-        try {
-            handleMethod.invoke(handler, event);
-        } catch (InvocationTargetException wrapped) {
-            rethrowUnchecked(wrapped.getCause() != null ? wrapped.getCause() : wrapped);
-        } catch (IllegalAccessException error) {
-            throw new IllegalStateException("Unable to invoke GeckoLib 5 KeyframeEventHandler.handle", error);
-        } finally {
-            KeyframeEffectManager.exitDispatchScope(token);
-        }
-    }
-
-    private static @Nullable Method resolveKeyframeHandlerHandle(ClassLoader loader, Object handler) {
-        Method cached = keyframeHandlerHandleMethod;
-        if (cached != null) return cached;
-        synchronized (Gecko5KeyframeBridge.class) {
-            cached = keyframeHandlerHandleMethod;
-            if (cached != null) return cached;
-            try {
-                Class<?> handlerCls = Class.forName(
-                        "com.geckolib.animation.AnimationController$KeyframeEventHandler", false, loader);
-                Class<?> eventCls = Class.forName("com.geckolib.animation.state.KeyFrameEvent", false, loader);
-                Method m = handlerCls.getMethod("handle", eventCls);
-                keyframeHandlerHandleMethod = m;
-                return m;
-            } catch (Throwable error) {
-                for (Class<?> iface : handler.getClass().getInterfaces()) {
-                    for (Method m : iface.getMethods()) {
-                        if ("handle".equals(m.getName()) && m.getParameterCount() == 1) {
-                            return m;
-                        }
-                    }
-                }
-                LOGGER.warn("Unable to resolve GeckoLib 5 KeyframeEventHandler.handle: {}", error.toString());
-                return null;
-            }
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void rethrowUnchecked(Throwable throwable) throws E {
-        throw (E) throwable;
     }
 
     public static void enterRenderPass(@Nullable Object renderPassInfo) {
@@ -456,9 +399,6 @@ public final class Gecko5KeyframeBridge {
                 } catch (NoSuchMethodException ignored) { }
 
                 Class<?> eventCls = Class.forName("com.geckolib.animation.state.KeyFrameEvent", false, loader);
-                Class<?> handlerCls = Class.forName(
-                        "com.geckolib.animation.AnimationController$KeyframeEventHandler", false, loader);
-                keyframeHandlerHandleMethod = handlerCls.getMethod("handle", eventCls);
                 eventAnimatableMethod = eventCls.getMethod("animatable");
                 eventRenderStateMethod = eventCls.getMethod("renderState");
                 eventControllerMethod = eventCls.getMethod("controller");

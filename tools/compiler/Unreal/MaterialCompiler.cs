@@ -284,11 +284,9 @@ public sealed partial class MaterialCompiler
                 ReadStaticParameters(asset, material, materialInstanceDepth++ != 0);
                 foreach (var sp in StaticParameterValues(asset, material))
                 {
-                    if (sp.Switch is bool enabled
-                        && string.Equals(sp.Key.Association, "GlobalParameter", StringComparison.OrdinalIgnoreCase)
-                        && sp.Key.Index == -1)
+                    if (sp.Switch is bool enabled)
                     {
-                        localSwitches[sp.Key.Name] = enabled;
+                        localSwitches[CookedSwitchKey(sp.Key.Name, sp.Key.Association, sp.Key.Index)] = enabled;
                     }
                 }
             }

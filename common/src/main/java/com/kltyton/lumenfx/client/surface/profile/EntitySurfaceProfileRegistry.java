@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.profile;
 
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
 import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSet;
 import java.util.ArrayList;
@@ -116,7 +117,8 @@ public final class EntitySurfaceProfileRegistry {
 
     public static boolean hasAnyProfiles() {
         return !EntitySurfacePolicy.instance().isForcedOff()
-                && (!snapshot.all().isEmpty() || EntitySurfacePolicy.instance().mayGenerateFallback());
+                && (!snapshot.all().isEmpty() || EntitySurfacePolicy.instance().mayGenerateFallback()
+                || (NativePbrRuntime.entities() && !snapshot.universal().profile().nativeLabPbrMaps().isEmpty()));
     }
 
     public static int profileCount() {
@@ -183,7 +185,11 @@ public final class EntitySurfaceProfileRegistry {
             ResolvedProfile authored = current.authoredMatches().find(current, entityTypeId, textureId, playerName);
             if (authored != null) return authored;
         }
-        return textureId != null && EntitySurfacePolicy.instance().allows(entityTypeId, uuid, false) ? current.universal() : null;
+        if (textureId == null) return null;
+        if (NativePbrRuntime.entities() && current.universal().profile().nativeLabPbrMaps().containsKey(textureId)) {
+            return current.universal();
+        }
+        return EntitySurfacePolicy.instance().allows(entityTypeId, uuid, false) ? current.universal() : null;
     }
 
     private static void rebuildCacheLocked() {

@@ -69,22 +69,25 @@ public final class DirectGlLumenGpuBackend implements LumenGpu.Backend {
             if (fromHost != null) return fromHost;
             return loadFromClasspath(id);
         };
-        this.shaderSource = (id, type) -> {
-            if (type == LumenShaderType.FRAGMENT
-                    && LumenLegacyFragmentShaders.isCustomShader(id)) {
-                String custom = LumenLegacyFragmentShaders.getCustomShader(id);
-                if (custom != null) return custom;
-            }
+        this.shaderSource = shaderSource(textLoader);
+        this.device = new DirectGlDevice(this.shaderSource, textLoader);
+    }
+
+    // MaterialVertexShaders and other source transforms run before pipeline compilation.
+    // Expand against the physical resource here, leaving pipeline defines for the final variant.
+    static LumenShaderSource shaderSource(Function<Identifier, @Nullable String> textLoader) {
+        return (id, type) -> {
             String ext = type == LumenShaderType.VERTEX ? ".vsh" : ".fsh";
             String path = id.getPath().startsWith("shaders/") ? id.getPath() : "shaders/" + id.getPath();
             if (!path.endsWith(ext)) path = path + ext;
-            String raw = textLoader.apply(Identifier.fromNamespaceAndPath(id.getNamespace(), path));
-            if (raw != null && type == LumenShaderType.FRAGMENT) {
-                return LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
-            }
-            return raw;
+            Identifier resource = Identifier.fromNamespaceAndPath(id.getNamespace(), path);
+            String raw = type == LumenShaderType.FRAGMENT && LumenLegacyFragmentShaders.isCustomShader(id)
+                    ? LumenLegacyFragmentShaders.getCustomShader(id) : null;
+            if (raw == null) raw = textLoader.apply(resource);
+            if (raw == null) return null;
+            if (type == LumenShaderType.FRAGMENT) raw = LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
+            return DirectGlShaderPreprocessor.resolveImports(raw, resource, textLoader);
         };
-        this.device = new DirectGlDevice(this.shaderSource, textLoader);
     }
 
     public void beginFrame() {

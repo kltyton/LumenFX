@@ -5,27 +5,29 @@ import com.kltyton.lumenfx.gpu.buffer.LumenGpuBufferSlice;
 import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.opengl.GlBuffer;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** Thin zero-copy wrapper exposing a MC 26.2/26.3 Blaze3D GpuBuffer through {@link LumenGpuBuffer}. */
 public final class Blaze3dGpuBuffer implements LumenGpuBuffer {
     private final GpuBuffer delegate;
-    private final boolean tracked;
+    private final @Nullable Set<Blaze3dGpuBuffer> owner;
     private final LumenGpuMemoryTracker.Category category;
     private final long trackedSize;
-    private boolean released;
 
     public Blaze3dGpuBuffer(GpuBuffer delegate) {
-        this(delegate, false);
+        this(delegate, null);
     }
 
-    Blaze3dGpuBuffer(GpuBuffer delegate, boolean tracked) {
+    Blaze3dGpuBuffer(GpuBuffer delegate, @Nullable Set<Blaze3dGpuBuffer> owner) {
         this.delegate = delegate;
-        this.tracked = tracked;
-        this.trackedSize = tracked ? Math.max(0L, delegate.size()) : 0L;
+        this.owner = owner;
+        this.trackedSize = owner != null ? Math.max(0L, delegate.size()) : 0L;
         this.category = classifyUsage(delegate.usage());
-        if (tracked && trackedSize > 0L) {
+        if (trackedSize > 0L) {
             LumenGpuMemoryTracker.INSTANCE.onAllocate(category, trackedSize);
         }
+        if (owner != null) owner.add(this);
     }
 
     private static LumenGpuMemoryTracker.Category classifyUsage(int usage) {
@@ -54,11 +56,9 @@ public final class Blaze3dGpuBuffer implements LumenGpuBuffer {
     @Override public Object nativeHandle() { return delegate; }
     @Override
     public void close() {
-        if (tracked && !released) {
-            released = true;
-            if (trackedSize > 0L) {
-                LumenGpuMemoryTracker.INSTANCE.onRelease(category, trackedSize);
-            }
+        if (owner != null && !owner.remove(this)) return;
+        if (trackedSize > 0L) {
+            LumenGpuMemoryTracker.INSTANCE.onRelease(category, trackedSize);
         }
         delegate.close();
     }

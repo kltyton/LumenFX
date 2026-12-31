@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.compat.iris.surface;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
@@ -39,8 +40,6 @@ import org.lwjgl.opengl.GL41C;
 import org.lwjgl.opengl.GL45C;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import java.nio.ByteBuffer;
-import org.lwjgl.BufferUtils;
 
 /**
  * Shaderpack-agnostic Iris entity/hand fragment augmentation engine.
@@ -92,6 +91,16 @@ public final class IrisEntitySurfaceProgram {
 
     public static boolean hasPatchedEntityPrograms() {
         return !PROGRAMS.isEmpty();
+    }
+
+    public static void releaseResources() {
+        PROGRAMS.clear();
+        activeProgramId = 0;
+        activeHandle = null;
+        if (nearestSamplerId != 0) GL33C.glDeleteSamplers(nearestSamplerId);
+        if (linearSamplerId != 0) GL33C.glDeleteSamplers(linearSamplerId);
+        if (fallbackWhiteTexId != 0) GL11C.glDeleteTextures(fallbackWhiteTexId);
+        nearestSamplerId = linearSamplerId = fallbackWhiteTexId = 0;
     }
 
 
@@ -475,18 +484,7 @@ public final class IrisEntitySurfaceProgram {
             GL33C.glSamplerParameteri(linearSamplerId, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
         }
         if (fallbackWhiteTexId == 0) {
-            int prevActive = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
-            int prevTex = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-            fallbackWhiteTexId = GL11C.glGenTextures();
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, fallbackWhiteTexId);
-            GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-            GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-            ByteBuffer px = BufferUtils.createByteBuffer(4);
-            px.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) 255).flip();
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, prevTex);
-            GL13C.glActiveTexture(prevActive);
+            fallbackWhiteTexId = GlPixelUnpack.createWhiteTexture();
         }
     }
 

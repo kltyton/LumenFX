@@ -8,6 +8,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.MatchResult;
@@ -18,6 +19,9 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.ShadercIncludeResult;
 import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
 import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
+import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
+import com.kltyton.lumenfx.gpu.pipeline.LumenShaderDefines;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderPipelineCache;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,17 +57,23 @@ public final class RenderPearlShaderStages implements ShaderSource {
         var ids = pipeline.getShaders();
         var sources = new EnumMap<ShaderType, String>(ShaderType.class);
         boolean needsAdaptation = false;
+        boolean fragmentChanged = false;
         for (var stage : ids.entrySet()) {
             String text = resolveStageShader(source, stage.getValue(), stage.getKey());
             if (text == null) return source; // RenderPearl reports a missing stage.
             if (stage.getKey() == ShaderType.FRAGMENT) {
+                String original = text;
                 text = LumenLegacyFragmentShaders.wrapIfLegacySnippet(stage.getValue(), text);
+                fragmentChanged = !text.equals(original);
             }
             sources.put(stage.getKey(), text);
             needsAdaptation |= IMPORT.matcher(text).find() || OLD_BUILTINS.matcher(text).find()
                     || INTERFACE.matcher(text).results().anyMatch(decl -> decl.group(1) == null);
         }
-        if (!needsAdaptation) return source;
+        if (!needsAdaptation) {
+            // Explicit locations can skip linking, but keep any corrected fragment source.
+            return fragmentChanged ? new RenderPearlShaderStages(source, ids, sources) : source;
+        }
 
         var boundAttributes = new LinkedHashMap<String, Integer>();
         for (var binding : pipeline.getVertexFormatBindings()) {
@@ -74,19 +84,22 @@ public final class RenderPearlShaderStages implements ShaderSource {
         boundAttributes.forEach((name, count) -> cacheSignature.append(name).append('=').append(count).append(';'));
         String attrSignature = cacheSignature.toString();
 
-        sources.replaceAll((stage, text) -> expandImports(text, ids.get(stage), source, new HashSet<>()));
+        sources.replaceAll((stage, text) -> expandImports(text, ids.get(stage), source));
         StringBuilder pairSource = new StringBuilder(4096);
-        pairSource.append(attrSignature).append('\n');
+        var defines = Blaze3dConversions.fromNative(pipeline.getShaderDefines());
+        pairSource.append(attrSignature).append('\n').append(defines.asSourceDirectives());
         for (var entry : sources.entrySet()) {
             pairSource.append("/*STAGE:").append(entry.getKey().name()).append("*/\n").append(entry.getValue()).append('\n');
         }
         String combinedKey = pipeline.getLocation().toString();
         String packedResult = LumenShaderPipelineCache.INSTANCE.getOrTransformText(
-                "renderpearl_stages", combinedKey, pairSource.toString(), () -> {
+                "renderpearl_stages_v4", combinedKey, pairSource.toString(), () -> {
                     var attributes = new Locations();
                     var varyings = new Locations();
                     var outputs = new Locations();
-                    sources.forEach((stage, text) -> INTERFACE.matcher(text).results().forEach(decl -> {
+                    var active = new EnumMap<ShaderType, List<MatchResult>>(ShaderType.class);
+                    sources.forEach((stage, text) -> active.put(stage, activeInterfaces(text, defines)));
+                    active.forEach((stage, declarations) -> declarations.forEach(decl -> {
                         var explicit = EXPLICIT_LOCATION.matcher(decl.group());
                         if (explicit.find()) {
                             locations(stage, decl, attributes, varyings, outputs)
@@ -96,6 +109,14 @@ public final class RenderPearlShaderStages implements ShaderSource {
                     // The legacy source declares mutually exclusive vertex layouts through #ifdef.
                     // Assign the pipeline's actual bindings first so inactive attributes consume no hardware slots.
                     boundAttributes.forEach(attributes::allocate);
+                    // Shared lighting includes contain vertex-only outputs in the fragment source.
+                    // Allocate live inter-stage varyings and framebuffer attachments before those
+                    // inactive declarations, keeping the original preprocessor branches intact.
+                    for (var stage : List.of(ShaderType.VERTEX, ShaderType.FRAGMENT)) {
+                        for (var decl : active.getOrDefault(stage, List.of())) {
+                            locations(stage, decl, attributes, varyings, outputs).allocate(decl.group(4), slots(decl));
+                        }
+                    }
                     StringBuilder out = new StringBuilder(4096);
                     for (var entry : sources.entrySet()) {
                         ShaderType stage = entry.getKey();
@@ -134,6 +155,26 @@ public final class RenderPearlShaderStages implements ShaderSource {
         return new RenderPearlShaderStages(source, ids, linkedSources.isEmpty() ? sources : linkedSources);
     }
 
+    private static List<MatchResult> activeInterfaces(String source, LumenShaderDefines defines) {
+        var declarations = INTERFACE.matcher(source).results().toList();
+        if (declarations.isEmpty()) return declarations;
+        // The scanner reports output declarations. Treat inputs as outputs for this scan only,
+        // matching each declaration by its semicolon so mutually exclusive declarations of the
+        // same name can have different explicit locations, types and array sizes.
+        var scan = new StringBuilder(source.length());
+        var byEnd = new HashMap<Integer, MatchResult>();
+        int cursor = 0;
+        for (var declaration : declarations) {
+            scan.append(source, cursor, declaration.start(2)).append("out")
+                    .append(source, declaration.end(2), declaration.end());
+            byEnd.put(scan.length(), declaration);
+            cursor = declaration.end();
+        }
+        scan.append(source, cursor, source.length());
+        return GlslSourceScanner.scan(scan.toString(), defines).outputs().stream()
+                .map(output -> byEnd.get(output.end())).filter(java.util.Objects::nonNull).toList();
+    }
+
     private static Locations locations(ShaderType stage, MatchResult decl, Locations attributes,
                                        Locations varyings, Locations outputs) {
         boolean input = decl.group(2).equals("in");
@@ -145,6 +186,11 @@ public final class RenderPearlShaderStages implements ShaderSource {
         int columns = matrix.matches() ? Integer.parseInt(matrix.group(1)) : 1;
         int elements = decl.group(5) == null ? 1 : Integer.parseInt(decl.group(5));
         return columns * elements;
+    }
+
+    /** Material modules must see the same include graph before their declarations are scanned and linked. */
+    public static String expandImports(String text, Identifier owner, ShaderSource source) {
+        return text.contains("moj_import") ? expandImports(text, owner, source, new HashSet<>()) : text;
     }
 
     private static String expandImports(String text, Identifier owner, ShaderSource source, Set<Identifier> seen) {

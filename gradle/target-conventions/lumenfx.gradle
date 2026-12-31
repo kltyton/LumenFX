@@ -94,17 +94,14 @@ if (loader == 'neoforge') {
     }
 }
 
-// Native Windows x64 JNI math & audio DLLs + prebuilt macOS arm64/x64 dylibs (bundled for all 10 unified-engine targets)
+// Every target bundles Windows x64 plus macOS and Linux (x64/arm64) math and audio libraries.
 def nativeOutDir = layout.buildDirectory.dir('generated/nativeResources').get().asFile
 def nativeMathDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_math.dll')
 def nativeAudioDll = new File(nativeOutDir, 'windows/x64/lumenfx/lumenfx_audio.dll')
 def prebuiltNativeDir = new File(commonRoot, 'native/prebuilt')
-def macOsDylibs = [
-        new File(prebuiltNativeDir, 'macos/arm64/lumenfx/liblumenfx_math.dylib'),
-        new File(prebuiltNativeDir, 'macos/arm64/lumenfx/liblumenfx_audio.dylib'),
-        new File(prebuiltNativeDir, 'macos/x64/lumenfx/liblumenfx_math.dylib'),
-        new File(prebuiltNativeDir, 'macos/x64/lumenfx/liblumenfx_audio.dylib')
-]
+def nativeFiles = new File(commonRoot, 'native/libraries.txt').readLines('UTF-8').collectEntries { path ->
+    [(path): new File(path.startsWith('windows/') ? nativeOutDir : prebuiltNativeDir, path)]
+}
 def packedShadersDir = layout.buildDirectory.dir('generated/packedShaders')
 def packedShadersFile = layout.buildDirectory.file('generated/packedShaders/assets/lumenfx/shaders/compute.lfpack')
 def computeShadersSrcDir = new File(commonRoot, 'src/main/resources/assets/lumenfx/shaders/compute')
@@ -115,6 +112,7 @@ def packComputeShaders = tasks.register('packComputeShaders') {
         lumenfxPackComputeShaders(computeShadersSrcDir, packedShadersFile.get().asFile)
     }
 }
+def nativeShell = providers.environmentVariable('LUMENFX_PWSH').orElse('pwsh')
 def nativeMath = tasks.register('compileNativeMath', Exec) {
     inputs.files(fileTree(new File(commonRoot, 'native/math')) { include '**/*.cpp', '**/*.h', '*.vcxproj' },
             new File(templeRoot, 'tools/native/Build-NativeMath.ps1'))
@@ -125,7 +123,7 @@ def nativeMath = tasks.register('compileNativeMath', Exec) {
     def intermediateDir = layout.buildDirectory.dir('native/math')
     doFirst {
         def jdk = launcher.get().metadata.installationPath.asFile
-        commandLine (System.getenv('LUMENFX_PWSH') ?: 'pwsh'), '-NoProfile', '-File',
+        commandLine nativeShell.get(), '-NoProfile', '-File',
                 buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject,
                 '-OutputDirectory', nativeMathDll.parent, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
     }
@@ -140,28 +138,32 @@ def nativeAudio = tasks.register('compileNativeAudio', Exec) {
     def intermediateDir = layout.buildDirectory.dir('native/audio')
     doFirst {
         def jdk = launcher.get().metadata.installationPath.asFile
-        commandLine (System.getenv('LUMENFX_PWSH') ?: 'pwsh'), '-NoProfile', '-File',
+        commandLine nativeShell.get(), '-NoProfile', '-File',
                 buildScript, '-JavaHome', jdk.absolutePath, '-ProjectFile', nativeProject,
                 '-OutputDirectory', nativeAudioDll.parent, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
     }
 }
 
-def buildNativeMacOs = tasks.register('buildNativeMacOs', Exec) {
-    inputs.files(fileTree(new File(commonRoot, 'native')) {
-                include '**/*.cpp', '**/*.h'
-                exclude 'prebuilt/**'
-            },
-            new File(templeRoot, 'tools/native/Build-NativeMacOS.ps1'))
-    outputs.files(macOsDylibs)
-    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
-    def buildScript = new File(templeRoot, 'tools/native/Build-NativeMacOS.ps1').absolutePath
-    def nativeRoot = new File(commonRoot, 'native').absolutePath
-    def intermediateDir = layout.buildDirectory.dir('native/macos')
-    doFirst {
-        def jdk = launcher.get().metadata.installationPath.asFile
-        commandLine (System.getenv('LUMENFX_PWSH') ?: 'pwsh'), '-NoProfile', '-File',
-                buildScript, '-JavaHome', jdk.absolutePath, '-NativeRoot', nativeRoot,
-                '-OutputRoot', prebuiltNativeDir.absolutePath, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
+// Release builds consume the checked-in Unix libraries. Refresh either platform
+// explicitly from one target when JNI sources or toolchains change.
+def unixBuilds = [macos: 'buildNativeMacOs', linux: 'buildNativeLinux'].collect { os, taskName ->
+    tasks.register(taskName, Exec) {
+        def script = new File(templeRoot, 'tools/native/Build-NativeUnix.ps1')
+        def nativeRoot = new File(commonRoot, 'native')
+        inputs.files(script, fileTree(nativeRoot) {
+            include '**/*.cpp', '**/*.h', '**/*.vcxproj'
+            if (os == 'linux') include 'linux.map'
+            exclude 'prebuilt/**'
+        })
+        outputs.files(nativeFiles.findAll { path, file -> path.startsWith(os + '/') }.values())
+        def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
+        def intermediateDir = layout.buildDirectory.dir("native/${os}")
+        doFirst {
+            def jdk = launcher.get().metadata.installationPath.asFile
+            commandLine nativeShell.get(), '-NoProfile', '-File',
+                    script.absolutePath, '-Platform', os, '-JavaHome', jdk.absolutePath, '-NativeRoot', nativeRoot.absolutePath,
+                    '-OutputRoot', prebuiltNativeDir.absolutePath, '-IntermediateDirectory', intermediateDir.get().asFile.absolutePath
+        }
     }
 }
 
@@ -186,11 +188,17 @@ tasks.register('packageVanillaEntityMaterials', Zip) {
 // Mixin compatibility level & refmap filtering (unified engine resources on all 10 targets)
 tasks.named('processResources', ProcessResources) {
     dependsOn nativeMath, nativeAudio, packComputeShaders
+    mustRunAfter unixBuilds
     from(nativeOutDir) {
         exclude 'windows/x64/lumenfx/*.lib', 'windows/x64/lumenfx/*.exp'
     }
     from(prebuiltNativeDir) {
-        include 'macos/**/*.dylib'
+        include nativeFiles.keySet().findAll { !it.startsWith('windows/') }
+    }
+    doFirst {
+        nativeFiles.each { path, source ->
+            if (!source.isFile() || source.length() == 0) throw new GradleException("Missing native library: ${path}")
+        }
     }
     from(packedShadersDir)
     into('resourcepacks/vanilla_entity_surfaces') {
@@ -238,7 +246,25 @@ tasks.matching { it.name in ['remapJar', 'reobfJar'] }.configureEach {
 }
 tasks.named('sourcesJar', Jar) {
     dependsOn shared.tasks.named('generateBuildInfo')
-    exclude 'windows/x64/lumenfx/**', 'macos/**'
+    exclude 'windows/x64/lumenfx/**', 'macos/**', 'linux/**'
+}
+
+// publish.gradle supplies the final loader-specific production archive as the
+// single file input. Check after remapping/reobfuscation and lossless packing.
+tasks.named('verifyDistribution') {
+    inputs.property('nativeLibraryPaths', nativeFiles.keySet().toList())
+    doFirst {
+        def artifact = inputs.files.singleFile
+        new java.util.zip.ZipFile(artifact).withCloseable { archive ->
+            nativeFiles.each { path, source ->
+                def entry = archive.getEntry(path)
+                if (entry == null || entry.size != source.length() ||
+                        !archive.getInputStream(entry).withCloseable { stream -> Arrays.equals(stream.bytes, source.bytes) }) {
+                    throw new GradleException("Missing or altered native library ${path} in ${artifact}")
+                }
+            }
+        }
+    }
 }
 
 // Only annotation-processor builds emit an external reference map.

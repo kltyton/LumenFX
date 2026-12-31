@@ -272,7 +272,11 @@ internal sealed class CookedStaticMeshSource
             for (int i = 0; i < slots.Count; i++)
             {
                 JObject slot = (JObject)slots[i];
-                int matRef = slot.Value<int?>("MaterialInterface") ?? 0;
+                // A cooked mesh can carry an empty slot for a renderer material override.
+                // CUE4Parse serializes that null FPackageIndex both as zero and as "None".
+                JToken? material = slot["MaterialInterface"];
+                int matRef = material?.Type == JTokenType.String && (string?)material == "None"
+                    ? 0 : slot.Value<int?>("MaterialInterface") ?? 0;
                 string matPath = matRef == 0 ? "None" : asset.ObjectPath(matRef);
                 string slotName = slot.Value<string>("MaterialSlotName") ?? (i < reportSlots.Count ? reportSlots[i].Name : "None");
                 string importedName = slot.Value<string>("ImportedMaterialSlotName") ?? slotName;

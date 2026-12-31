@@ -1,0 +1,4 @@
+{
+    global: Java_com_kltyton_lumenfx_*;
+    local: *;
+};

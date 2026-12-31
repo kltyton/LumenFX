@@ -5,7 +5,7 @@ using LumenFx.Compiler.Unreal;
 
 namespace LumenFx.Compiler.Output;
 
-/// <summary>Locates full-size original PNGs or linear half-float surfaces in source package layout or an unambiguous legacy export.</summary>
+/// <summary>Locates full-size original PNGs, linear half-float surfaces, or HDR cubemaps in source package layout or an unambiguous legacy export.</summary>
 internal sealed class OriginalTextureSources
 {
     private readonly Dictionary<string, string[]> byName;
@@ -14,11 +14,12 @@ internal sealed class OriginalTextureSources
     {
         byName = Directory.EnumerateFiles(directory, "*.png", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(directory, "*.rgba16f", SearchOption.AllDirectories))
+            .Concat(Directory.EnumerateFiles(directory, "*.hdr", SearchOption.AllDirectories))
             .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key!, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
     }
 
-    public (string Path, string ResourceName) Resolve(string source)
+    public (string Path, string ResourceName) Resolve(string source, bool preferHdr = false)
     {
         int separator = source.IndexOf('.');
         string package = separator < 0 ? source : source[..separator];
@@ -32,6 +33,12 @@ internal sealed class OriginalTextureSources
         if (matching.Length == 0 && prefix.Length != 0)
             matching = candidates.Where(path => Matches(path, packagePath[prefix.Length..], objectName)).ToArray();
         if (matching.Length == 0) matching = candidates;
+        if (matching.Length > 1)
+        {
+            var filtered = matching.Where(path =>
+                Path.GetExtension(path).Equals(".hdr", StringComparison.OrdinalIgnoreCase) == preferHdr).ToArray();
+            if (filtered.Length > 0) matching = filtered;
+        }
         if (matching.Length != 1)
             throw new ConversionException($"Ambiguous original texture for {source}: {string.Join(", ", matching)}");
 

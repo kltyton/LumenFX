@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.compositor;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.client.surface.flow.RainRunoffShader;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
@@ -16,9 +17,9 @@ import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import org.joml.Vector4f;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -26,12 +27,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.jspecify.annotations.Nullable;
+import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
@@ -110,6 +113,9 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
 
     public boolean ensureInitialized() {
         RenderSystem.assertOnRenderThread();
+        // Resource reload can prewarm this entry before beginBatch. Native texture blits
+        // and Iris's per-fragment evaluator need no OpenGL compositor on Vulkan.
+        if (!LumenGpu.getDevice().isOpenGl()) return true;
         if (initialized) {
             return true;
         }
@@ -140,7 +146,7 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             this.programId = prog;
             this.fboId = GL30C.glGenFramebuffers();
             this.emptyVaoId = GL30C.glGenVertexArrays();
-            this.fallbackWhiteTexId = create1x1Texture(0xFFFFFFFF);
+            this.fallbackWhiteTexId = GlPixelUnpack.createWhiteTexture();
             this.linearSamplerId = createInputSampler(GL11C.GL_LINEAR);
             this.nearestSamplerId = createInputSampler(GL11C.GL_NEAREST);
             cacheUniformLocations(prog);
@@ -342,7 +348,7 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
     }
 
     /**
-     * One-time native-resolution passthrough copy for per-fragment Endfield rendering mode:
+     * One-time native-resolution OpenGL passthrough copy for per-fragment Endfield rendering mode:
      * preserves exact untouched native pixels in the entity's dedicated slot (so each instance has
      * a unique {@code albedoGlId} for per-instance state isolation with minimal VRAM & zero per-frame FBO cost).
      */
@@ -350,60 +356,46 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             DynamicSurfaceSlot slot,
             ResolvedProfile resolved,
             Identifier runtimeBaseAlbedoId) {
-        if (!LumenGpu.getDevice().isOpenGl()) {
-            return copyPassthroughNative(slot, resolved, runtimeBaseAlbedoId);
-        }
         EntitySurfaceState dryState = EntitySurfaceState.dry(0.0f, 0.0f, 0.0);
         EntitySurfaceLayer.UniformSink zeroSink = new EntitySurfaceLayer.UniformSink();
         zeroSink.reset();
         return compositeSlot(slot, resolved, runtimeBaseAlbedoId, dryState, zeroSink, DropletStyle.HIGH_RES_SMOOTH);
     }
 
-    private boolean copyPassthroughNative(
-            DynamicSurfaceSlot slot,
-            ResolvedProfile resolved,
-            Identifier runtimeBaseAlbedoId) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getTextureManager() == null) {
-            return false;
-        }
-        GpuTexture dstAlbedo = slot.albedoGpu();
-        GpuTexture dstNormal = slot.normalGpu();
-        GpuTexture dstSpec = slot.specularGpu();
-        if (dstAlbedo == null || dstNormal == null || dstSpec == null) {
-            return false;
-        }
-        TextureManager texMgr = mc.getTextureManager();
-        EntitySurfaceProfile profile = resolved.profile();
-        Identifier albedoSourceId = profile.albedoOverride() != null ? profile.albedoOverride() : runtimeBaseAlbedoId;
-        TexRef baseAlbedo = resolveGlTexture(texMgr, albedoSourceId);
-        if (baseAlbedo.gpuTexture() == null) {
-            return false;
-        }
+    /**
+     * Iris identifies PBR holders by texture, not by view. Keep the three images private to the
+     * slot and leave the original texture's tracker entry untouched. Entity textures are commonly
+     * sample-only, so a transfer copy cannot be assumed. The fullscreen blit preserves RGBA,
+     * including transparent texels, without sRGB conversion or blending.
+     */
+    public boolean populateIrisSlot(DynamicSurfaceSlot slot, TexRef albedo, TexRef normal, TexRef specular,
+                                    boolean crisp) {
+        if (albedo.gpuView() == null || albedo.gpuView().isClosed()) return false;
+        // A sampled 2D entity image supplies a single base level. Never bind an uninitialized mip.
+        slot.ensureAllocated(albedo.width(), albedo.height(), crisp, 1);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
-        copyOrClearTexture(encoder, baseAlbedo.gpuTexture(), dstAlbedo, new Vector4f(1.0f, 1.0f, 1.0f, 1.0f));
-        TexRef baseNormal = resolveGlTexture(texMgr, slot.normalSource());
-        copyOrClearTexture(encoder, baseNormal.gpuTexture(), dstNormal, new Vector4f(0.5f, 0.5f, 1.0f, 1.0f));
-        TexRef baseSpec = resolveGlTexture(texMgr, profile.specularMapFor(runtimeBaseAlbedoId));
-        copyOrClearTexture(encoder, baseSpec.gpuTexture(), dstSpec, new Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
+        var output = slot.albedoTexture();
+        blit(encoder, albedo.gpuView(), output.getTextureView());
+        if (normal.gpuView() != null && !normal.gpuView().isClosed()) {
+            blit(encoder, normal.gpuView(), output.normalProxy().getTextureView());
+        } else {
+            encoder.clearColorTexture(output.normalProxy().getTexture(), new Vector4f(0.5f, 0.5f, 1.0f, 1.0f));
+        }
+        if (specular.gpuView() != null && !specular.gpuView().isClosed()) {
+            blit(encoder, specular.gpuView(), output.specularProxy().getTextureView());
+        } else {
+            encoder.clearColorTexture(output.specularProxy().getTexture(), new Vector4f());
+        }
+        slot.ensureIrisPrimedOnce();
         return true;
     }
 
-    private static void copyOrClearTexture(
-            CommandEncoder encoder,
-            @Nullable GpuTexture src,
-            GpuTexture dst,
-            Vector4f fallbackClear) {
-        int w = dst.getWidth(0);
-        int h = dst.getHeight(0);
-        if (src != null && !src.isClosed()
-                && src.getWidth(0) == w && src.getHeight(0) == h
-                && src.getFormat() == dst.getFormat()
-                && (src.usage() & GpuTexture.USAGE_COPY_SRC) != 0
-                && (dst.usage() & GpuTexture.USAGE_COPY_DST) != 0) {
-            encoder.copyTextureToTexture(src, dst, 0, 0, 0, 0, 0, w, h);
-        } else {
-            encoder.clearColorTexture(dst, fallbackClear);
+    private static void blit(CommandEncoder encoder, GpuTextureView source, GpuTextureView target) {
+        try (var pass = encoder.createRenderPass(() -> "LumenFX entity material", target, Optional.empty())) {
+            pass.setPipeline(RenderPipelines.TRACY_BLIT);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.bindTexture("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.draw(3, 1, 0, 0);
         }
     }
 
@@ -630,20 +622,6 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS, prevPackSkipPixels);
             MemoryUtil.memFree(buf);
         }
-    }
-
-    private static int create1x1Texture(int abgr) {
-        int id = GL11C.glGenTextures();
-        int prev = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var px = stack.ints(abgr);
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
-        }
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, prev);
-        return id;
     }
 
     private static String readShaderSource(ResourceManager manager, Identifier id) throws IOException {

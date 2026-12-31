@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.render.niagara.visibility;
 
 import com.kltyton.lumenfx.LumenFx;
+import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.render.depth.HierarchicalSceneDepth;
 import com.kltyton.lumenfx.client.simulation.EffectInstance;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
@@ -45,7 +46,18 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
             .withColorTargetState(new LumenColorTargetState(Optional.empty(), FORMAT, LumenColorTargetState.WRITE_ALL))
             .withDepthStencilState(Optional.empty()).withCull(false).withPrimitiveTopology(LumenPrimitiveTopology.TRIANGLES).build();
 
-    private record Query(EffectInstance effect, long epoch, NiagaraOcclusionBounds bounds) { }
+    private record Query(EffectInstance effect, EffectHandle lease, long epoch, NiagaraOcclusionBounds bounds) {
+        boolean current() {
+            return acceptsReadback(lease, epoch, effect.handle(), effect.visibilityEpoch());
+        }
+    }
+
+    // A fence may signal after parkForPool has detached the handle or after a
+    // different playback has leased the same component. Never credit either.
+    static boolean acceptsReadback(EffectHandle submitted, long epoch, @Nullable EffectHandle current, long currentEpoch) {
+        return epoch == currentEpoch && submitted == current && submitted.isAlive();
+    }
+
     private record Readback(double time, List<Query> queries, @Nullable LumenGpuBuffer buffer,
                             @Nullable LumenGpuFence fence) implements AutoCloseable {
         boolean ready() { return fence == null || fence.awaitCompletion(0L); }
@@ -94,13 +106,14 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
         var device = LumenGpu.getDevice();
         var queries = new ArrayList<Query>();
         for (var effect : instances) {
-            if (!effect.hasVisibleNiagaraProxy()) continue;
+            EffectHandle lease = effect.handle();
+            if (lease == null || !lease.isAlive() || !effect.hasVisibleNiagaraProxy()) continue;
             var rect = NiagaraOcclusionBounds.projectWorld(clip, camera,
                     effect.scalabilityWorldBounds(effect.scalabilityPose()),
                     device.getDeviceInfo().isZZeroToOne());
             if (rect == null) continue;
             if (rect.nearPlane() || !effect.canOccludeNiagaraProxy()) effect.markNiagaraRendered(time);
-            else queries.add(new Query(effect, effect.visibilityEpoch(), rect));
+            else queries.add(new Query(effect, lease, effect.visibilityEpoch(), rect));
         }
         if (queries.isEmpty()) {
             pending.addLast(new Readback(time, List.of(), null, null));
@@ -145,8 +158,7 @@ public final class NiagaraRenderVisibility implements AutoCloseable {
                         var samples = mapped.data();
                         for (int index = 0; index < result.queries().size(); index++) {
                             var query = result.queries().get(index);
-                            if (samples.get(index) != 0 && query.effect().handle().isAlive()
-                                    && query.effect().visibilityEpoch() == query.epoch())
+                            if (samples.get(index) != 0 && query.current())
                                 query.effect().markNiagaraRendered(result.time());
                         }
                     }

@@ -347,6 +347,43 @@ def _lookup_niagara_effect_peaks(niagara_peaks: dict[str, Any] | None, source: s
     return {}
 
 
+def _niagara_particle_budget(
+    em: dict[str, Any], ne_meta: dict[str, Any], mp: int, measured: int | None,
+) -> int | None:
+    """Estimate one simulation, whether or not it has a renderer."""
+    gpu_settings = (ne_meta.get("gpu_program") or {}).get("emitter_settings") if isinstance(ne_meta.get("gpu_program"), dict) else None
+    alloc_mode = str(
+        em.get("allocation_mode")
+        or ne_meta.get("allocation_mode")
+        or (gpu_settings.get("AllocationMode") if isinstance(gpu_settings, dict) else "")
+        or "automatic_estimate"
+    ).lower()
+    fixed_count = ne_meta.get("fixed_particle_count")
+    est_alloc = ne_meta.get("particle_allocation_estimate")
+    if isinstance(gpu_settings, dict) and not fixed_count and not est_alloc:
+        pre_alloc = gpu_settings.get("PreAllocationCount")
+        if isinstance(pre_alloc, int) and pre_alloc > 0:
+            if "fixed" in alloc_mode:
+                fixed_count = pre_alloc
+            elif "manual" in alloc_mode:
+                est_alloc = pre_alloc
+
+    if measured is not None:
+        return measured
+    elif isinstance(em.get("estimated_max_particles"), int) and not isinstance(em.get("estimated_max_particles"), bool) and em["estimated_max_particles"] >= 0:
+        return em["estimated_max_particles"]
+    elif isinstance(fixed_count, int) and fixed_count > 0:
+        return fixed_count
+    elif isinstance(est_alloc, int) and est_alloc > 0:
+        return est_alloc
+    elif mp < NIAGARA_OVERFLOW_CEILING:
+        return mp
+    else:
+        # 1,000,000 is the Niagara runtime safety overflow ceiling for AutomaticEstimate emitters,
+        # not an authored live particle budget; avoid counting it as 1,000,000 concurrent particles.
+        return None
+
+
 def validate_effect(
     data: Any,
     source: str,
@@ -484,7 +521,7 @@ def validate_effect(
     total_particles = 0
     niagara_overflow_ceiling_emitters = 0
     niagara_measured_emitters = 0
-    counted_sim_emitters: set[str] = set()
+    simulation_budgets: dict[str, tuple[int | None, int, str]] = {}
     unique_sim_emitters: set[str] = set()
     additive_emitters = 0
     contrast_backing_emitters = 0
@@ -545,55 +582,9 @@ def validate_effect(
         effective_budget_particles: int | None = mp
         if is_niagara_emitter:
             ne_meta = niagara_emitter_meta.get(sim_emitter_name, {})
-            gpu_settings = (ne_meta.get("gpu_program") or {}).get("emitter_settings") if isinstance(ne_meta.get("gpu_program"), dict) else None
-            alloc_mode = str(
-                em.get("allocation_mode")
-                or ne_meta.get("allocation_mode")
-                or (gpu_settings.get("AllocationMode") if isinstance(gpu_settings, dict) else "")
-                or "automatic_estimate"
-            ).lower()
-            fixed_count = ne_meta.get("fixed_particle_count")
-            est_alloc = ne_meta.get("particle_allocation_estimate")
-            if isinstance(gpu_settings, dict) and not fixed_count and not est_alloc:
-                pre_alloc = gpu_settings.get("PreAllocationCount")
-                if isinstance(pre_alloc, int) and pre_alloc > 0:
-                    if "fixed" in alloc_mode:
-                        fixed_count = pre_alloc
-                    elif "manual" in alloc_mode:
-                        est_alloc = pre_alloc
-
-            if sim_emitter_name in effect_peaks:
-                effective_budget_particles = effect_peaks[sim_emitter_name]
-            elif isinstance(em.get("estimated_max_particles"), int) and not isinstance(em.get("estimated_max_particles"), bool) and em["estimated_max_particles"] >= 0:
-                effective_budget_particles = em["estimated_max_particles"]
-            elif isinstance(fixed_count, int) and fixed_count > 0:
-                effective_budget_particles = fixed_count
-            elif isinstance(est_alloc, int) and est_alloc > 0:
-                effective_budget_particles = est_alloc
-            elif mp < NIAGARA_OVERFLOW_CEILING:
-                effective_budget_particles = mp
-            else:
-                # 1,000,000 is the Niagara runtime safety overflow ceiling for AutomaticEstimate emitters,
-                # not an authored live particle budget; avoid counting it as 1,000,000 concurrent particles.
-                effective_budget_particles = None
-
-            if sim_emitter_name not in counted_sim_emitters:
-                counted_sim_emitters.add(sim_emitter_name)
-                if effective_budget_particles is not None:
-                    total_particles += effective_budget_particles
-                    if sim_emitter_name in effect_peaks:
-                        niagara_measured_emitters += 1
-                else:
-                    niagara_overflow_ceiling_emitters += 1
-                    if require_niagara_peaks:
-                        findings.append(
-                            Finding(
-                                "WARN",
-                                "NIAGARA_PEAK_UNMEASURED",
-                                f"{eloc}.max_particles",
-                                f"Niagara AutomaticEstimate emitter '{sim_emitter_name}' uses runtime overflow ceiling {mp} without --niagara-peaks or estimated_max_particles.",
-                            )
-                        )
+            effective_budget_particles = _niagara_particle_budget(em, ne_meta, mp, effect_peaks.get(sim_emitter_name))
+            # Every renderer contributes to overdraw. Its underlying simulation only runs once.
+            simulation_budgets.setdefault(sim_emitter_name, (effective_budget_particles, mp, eloc))
         else:
             total_particles += mp
 
@@ -736,6 +727,33 @@ def validate_effect(
             size_mult = max(_estimate_scalar_max(em.get("size_over_life"), 1.0), 0.1)
             if effective_budget_particles is not None:
                 overdraw_score += effective_budget_particles * min(w * h * size_mult * size_mult, 16.0) * (1.35 if is_add else 1.0)
+
+    # Event producers and particle-read sources can be enabled with an empty renderer list.
+    # Their simulations still run, but they never add draw calls, lights or overdraw.
+    for name, meta in niagara_emitter_meta.items():
+        if name in unique_sim_emitters:
+            continue
+        unique_sim_emitters.add(name)
+        loc = f"niagara.emitters[{name}]"
+        maximum = meta.get("max_particles", 0)
+        if not isinstance(maximum, int) or isinstance(maximum, bool) or maximum < 0:
+            findings.append(Finding("ERROR", "INVALID_MAX_PARTICLES", f"{loc}.max_particles", "'max_particles' must be a non-negative integer."))
+            continue
+        budget = _niagara_particle_budget(meta, meta, maximum, effect_peaks.get(name))
+        simulation_budgets[name] = (budget, maximum, loc)
+
+    for name, (budget, maximum, loc) in simulation_budgets.items():
+        if budget is not None:
+            total_particles += budget
+            if name in effect_peaks:
+                niagara_measured_emitters += 1
+        else:
+            niagara_overflow_ceiling_emitters += 1
+            if require_niagara_peaks:
+                findings.append(Finding(
+                    "WARN", "NIAGARA_PEAK_UNMEASURED", f"{loc}.max_particles",
+                    f"Niagara AutomaticEstimate emitter '{name}' uses runtime overflow ceiling {maximum} without --niagara-peaks or estimated_max_particles.",
+                ))
 
     emitter_count = len(unique_sim_emitters) if is_niagara_effect else len(emitters)
     if total_particles > limits["max_particles"]:

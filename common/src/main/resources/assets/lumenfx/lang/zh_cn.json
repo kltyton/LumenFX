@@ -1,4 +1,9 @@
 {
+  "lumenfx.pbr.auto": "PBR 自动",
+  "lumenfx.pbr.on": "PBR 开",
+  "lumenfx.pbr.off": "PBR 关",
+  "lumenfx.pbr.error": "配置读取失败",
+  "lumenfx.pbr.tip": "LumenFX 原生 PBR · 自动模式仅在模组请求时启用。开启光影包时由光影包处理。点击立即保存。",
   "pack.lumenfx.vanilla_block_surfaces": "LumenFX · 原版方块基础 PBR",
   "pack.lumenfx.vanilla_block_surfaces.description": "为原版方块补充基础法线和反射。需支持 LabPBR 的光影，推荐优先使用专门制作的 PBR 材质包。",
   "pack.lumenfx.vanilla_entity_surfaces": "LumenFX · 原版实体材质",

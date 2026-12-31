@@ -79,6 +79,7 @@ namespace LumenFx.UnityExport
                         Texture2D readable;
                         if (!cachedReadable.TryGetValue(src, out readable))
                         {
+                            if (!LumenFxMaterialBuilder.CanReadTexture(src, context, issues)) return null;
                             readable = EnsureReadable(src);
                             cachedReadable[src] = readable;
                         }

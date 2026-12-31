@@ -23,4 +23,10 @@ loom.mods {
         sourceSet project(':common').sourceSets.main
     }
 }
+if ((java_version as int) < 25) {
+    // Legacy Loom moves the named sources to devlibs when it configures remapSourcesJar.
+    // Resolve that task before publication inputs are queried, including a Maven-only invocation.
+    // The remapped archive can omit sources that already use the target namespace.
+    afterEvaluate { tasks.named('remapSourcesJar').get() }
+}
 apply from: file('../../gradle/target-conventions/publish.gradle')

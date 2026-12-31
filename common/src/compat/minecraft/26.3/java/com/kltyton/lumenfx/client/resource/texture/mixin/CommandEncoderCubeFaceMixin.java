@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.client.resource.texture.mixin;
 
 import com.kltyton.lumenfx.client.graphics.LumenRenderPassDescriptor;
-import com.kltyton.lumenfx.client.render.texture.layer.TextureLayerViews;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -18,6 +17,6 @@ abstract class CommandEncoderCubeFaceMixin {
             at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/textures/GpuTexture;getDepthOrLayers()I"))
     private int lumenfx$attachmentLayerCount(GpuTexture texture, Operation<Integer> original,
                                              @Local(argsOnly = true) RenderPassDescriptor descriptor) {
-        return TextureLayerViews.attachmentLayers(texture, LumenRenderPassDescriptor.fromRenderPearl(descriptor), original.call(texture));
+        return LumenRenderPassDescriptor.attachmentLayers(texture, descriptor, original.call(texture));
     }
 }

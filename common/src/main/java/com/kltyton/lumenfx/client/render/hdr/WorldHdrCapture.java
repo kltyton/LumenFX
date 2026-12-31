@@ -1,5 +1,8 @@
 package com.kltyton.lumenfx.client.render.hdr;
 
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+import com.kltyton.lumenfx.client.render.diagnostic.PixelTrace;
+
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.api.client.VfxPostProcesses;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
@@ -22,6 +25,7 @@ import com.kltyton.lumenfx.client.render.motion.MotionHistory;
 import com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer;
 import com.kltyton.lumenfx.client.render.temporal.geometry.GeometryMotionRenderer.CoverageTargets;
 import com.kltyton.lumenfx.client.render.temporal.velocity.SceneVelocityTarget;
+import com.kltyton.lumenfx.effect.HighlightMapping;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.RenderSettings;
 import com.kltyton.lumenfx.effect.render.TranslucencyPass;
@@ -51,6 +55,7 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.texture.LumenFilterMode;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -122,6 +127,7 @@ public final class WorldHdrCapture {
     private boolean sourceJitterKnown = true, previousJitterKnown = true;
     private int postVolumeUserFlags;
     private LumenTextureTarget encodedWorld;
+    private LumenTextureTarget sceneMeter;
     private LumenTextureTarget linearWorld;
     private LumenTextureTarget translucency;
     private LumenTextureTarget beforeDofTranslucency;
@@ -129,14 +135,22 @@ public final class WorldHdrCapture {
     private LumenTextureTarget composedWorld;
     private LumenTextureTarget compositionScratch;
     private enum Transfer { DECODE, ENCODE }
-    private record ColorTransfer(Transfer transfer, int encoding, LumenGpuFormat format) { }
+    private record ColorTransfer(Transfer transfer, int encoding, LumenGpuFormat format,
+                                 NativeHighlightMapping.Settings highlightMapping, float radiance) {
+        ColorTransfer(Transfer transfer, int encoding, LumenGpuFormat format, NativeHighlightMapping.Settings highlight) {
+            this(transfer, encoding, format, highlight, 0f);
+        }
+    }
     private final Map<ColorTransfer, LumenRenderPipeline> colorTransfers = new HashMap<>();
     private GlSceneTransfer externalTransfer;
     private final DepthTextureCopy depthCopy =
             new DepthTextureCopy();
     private @Nullable HostSurfaceReconstructor hostSurfaceReconstructor;
     private final Map<LumenGpuFormat, LumenRenderPipeline> modulationComposites = new HashMap<>();
+    private record LocalHighlightCompositeKey(LumenGpuFormat format, boolean hasModulation, HighlightMapping mapping) { }
+    private final Map<LocalHighlightCompositeKey, LumenRenderPipeline> localHighlightComposites = new HashMap<>();
     private final TranslucencyModulationTargets modulationTargets = new TranslucencyModulationTargets();
+    private final LocalHighlightTargets localHighlightTargets = new LocalHighlightTargets();
     private final PostProcessVolumePass postProcessVolume = new PostProcessVolumePass();
     private long prewarmedGeneration = Long.MIN_VALUE;
     private @Nullable Object prewarmedDevice;
@@ -195,6 +209,8 @@ public final class WorldHdrCapture {
 
     public void beginRenderFrame() {
         renderFrameSequence = Math.incrementExact(renderFrameSequence);
+        if (MaterialTrace.ENABLED) MaterialTrace.beginFrame(renderFrameSequence);
+        if (PixelTrace.ENABLED) PixelTrace.beginFrame(renderFrameSequence);
     }
 
     public long renderFrameSequence() { return renderFrameSequence; }
@@ -285,6 +301,7 @@ public final class WorldHdrCapture {
         translucencyDepthStages.clear();
         opaqueParticleDepthWritten = false;
         modulationTargets.reset();
+        localHighlightTargets.reset();
         volumeFrames.clear();
         volumeSceneLighting = false;
         fogViewReady = false;
@@ -753,30 +770,61 @@ public final class WorldHdrCapture {
     }
 
     private void decodeWorld(LumenRenderTarget source, int encoding) {
-        transferColor(source, linearWorld, encoding, Transfer.DECODE);
+        transferColor(source, linearWorld, encoding, Transfer.DECODE, NativeHighlightMapping.Settings.OFF);
     }
 
     private void transferColor(LumenRenderTarget source, LumenRenderTarget destination, int encoding, Transfer transfer) {
+        transferColor(source, destination, encoding, transfer, NativeHighlightMapping.Settings.OFF);
+    }
+
+    private void transferColor(LumenRenderTarget source, LumenRenderTarget destination, int encoding, Transfer transfer,
+                               NativeHighlightMapping.Settings highlightMapping) {
+        transferColor(source, destination, encoding, transfer, highlightMapping, 0f);
+    }
+
+    private void transferColor(LumenRenderTarget source, LumenRenderTarget destination, int encoding, Transfer transfer,
+                               NativeHighlightMapping.Settings highlightMapping, float radiance) {
         if (transfer == Transfer.ENCODE) {
             HdrPostProcessCoordinator.recordGpuEncodePass(externalSceneOwner(), encoding);
         }
         var target = Objects.requireNonNull(destination.getColorTextureView());
         var input = Objects.requireNonNull(source.getColorTextureView());
-        var key = new ColorTransfer(transfer, encoding, target.texture().getFormat());
+        var effectiveHighlight = transfer == Transfer.ENCODE && highlightMapping != null
+                ? highlightMapping : NativeHighlightMapping.Settings.OFF;
+        var key = new ColorTransfer(transfer, encoding, target.texture().getFormat(), effectiveHighlight, radiance);
         var pipeline = colorTransfers.computeIfAbsent(key, WorldHdrCapture::colorTransferPipeline);
         var nearest = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
         LumenFramePipeline.runFullscreen("LumenFX particle scene color transfer", pipeline, target,
-                pass -> pass.bindTexture("WorldSampler", input, nearest));
+                pass -> {
+                    pass.bindTexture("WorldSampler", input, nearest);
+                    if (radiance > 0f) pass.bindTexture("LfxSceneMeter", sceneMeter.getColorTextureView(), nearest);
+                });
+    }
+
+    static LumenRenderPipeline createEncodePipelineForTest(int encoding, LumenGpuFormat format,
+                                                           NativeHighlightMapping.Settings highlightMapping) {
+        return colorTransferPipeline(new ColorTransfer(Transfer.ENCODE, encoding, format,
+                highlightMapping == null ? NativeHighlightMapping.Settings.OFF : highlightMapping));
     }
 
     private static LumenRenderPipeline colorTransferPipeline(ColorTransfer key) {
         String shader = key.transfer() == Transfer.DECODE ? "world_to_linear" : "linear_to_world";
-        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/" + shader))
-                .withLocation(LumenFx.id("pipeline/" + shader + "/" + key.encoding() + "/" + key.format().ordinal()))
+        var effectiveHighlight = key.transfer() == Transfer.ENCODE
+                ? key.highlightMapping() : NativeHighlightMapping.Settings.OFF;
+        var layout = LumenBindGroupLayout.builder().withSampler("WorldSampler");
+        if (key.radiance() > 0f) layout.withSampler("LfxSceneMeter");
+        String variant = key.radiance() == 0f ? "" : "/radiance_" + Integer.toHexString(Float.floatToIntBits(key.radiance()));
+        var builder = LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/" + shader))
+                .withLocation(LumenFx.id("pipeline/" + shader + "/" + key.encoding() + "/"
+                        + key.format().ordinal() + effectiveHighlight.pipelineSuffix() + variant))
                 .withShaderDefine("LFX_WORLD_ENCODING", key.encoding())
-                .withBindGroupLayout(LumenBindGroupLayout.builder().withSampler("WorldSampler").build())
-                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()))
-                .build();
+                .withBindGroupLayout(layout.build())
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()));
+        if (key.radiance() > 0f) builder.withShaderDefine("LFX_RADIANCE", key.radiance());
+        if (key.transfer() == Transfer.ENCODE) {
+            NativeHighlightMapping.applyDefines(builder, effectiveHighlight);
+        }
+        return builder.build();
     }
 
     public void beginExternalComposition(ShaderpackFrame frame, boolean opaquePhase) {
@@ -895,7 +943,17 @@ public final class WorldHdrCapture {
                     colorWidth, colorHeight, encodedWorld.getColorTexture(), sceneWidth, sceneHeight);
         }
         int encoding = frame.colourEncoding().orDefaultForFormat(isFloatingPointFormat(transferFormat)).shaderCode();
-        decodeWorld(encodedWorld, encoding);
+        // Capture once for both directions. The pack may change exposure between composition stages.
+        var radiance = frame.sceneRadiance();
+        if (radiance != null) {
+            if (sceneMeter == null) {
+                sceneMeter = new LumenTextureTarget("LumenFX scene meter", 1, 1, false, LumenGpuFormat.RG16_FLOAT);
+            }
+            if (externalTransfer == null) externalTransfer = new GlSceneTransfer();
+            radiance.meter().capture(sceneMeter.getColorTexture(), externalTransfer);
+        }
+        transferColor(encodedWorld, linearWorld, encoding, Transfer.DECODE, NativeHighlightMapping.Settings.OFF,
+                radiance == null ? 0f : radiance.multiplier());
         if (importDepth) {
             copyDepth(frame.depth0(), linearWorld.getDepthTexture());
             linearDepthReady = true;
@@ -912,7 +970,16 @@ public final class WorldHdrCapture {
                 frame.colourEncoding(),
                 isFloatingPointFormat(encodedWorld.getColorTexture().getFormat()));
         VfxPostProcesses.Sample postSample = applyPostProcess ? VfxPostProcesses.currentSample() : null;
-        if (PostProcessVolumePass.hasActiveEffect(postSample)) {
+        var radiance = frame.sceneRadiance();
+        if (radiance != null) {
+            if (PostProcessVolumePass.hasActiveEffect(postSample)) {
+                var staging = postProcessVolume.ensureLinearStaging(scene.width, scene.height);
+                postProcessVolume.apply(scene, staging, ColourEncoding.LINEAR.shaderCode(), postSample, renderFrameSequence);
+                scene = staging;
+            }
+            transferColor(scene, encodedWorld, encoding, Transfer.ENCODE,
+                    NativeHighlightMapping.Settings.OFF, radiance.multiplier());
+        } else if (PostProcessVolumePass.hasActiveEffect(postSample)) {
             HdrPostProcessCoordinator.recordGpuEncodePass(true, encoding);
             postProcessVolume.apply(scene, encodedWorld, encoding, postSample, renderFrameSequence);
         } else {
@@ -946,7 +1013,7 @@ public final class WorldHdrCapture {
                     source, destination, 0, 0, 0, 0, 0, destinationWidth, destinationHeight);
             return;
         }
-        var key = new ColorTransfer(Transfer.DECODE, 0, destination.getFormat());
+        var key = new ColorTransfer(Transfer.DECODE, 0, destination.getFormat(), NativeHighlightMapping.Settings.OFF);
         var pipeline = colorTransfers.computeIfAbsent(key, WorldHdrCapture::colorTransferPipeline);
         var filter = (sourceWidth != destinationWidth || sourceHeight != destinationHeight)
                 ? LumenFilterMode.LINEAR : LumenFilterMode.NEAREST;
@@ -990,14 +1057,18 @@ public final class WorldHdrCapture {
 
     private LumenRenderTarget composeStages(LumenRenderTarget initialScene, EnumSet<TranslucencyPass> stages) {
         LumenRenderTarget scene = initialScene;
+        if (PixelTrace.ENABLED) PixelTrace.beforeLayers(scene.getColorTexture());
         if (stages.contains(TranslucencyPass.BEFORE_DOF)) {
             scene = composeTranslucency(scene, TranslucencyPass.BEFORE_DOF);
+            scene = composeLocalHighlights(scene, TranslucencyPass.BEFORE_DOF);
         }
         if (stages.contains(TranslucencyPass.AFTER_DOF)) {
             scene = composeTranslucency(scene, TranslucencyPass.AFTER_DOF);
+            scene = composeLocalHighlights(scene, TranslucencyPass.AFTER_DOF);
         }
         if (stages.contains(TranslucencyPass.AFTER_MOTION_BLUR)) {
             scene = composeTranslucency(scene, TranslucencyPass.AFTER_MOTION_BLUR);
+            scene = composeLocalHighlights(scene, TranslucencyPass.AFTER_MOTION_BLUR);
         }
         return scene;
     }
@@ -1162,6 +1233,167 @@ public final class WorldHdrCapture {
         return shaderpackOpaqueDepth;
     }
 
+    /**
+     * Returns true only when this frame renders to a native non-floating UNORM display target where
+     * LumenFX owns tone encoding (never under external shaderpacks, Iris, Vibrant deferred, or float HDR).
+     */
+    public boolean canApplyLocalHighlightMapping() {
+        if (!composing || externalSceneOwner() || output == null || output.getColorTexture() == null) {
+            return false;
+        }
+        HdrPostProcessCoordinator.State postState = HdrPostProcessCoordinator.resolve(true, false);
+        int encodeMode = HdrPostProcessCoordinator.nativeEncodeShaderCode(postState);
+        boolean floatDest = isFloatingPointFormat(output.getColorTexture().getFormat());
+        return NativeHighlightMapping.canApplyToNativePass(postState.shouldRunLumenTonemap(), encodeMode, floatDest);
+    }
+
+    public LumenRenderTarget beginLocalHighlightLightTarget() {
+        LumenGpu.assertOnRenderThread();
+        if (!composing || linearWorld == null) {
+            throw new IllegalStateException("Local highlight lighting requires an active linear scene");
+        }
+        return localHighlightTargets.beginLightLayer(
+                linearWorld.width, linearWorld.height, linearWorld.getColorTexture().getFormat());
+    }
+
+    public void finishLocalHighlightLightTarget(LumenRenderTarget lightLayer, HighlightMapping mapping) {
+        LumenGpu.assertOnRenderThread();
+        if (!composing || linearWorld == null) {
+            throw new IllegalStateException("Local highlight lighting requires an active linear scene");
+        }
+        if (mapping == null || !mapping.enabled()) {
+            throw new IllegalArgumentException("Local highlight lighting requires an enabled HighlightMapping");
+        }
+        LumenRenderTarget composed = composeLocalHighlightLayer(
+                linearWorld.getColorTextureView(), lightLayer.getColorTextureView(), null, mapping);
+        copyExternalColorTexture(
+                composed.getColorTexture(), composed.width, composed.height,
+                linearWorld.getColorTexture(), linearWorld.width, linearWorld.height);
+    }
+
+    public TranslucencyPassTarget beginLocalHighlightTarget(boolean sceneDepthChanged, boolean useSceneDepth,
+                                                            boolean needsOwnedDepth, TranslucencyPass stage,
+                                                            HighlightMapping mapping) {
+        LumenGpu.assertOnRenderThread();
+        if (!composing) throw new IllegalStateException("Local highlight translucency requires an active linear scene");
+        if (mapping == null || !mapping.enabled()) {
+            throw new IllegalArgumentException("Local highlight target requires an enabled HighlightMapping");
+        }
+        LumenGpuFormat format = linearWorld.getColorTexture().getFormat();
+        var slot = localHighlightTargets.ensureSlot(stage, mapping, linearWorld.width, linearWorld.height, format);
+        LumenTextureTarget layer = slot.layer;
+        if (!needsOwnedDepth && !sceneDepthChanged && !useSceneDepth
+                && !opaqueParticleDepthWritten && translucencyWrittenDepth == null && shaderpackFrame == null
+                && output != null && output.getDepthTextureView() != null) {
+            var sharedOpaqueDepth = LumenGpuTexturePool.currentSceneDepth(output.getDepthTextureView());
+            if (sharedOpaqueDepth != null
+                    && sharedOpaqueDepth.texture().getWidth(0) == layer.width
+                    && sharedOpaqueDepth.texture().getHeight(0) == layer.height) {
+                localHighlightTargets.markReady(stage, slot);
+                return new TranslucencyPassTarget(layer, sharedOpaqueDepth);
+            }
+        }
+        if (!slot.ready) {
+            localHighlightTargets.markReady(stage, slot);
+            copyTranslucencyDepth(layer, stage, useSceneDepth);
+            slot.depthInitialized = true;
+        } else if (!slot.depthInitialized || sceneDepthChanged || useSceneDepth) {
+            copyTranslucencyDepth(layer, stage, useSceneDepth);
+            slot.depthInitialized = true;
+        }
+        return new TranslucencyPassTarget(layer, null);
+    }
+
+    public LumenRenderTarget beginLocalHighlightModulation(TranslucencyPass stage, HighlightMapping mapping,
+                                                           LumenRenderTarget colorLayer) {
+        LumenGpu.assertOnRenderThread();
+        if (!composing) throw new IllegalStateException("Local highlight modulation requires an active linear scene");
+        return localHighlightTargets.beginModulation(stage, mapping, colorLayer);
+    }
+
+    public void noteLocalTranslucencyDepthWrite(TranslucencyPass stage, LumenRenderTarget target) {
+        translucencyWrittenDepth = target;
+        translucencyDepthStages.add(stage);
+    }
+
+    private LumenRenderTarget composeLocalHighlights(LumenRenderTarget scene, TranslucencyPass stage) {
+        if (!localHighlightTargets.hasStage(stage)) return scene;
+        LumenRenderTarget current = scene;
+        for (var active : localHighlightTargets.activeLayers(stage)) {
+            current = composeLocalHighlightLayer(current.getColorTextureView(), active.color(), active.modulation(), active.mapping());
+        }
+        return current;
+    }
+
+    private LumenRenderTarget composeLocalHighlightLayer(LumenGpuTextureView scene, LumenGpuTextureView layer,
+                                                         @Nullable LumenGpuTextureView modulation, HighlightMapping mapping) {
+        boolean useScratch = composedWorld != null && scene.texture() == composedWorld.getColorTexture();
+        LumenGpuFormat format = linearWorld.getColorTexture().getFormat();
+        LumenTextureTarget destination = ensureCompositionTarget(useScratch, linearWorld.width, linearWorld.height, format);
+        boolean hasModulation = modulation != null;
+        var pipeline = localHighlightComposites.computeIfAbsent(
+                new LocalHighlightCompositeKey(format, hasModulation, mapping),
+                WorldHdrCapture::createLocalHighlightComposite);
+        var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
+        LumenFramePipeline.runFullscreen("LumenFX local highlight translucency composition", pipeline, destination.getColorTextureView(), pass -> {
+            pass.bindTexture("SceneSampler", scene, sampler);
+            pass.bindTexture("TranslucencySampler", layer, sampler);
+            if (hasModulation) {
+                pass.bindTexture("ModulationSampler", modulation, sampler);
+            }
+        });
+        return destination;
+    }
+
+    static LumenRenderPipeline createLocalHighlightCompositeForTest(LumenGpuFormat format, boolean hasModulation,
+                                                                    HighlightMapping mapping) {
+        return createLocalHighlightComposite(new LocalHighlightCompositeKey(format, hasModulation, mapping));
+    }
+
+    private static LumenRenderPipeline createLocalHighlightComposite(LocalHighlightCompositeKey key) {
+        var bindings = LumenBindGroupLayout.builder()
+                .withSampler("SceneSampler")
+                .withSampler("TranslucencySampler");
+        if (key.hasModulation()) {
+            bindings.withSampler("ModulationSampler");
+        }
+        var builder = LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/local_highlight_composite"))
+                .withLocation(LumenFx.id("pipeline/local_highlight_composite/"
+                        + key.format().name().toLowerCase(Locale.ROOT)
+                        + (key.hasModulation() ? "/mod" : "/plain")
+                        + key.mapping().pipelineSuffix()))
+                .withShaderDefine("LFX_LOCAL_HL_HAS_MODULATION", key.hasModulation() ? 1 : 0)
+                .withBindGroupLayout(bindings.build())
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()));
+        NativeHighlightMapping.applyDefines(builder, key.mapping());
+        return builder.build();
+    }
+
+    /** Precompiles local highlight composite pipelines only for HighlightMapping configs actually declared by loaded effects. */
+    public int prewarmLocalHighlightMappings(Collection<HighlightMapping> mappings, boolean needsModulation) {
+        LumenGpu.assertOnRenderThread();
+        if (mappings == null || mappings.isEmpty()) return 0;
+        var device = LumenGpu.tryGetDevice();
+        if (device == null) return 0;
+        LumenGpuFormat format = linearWorld != null && linearWorld.getColorTexture() != null
+                ? linearWorld.getColorTexture().getFormat() : LumenGpuFormat.RGBA16_FLOAT;
+        int compiled = 0;
+        for (HighlightMapping mapping : mappings) {
+            if (mapping == null || !mapping.enabled()) continue;
+            var plainKey = new LocalHighlightCompositeKey(format, false, mapping);
+            boolean existedPlain = localHighlightComposites.containsKey(plainKey);
+            device.precompilePipeline(localHighlightComposites.computeIfAbsent(plainKey, WorldHdrCapture::createLocalHighlightComposite));
+            if (!existedPlain) compiled++;
+            if (needsModulation) {
+                var modKey = new LocalHighlightCompositeKey(format, true, mapping);
+                boolean existedMod = localHighlightComposites.containsKey(modKey);
+                device.precompilePipeline(localHighlightComposites.computeIfAbsent(modKey, WorldHdrCapture::createLocalHighlightComposite));
+                if (!existedMod) compiled++;
+            }
+        }
+        return compiled;
+    }
+
     public void noteTranslucencyDepthWrite(LumenRenderTarget target) {
         translucencyWrittenDepth = target;
         if (target == beforeDofTranslucency) translucencyDepthStages.add(TranslucencyPass.BEFORE_DOF);
@@ -1195,11 +1427,17 @@ public final class WorldHdrCapture {
         if (!layerReady(stage)) return scene;
         var particles = layer(stage).getColorTextureView();
         var modulation = modulationTargets.color(stage);
+        if (PixelTrace.ENABLED) PixelTrace.beforeComposite(scene.getColorTexture(), particles.texture(),
+                modulation == null ? null : modulation.texture());
+        LumenRenderTarget result;
         if (modulation == null) {
             LumenTranslucencyComposer.composeOntoScene(particles, scene.getColorTextureView());
-            return scene;
+            result = scene;
+        } else {
+            result = composeModulatedTranslucency(scene.getColorTextureView(), particles, modulation);
         }
-        return composeModulatedTranslucency(scene.getColorTextureView(), particles, modulation);
+        if (PixelTrace.ENABLED) PixelTrace.afterComposite(result.getColorTexture());
+        return result;
     }
 
     private LumenTextureTarget ensureCompositionTarget(boolean scratch, int width, int height, LumenGpuFormat format) {
@@ -1273,10 +1511,13 @@ public final class WorldHdrCapture {
         }
         HdrPostProcessCoordinator.State postState = HdrPostProcessCoordinator.resolve(true, false);
         int encodeMode = HdrPostProcessCoordinator.nativeEncodeShaderCode(postState);
+        var highlight = NativeHighlightMapping.resolveForPass(
+                postState.shouldRunLumenTonemap(), encodeMode,
+                isFloatingPointFormat(destination.getColorTexture().getFormat()));
         LumenTextureTarget staging = postProcessVolume.ensureLinearStaging(destination.width, destination.height);
-        transferColor(destination, staging, encodeMode, Transfer.DECODE);
+        transferColor(destination, staging, encodeMode, Transfer.DECODE, NativeHighlightMapping.Settings.OFF);
         HdrPostProcessCoordinator.recordGpuEncodePass(false, encodeMode);
-        postProcessVolume.apply(staging, destination, encodeMode, sample, renderFrameSequence);
+        postProcessVolume.apply(staging, destination, encodeMode, highlight, sample, renderFrameSequence);
     }
 
     private void finishFogFrame() {
@@ -1284,6 +1525,7 @@ public final class WorldHdrCapture {
     }
 
     private void encodeNativeScene(LumenRenderTarget scene, LumenRenderTarget destination, boolean applyPostProcess) {
+        if (PixelTrace.ENABLED) PixelTrace.beforeEncode(scene.getColorTexture());
         HdrPostProcessCoordinator.State postState = HdrPostProcessCoordinator.resolve(composing, externalSceneOwner());
         if (postState.shouldRunLumenBloom()) {
             HdrPostProcessCoordinator.recordBloomPass();
@@ -1294,13 +1536,17 @@ public final class WorldHdrCapture {
         } else {
             HdrPostProcessCoordinator.recordExternalPostYield();
         }
+        var highlight = NativeHighlightMapping.resolveForPass(
+                postState.shouldRunLumenTonemap(), encodeMode,
+                isFloatingPointFormat(destination.getColorTexture().getFormat()));
         VfxPostProcesses.Sample sample = applyPostProcess ? VfxPostProcesses.currentSample() : null;
         if (PostProcessVolumePass.hasActiveEffect(sample)) {
             HdrPostProcessCoordinator.recordGpuEncodePass(false, encodeMode);
-            postProcessVolume.apply(scene, destination, encodeMode, sample, renderFrameSequence);
+            postProcessVolume.apply(scene, destination, encodeMode, highlight, sample, renderFrameSequence);
         } else {
-            transferColor(scene, destination, encodeMode, Transfer.ENCODE);
+            transferColor(scene, destination, encodeMode, Transfer.ENCODE, highlight);
         }
+        if (PixelTrace.ENABLED) PixelTrace.encoded(destination.getColorTexture());
     }
 
     public void end() {
@@ -1322,6 +1568,7 @@ public final class WorldHdrCapture {
         translucencyDepthStages.clear();
         opaqueParticleDepthWritten = false;
         modulationTargets.reset();
+        localHighlightTargets.reset();
         fogViewReady = false; volumeFrames.clear(); volumeSceneLighting = false;
         fogCamera = null; fogWorld = fogCameraOwner = null;
         shaderpackFrame = null;
@@ -1351,7 +1598,14 @@ public final class WorldHdrCapture {
 
     private int prewarmColorTransfer(LumenGpuDevice device, Transfer transfer, int encoding,
                                      LumenGpuFormat format) {
-        var key = new ColorTransfer(transfer, encoding, format);
+        return prewarmColorTransfer(device, transfer, encoding, format, NativeHighlightMapping.Settings.OFF);
+    }
+
+    private int prewarmColorTransfer(LumenGpuDevice device, Transfer transfer, int encoding,
+                                     LumenGpuFormat format, NativeHighlightMapping.Settings highlightMapping) {
+        var effective = transfer == Transfer.ENCODE && highlightMapping != null
+                ? highlightMapping : NativeHighlightMapping.Settings.OFF;
+        var key = new ColorTransfer(transfer, encoding, format, effective);
         boolean existed = colorTransfers.containsKey(key);
         device.precompilePipeline(colorTransfers.computeIfAbsent(key, WorldHdrCapture::colorTransferPipeline));
         return existed ? 0 : 1;
@@ -1381,7 +1635,12 @@ public final class WorldHdrCapture {
         compiled += prewarmColorTransfer(device, Transfer.DECODE, 2, LumenGpuFormat.RGBA16_FLOAT);
         var postState = HdrPostProcessCoordinator.resolve(true, externalSceneOwner());
         int encodeMode = HdrPostProcessCoordinator.nativeEncodeShaderCode(postState);
-        compiled += prewarmColorTransfer(device, Transfer.ENCODE, encodeMode, mainFormat);
+        var nativeHighlight = NativeHighlightMapping.resolveForPass(
+                postState.shouldRunLumenTonemap(), encodeMode, isFloatingPointFormat(mainFormat));
+        compiled += prewarmColorTransfer(device, Transfer.ENCODE, encodeMode, mainFormat, nativeHighlight);
+        if (nativeHighlight.enabled()) {
+            compiled += prewarmColorTransfer(device, Transfer.ENCODE, encodeMode, mainFormat, NativeHighlightMapping.Settings.OFF);
+        }
         compiled += prewarmColorTransfer(device, Transfer.ENCODE, 1, LumenGpuFormat.RGBA16_FLOAT);
         if (encodeMode != 2) {
             compiled += prewarmColorTransfer(device, Transfer.ENCODE, 2, mainFormat);
@@ -1431,6 +1690,7 @@ public final class WorldHdrCapture {
                 }
             } finally {
                 modulationTargets.reset();
+        localHighlightTargets.reset();
             }
         }
         if (needsVelocity && idleFrame && linearWorld != null && linearWorld.getColorTextureView() != null) {
@@ -1523,18 +1783,23 @@ public final class WorldHdrCapture {
         LumenGpuFormat mainFormat = mainTarget != null && mainTarget.getColorTexture() != null
                 ? mainTarget.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
         int transferCount = 0;
-        var decodeKey0 = new ColorTransfer(Transfer.DECODE, 0, LumenGpuFormat.RGBA16_FLOAT);
+        var decodeKey0 = new ColorTransfer(Transfer.DECODE, 0, LumenGpuFormat.RGBA16_FLOAT, NativeHighlightMapping.Settings.OFF);
         device.precompilePipeline(colorTransfers.computeIfAbsent(decodeKey0, WorldHdrCapture::colorTransferPipeline));
         transferCount++;
-        var decodeKey1 = new ColorTransfer(Transfer.DECODE, 1, LumenGpuFormat.RGBA16_FLOAT);
+        var decodeKey1 = new ColorTransfer(Transfer.DECODE, 1, LumenGpuFormat.RGBA16_FLOAT, NativeHighlightMapping.Settings.OFF);
         device.precompilePipeline(colorTransfers.computeIfAbsent(decodeKey1, WorldHdrCapture::colorTransferPipeline));
         transferCount++;
         var postState = HdrPostProcessCoordinator.resolve(true, externalSceneOwner());
         int encodeMode = HdrPostProcessCoordinator.nativeEncodeShaderCode(postState);
-        var encodeKey = new ColorTransfer(Transfer.ENCODE, encodeMode, mainFormat);
+        var nativeHighlight = NativeHighlightMapping.resolveForPass(
+                postState.shouldRunLumenTonemap(), encodeMode, isFloatingPointFormat(mainFormat));
+        var encodeKey = new ColorTransfer(Transfer.ENCODE, encodeMode, mainFormat, nativeHighlight);
         device.precompilePipeline(colorTransfers.computeIfAbsent(encodeKey, WorldHdrCapture::colorTransferPipeline));
         transferCount++;
-        transferCount += postProcessVolume.prewarm(encodeMode, mainFormat);
+        transferCount += postProcessVolume.prewarm(encodeMode, mainFormat, nativeHighlight);
+        if (nativeHighlight.enabled()) {
+            LogUtils.getLogger().info("LumenFX native highlight mapping active ({})", nativeHighlight);
+        }
         device.precompilePipeline(modulationComposites.computeIfAbsent(LumenGpuFormat.RGBA16_FLOAT, WorldHdrCapture::createModulationComposite));
         transferCount++;
         transferCount += materialSceneColor.prewarm(mainWidth, mainHeight);
@@ -1584,6 +1849,7 @@ public final class WorldHdrCapture {
     public void release() {
         LumenGpu.assertOnRenderThread();
         end();
+        if (sceneMeter != null) { sceneMeter.destroyBuffers(); sceneMeter = null; }
         if (encodedWorld != null) { encodedWorld.destroyBuffers(); encodedWorld = null; }
         if (linearWorld != null) { linearWorld.destroyBuffers(); linearWorld = null; }
         if (translucency != null) { translucency.destroyBuffers(); translucency = null; }
@@ -1607,7 +1873,9 @@ public final class WorldHdrCapture {
         MotionHistory.INSTANCE.reset();
         colorTransfers.clear();
         modulationComposites.clear();
+        localHighlightComposites.clear();
         modulationTargets.close();
+        localHighlightTargets.close();
         postProcessVolume.close();
         prewarmedGeneration = Long.MIN_VALUE;
         prewarmedDevice = null;

@@ -9,13 +9,10 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuSampler;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTextureView;
-import com.mojang.logging.LogUtils;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.opengl.ARBGLSPIRV;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
@@ -26,18 +23,13 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL40C;
-import org.lwjgl.opengl.GL41C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
-import org.lwjgl.opengl.GL46C;
 import org.lwjgl.opengl.GLCapabilities;
-import org.lwjgl.system.MemoryUtil;
-import org.slf4j.Logger;
 import com.kltyton.lumenfx.client.render.compute.format.SampledTextureFormats;
 
 /** GL compute program, exact state restoration and explicit dispatch barrier. */
 public final class GlComputeKernel extends ComputeKernel {
-    private static final Logger LOGGER = LogUtils.getLogger();
     private static @Nullable DispatchBatchScope activeDispatchBatch;
 
     /**
@@ -129,9 +121,13 @@ public final class GlComputeKernel extends ComputeKernel {
     private boolean closed;
 
     GlComputeKernel(final LumenGpuDevice device, final ShaderProgram program) {
+        this(program, null);
+    }
+
+    GlComputeKernel(ShaderProgram program, @Nullable GlProgramLink ready) {
         super(program);
         LumenGpu.assertOnRenderThread();
-        verifyCapabilities(program);
+        if (ready == null) verifyCapabilities(program);
         this.texelViews = program.bindings().stream().anyMatch(binding ->
                 binding instanceof ShaderBinding.StorageBuffer storage && storage.openGlTexelView() != null)
                 ? new GlComputeTexelViews() : null;
@@ -139,42 +135,10 @@ public final class GlComputeKernel extends ComputeKernel {
         this.preDispatchBarriers = GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
                 | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_COMMAND_BARRIER_BIT
                 | (texelViews == null ? 0 : GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
-        this.programId = program.openglGlsl() != null
-                ? compileGlsl(program.openglGlsl(), program.name())
-                : compile(program.openglSpirvBytes(), program.openglEntryPoint(), program.name());
-    }
-
-    private static int compileGlsl(final String source, final String name) {
-        final int shader = GL20C.glCreateShader(GL43C.GL_COMPUTE_SHADER);
-        if (shader == 0) {
-            throw new IllegalStateException("Failed to create GL compute shader: " + name);
-        }
-        int program = 0;
-        try {
-            GL20C.glShaderSource(shader, source);
-            GL20C.glCompileShader(shader);
-            if (GL20C.glGetShaderi(shader, GL20C.GL_COMPILE_STATUS) == GL11C.GL_FALSE) {
-                throw new IllegalStateException("Failed to compile GL compute shader " + name + ": " + GL20C.glGetShaderInfoLog(shader));
-            }
-            program = GL20C.glCreateProgram();
-            if (program == 0) {
-                throw new IllegalStateException("Failed to create GL compute program: " + name);
-            }
-            GL20C.glAttachShader(program, shader);
-            GL20C.glLinkProgram(program);
-            if (GL20C.glGetProgrami(program, GL20C.GL_LINK_STATUS) == GL11C.GL_FALSE) {
-                String log = GL20C.glGetProgramInfoLog(program);
-                GL20C.glDeleteProgram(program);
-                throw new IllegalStateException("Failed to link GL compute program " + name + ": " + log);
-            }
-            GL20C.glDetachShader(program, shader);
-            if (GL.getCapabilities().OpenGL41) {
-                // Force eager backend program realization during prewarm rather than on first combat dispatch.
-                GL20C.glGetProgrami(program, GL41C.GL_PROGRAM_BINARY_LENGTH);
-            }
-            return program;
-        } finally {
-            GL20C.glDeleteShader(shader);
+        if (ready != null) this.programId = ready.take();
+        else try (GlProgramLink link = new GlProgramLink(program)) {
+            link.advance(false);
+            this.programId = link.take();
         }
     }
 
@@ -588,7 +552,7 @@ public final class GlComputeKernel extends ComputeKernel {
                 && capabilities.GL_ARB_shader_storage_buffer_object;
     }
 
-    private static void verifyCapabilities(final ShaderProgram program) {
+    static void verifyCapabilities(final ShaderProgram program) {
         final GLCapabilities capabilities = GL.getCapabilities();
         if (!supportsSpirv(capabilities)) {
             throw new UnsupportedOperationException("GL_ARB_gl_spirv/OpenGL 4.6 is required for compute SPIR-V");
@@ -625,58 +589,4 @@ public final class GlComputeKernel extends ComputeKernel {
             }
         }
     }
-    private static int compile(final byte[] spirv, final String entryPoint, final String name) {
-        final int shader = GL20C.glCreateShader(GL43C.GL_COMPUTE_SHADER);
-        if (shader == 0) {
-            throw new IllegalStateException("Could not create GL compute shader for " + name);
-        }
-
-        final ByteBuffer binary = MemoryUtil.memAlloc(spirv.length);
-        try {
-            binary.put(spirv).flip();
-            final GLCapabilities capabilities = GL.getCapabilities();
-            if (capabilities.OpenGL46) {
-                GL41C.glShaderBinary(
-                        new int[]{shader},
-                        GL46C.GL_SHADER_BINARY_FORMAT_SPIR_V,
-                        binary
-                );
-                GL46C.glSpecializeShader(shader, entryPoint, new int[0], new int[0]);
-            } else {
-                GL41C.glShaderBinary(
-                        new int[]{shader},
-                        ARBGLSPIRV.GL_SHADER_BINARY_FORMAT_SPIR_V_ARB,
-                        binary
-                );
-                ARBGLSPIRV.glSpecializeShaderARB(shader, entryPoint, new int[0], new int[0]);
-            }
-            if (GL20C.glGetShaderi(shader, GL20C.GL_COMPILE_STATUS) == 0) {
-                final String log = GL20C.glGetShaderInfoLog(shader, 32768);
-                LOGGER.error("Could not specialize GL compute shader {}: {}", name, log);
-                throw new IllegalStateException("Could not specialize GL compute shader " + name + ": " + log);
-            }
-
-            final int program = GL20C.glCreateProgram();
-            if (program == 0) {
-                throw new IllegalStateException("Could not create GL compute program for " + name);
-            }
-            GL20C.glAttachShader(program, shader);
-            GL20C.glLinkProgram(program);
-            if (GL20C.glGetProgrami(program, GL20C.GL_LINK_STATUS) == 0) {
-                final String log = GL20C.glGetProgramInfoLog(program, 32768);
-                GL20C.glDeleteProgram(program);
-                LOGGER.error("Could not link GL compute program {}: {}", name, log);
-                throw new IllegalStateException("Could not link GL compute program " + name + ": " + log);
-            }
-            if (capabilities.OpenGL41) {
-                // Force eager backend program realization during prewarm rather than on first combat dispatch.
-                GL20C.glGetProgrami(program, GL41C.GL_PROGRAM_BINARY_LENGTH);
-            }
-            return program;
-        } finally {
-            GL20C.glDeleteShader(shader);
-            MemoryUtil.memFree(binary);
-        }
-    }
-
 }

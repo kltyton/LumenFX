@@ -1,9 +1,13 @@
 package com.kltyton.lumenfx.client.render.material.overlay.mixin;
 
+import com.kltyton.lumenfx.client.compat.iris.IrisParticleRenderScope;
 import com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayAccess;
 import com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayPipelines;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.IndexType;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderPass;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
@@ -29,6 +33,19 @@ abstract class PreparedRenderTypeMaterialOverlayMixin implements MaterialSlotOve
     @Override
     public void lumenfx$setOverlayUniform(@Nullable GpuBufferSlice slice) {
         this.lumenfx$overlayUniform = slice;
+    }
+
+    // The translucent overlay adds color without writing depth. The underlying model supplies
+    // the shadow caster. Iris cannot substitute an entity shader for this custom uniform layout.
+    @WrapMethod(method = "drawFromBuffer(Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/IndexType;III)V")
+    private void lumenfx$drawColorOverlay(GpuBuffer vertices, GpuBuffer indices, IndexType type,
+                                           int first, int count, int base, Operation<Void> original) {
+        if (lumenfx$overlayUniform == null) {
+            original.call(vertices, indices, type, first, count, base);
+        } else if (!IrisParticleRenderScope.isShadowPass()) {
+            IrisParticleRenderScope.withParticlePrograms(() ->
+                    original.call(vertices, indices, type, first, count, base));
+        }
     }
 
     @WrapOperation(

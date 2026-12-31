@@ -1,6 +1,45 @@
+import java.nio.file.FileSystems
+import java.nio.file.Files
+
 plugins {
     id 'fabric-loom' version "${loom_version}"
     id 'me.modmuss50.mod-publish-plugin' version "${publish_plugin_version}"
 }
 apply from: file('../../gradle/target-conventions/fabric.gradle')
 apply from: file('../../gradle/target-conventions/lumenfx.gradle')
+
+// Mercury 0.4.2 fails in JDT enum code generation for this Java-only type and
+// Loom 1.10.5 then reports success with a truncated source archive. Pass it
+// through unchanged and verify the Java inventory before shipping the archive.
+def preset = 'com/kltyton/lumenfx/api/client/surface/SurfaceMaterialPreset.java'
+def namedSources = tasks.named('sourcesJar', Jar).flatMap { it.archiveFile }
+def mercurySources = tasks.register('prepareMercurySources', Zip) {
+    archiveFileName = 'mercury-input.jar'
+    destinationDirectory = layout.buildDirectory.dir('tmp/prepareMercurySources')
+    from(zipTree(namedSources)) { exclude preset }
+}
+
+tasks.named('remapSourcesJar') {
+    inputFile.set(mercurySources.flatMap { it.archiveFile })
+    inputs.file(namedSources)
+    doLast { task ->
+        task.workerExecutor.await()
+        def output = task.archiveFile.get().asFile.toPath()
+        FileSystems.newFileSystem(namedSources.get().asFile.toPath()).withCloseable { named ->
+            FileSystems.newFileSystem(output).withCloseable { mapped ->
+                def passthrough = named.getPath(preset)
+                if (Files.readString(passthrough) =~ /net\.minecraft|com\.mojang/) {
+                    throw new GradleException("Java-only source now requires remapping: $preset")
+                }
+                Files.copy(passthrough, mapped.getPath(preset))
+                Files.walk(named.getPath('/')).withCloseable { paths ->
+                    paths.filter { it.toString().endsWith('.java') }.forEach { path ->
+                        if (!Files.isRegularFile(mapped.getPath(path.toString()))) {
+                            throw new GradleException("Incomplete remapped sources: $path")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

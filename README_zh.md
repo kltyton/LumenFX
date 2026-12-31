@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/publishing/artwork/lumenfx-icon-400.png" width="140" alt="LumenFX 图标" />
+  <img src="docs/showcase/lumenfx-icon-400.png" width="140" alt="LumenFX 图标" />
 </p>
 
 <h1 align="center">LumenFX</h1>
 
 <p align="center">
-  <strong>Minecraft 1.20.1–26.3 的特效与实体动态 PBR 运行库。支持 Unity、UE5 Niagara、Effekseer、动态光、体积雾、自定义 GLSL 着色器，以及配光影使用的实体动态 PBR 与跨骨骼连续反光。</strong>
+  <strong>Minecraft 1.20.1–26.3 的特效与实体动态 PBR 运行库。支持 Unity、UE4 至 UE5.9 的 Niagara 和 Cascade 资产导入、Effekseer、动态光、体积雾、自定义 GLSL 着色器，以及配光影使用的实体动态 PBR 与跨骨骼连续反光。</strong>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="docs/publishing/releases/0.4.8.2.md">0.4.8.2 更新日志</a> | <a href="https://github.com/kltyton/LumenFX/wiki/Home-zh">中文 Wiki</a> | <a href="examples/showcase-pack/README.md">示例特效包（27 组）</a> | <a href="examples/vanilla-entity-surfaces/README.md">原版实体材质包</a> | <a href="examples/riverlight-pack/README.md">江上星河</a> | <a href="docs/wiki/AI-Agent-Skill-zh.md">AI Skill</a>
+  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="https://github.com/kltyton/LumenFX/releases/tag/v0.4.9">0.4.9 更新日志</a> | <a href="https://github.com/kltyton/LumenFX/wiki/Home-zh">中文 Wiki</a> | <a href="examples/showcase-pack/README.md">示例特效包（27 组）</a> | <a href="examples/vanilla-entity-surfaces/README.md">原版实体材质包</a> | <a href="examples/riverlight-pack/README.md">江上星河</a> | <a href="docs/wiki/AI-Agent-Skill-zh.md">AI Skill</a>
 </p>
 
 ---
@@ -19,10 +19,33 @@
 LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染库，配套官方天气与积水附属模组为 **[落雨 (Luoyu)](https://github.com/kltyton/Luoyu)**。
 
 - **开源协议**：原创代码、资产与离线工具采用 [MIT 许可证](LICENSE)；附带的 Unreal 着色器兼容组件遵循 Unreal Engine EULA（见 [NOTICE](NOTICE) 与 [许可说明](docs/wiki/Licensing-zh.md)）。
-- **单包多版本**：覆盖 `1.20.1`（Forge / Fabric）和 `1.21.1`、`26.1.2`、`26.2`、`26.3`（NeoForge / Fabric）共 10 个目标，每个目标只发一个 JAR。`26.2` / `26.3` 支持 Vulkan 时默认走 Vulkan，否则自动切回 OpenGL；其余版本走 `LumenGpu` DirectGL。
-- **依赖与兼容**：Fabric 版需要同版本 Fabric API，Forge / NeoForge 版无前置依赖。Iris（`26.3` 支持 `1.12+` Vulkan / OpenGL 双后端）、Oculus、Sodium（兼容 `0.9.4+`）、GeckoLib（4/5）、KBR / KBR-Lite、PAL / PALMore、合拍（AnimCue 0.1.2+）均为可选兼容；专用服不会加载客户端渲染代码。
+- **每个目标一个 JAR**。覆盖 `1.20.1`（Forge / Fabric）和 `1.21.1`、`26.1.2`、`26.2`、`26.3`（NeoForge / Fabric）共 10 个目标。`26.2` 和 `26.3` 自动选择后端时优先使用 Vulkan，不可用时回退到 OpenGL。`26.2` 搭配 Iris 1.11.x 时自动选择 OpenGL。其余版本使用 `LumenGpu` DirectGL。
+- Fabric 版需要同版本 Fabric API，Forge 和 NeoForge 版没有必装的前置模组。Iris、Oculus、Sodium、GeckoLib 4/5、KBR、KBR-Lite、PAL、PALMore、合拍（AnimCue 0.1.2+）均为可选兼容。专用服不加载客户端渲染代码。
+- 在 Minecraft `26.1.2` 和 `26.2` 上，Iris `1.11.4` 请搭配 Sodium `0.9.2`。Sodium `0.9.4` 可以单装，其依赖声明排除了该版 Iris。在 `26.3` 上，Sodium `0.9.4` 请搭配 Iris `1.12.1` 或兼容的后续版本，可使用 Vulkan 和 OpenGL。
 
 ---
+
+## 原生 PBR（无需光影包）
+
+在原版或 Sodium 视频设置中把 **PBR** 切到 **开启**，再加载带有法线或镜面贴图的资源包。LumenFX 读取已有材质，沿用游戏的底色、透明度、光照和雾。没有对应材质的贴图保持原样。启用 Iris 或 Oculus 光影包时，光影包负责着色，关闭光影包后原生设置恢复生效。
+
+镜面高光随天空和方块光照变化。午夜或密闭暗室里不会再出现日照般的白斑。火把等局部光源仍能照亮材质，自发光贴图也会保留。
+
+配置文件为 `config/lumenfx/native-pbr.json`。视频设置只切换 `mode`，改文件后按 F3 + T 重载资源。
+
+```json
+{
+  "mode": "AUTO",
+  "entities": true,
+  "blocks": true,
+  "items": true
+}
+```
+
+- 默认 `AUTO` 在至少一个模组请求时启用。`ON` 主动开启，`OFF` 覆盖全部模组请求。配置损坏时停用并保留原文件。
+- 三个布尔项分别控制实体、方块和物品贴图。使用方块贴图的物品由 `blocks` 控制。实体仍遵守实体材质策略的禁用规则。
+- 资源包可在底图旁放置同名 `_n.png` 和 / 或 `_s.png`，如 `textures/block/bricks_n.png`。读取法线 RG、遮蔽 B、平滑度、F0 / 金属标记及自发光。金属使用底色近似，方块和物品的纵向动画材质取首帧。当前不计算视差或场景倒影。
+- 客户端模组用 `com.kltyton.lumenfx.api.client.surface.NativePbr.request(owner, true)` 请求启用，用同一标识和 `false` 撤销。每个标识独立且重复请求幂等。1.x 使用 `ResourceLocation`，26.x 使用 `Identifier`。`requested()`、`options()` 和 `active()` 分别返回是否有请求、玩家设置和最近渲染帧的有效状态。
 
 ## 实体动态 PBR 与扩展接口（`0.4.7`）
 
@@ -40,9 +63,9 @@ LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染�
 
 > 完整配置与 API 见 **[实体动态 PBR 指南](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md)**。Minecraft `26.3` 已适配 **Iris `1.12+` 的 Vulkan 与 OpenGL 双后端**（详见 [图形后端与兼容说明](docs/wiki/Graphics-Backends-and-Compatibility-zh.md)）。
 
-![铜傀儡从完全氧化到新铜的四种状态](docs/publishing/screenshots/entity-surfaces/copper-oxidation.png)
+![铜傀儡从完全氧化到新铜的四种状态](docs/showcase/entity-surfaces/copper-oxidation.png)
 
-*从左到右依次为完全氧化、锈蚀、斑驳与新铜阶段。更多截图（漆皮袖面、安比半透尼龙、铁傀儡外部 LabPBR 对照与署名）见 **[实体材质实机图库](docs/publishing/screenshots/entity-surfaces/README.md)**。*
+*从左到右依次为完全氧化、锈蚀、斑驳与新铜阶段。更多截图（漆皮袖面、安比半透尼龙、铁傀儡外部 LabPBR 对照与署名）见 **[实体材质实机图库](docs/showcase/entity-surfaces/README.md)**。*
 
 ---
 
@@ -53,60 +76,60 @@ LumenFX 是一个面向 Minecraft 的客户端特效与实体动态 PBR 渲染�
 <table>
 <tr>
 <td width="50%">
-<img src="docs/publishing/screenshots/01_ue5_celestial_tide.gif" alt="UE5 Niagara 江上星潮" /><br/>
+<img src="docs/showcase/01_ue5_celestial_tide.gif" alt="UE5 Niagara 江上星潮" /><br/>
 <strong>UE5.9 Niagara · 江上星潮</strong><br/>
 64 帧 UE5 Niagara 烘焙序列与双层倾斜消散光环、实时星潮 GLSL 及星芒粒子合成（<code>riverlight:celestial_tide</code>）。
 </td>
 <td width="50%">
-<img src="docs/publishing/screenshots/02_ue5_ink_moon.gif" alt="UE5 Niagara 水墨明月" /><br/>
+<img src="docs/showcase/02_ue5_ink_moon.gif" alt="UE5 Niagara 水墨明月" /><br/>
 <strong>UE5.9 Niagara · 水墨明月</strong><br/>
 UE5 Niagara 青绿流岚序列在程序化水墨远山与金色残月之间缓缓流转（<code>riverlight:ink_moon</code>）。
 </td>
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/publishing/screenshots/03_aether_ember_wings.gif" alt="Aether 余烬之翼" /><br/>
+<img src="docs/showcase/03_aether_ember_wings.gif" alt="Aether 余烬之翼" /><br/>
 <strong>Aether · 余烬之翼</strong><br/>
 多层 HDR 炽焰光羽完整舒展与收拢振翅，边缘呈现金红渐层辉光（<code>aether/ember_wings</code>）。
 </td>
 <td width="50%">
-<img src="docs/publishing/screenshots/04_cinema_polar_veil.gif" alt="Cinema 极光帷幕" /><br/>
+<img src="docs/showcase/04_cinema_polar_veil.gif" alt="Cinema 极光帷幕" /><br/>
 <strong>Cinema · 极光帷幕</strong><br/>
 三层不同相速起伏的青紫极光帷幕、垂直光丝与微芒星点（<code>cinema/polar_veil</code>）。
 </td>
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/publishing/screenshots/05_cinema_tempest_gate.gif" alt="Cinema 雷暴之门" /><br/>
+<img src="docs/showcase/05_cinema_tempest_gate.gif" alt="Cinema 雷暴之门" /><br/>
 <strong>Cinema · 雷暴之门</strong><br/>
 双股紫蓝高压电弧持续跃动，外圈伴随电离脉冲光环与零星电火（<code>cinema/tempest_gate</code>）。
 </td>
 <td width="50%">
-<img src="docs/publishing/screenshots/06_supernova_black_hole.gif" alt="黑洞与吸积盘" /><br/>
+<img src="docs/showcase/06_supernova_black_hole.gif" alt="黑洞与吸积盘" /><br/>
 <strong>黑洞与吸积盘</strong><br/>
 事件视界黑核、光子环、倾斜吸积盘着色器、双极喷流与环绕星尘。
 </td>
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/publishing/screenshots/07_arcane_prism_ribbons.gif" alt="奥术法阵与三色丝带" /><br/>
+<img src="docs/showcase/07_arcane_prism_ribbons.gif" alt="奥术法阵与三色丝带" /><br/>
 <strong>奥术法阵与三色丝带拖尾</strong><br/>
 双层旋转法阵与青、品红、金三色螺旋丝带。
 </td>
 <td width="50%">
-<img src="docs/publishing/screenshots/08_orbital_plasma_beam.gif" alt="轨道等离子光束" /><br/>
+<img src="docs/showcase/08_orbital_plasma_beam.gif" alt="轨道等离子光束" /><br/>
 <strong>轨道等离子光束与冲击波</strong><br/>
 HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积雾与火星。
 </td>
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/publishing/screenshots/09_frost_nova_shatter.gif" alt="3D 冰霜晶体新星" /><br/>
+<img src="docs/showcase/09_frost_nova_shatter.gif" alt="3D 冰霜晶体新星" /><br/>
 <strong>3D 冰霜晶体与低温雾</strong><br/>
 半透明 3D 冰晶尖刺、雪花法阵与低温体积雾。
 </td>
 <td width="50%">
-<img src="docs/publishing/screenshots/10_celestial_sakura_sanctuary.gif" alt="月夜樱花与萤火" /><br/>
+<img src="docs/showcase/10_celestial_sakura_sanctuary.gif" alt="月夜樱花与萤火" /><br/>
 <strong>月夜樱花与萤火</strong><br/>
 噪声风场花瓣、HDR 暖金萤火虫、多色局部动态光与月夜薄雾。
 </td>
@@ -118,26 +141,46 @@ HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积�
 ## 核心特性
 
 - **多引擎资源播放**：通过 `VfxEffects` 统一播放 LumenFX JSON、纯 Java Effekseer（`.efkefc` / `.efk`）、`.fx` NBT 档案、Unity ParticleSystem 导出资源和 UE5 Niagara（CPU VectorVM、GPU SPIR-V 计算、`.uasset`、SimCache）。
+- **[虚幻资产导入](docs/wiki/Niagara-and-Unity-Workflow-zh.md)** 可直接读取带版本号和属性标签的 UE4 至 UE5.9 Niagara 与 Cascade 粒子包。外部材质和网格需显式映射。执行 Niagara VM 或使用依赖脚本绑定的灯光等渲染器时，需从原始资产离线编译。
 - **渲染器与扩展**：支持 Sprite、Ribbon（支持 `CustomSideVector` / `setBladeSegment` 刀光扫描）、Beam、3D Mesh、Nanite 簇级 LOD、3D 高斯泼溅、RVT、Groom 毛发、体积雾、延迟贴花、动态点光源/聚光灯、软粒子、全屏后处理（`PostProcessEffectComponent`）、Perlin 噪声镜头震动（`CameraShakeSourceEffectComponent`）、模型材质槽覆写（`MaterialSlotOverlays`）、自定义 GLSL 材质、实例级参数覆写、3D OpenAL 音效与内置 HDR 泛光。
 - **GPU Niagara 与 Iris 兼容**：GPU Niagara 粒子直接从存储缓冲绘制并做 GPU 排序；支持半透明实体后深度与折射采样、Iris 动态 `colortexN`、`AFTER_DOF` 合成与线性 HDR 交接。
 - **性能与工具链**：无锁工作窃取线程池、提取/渲染快照分离、进图全量管线预热与 Iris 着色器分析缓存、粒子预算与距离 LOD、方块变更失效的碰撞缓存、集中显存池、6-DOF 骨骼插槽（`VfxBoneSocketRegistry`）、离屏预览视口（`VfxViewportRenderer`）、移动参考系与 `/tick` 变速支持。
 
 ---
 
-## 支持版本与加载器（`0.4.8.2`）
+### Niagara 启动预热
+
+在 `assets/<命名空间>/lumenfx/prewarm.json` 或该命名空间的 `lumenfx/prewarm/*.json` 中声明预热优先级。`effects`、`materials`、`decal_depth` 和 `decals` 数组影响预算内的选择。特效有自定义碰撞通道时，填入与实际生成时相同的规则。
+
+```json
+{
+  "effects": ["water/splash"],
+  "collision_queries": [
+    {"effects": ["water/splash"], "channels": {"15": "TERRAIN", "20": "TERRAIN_WATER"}}
+  ]
+}
+```
+
+示例编号由各项目自行定义。映射只影响本命名空间特效的预热。`TERRAIN` 用方块碰撞形状，复杂查询用轮廓。`VISUAL` 用可视形状。加上 `_WATER` 就会包含水面。未声明通道沿用默认解析。某批预热失败后，只在剩余预算内逐一重试该批。查看 `niagara_exec` 日志中的 `selected`、`failed` 和 `pending` 即可区分入选、失败和未跑完的数量。
+
+---
+
+## 支持版本与加载器（`0.4.9`）
 
 | Minecraft | 加载器 | Maven Artifact ID | Java | 图形后端 |
 | :---: | :---: | :--- | :---: | :--- |
 | `26.3` | NeoForge | `lumenfx-neoforge-26.3` | 25 | Vulkan 优先 / OpenGL 回退 |
 | `26.3` | Fabric | `lumenfx-fabric-26.3` | 25 | Vulkan 优先 / OpenGL 回退 |
-| `26.2` | NeoForge | `lumenfx-neoforge-26.2` | 25 | Vulkan 优先 / OpenGL 回退 |
-| `26.2` | Fabric | `lumenfx-fabric-26.2` | 25 | Vulkan 优先 / OpenGL 回退 |
+| `26.2` | NeoForge | `lumenfx-neoforge-26.2` | 25 | 优先 Vulkan，搭配 Iris 1.11.x 时用 OpenGL |
+| `26.2` | Fabric | `lumenfx-fabric-26.2` | 25 | 优先 Vulkan，搭配 Iris 1.11.x 时用 OpenGL |
 | `26.1.2` | NeoForge | `lumenfx-neoforge-26.1.2` | 25 | `LumenGpu` DirectGL |
 | `26.1.2` | Fabric | `lumenfx-fabric-26.1.2` | 25 | `LumenGpu` DirectGL |
 | `1.21.1` | NeoForge | `lumenfx-neoforge-1.21.1` | 21 | `LumenGpu` DirectGL |
 | `1.21.1` | Fabric | `lumenfx-fabric-1.21.1` | 21 | `LumenGpu` DirectGL |
 | `1.20.1` | Forge | `lumenfx-forge-1.20.1` | 17 | `LumenGpu` DirectGL |
 | `1.20.1` | Fabric | `lumenfx-fabric-1.20.1` | 17 | `LumenGpu` DirectGL |
+
+26.2 使用 Iris 1.11.x 时，LumenFX 自动选择 OpenGL，保留手动指定的后端。26.3 使用 Iris 1.12 时支持 Vulkan 和 OpenGL。
 
 ---
 
@@ -154,7 +197,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.8.2'
+    implementation 'com.kltyton.lumenfx:lumenfx-neoforge-26.2:0.4.9'
 }
 ```
 
@@ -201,7 +244,7 @@ LumenFX/
 │   └── shaders/                    # SPIR-V / 计算着色器烘焙清单
 ├── docs/
 │   ├── wiki/                       # GitHub Wiki 中英文档源
-│   └── publishing/                 # 平台简介、更新日志、图标与实机截图
+│   └── showcase/                   # 图标、特效预览与实体材质展示
 ├── LICENSE                         # MIT 许可证
 └── NOTICE                          # 第三方许可与清理说明
 ```
@@ -210,7 +253,7 @@ LumenFX/
 
 ## 文档与离线工具
 
-- [0.4.8.2 更新日志](docs/publishing/releases/0.4.8.2.md) · [0.4.8.1 更新日志](docs/publishing/releases/0.4.8.1.md) · [0.4.8 更新日志](docs/publishing/releases/0.4.8.md) · [0.4.7 更新日志](docs/publishing/releases/0.4.7.md)
+- [0.4.9 更新日志](https://github.com/kltyton/LumenFX/releases/tag/v0.4.9) · [0.4.8.2 更新日志](https://github.com/kltyton/LumenFX/releases/tag/v0.4.8.2) · [0.4.8.1 更新日志](https://github.com/kltyton/LumenFX/releases/tag/v0.4.8.1) · [0.4.7 更新日志](https://github.com/kltyton/LumenFX/releases/tag/v0.4.7)
 - [官方粒子示例包](examples/showcase-pack/README.md) · [江上星河特效包](examples/riverlight-pack/README.md) · [原版实体材质包](examples/vanilla-entity-surfaces/README.md) · [原版方块基础 PBR](examples/vanilla-block-surfaces/README.md)
 - [AI Agent Skill（`lumenfx-vfx`）](docs/wiki/AI-Agent-Skill-zh.md)
 - Wiki：[首页](docs/wiki/Home-zh.md) · [快速入门](docs/wiki/Getting-Started-zh.md) · [实体动态 PBR](docs/wiki/Entity-Dynamic-PBR-Surface-zh.md) · [UE 材质烘焙](docs/wiki/UE-Entity-Material-Baking.md) · [效果 JSON / GLSL](docs/wiki/Effect-Format-Reference-zh.md) · [Niagara / Unity / Effekseer / `.fx`](docs/wiki/Niagara-and-Unity-Workflow-zh.md) · [GeckoLib / KBR 关键帧](docs/wiki/GeckoLib-and-KBR-Keyframes-zh.md) · [图形后端与兼容](docs/wiki/Graphics-Backends-and-Compatibility-zh.md) · [许可说明](docs/wiki/Licensing-zh.md)

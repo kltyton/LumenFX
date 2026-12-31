@@ -133,6 +133,9 @@ public class ParticleEmitterSimulation {
     private EffectHandle.Pose previousPose;
     private EffectHandle.@Nullable BladeSegment previousBladeSegment;
     private EffectHandle.@Nullable BladeSegment currentBladeSegment;
+    private double previousBladePivot = Double.NaN, currentBladePivot = Double.NaN;
+    private EffectHandle.@Nullable BladeSegment olderBlade, oldestBlade;
+    private boolean continuousBlade;
     private long ribbon;
     private boolean wasEmitting;
     private boolean hadEmissionInput;
@@ -316,6 +319,28 @@ public class ParticleEmitterSimulation {
 
     public void setBladeSegment(EffectHandle.@Nullable BladeSegment bladeSegment) {
         this.currentBladeSegment = bladeSegment;
+        currentBladePivot = Double.NaN;
+    }
+
+    protected final void setBladeSegment(EffectHandle.@Nullable BladeSegment bladeSegment, double pivot) {
+        setBladeSegment(bladeSegment);
+        if (bladeSegment != null) currentBladePivot = pivot;
+    }
+
+    private void clearBladeHistory() {
+        oldestBlade = olderBlade = null;
+        continuousBlade = false;
+    }
+
+    private void rememberBlade(boolean continuous) {
+        if (continuous) {
+            oldestBlade = olderBlade;
+            olderBlade = previousBladeSegment;
+        } else {
+            clearBladeHistory();
+        }
+        previousBladeSegment = currentBladeSegment;
+        previousBladePivot = currentBladePivot;
     }
 
     protected StepPlan simulate(double nextHostTime, Pose input, boolean emitting, boolean sampled,
@@ -385,7 +410,7 @@ public class ParticleEmitterSimulation {
             previousTime = started;
             if (motion.shurikenClock != null) motion.shurikenClock.reset(started, previousTime);
             previousPose = inherited == null ? input : inherited.pose();
-            previousBladeSegment = currentBladeSegment;
+            rememberBlade(false);
             emission.clearState();
             wasEmitting = false;
             hadEmissionInput = false;
@@ -582,12 +607,15 @@ public class ParticleEmitterSimulation {
         double elapsed = emissionThrough - started - startDelay;
         double before = previousTime - started - startDelay;
         boolean active = emitting && hostTime <= hostEmissionEnd && elapsed >= 0 && (loops() || elapsed < definition.duration());
+        continuousBlade = currentBladeSegment != null && currentBladePivot == previousBladePivot
+                && active && wasEmitting && sampled && now > previousTime;
+        if (!continuousBlade && olderBlade != null) clearBladeHistory();
         if (active && !wasEmitting) {
             ribbon++;
             emission.clearState();
             if (!hadEmissionInput && inherited == null) {
                 previousPose = input;
-                previousBladeSegment = currentBladeSegment;
+                rememberBlade(false);
             }
         }
         if (emitting && elapsed >= 0) {
@@ -626,9 +654,9 @@ public class ParticleEmitterSimulation {
 
     private void finishAdvance(double now, Pose input) {
         advanceActiveThrough(now, now, input, true);
+        rememberBlade(continuousBlade);
         previousTime = now;
         previousPose = input;
-        previousBladeSegment = currentBladeSegment;
     }
 
     private void advanceActiveThrough(double localTarget, double finalNow, Pose input, boolean finalSlice) {
@@ -773,6 +801,7 @@ public class ParticleEmitterSimulation {
         if (end <= start) return;
         double segmentDistance = emitterPosition(previousPose).distanceTo(emitterPosition(pose));
         if (segmentDistance > definition.movementThreshold()) {
+            clearBladeHistory();
             ribbon++;
             emission.clearTravelCarry();
             return;
@@ -868,6 +897,63 @@ public class ParticleEmitterSimulation {
                 Mth.lerp(alpha, previous.scaleZ(), next.scaleZ()));
     }
 
+    /**
+     * Near an antipode the endpoint cross product loses both plane and turn sense.
+     * Use two agreeing turns of this same ribbon only if the proposed change of
+     * plane exceeds the angular distance left to the antipode.
+     */
+    private @Nullable Vec3 continuedBladeAxis(Vec3 u, Vec3 v, double cosine, double sine, double fraction) {
+        if (olderBlade == null || oldestBlade == null) return null;
+        Vec3 first = oldestBlade.tip().subtract(oldestBlade.base());
+        Vec3 second = olderBlade.tip().subtract(olderBlade.base());
+        if (first.dot(second) <= 0 || second.dot(u) <= 0) return null;
+        Vec3 early = first.cross(second);
+        Vec3 normal = second.cross(u);
+        if (early.lengthSqr() <= 1e-8 * first.lengthSqr() * second.lengthSqr()
+                || normal.lengthSqr() <= 1e-8 * second.lengthSqr()
+                || early.dot(normal) <= Math.sqrt(0.5 * early.lengthSqr() * normal.lengthSqr())) return null;
+        normal = normal.scale(1 / normal.length());
+        Vec3 forward = normal.cross(u);
+        double along = forward.dot(v);
+        if (sine > 1e-8 && along >= -cosine * sine) return null;
+        double turn = Math.atan2(along, cosine);
+        if (turn < 0) turn += 2 * Math.PI;
+        double angle = turn * fraction;
+        // Start tangent to the measured plane and end exactly at the new blade axis.
+        double elevation = Math.atan2(normal.dot(v), Math.hypot(cosine, along)) * fraction * fraction;
+        Vec3 planar = u.scale(Math.cos(angle)).add(forward.scale(Math.sin(angle)));
+        return planar.scale(Math.cos(elevation)).add(normal.scale(Math.sin(elevation)));
+    }
+
+    private EffectHandle.@Nullable BladeSegment rigidBirth(double fraction) {
+        var from = previousBladeSegment;
+        var to = currentBladeSegment;
+        if (from == null || to == null || previousBladePivot != currentBladePivot) return null;
+        if (fraction == 0) return from;
+        if (fraction == 1) return to;
+        Vec3 a = from.tip().subtract(from.base());
+        Vec3 b = to.tip().subtract(to.base());
+        double lengthA = a.length(), lengthB = b.length();
+        if (lengthA < 1e-6 || lengthB < 1e-6) return null;
+        Vec3 u = a.scale(1 / lengthA), v = b.scale(1 / lengthB);
+        double cosine = LumenMath.clamp(u.dot(v), -1.0, 1.0);
+        Vec3 tangent = v.subtract(u.scale(cosine));
+        double sine = tangent.length();
+        // Only the final 45 degrees before opposition can use directed continuation.
+        Vec3 axis = cosine < -sine ? continuedBladeAxis(u, v, cosine, sine, fraction) : null;
+        if (axis == null) {
+            if (sine < 1e-8) return null;
+            double angle = Math.atan2(sine, cosine) * fraction;
+            axis = u.scale(Math.cos(angle)).add(tangent.scale(Math.sin(angle) / sine));
+        }
+        Vec3 span = axis.scale(Mth.lerp(fraction, lengthA, lengthB));
+        // Translate the physical pivot and rotate a single span, keeping both signed radii.
+        Vec3 pivot = from.base().add(a.scale(currentBladePivot))
+                .lerp(to.base().add(b.scale(currentBladePivot)), fraction);
+        Vec3 base = pivot.subtract(span.scale(currentBladePivot));
+        return new EffectHandle.BladeSegment(base, base.add(span));
+    }
+
     private void spawn(double born, double now, EffectHandle.Pose currentPose, double age, int batchIndex, int batchCount) {
         int particleId = nextParticleId++;
         if (inherited != null && inherited.link().inherits(UnitySubEmitter.DURATION)) age = inherited.systemAge();
@@ -888,6 +974,16 @@ public class ParticleEmitterSimulation {
         if (life <= 0) return;
         boolean lit = selectLight(particleId);
         var pose = interpolatePose(currentPose, born, now);
+        double bladeFraction = 1.0;
+        EffectHandle.@Nullable BladeSegment sweep = null;
+        if (currentBladeSegment != null && definition.renderer() == EmitterDefinition.Renderer.RIBBON) {
+            bladeFraction = now == previousTime ? 1.0
+                    : LumenMath.clamp((born - previousTime) / (now - previousTime), 0.0, 1.0);
+            if (Double.isFinite(currentBladePivot)) {
+                sweep = rigidBirth(bladeFraction);
+                if (sweep != null) pose = pose.withPosition(sweep.base().lerp(sweep.tip(), 0.5));
+            }
+        }
         var shape = definition.shape().unity();
         double azimuthFraction = shapeAzimuth(shape, born, age, batchIndex, batchCount);
         var mesh = currentEmissionMesh;
@@ -993,11 +1089,9 @@ public class ParticleEmitterSimulation {
                 r, g, b, a);
         if (definition.renderer() == EmitterDefinition.Renderer.RIBBON) {
             if (currentBladeSegment != null) {
-                double frac = now == previousTime ? 1.0
-                        : LumenMath.clamp((born - previousTime) / (now - previousTime), 0.0, 1.0);
                 var prevBlade = previousBladeSegment != null ? previousBladeSegment : currentBladeSegment;
-                Vec3 bladeBase = prevBlade.base().lerp(currentBladeSegment.base(), frac);
-                Vec3 bladeTip = prevBlade.tip().lerp(currentBladeSegment.tip(), frac);
+                Vec3 bladeBase = sweep == null ? prevBlade.base().lerp(currentBladeSegment.base(), bladeFraction) : sweep.base();
+                Vec3 bladeTip = sweep == null ? prevBlade.tip().lerp(currentBladeSegment.tip(), bladeFraction) : sweep.tip();
                 particle.setBladeSegment(bladeBase.x, bladeBase.y, bladeBase.z, bladeTip.x, bladeTip.y, bladeTip.z);
                 Vec3 span = bladeTip.subtract(bladeBase);
                 double spanLenSq = span.lengthSqr();

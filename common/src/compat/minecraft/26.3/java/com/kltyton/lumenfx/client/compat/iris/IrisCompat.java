@@ -216,11 +216,11 @@ public final class IrisCompat {
         if (!active) {
             return;
         }
-        CompositeRenderer compositeRenderer = opaque || pipeline == null ? null
+        CompositeRenderer compositeRenderer = pipeline == null ? null
                 : ((IrisRenderingPipelineAccessor) (Object) pipeline).lumenfx$compositeRenderer();
         IrisCompositeStageHolder stageHolder = compositeRenderer instanceof IrisCompositeStageHolder holder
                 ? holder : null;
-        if (stageHolder != null) {
+        if (!opaque && stageHolder != null) {
             stageHolder.lumenfx$setActiveFrameContext(null);
         }
         FrameListener installed = listener;
@@ -233,9 +233,6 @@ public final class IrisCompat {
                 return;
             }
             RenderTarget baseColor = targets.get(0);
-            if (baseColor == null) {
-                return;
-            }
             HostFrameContextProvider provider = contextProvider;
             if (provider == null) {
                 return;
@@ -270,24 +267,27 @@ public final class IrisCompat {
                     .filter(ProgramSource::isValid)
                     .flatMap(ProgramSource::getFragmentSource)
                     .orElse(null);
-            IrisShaderProfile initialProfile = profile(pack, programs, baseColor.getInternalFormat());
-            IrisCompositeStagePlanner.StagePlan plan = !opaque && stageHolder != null
-                    ? stageHolder.lumenfx$stagePlan(initialProfile.colourEncoding(), finalFragmentSource)
-                    : IrisCompositeStagePlanner.StagePlan.fallbackImmediate(0, initialProfile.colourEncoding());
-            int sceneColorIndex = opaque ? 0 : plan.initialColorAttachment();
+            IrisShaderProfile initialProfile = baseColor == null ? null : profile(pack, programs, baseColor.getInternalFormat());
+            ColourEncoding initialEncoding = initialProfile == null ? ColourEncoding.UNKNOWN : initialProfile.colourEncoding();
+            IrisCompositeStagePlanner.StagePlan plan = stageHolder != null
+                    ? stageHolder.lumenfx$stagePlan(initialEncoding, finalFragmentSource)
+                    : IrisCompositeStagePlanner.StagePlan.fallbackImmediate(0, initialEncoding);
+            if (opaque && !plan.canSplitOpaque()) return;
+            int sceneColorIndex = plan.initialColorAttachment();
             RenderTarget resolvedColor = targets.get(sceneColorIndex);
             RenderTarget color = resolvedColor != null ? resolvedColor : baseColor;
+            if (color == null) return;
             int effectiveIndex = resolvedColor != null ? sceneColorIndex : 0;
             boolean compositePreFlip = Boolean.TRUE.equals(programs.getPackDirectives()
                     .getExplicitFlips("composite_pre").get(effectiveIndex));
             boolean altSide = opaque
                     ? pipeline.getFlippedAfterPrepare().contains(effectiveIndex)
-                    : plan.sceneReadyPassIndex() > 0 ? plan.sceneReadyAltSide()
+                    : plan.sceneReadyPassIndex() > 0 ? plan.sceneReadyAltSide(effectiveIndex)
                     : (pipeline.getFlippedAfterTranslucent().contains(effectiveIndex) ^ compositePreFlip);
             LumenGpuTexture depth0 = new Blaze3dGpuTexture(targets.getDepthTexture());
             LumenGpuTexture depth1 = new Blaze3dGpuTexture(targets.getDepthTextureNoTranslucents());
             String packName = Iris.getCurrentPackName();
-            IrisShaderProfile profile = color.getInternalFormat() == baseColor.getInternalFormat()
+            IrisShaderProfile profile = baseColor != null && color.getInternalFormat() == baseColor.getInternalFormat()
                     ? initialProfile : profile(pack, programs, color.getInternalFormat());
             IrisSceneColor sceneColor = buildSceneColor(color, altSide);
             boolean jitterKnown = profile.jitterKnown();
@@ -351,13 +351,14 @@ public final class IrisCompat {
                     null,
                     profile.cameraExposure(),
                     temporalSamples,
-                    materialProjection
+                    materialProjection,
+                    stageHolder == null ? null : stageHolder.lumenfx$sceneRadiance()
             );
             if (opaque) {
                 installed.onOpaqueFrame(snapshot);
             } else {
                 IrisCompositeStagePlanner.StagePlan effectivePlan =
-                        profile.colourEncoding() == initialProfile.colourEncoding()
+                        profile.colourEncoding() == initialEncoding
                                 ? plan
                                 : (stageHolder != null
                                         ? stageHolder.lumenfx$stagePlan(profile.colourEncoding(), finalFragmentSource)
@@ -399,11 +400,11 @@ public final class IrisCompat {
         if (!(rawSession instanceof CompositeFrameSession session) || targets == null) {
             return;
         }
-        RenderTarget fallbackColor = targets.get(0);
-        if (fallbackColor == null) {
-            return;
-        }
         IrisCompositeStagePlanner.StagePlan plan = session.plan();
+        RenderTarget initial = targets.get(plan.initialColorAttachment());
+        RenderTarget fallbackColor = initial != null ? initial : targets.get(0);
+        if (fallbackColor == null) return;
+        int fallbackIndex = initial != null ? plan.initialColorAttachment() : 0;
         if (plan.sceneReadyPassIndex() > 0 && plan.sceneReadyPassIndex() == passIndex) {
             session.listener().onBeforeComposite(session.baseSnapshot(), plan.immediateStages(), plan.hasAnyDeferredStage());
         }
@@ -412,7 +413,8 @@ public final class IrisCompat {
             if (!stages.isEmpty()) {
                 RenderTarget resolved = targets.get(plan.afterDofColorAttachment());
                 RenderTarget color = resolved != null ? resolved : fallbackColor;
-                dispatchCompositeStage(session, targets, color, plan.afterDofAltSide(),
+                int attachment = resolved != null ? plan.afterDofColorAttachment() : fallbackIndex;
+                dispatchCompositeStage(session, targets, color, plan.afterDofAltSide(attachment),
                         plan.afterDofEncoding(), stages, !plan.hasSeparateAfterMotionBlur());
             }
         }
@@ -421,7 +423,8 @@ public final class IrisCompat {
             if (!stages.isEmpty()) {
                 RenderTarget resolved = targets.get(plan.afterMotionBlurColorAttachment());
                 RenderTarget color = resolved != null ? resolved : fallbackColor;
-                dispatchCompositeStage(session, targets, color, plan.afterMotionBlurAltSide(),
+                int attachment = resolved != null ? plan.afterMotionBlurColorAttachment() : fallbackIndex;
+                dispatchCompositeStage(session, targets, color, plan.afterMotionBlurAltSide(attachment),
                         plan.afterMotionBlurEncoding(), stages, true);
             }
         }
@@ -456,7 +459,8 @@ public final class IrisCompat {
                 base.materialSurfaces(),
                 base.cameraExposure(),
                 base.temporalAAParameters(),
-                base.materialProjection()
+                base.materialProjection(),
+                base.sceneRadiance()
         );
         session.listener().onCompositeStage(stageSnapshot, stages, finalStage);
     }

@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.graphics;
 
+import com.kltyton.lumenfx.client.graphics.shader.RenderPearlShaderStages;
 import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -25,6 +26,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
@@ -120,6 +122,10 @@ public final class RenderPearlCompat {
             CompiledRenderPipeline compiled = pending.finishCompile();
             if (compiled == null || compiled.isClosed()) {
                 return new CompiledResult(null);
+            }
+            if (compiled instanceof FrontendRenderPipeline frontend
+                    && frontend.backendRenderPipeline() instanceof StencilVariants.Owner owner) {
+                owner.lumenfx$trackStencilVariants();
             }
             CUSTOM_PIPELINES.put(pipeline, compiled);
             COMPILED_TO_SOURCE.put(compiled, pipeline);
@@ -321,16 +327,14 @@ public final class RenderPearlCompat {
     }
 
     public static @Nullable String getShader(ShaderManager manager, Identifier id, ShaderType type) {
-        if (type == ShaderType.FRAGMENT && LumenLegacyFragmentShaders.isCustomShader(id)) {
-            String custom = LumenLegacyFragmentShaders.getCustomShader(id);
-            if (custom != null) return custom;
-        }
         ShaderSource configs = activeShaderSource(manager);
-        String raw = configs == null ? null : configs.getShader(id, type);
+        String raw = type == ShaderType.FRAGMENT && LumenLegacyFragmentShaders.isCustomShader(id)
+                ? LumenLegacyFragmentShaders.getCustomShader(id) : null;
+        if (raw == null && configs != null) raw = configs.getShader(id, type);
         if (raw != null && type == ShaderType.FRAGMENT) {
-            return LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
+            raw = LumenLegacyFragmentShaders.wrapIfLegacySnippet(id, raw);
         }
-        return raw;
+        return raw == null || configs == null ? raw : RenderPearlShaderStages.expandImports(raw, id, configs);
     }
 
     public static ShaderSource.@Nullable CachedIncludeSource getInclude(Identifier id) {

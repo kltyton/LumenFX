@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.client.render.decal;
 
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+
 import com.kltyton.lumenfx.client.render.EffectFrame;
 import com.kltyton.lumenfx.client.render.niagara.ParticleSceneDepth;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraSceneInputs;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.Objects;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.Minecraft;
@@ -178,8 +181,12 @@ public final class ParticleDecalRenderer implements AutoCloseable {
                 };
                 if (!enabled) continue;
                 MaterialDefinition material = draw.decal().decal().material();
-                pass.setPipeline(pipelines.get(material, stage, format, surfaceMask != null, stageCustomDepth != null,
-                        stageCustomStencil != null, history != null));
+                long traceStart = MaterialTrace.ENABLED ? MaterialTrace.start(material.fragmentShader()) : 0;
+                var pipeline = pipelines.get(material, stage, format, surfaceMask != null, stageCustomDepth != null,
+                        stageCustomStencil != null, history != null);
+                long resolved = traceStart != 0 ? System.nanoTime() : 0;
+                pass.setPipeline(pipeline);
+                long bound = traceStart != 0 ? System.nanoTime() : 0;
                 LumenGpu.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", Objects.requireNonNull(dynamicTransforms));
                 pass.setUniform("DecalPrimitive", draw.primitive());
@@ -205,7 +212,10 @@ public final class ParticleDecalRenderer implements AutoCloseable {
                 }
                 MaterialTextureBindings.bind(pass, material, hostSampler, draw.mipBias());
                 SpecularProfileBindings.bind(pass, !material.specularProfiles().isEmpty());
+                long ready = traceStart != 0 ? System.nanoTime() : 0;
                 pass.draw(36, 1, 0, 0);
+                if (traceStart != 0) MaterialTrace.draw(material.fragmentShader(), pipeline.getLocation(),
+                        "decal." + stage, 1, traceStart, resolved, bound, ready, true);
             }
         } finally { if (restore) GL11C.glDisable(GL30C.GL_FRAMEBUFFER_SRGB); }
     }
@@ -241,6 +251,21 @@ public final class ParticleDecalRenderer implements AutoCloseable {
             for (float value : depth) data.putFloat(value);
             return mapped.slice();
         }
+    }
+
+    public int prewarmTargets(int width, int height) {
+        return buffers.prewarm(width, height);
+    }
+
+    public void enqueuePrewarm(DecalPipelines.Warmup warmup, java.util.Collection<String> priority,
+                               Consumer<Runnable> enqueue, Consumer<DecalPipelines.Stats> report) {
+        LumenGpu.assertOnRenderThread();
+        pipelines.enqueuePrewarm(warmup, priority, enqueue, report);
+    }
+
+    public DecalPipelines.Stats prewarmPipelines(DecalPipelines.Warmup warmup, java.util.Collection<String> priority) {
+        LumenGpu.assertOnRenderThread();
+        return pipelines.prewarm(warmup, priority);
     }
 
     private static DecalMaterialSettings settings(Draw draw) { return Objects.requireNonNull(draw.decal().decal().material().decalSettings()); }

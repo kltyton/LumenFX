@@ -1,5 +1,12 @@
 package com.kltyton.lumenfx.client.resource;
 
+import com.kltyton.lumenfx.client.render.compute.RenderUploadBatch;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.playback.EffectTeardown;
+import java.util.ArrayDeque;
+import java.util.function.BooleanSupplier;
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+
 import com.kltyton.lumenfx.effect.asset.VectorFieldLoader;
 import com.kltyton.lumenfx.client.resource.niagara.splat.NiagaraGaussianSplatLoader;
 import com.kltyton.lumenfx.effect.niagara.interfaces.splat.NiagaraGaussianSplatAsset;
@@ -29,10 +36,13 @@ import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshSorting;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting;
 import com.kltyton.lumenfx.client.resource.texture.EffectTexture;
 import com.kltyton.lumenfx.client.resource.texture.EffectTextureLoader;
+import com.kltyton.lumenfx.client.resource.texture.TextureSourceBatch;
+import com.kltyton.lumenfx.client.resource.texture.VanillaTextureWarmup;
 import com.kltyton.lumenfx.client.resource.texture.EffectTextures;
 import com.kltyton.lumenfx.effect.asset.unity.UnityShapeTextureLoader;
 import com.kltyton.lumenfx.effect.unity.UnityShapeTexture;
 import com.kltyton.lumenfx.client.resource.texture.PreparedTexture;
+import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
 import com.kltyton.lumenfx.client.resource.texture.energy.ShadingEnergyTable;
 import com.kltyton.lumenfx.client.resource.texture.energy.SimpleVolumeLookup;
 import com.kltyton.lumenfx.client.resource.texture.lighting.PerlinNoiseTextures;
@@ -87,6 +97,7 @@ import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetNiagaraMapper;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage;
 import com.kltyton.lumenfx.gpu.LumenGpu;
+import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -96,11 +107,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import java.util.concurrent.Executor;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -117,8 +130,17 @@ import com.kltyton.lumenfx.effect.EmitterDefinition;
 import com.kltyton.lumenfx.effect.asset.EffectJsonFields;
 import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
 import java.util.stream.Stream;
-public final class EffectResources extends SimplePreparableReloadListener<EffectResources.Prepared> {
+import java.nio.ByteBuffer;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+public final class EffectResources extends RenderReloadListener<EffectResources.Prepared> {
     private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
+    // Repeated 128- and 256-pixel effect maps often have sub-MiB mip chains.
+    // Keep tiny maps off the digest and comparison path.
+    private static final long MIN_SHARED_NATIVE_MIP_BYTES = 64L << 10;
     private static final FileToIdConverter EFFECT_FILES = FileToIdConverter.json("lumenfx/effects");
     private static final FileToIdConverter UASSET_EFFECT_FILES = new FileToIdConverter("lumenfx/effects", ".uasset");
     private static final FileToIdConverter LUMEN_EFKEFC_FILES = new FileToIdConverter("lumenfx/effects", ".efkefc");
@@ -161,7 +183,15 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                             VirtualTextureResources virtualTextures, @Nullable PreparedShadingEnergyShaders shadingEnergyShaders,
                             SubsurfaceProfiles subsurfaceProfiles, SpecularProfiles specularProfiles, ToonProfiles toonProfiles,
                             StaticMeshStreaming meshStreaming, SkeletalMeshStreaming skeletalMeshStreaming,
-                            List<EffectLoadFailureNotifier.Failure> failures) { }
+                            PrewarmPriorityRegistry.ResourceDeclarations prewarmPriorities,
+                            TexturePrepareTrace textureTrace,
+                            List<EffectLoadFailureNotifier.Failure> failures) {
+        protected Prepared {
+            // The render-thread apply phase consumes each prepared image exactly once.
+            // Keep this map mutable so uploaded CPU mip storage can be dereferenced per image.
+            textures = new LinkedHashMap<>(textures);
+        }
+    }
 
     @Override
     protected Prepared prepare(ResourceManager resources, ProfilerFiller profiler) {
@@ -290,6 +320,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 var runtimeAssets = VirtualTextureResources.prepareRuntime(json);
                 var placements = VirtualTextureResources.preparePlacements(json);
                 var primitives = VirtualTextureResources.preparePrimitives(json);
+                long definitionStart = MaterialTrace.start(effect);
                 EffectDefinition definition = EffectJson.read(json,
                         id -> fields.computeIfAbsent(id, key -> VectorFieldLoader.load(resources, key)),
                         id -> meshes.computeIfAbsent(id, key -> StaticMeshAssetLoader.load(resources, key,
@@ -305,6 +336,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                         id -> shapeTextures.computeIfAbsent(id, key -> UnityShapeTextureLoader.load(resources, key)),
                         id -> gaussianSplats.computeIfAbsent(id, key -> NiagaraGaussianSplatLoader.load(resources, key)));
                 if (definition.niagara() != null) NativeCurveSampler.prepare(definition.niagara());
+                MaterialTrace.finish("definition.prepare", effect, definitionStart);
                 Map<Identifier, PreparedVolumeMaterial> effectVolumeMaterials = new HashMap<>();
                 Map<Identifier, PreparedNaniteVertexMaterial> effectNaniteVertexMaterials = new HashMap<>();
                 Map<Identifier, ShaderProgram> effectNaniteRasterMaterials = new HashMap<>();
@@ -411,6 +443,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
         Map<Identifier, EffectTextureLoader.PreparedArrayTarget> arrayTargets = new LinkedHashMap<>();
         Map<Identifier, EffectTextureLoader.PreparedCubeTarget> cubeTargets = new LinkedHashMap<>();
         Map<Identifier, EffectTextureLoader.PreparedVolumeTarget> volumeTargets = new LinkedHashMap<>();
+        List<Identifier> ordinaryTextures = new ArrayList<>();
         for (Identifier texture : textureIds) {
             try {
                 var noiseLookup = PerlinNoiseTextures.prepare(texture);
@@ -440,7 +473,22 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                     targets.put(texture, RenderTargetTextureDefinition.read(resources, texture));
                     continue;
                 }
-                PreparedTexture prepared = EffectTextureLoader.prepare(texture, resources);
+                ordinaryTextures.add(texture);
+            } catch (RuntimeException error) {
+                String reason = EffectLoadFailureNotifier.summarize(error);
+                rejectEffectsUsingTexture(texture, reason, error, result, virtualTextures, runtimeTextures,
+                        runtimePlacements, runtimePrimitives, failures);
+            }
+        }
+        TexturePrepareTrace textureTrace = TexturePrepareTrace.begin();
+        if (textureTrace != null) textureTrace.expected(ordinaryTextures.size());
+        List<TexturePrepareResult> ordinaryPrepared = prepareOrdinaryTextures(ordinaryTextures, resources, textureTrace);
+        for (int i = 0; i < ordinaryTextures.size(); i++) {
+            Identifier texture = ordinaryTextures.get(i);
+            try {
+                TexturePrepareResult prepareResult = ordinaryPrepared.get(i);
+                if (prepareResult.failure() != null) rethrowTexturePrepareFailure(prepareResult.failure());
+                PreparedTexture prepared = prepareResult.texture();
                 if (prepared == null && texture.equals(ShadingEnergyTable.PREINTEGRATED_SKIN))
                     throw new IllegalArgumentException("Preintegrated Skin requires its native BRDF texture: " + texture);
                 if (prepared == null && fontTextures.contains(texture))
@@ -532,6 +580,7 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                 && (NiagaraGpuSpriteSorting.hasCpuSpriteWork(result.values()) || NiagaraGpuMeshSorting.hasCpuMeshWork(result.values()));
         boolean needsGpuUtilities = !niagaraShaders.isEmpty() || needsMeshScene || needsGpuStateless
                 || needsNanite || needsSplat || loadGpuRibbons || loadCpuSort;
+        var prewarmPriorities = PrewarmPriorityRegistry.loadFromResources(resources);
         return new Prepared(Map.copyOf(result), Map.copyOf(textures), Map.copyOf(shadingEnergy),
                 needsVolume ? PreparedFogIntegration.prepare(resources) : null, Map.copyOf(niagaraShaders),
                 needsGpuUtilities ? PreparedNiagaraDrawShaders.prepare(resources) : null,
@@ -550,7 +599,178 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
                                 .anyMatch(value -> value.compress() && value.material() != Material.WorldHeight))),
                 PreparedShadingEnergyShaders.prepare(resources), SubsurfaceProfiles.prepare(resources, profilePaths),
                 SpecularProfiles.prepare(resources, specularProfilePaths), ToonProfiles.prepare(resources, toonProfilePaths),
-                meshStreaming, skeletalMeshStreaming, List.copyOf(failures));
+                meshStreaming, skeletalMeshStreaming, prewarmPriorities, textureTrace, List.copyOf(failures));
+    }
+
+    record TexturePrepareResult(PreparedTexture texture, Throwable failure, String nativeFingerprint) {
+        TexturePrepareResult(PreparedTexture texture, RuntimeException failure) { this(texture, failure, null); }
+    }
+
+    private record IndexedTextureResult(int index, TexturePrepareResult result) { }
+
+    private static List<TexturePrepareResult> prepareOrdinaryTextures(List<Identifier> ids, ResourceManager resources,
+            TexturePrepareTrace trace) {
+        if (ids.isEmpty()) return List.of();
+        ExecutorService workers = Executors.newFixedThreadPool(Math.min(4, ids.size()), task -> {
+            Thread thread = new Thread(task, "LumenFX texture prepare");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            @SuppressWarnings("unchecked") TexturePrepareResult[] prepared = new TexturePrepareResult[ids.size()];
+            Map<String, List<PreparedTexture>> candidates = new HashMap<>();
+            var batch = new TextureSourceBatch(resources, ids.size());
+            CompletionService<IndexedTextureResult> completions = new ExecutorCompletionService<>(workers);
+            int submitted = 0, completed = 0;
+            while (submitted < Math.min(4, ids.size())) {
+                submitTexturePrepare(completions, submitted, ids.get(submitted), batch, candidates, trace);
+                submitted++;
+            }
+            while (completed < ids.size()) {
+                try {
+                    var done = completions.take().get();
+                    prepared[done.index()] = done.result();
+                    completed++;
+                    if (submitted < ids.size()) {
+                        submitTexturePrepare(completions, submitted, ids.get(submitted), batch, candidates, trace);
+                        submitted++;
+                    }
+                } catch (ExecutionException failure) {
+                    rethrowTexturePrepareFailure(failure.getCause());
+                }
+            }
+            return List.of(prepared);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while preparing effect textures", interrupted);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    static void rethrowTexturePrepareFailure(Throwable failure) {
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
+        throw new IllegalStateException("Texture preparation failed", failure);
+    }
+
+    private static void submitTexturePrepare(CompletionService<IndexedTextureResult> completions, int index, Identifier id,
+            TextureSourceBatch batch, Map<String, List<PreparedTexture>> candidates, TexturePrepareTrace trace) {
+        long submittedNanos = trace == null ? 0L : System.nanoTime();
+        completions.submit(() -> {
+            if (trace != null) trace.add(TexturePrepareTrace.Stage.QUEUE_WAIT, submittedNanos);
+            long start = MaterialTrace.start(id);
+            long prepareStart = trace == null ? 0L : System.nanoTime();
+            long itemPrepareStart = prepareStart;
+            boolean failed = false;
+            long outputBytes = 0;
+            PreparedTexture preparedTexture = null;
+            String failureMessage = null;
+            try {
+                preparedTexture = batch.prepare(id, trace);
+                if (preparedTexture != null) outputBytes = preparedTexture.mips().stream().mapToLong(ByteBuffer::remaining).sum();
+                long dedupStart = trace == null ? 0L : System.nanoTime();
+                TexturePrepareResult prepared = shareNativeMipStorage(new TexturePrepareResult(preparedTexture, (RuntimeException) null), candidates, trace);
+                if (trace != null) trace.add(TexturePrepareTrace.Stage.DEDUPLICATE, dedupStart);
+                return new IndexedTextureResult(index, prepared);
+            } catch (RuntimeException failure) {
+                failed = true;
+                failureMessage = failure.getClass().getSimpleName() + ": " + failure.getMessage();
+                return new IndexedTextureResult(index, new TexturePrepareResult(null, failure));
+            } catch (Error failure) {
+                failed = true;
+                throw failure;
+            } finally {
+                if (trace != null) {
+                    trace.add(TexturePrepareTrace.Stage.PREPARE_TOTAL, prepareStart);
+                    trace.prepared(outputBytes, failed);
+                    trace.item(id, preparedTexture, System.nanoTime() - itemPrepareStart, failed, failureMessage);
+                }
+                MaterialTrace.finish("texture.prepare", id, start);
+            }
+        });
+    }
+
+    static TexturePrepareResult shareNativeMipStorage(TexturePrepareResult item,
+                                                       Map<String, List<PreparedTexture>> candidates) {
+        return shareNativeMipStorage(item, candidates, null);
+    }
+
+    private static TexturePrepareResult shareNativeMipStorage(TexturePrepareResult item,
+            Map<String, List<PreparedTexture>> candidates, TexturePrepareTrace trace) {
+        PreparedTexture texture = item.texture();
+        if (texture == null || texture.metadata().mipMode() != TextureMetadata.MipMode.NATIVE_BUILD) return item;
+        boolean eligible = !texture.array() && !texture.cube() && !texture.cubeArray() && !texture.volume()
+                && texture.mips().stream().mapToLong(ByteBuffer::remaining).sum() >= MIN_SHARED_NATIVE_MIP_BYTES;
+        if (!eligible) {
+            return new TexturePrepareResult(withMipViews(texture, directMipStorage(texture.mips())), item.failure(), item.nativeFingerprint());
+        }
+        String fingerprint = item.nativeFingerprint() == null ? mipFingerprint(texture.mips()) : item.nativeFingerprint();
+        List<PreparedTexture> sameHash;
+        synchronized (candidates) {
+            sameHash = candidates.computeIfAbsent(fingerprint, ignored -> new ArrayList<>());
+        }
+        synchronized (sameHash) {
+            PreparedTexture match = null;
+            for (PreparedTexture candidate : sameHash) {
+                if (sameMipBytes(candidate.mips(), texture.mips())) { match = candidate; break; }
+            }
+            if (trace != null) trace.deduplicated(match != null);
+            if (match == null) {
+                texture = withMipViews(texture, readOnlyMipViews(directMipStorage(texture.mips())));
+                sameHash.add(texture);
+            } else {
+                texture = withMipViews(texture, readOnlyMipViews(match.mips()));
+            }
+        }
+        return new TexturePrepareResult(texture, null, fingerprint);
+    }
+
+    static List<TexturePrepareResult> shareNativeMipStorage(List<TexturePrepareResult> prepared,
+            Map<String, List<PreparedTexture>> candidates) {
+        return prepared.stream().map(item -> shareNativeMipStorage(item, candidates)).toList();
+    }
+
+    private static List<ByteBuffer> readOnlyMipViews(List<ByteBuffer> mips) {
+        return mips.stream().map(mip -> mip.asReadOnlyBuffer().order(mip.order())).toList();
+    }
+
+    private static List<ByteBuffer> directMipStorage(List<ByteBuffer> mips) {
+        return mips.stream().map(mip -> {
+            if (mip.isDirect()) return mip;
+            ByteBuffer source = mip.duplicate();
+            ByteBuffer storage = ByteBuffer.allocateDirect(source.remaining()).order(mip.order());
+            storage.put(source).flip();
+            return storage;
+        }).toList();
+    }
+
+    private static PreparedTexture withMipViews(PreparedTexture source, List<ByteBuffer> mips) {
+        return new PreparedTexture(source.id(), source.metadata(), mips, source.arrayLayers(), source.cube(),
+                source.volumeDepth(), source.volumeAddressZ(), source.cubeArrayLayers());
+    }
+
+    private static String mipFingerprint(List<ByteBuffer> mips) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            for (ByteBuffer mip : mips) {
+                ByteBuffer bytes = mip.duplicate();
+                digest.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.remaining()).array());
+                digest.update(bytes);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    private static boolean sameMipBytes(List<ByteBuffer> left, List<ByteBuffer> right) {
+        if (left.size() != right.size()) return false;
+        for (int i = 0; i < left.size(); i++) {
+            ByteBuffer a = left.get(i).duplicate(), b = right.get(i).duplicate();
+            if (a.remaining() != b.remaining() || a.mismatch(b) >= 0) return false;
+        }
+        return true;
     }
 
     private static void rejectEffectsUsingTexture(
@@ -596,67 +816,184 @@ public final class EffectResources extends SimplePreparableReloadListener<Effect
     }
 
     @Override
-    protected void apply(Prepared prepared, ResourceManager resources, ProfilerFiller profiler) {
+    protected CompletableFuture<Void> apply(Prepared prepared, ResourceManager resources, Executor render,
+                                            ReloadTicket ticket, Executor background) {
         LumenGpu.assertOnRenderThread();
-        VfxEngine.PreparedReload candidate = VfxEngine.INSTANCE.prepareReload(prepared.definitions(),
+        return VfxEngine.INSTANCE.planReload(prepared.definitions(),
                 prepared.fogIntegration(), prepared.niagaraShaders(),
-                prepared.niagaraDrawShaders(), prepared.niagaraSortShaders(), prepared.niagaraIdShaders(), prepared.meshSceneShaders(), prepared.statelessShaders(), prepared.naniteShaders(), prepared.gaussianSplatShaders(), prepared.naniteMaterials());
-        Map<Identifier, EffectTexture> uploaded = new LinkedHashMap<>();
-        Map<Identifier, RenderTargetTexture> targets = new LinkedHashMap<>();
-        TextureMipPrograms mipPrograms = new TextureMipPrograms(prepared.textureMips());
-        boolean published = false;
-        try {
-            for (var entry : prepared.textures().entrySet())
-                uploaded.put(entry.getKey(), EffectTextureLoader.upload(entry.getValue()));
-            for (var entry : prepared.shadingEnergy().entrySet())
-                uploaded.put(entry.getKey(), entry.getValue().upload());
-            EffectTexture subsurfaceAtlas = prepared.subsurfaceProfiles().upload();
-            if (subsurfaceAtlas != null) uploaded.put(SubsurfaceProfiles.ATLAS, subsurfaceAtlas);
-            EffectTexture specularAtlas = prepared.specularProfiles().upload();
-            if (specularAtlas != null) uploaded.put(SpecularProfiles.ATLAS, specularAtlas);
-            EffectTexture toonAtlas = prepared.toonProfiles().upload();
-            if (toonAtlas != null) uploaded.put(ToonProfiles.ATLAS, toonAtlas);
-            for (var entry : prepared.arrayTargets().entrySet())
-                uploaded.put(entry.getKey(), EffectTextureLoader.uploadArrayTarget(entry.getValue()));
-            for (var entry : prepared.cubeTargets().entrySet())
-                uploaded.put(entry.getKey(), EffectTextureLoader.uploadCubeTarget(entry.getValue()));
-            for (var entry : prepared.volumeTargets().entrySet())
-                uploaded.put(entry.getKey(), EffectTextureLoader.uploadVolumeTarget(entry.getValue()));
-            for (var entry : prepared.textureTargets().entrySet())
-                targets.put(entry.getKey(), new RenderTargetTexture(entry.getKey(), entry.getValue(), mipPrograms));
+                prepared.niagaraDrawShaders(), prepared.niagaraSortShaders(), prepared.niagaraIdShaders(), prepared.meshSceneShaders(), prepared.statelessShaders(), prepared.naniteShaders(), prepared.gaussianSplatShaders(), prepared.naniteMaterials())
+                .installStaged(render, new TextureInstallation(prepared, resources, ticket, background))
+                .thenCompose(ignored -> VfxEngine.INSTANCE.prewarmReloadMaterials(render));
+    }
+
+    /** Holds unpublished textures across host frames. Prepared CPU payloads are released per upload. */
+    private static final class TextureInstallation extends RenderUploadBatch<VfxEngine.PreparedReload> {
+        private final Prepared prepared;
+        private final ResourceManager resources;
+        private final ReloadTicket ticket;
+        private final Map<Identifier, EffectTexture> uploaded = new LinkedHashMap<>();
+        private final Map<Identifier, RenderTargetTexture> targets = new LinkedHashMap<>();
+        private final ArrayDeque<Runnable> remaining = new ArrayDeque<>();
+        private final ArrayDeque<Identifier> vanilla = new ArrayDeque<>();
+        private final Executor background;
+        private TextureManager vanillaManager;
+        private @Nullable VanillaTextureWarmup warmup;
+        private final Set<Identifier> preparedTextureIds;
+        private final BooleanSupplier nativeUploads;
+        private TextureMipPrograms mipPrograms;
+        private TextureTransferBatch transfers;
+        private boolean published;
+
+        TextureInstallation(Prepared prepared, ResourceManager resources, ReloadTicket ticket, Executor background) {
+            super(LumenGpu.getDevice().supportsMaterialReloadPrewarm(), () -> WorldHdrCapture.INSTANCE.renderFrameSequence());
+            this.prepared = prepared;
+            this.resources = resources;
+            this.ticket = ticket;
+            this.background = background;
+            preparedTextureIds = Set.copyOf(prepared.textures().keySet());
+            nativeUploads = TexturePrepareBatch.steps(prepared.textures(), this::upload);
+        }
+
+        @Override protected void checkCurrent() {
+            ticket.check();
+        }
+
+        @Override protected void begin() {
+            mipPrograms = new TextureMipPrograms(prepared.textureMips());
+            var device = LumenGpu.getDevice();
+            if (device.isVulkan())
+                transfers = new TextureTransferBatch(() -> LumenVulkanBridge.require().submitTextureTransfers(device));
+
+            prepared.shadingEnergy().forEach((id, energy) -> remaining.addLast(() -> uploaded.put(id, energy.upload())));
+            remaining.addLast(() -> {
+                EffectTexture atlas = prepared.subsurfaceProfiles().upload();
+                if (atlas != null) uploaded.put(SubsurfaceProfiles.ATLAS, atlas);
+            });
+            remaining.addLast(() -> {
+                EffectTexture atlas = prepared.specularProfiles().upload();
+                if (atlas != null) uploaded.put(SpecularProfiles.ATLAS, atlas);
+            });
+            remaining.addLast(() -> {
+                EffectTexture atlas = prepared.toonProfiles().upload();
+                if (atlas != null) uploaded.put(ToonProfiles.ATLAS, atlas);
+            });
+            prepared.arrayTargets().forEach((id, value) -> remaining.addLast(() ->
+                    uploaded.put(id, EffectTextureLoader.uploadArrayTarget(value))));
+            prepared.cubeTargets().forEach((id, value) -> remaining.addLast(() ->
+                    uploaded.put(id, EffectTextureLoader.uploadCubeTarget(value))));
+            prepared.volumeTargets().forEach((id, value) -> remaining.addLast(() ->
+                    uploaded.put(id, EffectTextureLoader.uploadVolumeTarget(value))));
+            prepared.textureTargets().forEach((id, value) -> remaining.addLast(() ->
+                    targets.put(id, new RenderTargetTexture(id, value, mipPrograms))));
+            remaining.addLast(this::enqueueVanilla);
+        }
+
+        private void upload(Identifier id, PreparedTexture texture) {
+            if (transfers != null) {
+                long batchStart = prepared.textureTrace() == null ? 0L : System.nanoTime();
+                try { transfers.beforeUpload(texture.mips()); }
+                finally {
+                    if (prepared.textureTrace() != null)
+                        prepared.textureTrace().add(TexturePrepareTrace.Stage.TRANSFER_BATCH, batchStart);
+                }
+            }
+            long uploadStart = MaterialTrace.start(id);
+            long traceUploadStart = prepared.textureTrace() == null ? 0L : System.nanoTime();
+            try { uploaded.put(id, EffectTextureLoader.upload(texture)); }
+            finally {
+                if (prepared.textureTrace() != null)
+                    prepared.textureTrace().add(TexturePrepareTrace.Stage.UPLOAD, traceUploadStart);
+            }
+            MaterialTrace.finish("texture.upload", id, uploadStart);
+        }
+
+        private void enqueueVanilla() {
             // Assets without a sidecar keep the vanilla TextureManager path.
             var textureManager = Minecraft.getInstance().getTextureManager();
             prepared.definitions().values().stream()
                 .flatMap(effect -> effect.materials().values().stream())
                 .flatMap(material -> material.textures().values().stream()).distinct()
-                .filter(texture -> !prepared.textures().containsKey(texture) && !prepared.textureTargets().containsKey(texture)
+                .filter(texture -> !preparedTextureIds.contains(texture) && !prepared.textureTargets().containsKey(texture)
                         && !prepared.arrayTargets().containsKey(texture) && !prepared.cubeTargets().containsKey(texture)
                         && !prepared.volumeTargets().containsKey(texture))
-                    .forEach(textureManager::getTexture);
+                    .forEach(vanilla::addLast);
+            vanillaManager = textureManager;
+            if (canDefer() && !vanilla.isEmpty() && textureManager instanceof VanillaTextureWarmup.Host host)
+                warmup = host.lumenfx$beginImageDecode(resources, background);
             // Warm default MaterialSlotOverlay fallback textures during resource reload to prevent cold first-draw uploads.
             for (Identifier overlayDefault : List.of(
                     MaterialSlotOverlayProfile.DEFAULT_FLAT_NORMAL_MAP,
                     MaterialSlotOverlayProfile.DEFAULT_WHITE_TEXTURE)) {
-                if (resources.getResource(overlayDefault).isPresent()) {
-                    textureManager.getTexture(overlayDefault);
-                }
+                remaining.addLast(() -> {
+                    if (resources.getResource(overlayDefault).isPresent()) textureManager.getTexture(overlayDefault);
+                });
             }
-            var previous = VfxEngine.INSTANCE.commitReload(candidate, uploaded, targets, mipPrograms,
-                    prepared.volumeMaterials(), prepared.virtualTextures(), prepared.shadingEnergyShaders(),
-                    prepared.subsurfaceProfiles(), prepared.specularProfiles(), prepared.toonProfiles(), prepared.meshStreaming(), prepared.skeletalMeshStreaming());
-            published = true;
-            VfxEngine.INSTANCE.recordRejectedEffects(prepared.failures());
-            EffectTextures.releaseReplaced(previous);
+        }
+
+        @Override protected boolean next() {
+            if (nativeUploads.getAsBoolean()) return false;
+            if (!vanilla.isEmpty()) {
+                if (warmup != null && !warmup.ready(vanilla)) return deferCpuStep();
+                Identifier texture = vanilla.removeFirst();
+                long textureLoadStart = MaterialTrace.start(texture);
+                try {
+                    if (warmup == null) vanillaManager.getTexture(texture);
+                    else warmup.load(texture, () -> vanillaManager.getTexture(texture));
+                } finally {
+                    MaterialTrace.finish("texture.vanilla_load", texture, textureLoadStart);
+                }
+            } else {
+                Runnable task = remaining.pollFirst();
+                if (task != null) task.run();
+            }
+            return remaining.isEmpty() && vanilla.isEmpty();
+        }
+
+        @Override protected void flush() {
+            if (transfers == null) return;
+            long start = prepared.textureTrace() == null ? 0L : System.nanoTime();
+            try { transfers.flush(); }
+            finally {
+                if (prepared.textureTrace() != null)
+                    prepared.textureTrace().add(TexturePrepareTrace.Stage.TRANSFER_BATCH, start);
+            }
+        }
+
+        @Override protected void publish(VfxEngine.PreparedReload candidate) {
+            ticket.beginPublication();
+            PrewarmPriorityRegistry.INSTANCE.replaceResourceDeclarations(prepared.prewarmPriorities());
+            VfxEngine.ReplacedTextures previous;
+            try {
+                previous = VfxEngine.INSTANCE.commitReload(candidate, uploaded, targets, mipPrograms,
+                        prepared.volumeMaterials(), prepared.virtualTextures(), prepared.shadingEnergyShaders(),
+                        prepared.subsurfaceProfiles(), prepared.specularProfiles(), prepared.toonProfiles(), prepared.meshStreaming(), prepared.skeletalMeshStreaming());
+            } finally {
+                published = candidate.texturesInstalled();
+            }
+            try (var cleanup = new EffectTeardown()) {
+                cleanup.run(() -> VfxEngine.INSTANCE.recordRejectedEffects(prepared.failures()));
+                cleanup.run(() -> EffectTextures.releaseReplaced(previous));
+            }
             EffectLoadFailureNotifier.notifyFailures(prepared.failures());
-        } finally {
-            candidate.close();
-            if (!published) {
-                try { uploaded.values().forEach(EffectTexture::close); }
-                finally {
-                    try { targets.values().forEach(RenderTargetTexture::close); }
-                    finally { mipPrograms.close(); }
+        }
+
+        @Override protected void release() {
+            remaining.clear();
+            vanilla.clear();
+            prepared.textures().clear();
+            try (var cleanup = new EffectTeardown()) {
+                if (warmup != null) cleanup.run(warmup::close);
+                if (prepared.textureTrace() != null) cleanup.run(prepared.textureTrace()::finish);
+                if (!published) {
+                    uploaded.values().forEach(texture -> cleanup.run(texture::close));
+                    targets.values().forEach(target -> cleanup.run(target::close));
+                    if (mipPrograms != null) cleanup.run(mipPrograms::close);
                 }
             }
+        }
+
+        @Override protected void closeCandidate(VfxEngine.PreparedReload candidate) {
+            candidate.close();
         }
     }
 

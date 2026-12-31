@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Little-endian binary reader for Unreal Engine 4.26–5.8 {@code .uasset} / {@code .uexp} archives.
+ * Little-endian binary reader for Unreal Engine 4–5.9 {@code .uasset} / {@code .uexp} archives.
  * Handles Unreal {@code FString} (UTF-8 positive length and UTF-16LE negative length), {@code FGuid},
  * {@code FName}, and {@code FPackageIndex} with strict bounds validation.
  */
@@ -19,7 +19,7 @@ public final class UAssetBinaryReader {
     }
 
     public UAssetBinaryReader(byte[] data, int offset, int length) {
-        if (offset < 0 || length < 0 || offset + length > data.length) {
+        if (offset < 0 || length < 0 || length > data.length - offset) {
             throw new IllegalArgumentException("Invalid slice [" + offset + ", " + (offset + length) + ") for length " + data.length);
         }
         this.buffer = ByteBuffer.wrap(data, offset, length).slice().order(ByteOrder.LITTLE_ENDIAN);
@@ -115,6 +115,9 @@ public final class UAssetBinaryReader {
             int strLen = bytes[rawLength - 1] == 0 ? rawLength - 1 : rawLength;
             return new String(bytes, 0, strLen, StandardCharsets.UTF_8);
         } else {
+            if (rawLength < -8 * 1024 * 1024) {
+                throw new IllegalArgumentException("Corrupt FString UTF-16 length: " + rawLength);
+            }
             int charCount = -rawLength;
             int byteCount = Math.multiplyExact(charCount, 2);
             if (byteCount > buffer.remaining() || byteCount > 16 * 1024 * 1024) {

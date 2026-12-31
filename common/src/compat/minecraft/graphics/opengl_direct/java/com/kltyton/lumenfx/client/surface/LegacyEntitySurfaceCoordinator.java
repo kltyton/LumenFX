@@ -1,5 +1,8 @@
 package com.kltyton.lumenfx.client.surface;
 
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrBindings;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrCrowd;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceLayer;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
@@ -46,6 +49,7 @@ public class LegacyEntitySurfaceCoordinator {
     private static final DynamicSurfaceCompositor COMPOSITOR = new DynamicSurfaceCompositor();
     private static final DynamicSurfaceSlot[] POOL = new DynamicSurfaceSlot[MAX_POOL_SLOTS];
     private static final Map<ObservationKey, DynamicSurfaceSlot> ENTITY_SLOTS = new HashMap<>();
+    private static final NativePbrCrowd<ObservationKey> NATIVE_CROWD = new NativePbrCrowd<>(POOL, ENTITY_SLOTS);
     private static final Map<ObservationKey, ObservedEntity> OBSERVED = new HashMap<>();
     private static final Map<ObservationKey, DynamicSurfaceRenderBinding> SPRITE_RENDER_BINDINGS = new HashMap<>();
     private static final Int2ObjectOpenHashMap<DynamicSurfaceRenderBinding> RENDER_BINDINGS = new Int2ObjectOpenHashMap<>();
@@ -81,7 +85,7 @@ public class LegacyEntitySurfaceCoordinator {
         return SurfaceApiRuntime.resolveBlockMerge(profile);
     }
     public static boolean isEnabled() {
-        return EntitySurfaceProfileRegistry.hasAnyProfiles() && IrisSurfaceCompat.isShaderPackInUse();
+        return EntitySurfaceProfileRegistry.hasAnyProfiles() && (NativePbrRuntime.entities() || IrisSurfaceCompat.isShaderPackInUse());
     }
     public static boolean isPerFragmentModeActive() { return IrisSurfaceCompat.hasPerFragmentIrisPrograms(); }
     public static boolean hasRenderBindings() { return !RENDER_BINDINGS.isEmpty() || !SPRITE_RENDER_BINDINGS.isEmpty(); }
@@ -97,6 +101,8 @@ public class LegacyEntitySurfaceCoordinator {
     }
 
     public static void onFrameStart() {
+        NativePbrRuntime.beginFrame();
+        NATIVE_CROWD.beginFrame();
         frameCounter++;
         lastCompositeCount = 0;
         RENDER_BINDINGS.clear();
@@ -114,8 +120,10 @@ public class LegacyEntitySurfaceCoordinator {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.level == null || OBSERVED.isEmpty()) return;
-        IrisSurfaceCompat.ensureRegistered();
-        IrisSurfaceCompat.beginFrame(frameCounter);
+        if (!NativePbrRuntime.entities()) {
+            IrisSurfaceCompat.ensureRegistered();
+            IrisSurfaceCompat.beginFrame(frameCounter);
+        }
         ClientLevel level = minecraft.level;
         float partialTick = SurfaceClientTiming.partialTick(minecraft);
         int generation = EntitySurfaceProfileRegistry.generation();
@@ -162,7 +170,9 @@ public class LegacyEntitySurfaceCoordinator {
                         dynamicLayer = true;
                     }
                 }
-                if (!dynamicLayer && !profile.hasStaticPbrOverride()) {
+                boolean universalDryOriginal = profile.id().equals(EntitySurfaceProfileRegistry.UNIVERSAL_ID)
+                        && !(NativePbrRuntime.entities() && profile.nativeLabPbrMaps().containsKey(observed.key.baseTexture()));
+                if (!dynamicLayer && (universalDryOriginal || !profile.hasStaticPbrOverride())) {
                     releaseSlot(observed.key);
                     continue;
                 }
@@ -173,11 +183,20 @@ public class LegacyEntitySurfaceCoordinator {
                         || observed.distanceToCameraSq < DEDICATED_HERO_DIST_SQ
                         && dedicatedCount < DEDICATED_HERO_SLOT_LIMIT;
                 if (dedicated) dedicatedCount++;
-                DynamicSurfaceSlot slot = acquireSlot(observed, profile, generation);
-                if (slot == null) continue;
                 SurfaceBlockMergeConfig merge = resolveEffectiveBlockMerge(profile);
                 Identifier normalSource = profile.normalMapFor(observed.key.baseTexture(), merge);
-                slot.setNormalSource(normalSource != null ? normalSource : resolved.vibrantNormalTexture());
+                if (normalSource == null) normalSource = resolved.vibrantNormalTexture();
+                DynamicSurfaceSlot slot;
+                if (NativePbrRuntime.entities() && !dynamicLayer && SORTED_OBSERVED.size() > DEDICATED_HERO_SLOT_LIMIT) {
+                    DynamicSurfaceSlot previous = ENTITY_SLOTS.get(observed.key);
+                    if (previous != null && !NativePbrCrowd.shared(previous)) releaseSlot(observed.key);
+                    slot = NATIVE_CROWD.prepare(observed.key, profile.id(), observed.key.baseTexture(), normalSource,
+                            style.ordinal(), generation, frameCounter, LegacyEntitySurfaceCoordinator::allocateSlot);
+                } else {
+                    slot = acquireSlot(observed, profile, generation);
+                }
+                if (slot == null) continue;
+                slot.setNormalSource(normalSource);
                 if (isPerFragmentModeActive()) {
                     if (!slot.hasCachedMaps()) {
                         Identifier albedoId = profile.albedoOverride() != null ? profile.albedoOverride() : observed.key.baseTexture();
@@ -204,12 +223,13 @@ public class LegacyEntitySurfaceCoordinator {
                     int albedoGl = slot.hasRenderedContent() ? slot.albedoGlId() : 0;
                     if (albedoGl > 0) updateBinding(slot, observed, entity, profile, state, style,
                             merge, dedicated, partialTick, albedoGl);
-                    slot.ensureIrisPrimedOnce();
+                    if (!NativePbrRuntime.entities()) slot.ensureIrisPrimedOnce();
                     continue;
                 }
                 int resolution = profile.resolution();
                 slot.ensureAllocated(resolution, resolution, profile.crispPixelAlbedo());
-                slot.ensureIrisPrimedOnce();
+                if (NativePbrRuntime.entities()) NativePbrBindings.register(slot);
+                if (!NativePbrRuntime.entities()) slot.ensureIrisPrimedOnce();
                 boolean continuous = dynamicLayer && state.requiresContinuousAnimation();
                 if (!slot.needsComposite(REUSABLE_SINK.wetness, REUSABLE_SINK.rainExposure, REUSABLE_SINK.submersion,
                         REUSABLE_SINK.dropletActivity, REUSABLE_SINK.sheenBoost, REUSABLE_SINK.frostLevel,
@@ -222,7 +242,7 @@ public class LegacyEntitySurfaceCoordinator {
                     slot.markRendered(REUSABLE_SINK.wetness, REUSABLE_SINK.rainExposure, REUSABLE_SINK.submersion,
                             REUSABLE_SINK.dropletActivity, REUSABLE_SINK.sheenBoost, REUSABLE_SINK.frostLevel,
                             style.ordinal(), frameCounter);
-                    slot.ensureIrisPrimedOnce();
+                    if (!NativePbrRuntime.entities()) slot.ensureIrisPrimedOnce();
                     lastCompositeCount++;
                 }
             }
@@ -367,12 +387,17 @@ public class LegacyEntitySurfaceCoordinator {
         invalidateSlots();
         WorldSurfaceOverlayRuntime.clearWorld();
     }
-    public static void shutdown() { onLevelUnload(); COMPOSITOR.close(); }
+    public static void shutdown() {
+        NativePbrRuntime.close();
+        onLevelUnload();
+        COMPOSITOR.close();
+    }
     public static int activeSlotCount() { int count = 0; for (DynamicSurfaceSlot slot : POOL) if (slot != null && slot.hasRenderedContent()) count++; return count; }
     public static int observedEntityCount() { return OBSERVED.size(); }
     public static int lastCompositeCount() { return lastCompositeCount; }
     public static List<String> describeActiveSlots() {
         List<String> lines = new ArrayList<>();
+        NATIVE_CROWD.describe(lines);
         for (DynamicSurfaceSlot slot : POOL) {
             if (slot != null && slot.ownerEntityId() >= 0) {
                 lines.add(String.format("slot_%d -> entity#%d (%dx%d, rendered=%s, gl=%d/%d/%d, texture=%s)",
@@ -390,31 +415,38 @@ public class LegacyEntitySurfaceCoordinator {
     private static DynamicSurfaceSlot acquireSlot(ObservedEntity observed, EntitySurfaceProfile profile, int generation) {
         ObservationKey key = observed.key;
         DynamicSurfaceSlot slot = ENTITY_SLOTS.get(key);
-        if (slot != null && slot.matchesBinding(profile.id(), key.baseTexture(), generation)) {
+        if (slot != null && slot.ownerEntityId() == key.entityId() && slot.matchesBinding(profile.id(), key.baseTexture(), generation)) {
             slot.touch(frameCounter);
             return slot;
         }
         if (slot != null) releaseSlot(key);
-        slot = null;
-        for (int i = 0; i < POOL.length; i++) {
-            if (POOL[i] == null) { POOL[i] = new DynamicSurfaceSlot(i); slot = POOL[i]; break; }
-        }
-        if (slot == null) {
-            for (DynamicSurfaceSlot candidate : POOL) {
-                if (slot == null || candidate.lastUsedFrame() < slot.lastUsedFrame()) slot = candidate;
-            }
-            if (slot == null) return null;
-            Object previousKey = slot.ownerKey();
-            if (previousKey instanceof ObservationKey oldKey) ENTITY_SLOTS.remove(oldKey, slot);
-            slot.unbindOwner();
-        }
+        slot = allocateSlot();
+        if (slot == null) return null;
         slot.bindOwner(key.entityId(), key, profile.id(), key.baseTexture(), generation, frameCounter);
         ENTITY_SLOTS.put(key, slot);
         return slot;
     }
+
+    private static @Nullable DynamicSurfaceSlot allocateSlot() {
+        DynamicSurfaceSlot oldest = null;
+        for (int i = 0; i < POOL.length; i++) {
+            if (POOL[i] == null) POOL[i] = new DynamicSurfaceSlot(i);
+            DynamicSurfaceSlot candidate = POOL[i];
+            if (candidate.ownerEntityId() == -1) return candidate;
+            if (candidate.lastUsedFrame() < frameCounter
+                    && (oldest == null || candidate.lastUsedFrame() < oldest.lastUsedFrame())) oldest = candidate;
+        }
+        if (oldest == null) return null;
+        DynamicSurfaceSlot evicted = oldest;
+        if (evicted.ownerKey() instanceof ObservationKey oldKey) ENTITY_SLOTS.remove(oldKey, evicted);
+        else ENTITY_SLOTS.values().removeIf(value -> value == evicted);
+        evicted.unbindOwner();
+        return evicted;
+    }
+
     private static void releaseSlot(ObservationKey key) {
         DynamicSurfaceSlot slot = ENTITY_SLOTS.remove(key);
-        if (slot != null) slot.unbindOwner();
+        if (slot != null && !NativePbrCrowd.shared(slot)) slot.unbindOwner();
     }
     private static void invalidateSlots() {
         for (DynamicSurfaceSlot slot : POOL) if (slot != null) slot.unbindOwner();

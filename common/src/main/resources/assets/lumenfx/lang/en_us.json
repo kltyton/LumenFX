@@ -1,4 +1,9 @@
 {
+  "lumenfx.pbr.auto": "PBR Auto",
+  "lumenfx.pbr.on": "PBR On",
+  "lumenfx.pbr.off": "PBR Off",
+  "lumenfx.pbr.error": "Config error",
+  "lumenfx.pbr.tip": "LumenFX native PBR. Auto enables it on mod request. Active shader packs take precedence. Changes save immediately.",
   "pack.lumenfx.vanilla_block_surfaces": "LumenFX · Basic Vanilla Block PBR",
   "pack.lumenfx.vanilla_block_surfaces.description": "Basic normals and reflections for vanilla blocks. Requires a LabPBR shader. Prefer a dedicated PBR pack when available.",
   "pack.lumenfx.vanilla_entity_surfaces": "LumenFX · Vanilla Entity Materials",

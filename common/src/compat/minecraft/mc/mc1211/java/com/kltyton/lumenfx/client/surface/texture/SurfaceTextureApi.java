@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.texture;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.client.surface.compositor.SurfaceOutputTexture;
 import com.kltyton.lumenfx.client.surface.compositor.DynamicSurfaceAlbedoTexture;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -38,7 +39,7 @@ public final class SurfaceTextureApi {
         int texture = GL11C.glGenTextures();
         int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
-        try {
+        try (var unpack = GlPixelUnpack.tight(false)) {
             int min = crispPixelAlbedo
                     ? (mipLevels > 1 ? GL11C.GL_NEAREST_MIPMAP_NEAREST : GL11C.GL_NEAREST)
                     : (mipLevels > 1 ? GL11C.GL_LINEAR_MIPMAP_LINEAR : GL11C.GL_LINEAR);

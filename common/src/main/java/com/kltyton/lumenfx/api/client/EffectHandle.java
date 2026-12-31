@@ -357,6 +357,20 @@ public final class EffectHandle implements AutoCloseable {
 
         public boolean hasBladeSegment() { return bladeSegment != null; }
 
+        /**
+         * Optional fixed pivot for rigid ribbon interpolation. Set the scalar
+         * {@code LumenFX.Ribbon.Pivot} once per handle, in units of its directed
+         * base-to-tip span. Values outside [0, 1] describe pivots beyond the visible
+         * blade. Sample turns before 180°. Absent or invalid means ordinary endpoints.
+         */
+        public double rigidBladePivot() {
+            if (bladeSegment == null || parameters.isEmpty()) return Double.NaN;
+            ParameterValue ratio = parameters.get("LumenFX.Ribbon.Pivot");
+            if (ratio == null || ratio.type() != ParameterType.FLOAT) return Double.NaN;
+            float value = ratio.floatScalar();
+            return Float.isFinite(value) ? value : Double.NaN;
+        }
+
         public @Nullable MaterialParametersOverride resolveMaterialParameters(@Nullable String materialName) {
             if (materialName != null && !materialParameters.isEmpty()) {
                 var named = materialParameters.get(materialName);

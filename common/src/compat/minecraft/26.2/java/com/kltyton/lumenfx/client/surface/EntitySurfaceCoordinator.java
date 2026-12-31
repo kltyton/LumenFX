@@ -1,5 +1,9 @@
 package com.kltyton.lumenfx.client.surface;
 
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrBindings;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrCrowd;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
+import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceLayer;
 import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
@@ -47,7 +51,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Architecture guarantees:
  * <ul>
- *   <li>Dormant with zero GPU allocation when no profile is loaded or when Iris shaderpack rendering is inactive.</li>
+ *   <li>Dormant when neither native materials nor an Iris shader pack is active.</li>
  *   <li>All GPU MRT compositing runs cleanly in {@link #onFrameStart()} (outside active Blaze3D/Iris render passes)
  *       and primes Iris's {@code PBRTextureManager} before {@code beginLevelRendering()} invokes {@code onNewFrame()}.</li>
  *   <li>Fixed bounded LRU slot pool ({@value #MAX_POOL_SLOTS} slots) prevents {@code RenderTypes} memoization leaks
@@ -64,6 +68,7 @@ public final class EntitySurfaceCoordinator {
     private static final DynamicSurfaceCompositor COMPOSITOR = new DynamicSurfaceCompositor();
     private static final DynamicSurfaceSlot[] POOL = new DynamicSurfaceSlot[MAX_POOL_SLOTS];
     private static final Map<ObservationKey, DynamicSurfaceSlot> ENTITY_SLOTS = new HashMap<>();
+    private static final NativePbrCrowd<ObservationKey> NATIVE_CROWD = new NativePbrCrowd<>(POOL, ENTITY_SLOTS);
     private static final Map<StateBucketKey, DynamicSurfaceSlot> BUCKET_SLOTS = new HashMap<>();
     private static final Map<ObservationKey, ObservedEntity> OBSERVED = new HashMap<>();
     private static final Map<ObservationKey, DynamicSurfaceRenderBinding> SPRITE_RENDER_BINDINGS = new HashMap<>();
@@ -114,10 +119,10 @@ public final class EntitySurfaceCoordinator {
 
     /**
      * Fast-path gate checked by all hooks. Returns false when no surface profiles are loaded or
-     * when no Iris shaderpack is currently active (ensuring pure vanilla / non-Iris runs pay zero cost).
+     * when neither native entity materials nor an Iris shader pack is active.
      */
     public static boolean isEnabled() {
-        return EntitySurfaceProfileRegistry.hasAnyProfiles() && IrisSurfaceCompat.isShaderPackInUse();
+        return EntitySurfaceProfileRegistry.hasAnyProfiles() && (NativePbrRuntime.entities() || IrisSurfaceCompat.isShaderPackInUse());
     }
 
     public static boolean hasRenderBindings() {
@@ -128,8 +133,8 @@ public final class EntitySurfaceCoordinator {
         return albedoGlId > 0 ? RENDER_BINDINGS.get(albedoGlId) : null;
     }
 
-    public static @Nullable DynamicSurfaceRenderBinding lookupRenderBinding(@Nullable Object albedoGpuTexture) {
-        return albedoGpuTexture != null ? GPU_RENDER_BINDINGS.get(albedoGpuTexture) : null;
+    public static @Nullable DynamicSurfaceRenderBinding lookupRenderBinding(@Nullable Object albedoView) {
+        return albedoView != null ? GPU_RENDER_BINDINGS.get(albedoView) : null;
     }
 
     public static @Nullable DynamicSurfaceRenderBinding lookupSpriteRenderBinding(int entityId, Identifier baseTexture) {
@@ -153,6 +158,8 @@ public final class EntitySurfaceCoordinator {
      * patching is active) and primes Iris's {@code PBRTextureManager}.
      */
     public static void onFrameStart() {
+        NativePbrRuntime.beginFrame();
+        NATIVE_CROWD.beginFrame();
         frameCounter++;
         NativeModelSurfaceNormals.beginFrame(frameCounter);
         lastCompositeCount = 0;
@@ -180,9 +187,12 @@ public final class EntitySurfaceCoordinator {
             return;
         }
 
-        IrisSurfaceCompat.ensureRegistered();
-        IrisSurfaceCompat.beginFrame(frameCounter);
+        if (!NativePbrRuntime.entities()) {
+            IrisSurfaceCompat.ensureRegistered();
+            IrisSurfaceCompat.beginFrame(frameCounter);
+        }
         boolean perFragmentIris = IrisSurfaceCompat.hasPerFragmentIrisPrograms();
+        boolean nativeIris = perFragmentIris && !LumenGpu.getDevice().isOpenGl();
         ClientLevel level = mc.level;
         float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         int profileGen = EntitySurfaceProfileRegistry.generation();
@@ -250,7 +260,8 @@ public final class EntitySurfaceCoordinator {
                 Identifier generatedNormal = perFragmentIris && obs.directSource && obs.universalWithoutNormal
                         ? NativeModelSurfaceNormals.normalFor(entityId, obs.baseTexture) : null;
                 boolean universalDryOriginal = profile.id().equals(EntitySurfaceProfileRegistry.UNIVERSAL_ID)
-                        && generatedNormal == null;
+                        && generatedNormal == null
+                        && !(NativePbrRuntime.entities() && profile.nativeLabPbrMaps().containsKey(obs.baseTexture));
                 if (!anyDynamicLayer && (universalDryOriginal || !profile.hasStaticPbrOverride())) {
                     releaseEntitySlot(observationKey);
                     continue;
@@ -267,8 +278,16 @@ public final class EntitySurfaceCoordinator {
                         || totalObserved <= DEDICATED_HERO_SLOT_LIMIT
                         || (obs.distanceToCameraSq < DEDICATED_HERO_DIST_SQ && dedicatedUsed < DEDICATED_HERO_SLOT_LIMIT);
 
+                SurfaceBlockMergeConfig effectiveMerge = resolveEffectiveBlockMerge(profile);
+                Identifier normalSource = profile.normalMapFor(obs.baseTexture, effectiveMerge);
+                if (normalSource == null) normalSource = resolved.vibrantNormalTexture();
                 DynamicSurfaceSlot slot;
-                if (useDedicated) {
+                if (NativePbrRuntime.entities() && !anyDynamicLayer && totalObserved > DEDICATED_HERO_SLOT_LIMIT) {
+                    DynamicSurfaceSlot previous = ENTITY_SLOTS.get(observationKey);
+                    if (previous != null && !NativePbrCrowd.shared(previous)) releaseEntitySlot(observationKey);
+                    slot = NATIVE_CROWD.prepare(observationKey, profile.id(), obs.baseTexture, normalSource,
+                            effectiveStyle.ordinal(), profileGen, frameCounter, EntitySurfaceCoordinator::allocateNativeSlot);
+                } else if (useDedicated) {
                     dedicatedUsed++;
                     slot = acquireOrReuseDedicatedSlot(observationKey, profile, profileGen);
                 } else {
@@ -290,14 +309,16 @@ public final class EntitySurfaceCoordinator {
                     continue;
                 }
 
-                SurfaceBlockMergeConfig effectiveMerge = resolveEffectiveBlockMerge(profile);
-                Identifier normalSource = profile.normalMapFor(obs.baseTexture, effectiveMerge);
-                slot.setNormalSource(normalSource != null ? normalSource : resolved.vibrantNormalTexture());
+                slot.setNormalSource(normalSource);
 
+                if (NativePbrRuntime.entities()) {
+                    NativePbrBindings.register(slot, profile, obs.baseTexture);
+                    continue;
+                }
                 if (perFragmentIris) {
                     // Infinite-resolution Per-Fragment Endfield mode:
                     // Resolve base & mask GL IDs ONCE per slot/profile generation (ZERO per-frame TextureManager lookups!)
-                    if (!slot.hasCachedMaps()) {
+                    if (!slot.hasCachedMaps() || (obs.directSource && (!slot.hasRenderedContent() || slot.borrowsAlbedo()))) {
                         Identifier albedoSrc = profile.albedoOverride() != null ? profile.albedoOverride() : obs.baseTexture;
                         DynamicSurfaceCompositor.TexRef baseRef = DynamicSurfaceCompositor.resolveTexture(albedoSrc);
                         int nativeW = baseRef.width() > 0 ? baseRef.width() : 64;
@@ -306,15 +327,21 @@ public final class EntitySurfaceCoordinator {
                         DynamicSurfaceCompositor.TexRef specRef = DynamicSurfaceCompositor.resolveTexture(profile.specularMapFor(obs.baseTexture));
                         DynamicSurfaceCompositor.TexRef normRef = DynamicSurfaceCompositor.resolveTexture(slot.normalSource());
                         DynamicSurfaceCompositor.TexRef flowRef = DynamicSurfaceCompositor.resolveTexture(profile.flowMap());
+                        if (nativeIris && obs.directSource) {
+                            if (!COMPOSITOR.populateIrisSlot(slot, baseRef, normRef, specRef, profile.crispPixelAlbedo())) continue;
+                            slot.markRendered(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    effectiveStyle.ordinal(), frameCounter);
+                            lastCompositeCount++;
+                        }
                         slot.cacheResolvedMaps(nativeW, nativeH, zonesRef, specRef, normRef, flowRef);
                     }
                     boolean snapCrisp = profile.crispPixelAlbedo();
-                    if (obs.directSource) {
+                    if (obs.directSource && !nativeIris) {
                         slot.ensureAllocated(slot.cachedNativeW(), slot.cachedNativeH(), snapCrisp);
                         slot.ensureIrisPrimedOnce();
                     }
 
-                    if (obs.directSource && !slot.hasRenderedContent()) {
+                    if (obs.directSource && !nativeIris && !slot.hasRenderedContent()) {
                         if (!batchOpen) {
                             batchOpen = COMPOSITOR.beginBatch();
                             if (!batchOpen) {
@@ -363,7 +390,7 @@ public final class EntitySurfaceCoordinator {
                                 autoNormalView != null ? autoNormalView : slot.cachedNormView(),
                                 slot.cachedFlowView());
                         if (slotAlbedoGl > 0) RENDER_BINDINGS.put(slotAlbedoGl, binding);
-                        if (slotAlbedoGpu != null) GPU_RENDER_BINDINGS.put(slotAlbedoGpu, binding);
+                        if (slotAlbedoGpu != null) GPU_RENDER_BINDINGS.put(slot.albedoTexture().getTextureView(), binding);
                         if (obs.spriteSource) SPRITE_RENDER_BINDINGS.put(observationKey, binding);
                     }
                     continue;
@@ -659,6 +686,7 @@ public final class EntitySurfaceCoordinator {
     }
 
     public static void shutdown() {
+        NativePbrRuntime.close();
         NativeModelSurfaceNormals.clear();
         OBSERVED.clear();
         SORTED_OBSERVED.clear();
@@ -699,6 +727,7 @@ public final class EntitySurfaceCoordinator {
 
     public static List<String> describeActiveSlots() {
         List<String> lines = new ArrayList<>();
+        NATIVE_CROWD.describe(lines);
         for (int i = 0; i < POOL.length; i++) {
             DynamicSurfaceSlot slot = POOL[i];
             if (slot != null && slot.ownerEntityId() >= 0) {
@@ -708,6 +737,15 @@ public final class EntitySurfaceCoordinator {
             }
         }
         return lines;
+    }
+
+    private static @Nullable DynamicSurfaceSlot allocateNativeSlot() {
+        DynamicSurfaceSlot slot = allocateFreeOrLruSlot();
+        if (slot != null) {
+            detachSlotPreviousOwner(slot);
+            slot.unbindOwner();
+        }
+        return slot;
     }
 
     private static @Nullable DynamicSurfaceSlot acquireOrReuseDedicatedSlot(

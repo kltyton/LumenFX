@@ -1,9 +1,15 @@
 package com.kltyton.lumenfx.client.render.niagara.gpu;
 
+import com.kltyton.lumenfx.client.render.compute.RenderUploadBatch;
 import com.kltyton.lumenfx.client.resource.shader.NiagaraEmitterShaderAbi;
 import com.kltyton.lumenfx.client.render.depth.SceneDepthDefaults;
 import com.kltyton.lumenfx.client.render.compute.ComputeKernel;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
+import com.kltyton.lumenfx.client.render.compute.GlKernelPrewarm;
+import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraShaders;
 import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraDrawShaders;
 import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraSortShaders;
@@ -113,6 +119,41 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
                               PreparedNiagaraSortShaders sortShaders, PreparedNiagaraIdShaders idShaders,
                               @Nullable PreparedNiagaraStatelessShaders statelessShaders,
                               @Nullable PreparedNiagaraGaussianSplatShaders gaussianSplatShaders) {
+        this(prepared, drawShaders, sortShaders, idShaders, statelessShaders, gaussianSplatShaders, null);
+    }
+
+    /** Only stages constructed eagerly by this generation participate. Grid variants keep their own cache. */
+    public static CompletableFuture<Void> prewarm(Map<Identifier, PreparedNiagaraShaders> prepared,
+                                                   Executor render, Consumer<@Nullable GlKernelPrewarm> install) {
+        return prewarm(prepared, render, install, null);
+    }
+
+    public static CompletableFuture<Void> prewarm(Map<Identifier, PreparedNiagaraShaders> prepared,
+                                                  Executor render, Consumer<@Nullable GlKernelPrewarm> install,
+                                                  @Nullable RenderUploadBatch<?> owner) {
+        LumenGpu.assertOnRenderThread();
+        if (!prepared.isEmpty() && LumenGpu.getDevice().isOpenGl()) {
+            var sources = new ArrayList<ShaderProgram>();
+            for (var emitter : prepared.values()) {
+                for (var variants : emitter.stages().values()) {
+                    for (var stage : variants.values()) if (!isGridStage(stage)) sources.add(stage.shader());
+                }
+            }
+            if (!sources.isEmpty()) return GlKernelPrewarm.run(sources, render, install, owner);
+        }
+        install.accept(null);
+        return CompletableFuture.completedFuture(null);
+    }
+
+    private static boolean isGridStage(PreparedNiagaraShaders.Stage stage) {
+        return stage.metadata().has("niagaraGridCollection");
+    }
+
+    public NiagaraGpuPrograms(Map<Identifier, PreparedNiagaraShaders> prepared, PreparedNiagaraDrawShaders drawShaders,
+                              PreparedNiagaraSortShaders sortShaders, PreparedNiagaraIdShaders idShaders,
+                              @Nullable PreparedNiagaraStatelessShaders statelessShaders,
+                              @Nullable PreparedNiagaraGaussianSplatShaders gaussianSplatShaders,
+                              @Nullable GlKernelPrewarm prewarmed) {
         LumenGpu.assertOnRenderThread();
         this.statelessShaders = statelessShaders;
         this.gaussianSplatShaders = gaussianSplatShaders;
@@ -215,11 +256,12 @@ public final class NiagaraGpuPrograms implements AutoCloseable {
                 for (var stage : emitter.getValue().stages().entrySet()) {
                     Map<String, Stage> variants = new LinkedHashMap<>();
                     for (var variant : stage.getValue().entrySet()) {
-                        if (variant.getValue().metadata().has("niagaraGridCollection")) {
+                        if (isGridStage(variant.getValue())) {
                             gridStageSources.put(new GridStageKey(emitter.getKey(), stage.getKey(), variant.getKey()), variant.getValue());
                             continue;
                         }
-                        ComputeKernel kernel = runtime.createKernel(variant.getValue().shader());
+                        ComputeKernel kernel = prewarmed == null ? runtime.createKernel(variant.getValue().shader())
+                                : prewarmed.take(variant.getValue().shader());
                         created.add(kernel);
                         variants.put(variant.getKey(), new Stage(kernel, new NiagaraGpuComputeStage(variant.getValue(), kernel)));
                     }

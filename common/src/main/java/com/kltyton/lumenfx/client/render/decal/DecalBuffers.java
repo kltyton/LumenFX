@@ -25,6 +25,21 @@ public final class DecalBuffers implements AutoCloseable {
     private @Nullable LumenRenderTarget ambientOcclusion;
     private int width, height;
 
+    public int prewarm(int width, int height) {
+        LumenGpu.assertOnRenderThread();
+        if (LumenGpu.tryGetDevice() == null || width <= 0 || height <= 0) return 0;
+        int allocated = 0;
+        if (color == null || this.width != width || this.height != height) {
+            resize(width, height);
+            allocated++;
+        }
+        if (ambientOcclusion == null) {
+            ambientOcclusion = new OwnedColorTarget("LumenFX decal ambient occlusion", width, height, LumenGpuFormat.R8_UNORM);
+            allocated++;
+        }
+        return allocated;
+    }
+
     public void prepare(int width, int height, LumenCommandEncoder encoder) {
         LumenGpu.assertOnRenderThread();
         if (color == null || this.width != width || this.height != height) resize(width, height);

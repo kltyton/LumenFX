@@ -4,6 +4,11 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.UnmodifiableIterator;
 import com.kltyton.lumenfx.client.compat.iris.IrisCompat;
+import com.kltyton.lumenfx.client.compat.shaderpack.SceneRadiance;
+import com.kltyton.lumenfx.client.compat.iris.IrisExposureCopy;
+import com.kltyton.lumenfx.client.compat.iris.IrisSceneRadiance;
+import net.irisshaders.iris.gl.texture.InternalTextureFormat;
+import net.irisshaders.iris.gl.texture.TextureType;
 import com.kltyton.lumenfx.client.compat.iris.IrisCompositeStageHolder;
 import com.kltyton.lumenfx.client.compat.iris.IrisCompositeStagePlanner;
 import com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding;
@@ -53,6 +58,12 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
 
     @Unique private List<IrisCompositeStagePlanner.PassInput> lumenfx$passInputs = List.of();
     @Unique private int lumenfx$altAtEndMask;
+    @Unique private @Nullable SceneRadiance lumenfx$radiance;
+
+    @Override
+    public @Nullable SceneRadiance lumenfx$sceneRadiance() {
+        return lumenfx$radiance;
+    }
     @Unique private @Nullable String lumenfx$cachedFinalSource;
     @Unique private final EnumMap<ColourEncoding, IrisCompositeStagePlanner.StagePlan> lumenfx$plansByEncoding =
             new EnumMap<>(ColourEncoding.class);
@@ -85,6 +96,23 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
         }
         this.lumenfx$altAtEndMask = lumenfx$altMask(flipped.snapshot());
         this.lumenfx$passInputs = lumenfx$buildPassInputs(sources, computes, this.passes, this.lumenfx$altAtEndMask);
+        var conversion = IrisSceneRadiance.detect(lumenfx$passInputs);
+        if (conversion == null) return;
+        for (var image : customImages) {
+            if (conversion.sampler().equals(image.getSamplerName()) && image.getTarget() == TextureType.TEXTURE_2D
+                    && image.getInternalFormat() == InternalTextureFormat.RG16F) {
+                // The pack owns this meter. Snapshot only its adaptation texel at the composition cut.
+                lumenfx$radiance = new SceneRadiance(conversion.multiplier(), (destination, transfer) -> {
+                    var source = image.image();
+                    if (source instanceof net.irisshaders.iris.vulkan.VulkanImage vk) {
+                        IrisExposureCopy.copy(vk, destination);
+                    } else {
+                        transfer.importColor(Math.toIntExact(source.getView()), 1, 1, destination);
+                    }
+                });
+                break;
+            }
+        }
     }
 
     @Override
@@ -250,7 +278,7 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
         }
         int mask = 0;
         for (Integer idx : flippedSet) {
-            if (idx != null && idx >= 0 && idx < 16) {
+            if (idx != null && idx >= 0 && idx < Integer.SIZE) {
                 mask |= (1 << idx);
             }
         }
@@ -291,7 +319,7 @@ abstract class CompositeRendererMixin implements IrisCompositeStageHolder {
         }
         int mask = 0;
         for (int buffer : drawBuffers) {
-            if (buffer >= 0 && buffer < 16) {
+            if (buffer >= 0 && buffer < Integer.SIZE) {
                 mask |= (1 << buffer);
             }
         }

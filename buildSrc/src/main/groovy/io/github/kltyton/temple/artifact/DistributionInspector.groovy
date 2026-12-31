@@ -30,6 +30,14 @@ final class DistributionInspector {
             }
             String text = zip.getInputStream(zip.getEntry(metadata)).getText('UTF-8')
             String modId = identity.getProperty('mod_id')
+            if (modId == 'lumenfx') {
+                new File(root, 'common/native/libraries.txt').eachLine('UTF-8') { path ->
+                    def library = zip.getEntry(path)
+                    if (library == null || library.size <= 0) {
+                        throw new IllegalArgumentException("Missing native library ${path}: ${artifact}")
+                    }
+                }
+            }
             if (target.loader == 'fabric') {
                 def value = new JsonSlurper().parseText(text)
                 if (value.id != modId || value.version != identity.getProperty('mod_version') || value.depends.minecraft != '='+target.minecraft &&

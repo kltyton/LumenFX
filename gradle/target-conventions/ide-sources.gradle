@@ -26,6 +26,8 @@ if (conventions.isDirectory()) conventions.eachFileRecurse { file ->
 }
 inputFiles.each { file -> inputs[relative(file)] = MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
 def inventory = new TreeSet<String>()
+def javaLayers = project.ext.templeJavaLayers.collect { it.canonicalFile.toPath() }
+def overlayPaths = new TreeMap<String, SortedMap<Integer, String>>()
 def sourceDirectory = new File(commonRoot, 'src')
 def tests = new File(sourceDirectory, 'test').toPath()
 if (sourceDirectory.isDirectory()) sourceDirectory.eachFileRecurse { file ->
@@ -35,12 +37,21 @@ if (sourceDirectory.isDirectory()) sourceDirectory.eachFileRecurse { file ->
         if (boundary != null && boundary != sourceDirectory) {
             boolean resource = boundary.name == 'resources'
             if (resource || file.name.endsWith('.java')) inventory.add((resource ? 'R:' : 'J:') + relative(boundary))
+            int layer = javaLayers.indexOf(boundary.toPath())
+            if (layer >= 0 && file.name.endsWith('.java')) {
+                def name = boundary.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                overlayPaths.computeIfAbsent(name) { new TreeMap<Integer, String>() }[layer] = relative(file)
+            }
         } else if (file.name.endsWith('.java')) inventory.add('J:' + relative(file))
     }
 }
+// Generated sources and auxiliary compilers never participate in the main Java override chain.
+overlayPaths.entrySet().removeIf { it.value.size() < 2 }
 def content = JsonOutput.toJson([schema: 2, target: target, selection: selection,
         targetDirectory: rootProject.projectDir.canonicalPath, projectDirectory: project.projectDir.canonicalPath,
         javaRoots: project.ext.templeSourceDirectories.collect { it.canonicalPath },
+        auxiliaryJavaRoots: project.ext.templeAuxiliaryJavaRoots.collect { it.canonicalPath },
+        javaOverlays: overlayPaths.collectEntries { name, paths -> [(name): paths.values().toList()] },
         resourceRoots: project.ext.templeResourceDirectories.collect { it.canonicalPath },
         inputs: inputs, inventory: inventory])
 if (!Files.isRegularFile(destination) || Files.readString(destination) != content) {

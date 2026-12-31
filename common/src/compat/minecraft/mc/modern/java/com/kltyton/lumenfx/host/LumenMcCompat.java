@@ -240,6 +240,11 @@ public final class LumenMcCompat {
     public static Optional<Float> getFloatOptional(CompoundTag tag, String key) { return tag.getFloat(key); }
     public static ListTag listListOrEmpty(ListTag list, int index) { return list.getListOrEmpty(index); }
 
+    public static int nativePixelAbgr(NativeImage image, int x, int y) {
+        int argb = image.getPixel(x, y);
+        return (argb & 0xff00ff00) | ((argb >> 16) & 255) | ((argb & 255) << 16);
+    }
+
     public static void setNativePixelArgb(NativeImage pixels, int x, int y, int argb) {
         pixels.setPixel(x, y, argb);
     }
@@ -305,8 +310,13 @@ public final class LumenMcCompat {
     public static ClipContext emptyClipContext(
             Vec3 start, Vec3 end,
             ClipContext.Block block) {
+        return emptyClipContext(start, end, block, ClipContext.Fluid.NONE);
+    }
+    public static ClipContext emptyClipContext(
+            Vec3 start, Vec3 end,
+            ClipContext.Block block, ClipContext.Fluid fluid) {
         return new ClipContext(start, end, block,
-                ClipContext.Fluid.NONE,
+                fluid,
                 CollisionContext.empty());
     }
     public static ClipContext destructibleClipContext(

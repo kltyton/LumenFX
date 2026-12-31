@@ -6,6 +6,7 @@ import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GL41C;
 
 /**
  * Backend-agnostic GPU pixel / vertex attribute format matching Blaze3D / RenderPearl and LWJGL OpenGL 3.3–4.6.
@@ -74,7 +75,13 @@ public enum LumenGpuFormat {
     D32_FLOAT_S8_UINT(8, 4, ComponentType.OPAQUE_64, 2, false, true, true, GL30C.GL_DEPTH32F_STENCIL8, GL30C.GL_DEPTH_STENCIL, GL30C.GL_FLOAT_32_UNSIGNED_INT_24_8_REV),
     D24_UNORM_S8_UINT(4, 4, ComponentType.OPAQUE_32, 2, false, true, true, GL30C.GL_DEPTH24_STENCIL8, GL30C.GL_DEPTH_STENCIL, GL30C.GL_UNSIGNED_INT_24_8),
     D16_UNORM(2, 2, ComponentType.UNORM_16, 1, false, true, false, GL14C.GL_DEPTH_COMPONENT16, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_UNSIGNED_SHORT),
-    S8_UINT(1, 1, ComponentType.UINT_8, 1, false, false, true, GL30C.GL_STENCIL_INDEX8, GL11C.GL_STENCIL_INDEX, GL11C.GL_UNSIGNED_BYTE);
+    S8_UINT(1, 1, ComponentType.UINT_8, 1, false, false, true, GL30C.GL_STENCIL_INDEX8, GL11C.GL_STENCIL_INDEX, GL11C.GL_UNSIGNED_BYTE),
+
+    // Packed scene attachments exposed by Iris 1.12 on RenderPearl. Preserve the native pixel layout.
+    RGB565_UNORM(2, 2, ComponentType.OPAQUE_16, 3, true, false, false, GL41C.GL_RGB565, GL11C.GL_RGB, GL12C.GL_UNSIGNED_SHORT_5_6_5),
+    RGB5A1_UNORM(2, 2, ComponentType.OPAQUE_16, 4, true, false, false, GL11C.GL_RGB5_A1, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_SHORT_1_5_5_5_REV),
+    RGBA4_UNORM(2, 2, ComponentType.OPAQUE_16, 4, true, false, false, GL11C.GL_RGBA4, GL11C.GL_RGBA, GL12C.GL_UNSIGNED_SHORT_4_4_4_4),
+    RGB9E5_FLOAT(4, 4, ComponentType.OPAQUE_32, 3, true, false, false, GL30C.GL_RGB9_E5, GL11C.GL_RGB, GL30C.GL_UNSIGNED_INT_5_9_9_9_REV);
 
     public enum ComponentType {
         UNORM_8(1), SNORM_8(1), UINT_8(1), SINT_8(1),

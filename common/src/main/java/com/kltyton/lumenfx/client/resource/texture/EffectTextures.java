@@ -6,6 +6,7 @@ import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureVol
 import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureCube;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.playback.EffectTeardown;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
@@ -61,12 +62,13 @@ public final class EffectTextures {
     }
 
     public static void releaseReplaced(VfxEngine.ReplacedTextures previous) {
-        try { releaseReplaced(previous.images()); }
-        finally {
-            try { previous.targets().forEach((id, target) -> { if (VfxEngine.INSTANCE.textureTarget(id) != target) target.close(); }); }
-            finally {
-                if (previous.mipPrograms() != null && VfxEngine.INSTANCE.textureMipPrograms() != previous.mipPrograms()) previous.mipPrograms().close();
-            }
+        try (var cleanup = new EffectTeardown()) {
+            cleanup.run(() -> releaseReplaced(previous.images()));
+            previous.targets().forEach((id, target) -> {
+                if (VfxEngine.INSTANCE.textureTarget(id) != target) cleanup.run(target::close);
+            });
+            if (previous.mipPrograms() != null && VfxEngine.INSTANCE.textureMipPrograms() != previous.mipPrograms())
+                cleanup.run(previous.mipPrograms()::close);
         }
     }
 
@@ -77,8 +79,10 @@ public final class EffectTextures {
 
     public static void releaseReplaced(Map<Identifier, EffectTexture> previous) {
         LumenGpu.assertOnRenderThread();
-        for (var entry : previous.entrySet())
-            if (get(entry.getKey()) != entry.getValue()) entry.getValue().close();
+        try (var cleanup = new EffectTeardown()) {
+            for (var entry : previous.entrySet())
+                if (get(entry.getKey()) != entry.getValue()) cleanup.run(entry.getValue()::close);
+        }
     }
 
     public static void clear() {

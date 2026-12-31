@@ -750,8 +750,18 @@ namespace LumenFx.UnityExport
             return !float.IsNaN(value) && !float.IsInfinity(value);
         }
 
+        internal static bool CanReadTexture(Texture2D texture, string context, List<ExportIssue> issues)
+        {
+            // A null graphics device can return uninitialized pixels from ReadPixels without throwing.
+            if (texture.isReadable || SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null) return true;
+            issues.Add(new ExportIssue(context, "Texture '" + texture.name
+                + "' requires GPU readback. Enable Read/Write in the texture importer or export without -nographics."));
+            return false;
+        }
+
         private static byte[] EncodeTexture(Texture2D texture, string context, List<ExportIssue> issues)
         {
+            if (!CanReadTexture(texture, context, issues)) return null;
             int width = texture.width;
             int height = texture.height;
             if (width <= 0 || height <= 0)

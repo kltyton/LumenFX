@@ -1,6 +1,8 @@
 package com.kltyton.lumenfx.client.surface.adapter.mixin;
 
 import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
+import com.kltyton.lumenfx.client.surface.IrisSurfaceCompat;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
 import com.kltyton.lumenfx.client.surface.adapter.EntitySurfaceRenderContext;
 import com.kltyton.lumenfx.client.surface.adapter.sprite.LegacySpriteRenderTypeAdapter;
 import com.kltyton.lumenfx.client.surface.adapter.sprite.SpriteRoutingVertexConsumer;
@@ -18,13 +20,16 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class LegacyBufferSourceSurfaceMixin {
     @ModifyVariable(method = "getBuffer", at = @At("HEAD"), argsOnly = true)
     private RenderType lumenfx$trackDeferredModel(RenderType selected) {
+        // Native shaders consume the normal RenderType texture and atlas, without Iris wrappers.
+        if (NativePbrRuntime.active() || !IrisSurfaceCompat.isShaderPackInUse()) return selected;
         var owner = EntitySurfaceRenderContext.currentEntity();
         return owner == null || !EntitySurfaceCoordinator.isEnabled() ? selected : DeferredModelMaterial.route(owner, selected);
     }
 
     @ModifyReturnValue(method = "getBuffer", at = @At("RETURN"))
     private VertexConsumer lumenfx$routeEntityAtlasQuad(VertexConsumer original, RenderType renderType) {
-        if (!EntitySurfaceRenderContext.hasActiveEntity() || !EntitySurfaceCoordinator.isEnabled()
+        if (NativePbrRuntime.active() || !IrisSurfaceCompat.isShaderPackInUse()
+                || !EntitySurfaceRenderContext.hasActiveEntity() || !EntitySurfaceCoordinator.isEnabled()
                 || LegacySpriteRenderTypeAdapter.isRouted(renderType)) return original;
         return new SpriteRoutingVertexConsumer((MultiBufferSource.BufferSource) (Object) this,
                 renderType, original);

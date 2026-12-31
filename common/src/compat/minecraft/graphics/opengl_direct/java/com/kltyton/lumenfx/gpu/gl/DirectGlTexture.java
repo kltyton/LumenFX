@@ -74,20 +74,22 @@ public final class DirectGlTexture implements LumenGpuTexture {
                     DirectGlDispatch.texStorage2D(caps, target, mipLevels, internal, width, height);
                 }
             } else {
-                int external = format.glExternalFormat();
-                int type = format.glType();
-                for (int mip = 0; mip < mipLevels; mip++) {
-                    int mw = Math.max(1, width >> mip);
-                    int mh = Math.max(1, height >> mip);
-                    if (cube) {
-                        for (int face = 0; face < 6; face++) {
-                            GL11C.glTexImage2D(GL13C.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
-                                    mip, internal, mw, mh, 0, external, type, (ByteBuffer) null);
+                try (var unpack = GlPixelUnpack.tight(array)) {
+                    int external = format.glExternalFormat();
+                    int type = format.glType();
+                    for (int mip = 0; mip < mipLevels; mip++) {
+                        int mw = Math.max(1, width >> mip);
+                        int mh = Math.max(1, height >> mip);
+                        if (cube) {
+                            for (int face = 0; face < 6; face++) {
+                                GL11C.glTexImage2D(GL13C.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
+                                        mip, internal, mw, mh, 0, external, type, (ByteBuffer) null);
+                            }
+                        } else if (array) {
+                            GL12C.glTexImage3D(target, mip, internal, mw, mh, depthOrLayers, 0, external, type, (ByteBuffer) null);
+                        } else {
+                            GL11C.glTexImage2D(target, mip, internal, mw, mh, 0, external, type, (ByteBuffer) null);
                         }
-                    } else if (array) {
-                        GL12C.glTexImage3D(target, mip, internal, mw, mh, depthOrLayers, 0, external, type, (ByteBuffer) null);
-                    } else {
-                        GL11C.glTexImage2D(target, mip, internal, mw, mh, 0, external, type, (ByteBuffer) null);
                     }
                 }
             }

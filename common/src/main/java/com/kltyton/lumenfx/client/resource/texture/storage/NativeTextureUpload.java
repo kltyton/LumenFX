@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.resource.texture.storage;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.client.render.compute.ComputeTexture;
 import com.kltyton.lumenfx.client.render.texture.layer.TextureLayerViews;
 import com.kltyton.lumenfx.client.resource.texture.PreparedTexture;
@@ -77,25 +78,9 @@ public final class NativeTextureUpload {
             throw new IllegalArgumentException("Source cubemap exceeds the GL face limit: " + source.id());
         int binding = GL11C.glGetInteger(cubeArray ? GL40C.GL_TEXTURE_BINDING_CUBE_MAP_ARRAY : array ? GL30C.GL_TEXTURE_BINDING_2D_ARRAY
                 : cube ? GL13C.GL_TEXTURE_BINDING_CUBE_MAP : GL11C.GL_TEXTURE_BINDING_2D);
-        int alignment = GL11C.glGetInteger(GL11C.GL_UNPACK_ALIGNMENT);
-        int rowLength = GL11C.glGetInteger(GL12C.GL_UNPACK_ROW_LENGTH);
-        int skipRows = GL11C.glGetInteger(GL12C.GL_UNPACK_SKIP_ROWS);
-        int skipPixels = GL11C.glGetInteger(GL12C.GL_UNPACK_SKIP_PIXELS);
-        int swapBytes = GL11C.glGetInteger(GL11C.GL_UNPACK_SWAP_BYTES);
-        int imageHeight = layeredUpload ? GL11C.glGetInteger(GL12C.GL_UNPACK_IMAGE_HEIGHT) : 0;
-        int skipImages = layeredUpload ? GL11C.glGetInteger(GL12C.GL_UNPACK_SKIP_IMAGES) : 0;
         int id = GL11C.glGenTextures();
-        try {
+        try (var unpack = GlPixelUnpack.tight(layeredUpload)) {
             GL11C.glBindTexture(target, id);
-            if (layeredUpload) {
-                GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
-                GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
-            }
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 1);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_ROW_LENGTH, 0);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_ROWS, 0);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_PIXELS, 0);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_SWAP_BYTES, 0);
             int levels = source.mips().size();
             GL11C.glTexParameteri(target, GL12C.GL_TEXTURE_BASE_LEVEL, 0);
             GL11C.glTexParameteri(target, GL12C.GL_TEXTURE_MAX_LEVEL, levels - 1);
@@ -124,15 +109,6 @@ public final class NativeTextureUpload {
             LumenGpu.deleteGlTexture(id);
             throw error;
         } finally {
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, alignment);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_ROW_LENGTH, rowLength);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_ROWS, skipRows);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_PIXELS, skipPixels);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_SWAP_BYTES, swapBytes);
-            if (layeredUpload) {
-                GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, imageHeight);
-                GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, skipImages);
-            }
             GL11C.glBindTexture(target, binding);
         }
     }

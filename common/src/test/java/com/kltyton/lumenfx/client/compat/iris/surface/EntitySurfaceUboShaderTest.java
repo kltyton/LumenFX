@@ -15,6 +15,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import org.junit.jupiter.api.Test;
@@ -58,6 +60,45 @@ class EntitySurfaceUboShaderTest {
                 color2 = texture(specular, texcoord);
             }
             """;
+
+    @Test
+    void lateInjectionNeedsNoSecondPreprocessingPass() {
+        for (boolean intermediate : new boolean[]{false, true}) {
+            var patched = EntitySurfaceShaderSource.prepareUboShaders(
+                    "hand_cutout_diffuse", SAMPLE_VERTEX, SAMPLE_FRAGMENT, intermediate, false);
+            assertNotNull(patched);
+            String fragment = patched.fragment();
+            assertTrue(fragment.contains("vec2 lfxSurf_AtlasParams;"));
+            assertTrue(fragment.contains("mat3 lfxSurf_ViewToWorld;"));
+            assertFalse(fragment.contains("LFX_SURFACE_VIEW_POSITION"));
+            assertEquals(!intermediate, patched.vertex().contains("out vec3 lfxSurf_ViewPosition;"));
+            assertEquals(!intermediate, fragment.contains("in vec3 lfxSurf_ViewPosition;"));
+            assertEquals(!intermediate, fragment.contains("vec3 viewPos = lfxSurf_ViewPosition;"));
+            assertEquals(intermediate, fragment.contains("vec3 viewPos = viewH.xyz / viewH.w;"));
+        }
+    }
+
+    @Test
+    void iris112CanResolveSamplerDescriptionBeforeNativeTextureLookup() throws Exception {
+        // The shared suite also runs on Iris 1.11, where RenderPearl and TextureBinding do not exist.
+        if (getClass().getClassLoader().getResource(PATCHER_RESOURCE) == null) return;
+        Class<?> filterMode = Class.forName("com.mojang.renderpearl.api.textures.FilterMode");
+        var selected = new AtomicReference<>();
+        var factory = IrisEntitySurfaceProgram.class.getDeclaredMethod(
+                "surfaceSampler", String.class, Supplier.class, Supplier.class);
+        Supplier<?> view = () -> { throw new AssertionError("Texture resolved before draw"); };
+        Object binding = factory.invoke(null, "surface_test", view, (Supplier<?>) selected::get);
+        Supplier<?> sampler = (Supplier<?>) binding.getClass().getMethod("sampler").invoke(binding);
+        assertNotNull(binding.getClass().getMethod("nativeSampler").invoke(binding));
+        for (String filter : List.of("NEAREST", "LINEAR", "NEAREST")) {
+            selected.set(filterMode.getField(filter).get(null));
+            Object value = sampler.get();
+            assertNotNull(value);
+            Object description = value.getClass().getMethod("description").invoke(value);
+            assertEquals(filter.equals("LINEAR"), description.getClass().getMethod("linear").invoke(description));
+            assertEquals(true, description.getClass().getMethod("clamp").invoke(description));
+        }
+    }
 
     @Test
     void prepareUboShadersEmitsStd140BlockAndDiscoverableIris112Layout(@TempDir Path tempDir) throws Exception {

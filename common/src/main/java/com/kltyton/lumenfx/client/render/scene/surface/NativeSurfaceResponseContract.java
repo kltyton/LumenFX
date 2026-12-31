@@ -90,8 +90,17 @@ final class NativeSurfaceResponseContract {
                 """);
     }
 
-    static void requireSodium(String source, String body, String texel) {
-        String fogCall = "fragColor=_linearFog(color,v_FragDistance,u_FogColor,u_EnvironmentFog,u_RenderFog,fadeFactor);";
+    private static final String SODIUM_FOG = "fragColor=_linearFog(color,v_FragDistance,u_FogColor,u_EnvironmentFog,u_RenderFog,";
+
+    static String sodiumFadeArgument(String body) {
+        String code = compact(body);
+        if (code.contains(SODIUM_FOG + "v_fadeFactor);")) return "v_fadeFactor";
+        if (code.contains(SODIUM_FOG + "fadeFactor);")) return "fadeFactor";
+        throw new GlslSourceException("Sodium terrain fog invocation changed");
+    }
+
+    static void requireSodium(String source, String body, String texel, String fade) {
+        String fogCall = SODIUM_FOG + fade + ");";
         String normalized = compact(body).replace(texel, "T").replace(fogCall, "F;");
         String expected = """
                 vec4 color = T;
@@ -102,14 +111,14 @@ final class NativeSurfaceResponseContract {
                 F;
                 """;
         if (!normalized.equals(compact(expected))) throw new GlslSourceException("Sodium terrain RGB response contract changed");
-        function(source, "_linearFog", """
-                #ifdef USE_FOG
+        String fog = """
                 float fogValue = max(1.0 - fadeFactor, total_fog_value(fragDistance.y, fragDistance.x, environmentFog.x, environmentFog.y, renderFog.x, renderFog.y));
                 return vec4(mix(fragColor.rgb, fogColor.rgb, fogValue * fogColor.a), fragColor.a);
-                #else
-                return fragColor;
-                #endif
-                """);
+                """;
+        // Sodium 0.9.4 supplies v_fadeFactor and always computes fog. The earlier path
+        // supplies fadeFactor and guards the identical equation with USE_FOG.
+        function(source, "_linearFog", fade.equals("v_fadeFactor") ? fog
+                : "#ifdef USE_FOG\n" + fog + "#else\nreturn fragColor;\n#endif\n");
         function(source, "total_fog_value", """
                 return max(linear_fog_value(sphericalVertexDistance, environmentalStart, environmantalEnd), linear_fog_value(cylindricalVertexDistance, renderDistanceStart, renderDistanceEnd));
                 """);

@@ -58,8 +58,10 @@ public final class IrisEntitySurfaceBridge {
             if (!texture.isAttached()) {
                 return;
             }
-            pbrTextureConsumer.acceptNormalTexture(texture.normalProxy());
-            pbrTextureConsumer.acceptSpecularTexture(texture.specularProxy());
+            // A native (non-Iris) slot only borrows albedo. Never replace Iris's default maps
+            // with detached proxies during a shader pack transition.
+            if (texture.normalProxy().isAttached()) pbrTextureConsumer.acceptNormalTexture(texture.normalProxy());
+            if (texture.specularProxy().isAttached()) pbrTextureConsumer.acceptSpecularTexture(texture.specularProxy());
         }
     }
 }

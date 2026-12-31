@@ -4,7 +4,7 @@
 
 # Niagara, Unity, Effekseer & `.fx` Workflow
 
-LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**, while providing built-in pure-Java runtime loaders for **Effekseer (`.efkefc` / `.efk`)**, **UE5 `.uasset`**, and **`.fx` NBT archives**. None of the Unity, Unreal Editor, or .NET compiler binaries are shipped inside the Minecraft mod JAR.
+LumenFX separates **offline authoring/conversion** from the **lightweight runtime JAR**, while providing built-in pure-Java runtime loaders for **Effekseer (`.efkefc` / `.efk`)**, **UE4–UE5.9 `.uasset`**, and **`.fx` NBT archives**. None of the Unity, Unreal Editor, or .NET compiler binaries are shipped inside the Minecraft mod JAR.
 
 ---
 
@@ -50,16 +50,46 @@ The offline Niagara compiler lives in `tools/compiler/` (.NET 10) alongside the 
    dotnet build tools/compiler/LumenFx.Compiler.csproj -o compiler-out
    dotnet compiler-out/LumenFx.Compiler.dll niagara <json-root> /Game/Path/To/NS_MyEffect.NS_MyEffect my_mod:effects/my_effect <png-root> <resources-root> <aliases.json> <render-profile.json> <vector-fields-root> <unreal-source-root>
    ```
-3. Optional texture mip/compression baking via `./gradlew.bat bakeEffectTextures` for `.lftex.json` sidecars.
-4. Package the generated `assets/<namespace>/lumenfx/...` files into your mod or resource pack.
+3. Check `mip_data` in each `.lftex.json`. Every referenced `.lftx` must exist. The `niagara` command exports PNG files and metadata but leaves mip generation for editor textures to a separate step. For `build_backend` set to `unreal_native`, build the native tool with `tools/unreal/texture_build/Build-TextureBuild.ps1` and a matching Unreal source tree. Include the compiled `tools/textures` classes, LumenFX and their dependencies on `<tools-classpath>`.
+   ```powershell
+   java -cp "<tools-classpath>" com.kltyton.lumenfx.tools.texture.TextureBaker --native <texture-directory> <native-executable> <source.uproject> <target-platform> <mounts.json> <work-directory> <cache-directory>
+   ```
+4. Package the entire generated `assets/<namespace>/` tree, including textures, shaders and vector fields. Each `.lftx` checks the SHA-256 digest of its `.lftex.json`. Bake again after changing the settings.
 
-### Option C — Direct UE5 `.uasset` Loader & Zero-Dependency CLI
+If UE5.9 editor export fails in `ReadLocMetadataObject`, check the UAssetAPI reader for `FTextSourceSiteContext`. In UE5.9’s `GatherableTextData.cpp`, `DevNotes` precedes `InfoMetaData` and `KeyMetaData` when editor data is retained and `FortniteMainBranchObjectVersion` is at least 260. Guessing from the editor version alone can misalign the read.
 
-For Unreal Engine 4.26–5.9 `.uasset` (with optional paired `.uexp`) Niagara packages, LumenFX includes a pure-Java parser and standalone CLI converter directly inside the mod JAR:
+### Option C — Direct `.uasset` conversion
+
+The Java converter reads versioned Niagara and Cascade packages with tagged properties. Keep any matching `.uexp` beside the `.uasset`. Put the game’s Gson and LumenFX JARs on the classpath. This Windows example uses both files in the current directory.
 
 ```powershell
-java -cp lumenfx-neoforge-26.2-0.4.7.jar com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli <input.uasset|dir> <output.json|dir>
+java -cp "lumenfx-neoforge-26.2-0.4.9.jar;gson.jar" com.kltyton.lumenfx.effect.asset.unreal.UAssetConverterCli input.uasset effect.json
 ```
+
+The optional third argument maps mesh paths to exported LumenFX IDs, e.g. `{"/Game/FX/SM_Leaf.SM_Leaf":"demo:fx/leaf"}`. Missing geometry produces a warning and skips that renderer. The fourth argument maps full Unreal material object paths to LumenFX `materials` entries. Append `- material-map.json` to supply only a material map.
+
+```json
+{
+  "/Game/FX/M_Flame.M_Flame": {
+    "fragment_shader": "lumenfx:core/effect",
+    "textures": { "Sampler0": "demo:textures/fx/flame.png" },
+    "blend": "additive",
+    "depth_test": true,
+    "depth_write": false,
+    "cull": false
+  }
+}
+```
+
+Ship the referenced shaders, textures and meshes. An unmapped external material retains its source path and produces a warning. The converter uses untextured `lumenfx:core/color` with an inferred blend mode. Dynamic render targets still need their live inputs.
+
+#### Package versions and conversion scope
+
+[Epic’s migration guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-migration-guide) covers UE4.0–4.27 projects. Layouts follow UE5.9’s `ObjectVersion.h`, `PackageFileSummary.cpp` and `ObjectResource.cpp`. The reader accepts `LegacyFileVersion` −1 through −9, `FileVersionUE4` 214–522 and `FileVersionUE5` 0 for legacy packages or 1000–1018. These are file object versions, distinct from editor releases. Packages without version information and cooked data without property tags require export with the matching engine or a schema-aware tool.
+
+- **Cascade** follows `ParticleSystem.Emitters` in order and reads enabled LOD 0 modules. It handles constants, ranges, curves and baked lookup tables for supported fields including spawn rates, bursts, lifetime, size, rotation, velocity, acceleration, color and atlas frames. Socket-driven AnimTrail renderers, unbounded lifetimes and unsupported modules produce diagnostics.
+- **Niagara** direct conversion uses tagged properties and defaults for sprites, ribbons and mapped meshes. `unreal_uasset_metadata` records sources, script names and warnings. Lights and other renderers that depend on compiled programs appear in `compiler_renderers`. Loading this JSON does not execute those renderers. A package containing only such renderers leaves any existing output untouched.
+- **For working lights or original Niagara scripts**, use option A or B with the original system and its dependencies. The offline compiler reads current system and particle `CachedScriptVM` data, attribute layouts and data interface bindings. Editor assets use `ScriptRuntimeCompiledDataForEditor` and cooked assets use `ScriptRuntimeCookedDataMap`. Recompile and save in the matching Unreal project if cached programs are missing or stale. Direct-conversion JSON cannot replace the source package.
 
 ### Supported Niagara & Offline Compiler Capabilities
 

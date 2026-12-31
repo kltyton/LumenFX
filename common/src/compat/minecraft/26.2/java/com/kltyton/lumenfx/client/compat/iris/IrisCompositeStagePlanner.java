@@ -19,8 +19,10 @@ import java.util.Deque;
 /** Computes Iris composite pass cutpoints and per-stage color buffer state from preprocessed sources. */
 public final class IrisCompositeStagePlanner {
     private static final Pattern GLSL_COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\r\\n]*");
-    private static final Pattern COLORIMG_WRITE = Pattern.compile("\\bimageStore\\s*\\(\\s*colorimg(1[0-5]|[0-9])\\b");
-    private static final Pattern COLOR_BUFFER_REF = Pattern.compile("\\b(?:colortex|colorimg)(1[0-5]|[0-9])(?:_alt)?\\b");
+    // Iris exposes colortex0 through colortex31. Bit 31 is a valid (signed) attachment bit.
+    private static final String BUFFER_INDEX = "(3[01]|[12]?[0-9])";
+    private static final Pattern COLORIMG_WRITE = Pattern.compile("\\bimageStore\\s*\\(\\s*colorimg" + BUFFER_INDEX + "\\b");
+    private static final Pattern COLOR_BUFFER_REF = Pattern.compile("\\b(?:colortex|colorimg)" + BUFFER_INDEX + "(?:_alt)?\\b");
     private static final Pattern IDENTIFIER_CALL = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(");
     private static final Pattern COLOR_ALIAS_REF = Pattern.compile("\\b(?:gcolor|gaux([1-4]))\\b");
     private static final Pattern DOF_CALL = Pattern.compile(
@@ -62,7 +64,7 @@ public final class IrisCompositeStagePlanner {
     private static final Pattern TONEMAP_CALL = Pattern.compile(
             "\\b(?:DoCompTonemap|tonemap[A-Za-z0-9_]*|Tonemap[A-Za-z0-9_]*|toneMap[A-Za-z0-9_]*|ToneMap[A-Za-z0-9_]*|ACES[A-Za-z0-9_]*|Uncharted2[A-Za-z0-9_]*|uncharted2[A-Za-z0-9_]*|Reinhard[A-Za-z0-9_]*|reinhard[A-Za-z0-9_]*|AgX[A-Za-z0-9_]*|agxTonemap[A-Za-z0-9_]*)\\s*\\(");
     private static final Pattern NON_SCENE_BUFFER_HINT = Pattern.compile(
-            "\\b(?:colortex(?:[1-9]|1[0-5])|albedo|gcolor|normal|specular)\\b");
+            "\\b(?:colortex(?:[1-9]|[12][0-9]|3[01])|albedo|gcolor|normal|specular)\\b");
 
     private static final Pattern DRAWBUFFERS_DIRECTIVE = Pattern.compile("/\\*\\s*(?:DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([0-9,\\s]+)\\*/");
     private static final Pattern OUT_VAR_DECL = Pattern.compile(
@@ -71,7 +73,7 @@ public final class IrisCompositeStagePlanner {
     private static final Pattern RETURN_EXPR_STMT = Pattern.compile("\\breturn(?=\\s+[^;])");
 
     private static final Pattern FINAL_COLOR_SAMPLE = Pattern.compile(
-            "\\b(?:texture(?:2D|2DLod|Lod)?|texelFetch)\\s*\\(\\s*(colortex(1[0-5]|[0-9])|gcolor|gaux([1-4]))\\b");
+            "\\b(?:texture(?:2D|2DLod|Lod)?|texelFetch)\\s*\\(\\s*(colortex" + BUFFER_INDEX + "|gcolor|gaux([1-4]))\\b");
     private static final Pattern FINAL_AUX_CONTEXT_HINT = Pattern.compile(
             "(?i)\\b(?:bloom|blur|glow|flare|lens|dirt|vignette|luma|hist|avg|exposure|aux|depth|normal|spec|shadow|ao|ssao|godray|volumetric)[A-Za-z0-9_]*\\b");
     private static final Pattern FINAL_SCENE_TARGET_HINT = Pattern.compile(
@@ -137,7 +139,7 @@ public final class IrisCompositeStagePlanner {
         }
 
         public boolean altBefore(int bufferIndex) {
-            if (bufferIndex < 0 || bufferIndex >= 16) return false;
+            if (bufferIndex < 0 || bufferIndex >= Integer.SIZE) return false;
             return (altBeforeMask & (1 << bufferIndex)) != 0;
         }
 
@@ -158,7 +160,7 @@ public final class IrisCompositeStagePlanner {
     }
 
     private static int inferBufferSlot(@Nullable String rawFragment, int bufferIndex, boolean writesBuffer) {
-        if (rawFragment != null && !rawFragment.isEmpty() && bufferIndex >= 0 && bufferIndex < 16) {
+        if (rawFragment != null && !rawFragment.isEmpty() && bufferIndex >= 0 && bufferIndex < Integer.SIZE) {
             String target = Integer.toString(bufferIndex);
             Matcher db = DRAWBUFFERS_DIRECTIVE.matcher(rawFragment);
             int lastSlot = Integer.MIN_VALUE;
@@ -189,10 +191,10 @@ public final class IrisCompositeStagePlanner {
     public record StagePlan(
             int passCount,
             int afterDofPassIndex,
-            boolean afterDofAltSide,
+            int afterDofAltMask,
             ColourEncoding afterDofEncoding,
             int afterMotionBlurPassIndex,
-            boolean afterMotionBlurAltSide,
+            int afterMotionBlurAltMask,
             ColourEncoding afterMotionBlurEncoding,
             boolean hasDofPass,
             boolean hasMotionBlurPass,
@@ -200,8 +202,34 @@ public final class IrisCompositeStagePlanner {
             int afterDofColorAttachment,
             int afterMotionBlurColorAttachment,
             int sceneReadyPassIndex,
-            boolean sceneReadyAltSide
+            int sceneReadyAltMask
     ) {
+        // Flips belong to individual attachments. If only a fallback texture exists,
+        // look up its own bit at this cut, including the cut after the last pass.
+        public boolean sceneReadyAltSide(int attachment) { return flipped(sceneReadyAltMask, attachment); }
+        public boolean afterDofAltSide(int attachment) { return flipped(afterDofAltMask, attachment); }
+        public boolean afterMotionBlurAltSide(int attachment) { return flipped(afterMotionBlurAltMask, attachment); }
+
+        public boolean sceneReadyAltSide() { return sceneReadyAltSide(initialColorAttachment); }
+        public boolean afterDofAltSide() { return afterDofAltSide(afterDofColorAttachment); }
+        public boolean afterMotionBlurAltSide() { return afterMotionBlurAltSide(afterMotionBlurColorAttachment); }
+
+        private static boolean flipped(int mask, int attachment) {
+            return attachment >= 0 && attachment < Integer.SIZE && (mask & (1 << attachment)) != 0;
+        }
+
+        public StagePlan(int passCount, int afterDofPassIndex, boolean afterDofAltSide, ColourEncoding afterDofEncoding,
+                         int afterMotionBlurPassIndex, boolean afterMotionBlurAltSide, ColourEncoding afterMotionBlurEncoding,
+                         boolean hasDofPass, boolean hasMotionBlurPass, int initialColorAttachment,
+                         int afterDofColorAttachment, int afterMotionBlurColorAttachment, int sceneReadyPassIndex,
+                         boolean sceneReadyAltSide) {
+            this(passCount, afterDofPassIndex, afterDofAltSide ? 1 << afterDofColorAttachment : 0, afterDofEncoding,
+                    afterMotionBlurPassIndex, afterMotionBlurAltSide ? 1 << afterMotionBlurColorAttachment : 0,
+                    afterMotionBlurEncoding, hasDofPass, hasMotionBlurPass, initialColorAttachment,
+                    afterDofColorAttachment, afterMotionBlurColorAttachment, sceneReadyPassIndex,
+                    sceneReadyAltSide ? 1 << initialColorAttachment : 0);
+        }
+
         public StagePlan(int passCount, int afterDofPassIndex, boolean afterDofAltSide, ColourEncoding afterDofEncoding,
                          int afterMotionBlurPassIndex, boolean afterMotionBlurAltSide, ColourEncoding afterMotionBlurEncoding,
                          boolean hasDofPass, boolean hasMotionBlurPass, int initialColorAttachment,
@@ -240,7 +268,7 @@ public final class IrisCompositeStagePlanner {
         }
 
         private static int clampColorAttachment(int idx) {
-            return (idx >= 0 && idx < 16) ? idx : 0;
+            return (idx >= 0 && idx < Integer.SIZE) ? idx : 0;
         }
 
         public boolean hasDeferredAfterDof() {
@@ -257,6 +285,14 @@ public final class IrisCompositeStagePlanner {
 
         public boolean hasAnyDeferredStage() {
             return hasDeferredAfterDof() || hasDeferredAfterMotionBlur();
+        }
+
+        /**
+         * The opaque hook precedes Iris deferred lighting and can only round-trip colortex0.
+         * When that is still a G-buffer, the first scene callback draws both phases together.
+         */
+        public boolean canSplitOpaque() {
+            return sceneReadyPassIndex == 0 && initialColorAttachment == 0;
         }
 
         /** Initial stages run at sceneReadyPassIndex, which may be inside the composite loop. */
@@ -322,6 +358,7 @@ public final class IrisCompositeStagePlanner {
         int[] passWriteMasks = new int[passCount];
         int[] passComputeWriteMasks = new int[passCount];
         int[] passReadMasks = new int[passCount];
+        int[] sceneInputs = new int[passCount];
         IrisSceneResolve resolve = new IrisSceneResolve();
 
         for (int i = 0; i < passCount; i++) {
@@ -344,10 +381,11 @@ public final class IrisCompositeStagePlanner {
             allComputePrograms.add(computePrograms);
             allExecutableComputes.add(executableComputes);
             passComputeWriteMasks[i] = computeWriteMask;
-            passWriteMasks[i] = pass.writtenBufferMask() | computeWriteMask;
+            passWriteMasks[i] = pass.writtenBufferMask() | computeWriteMask | colorImgWriteMask(fragProgram.source());
             passReadMasks[i] = readBufferMask(fragProgram.source(), executableComputes);
             List<FunctionDef> mains = fragProgram.functionDefs().get("main");
             String main = mains == null || mains.isEmpty() ? fragProgram.source() : mains.get(0).body();
+            sceneInputs[i] = IrisSceneResolve.sceneInput(main, fragProgram.source(), passReadMasks[i], passWriteMasks[i]);
             resolve.observe(i, main, pass.writtenBufferMask(), passWriteMasks[i], passReadMasks[i]);
         }
 
@@ -355,7 +393,7 @@ public final class IrisCompositeStagePlanner {
         int ready = resolve.firstScenePass(passWriteMasks, passReadMasks);
         int resolvedMask = ready == 0 ? 0 : passes.get(ready - 1).writtenBufferMask();
         int[] sceneAttachmentAt = resolveSceneAttachmentTimeline(
-                passCount, passWriteMasks, passReadMasks, finalSceneAttachment, ready, resolvedMask);
+                passCount, passWriteMasks, passReadMasks, sceneInputs, finalSceneAttachment, ready, resolvedMask);
 
         ColourEncoding[] encodingBefore = new ColourEncoding[passCount + 1];
         ColourEncoding currentEncoding = initialEncoding;
@@ -429,14 +467,12 @@ public final class IrisCompositeStagePlanner {
         int afterDofColorAttachment = afterDofPassIndex > 0 ? sceneAttachmentAt[afterDofPassIndex] : initialColorAttachment;
         int afterMotionBlurColorAttachment = afterMotionBlurPassIndex > 0 ? sceneAttachmentAt[afterMotionBlurPassIndex] : initialColorAttachment;
 
-        boolean afterDofAltSide = afterDofPassIndex > 0
-                && resolveAltBefore(passes, altAtEndMask, afterDofPassIndex, afterDofColorAttachment);
+        int afterDofAltMask = altAtCut(passes, altAtEndMask, afterDofPassIndex);
         ColourEncoding afterDofEncoding = afterDofPassIndex > 0
                 ? encodingBefore[afterDofPassIndex]
                 : initialEncoding;
 
-        boolean afterMotionBlurAltSide = afterMotionBlurPassIndex > 0
-                && resolveAltBefore(passes, altAtEndMask, afterMotionBlurPassIndex, afterMotionBlurColorAttachment);
+        int afterMotionBlurAltMask = altAtCut(passes, altAtEndMask, afterMotionBlurPassIndex);
         ColourEncoding afterMotionBlurEncoding = afterMotionBlurPassIndex > 0
                 ? encodingBefore[afterMotionBlurPassIndex]
                 : initialEncoding;
@@ -444,10 +480,10 @@ public final class IrisCompositeStagePlanner {
         return new StagePlan(
                 passCount,
                 afterDofPassIndex,
-                afterDofAltSide,
+                afterDofAltMask,
                 afterDofEncoding,
                 afterMotionBlurPassIndex,
-                afterMotionBlurAltSide,
+                afterMotionBlurAltMask,
                 afterMotionBlurEncoding,
                 lastDofIndex >= 0,
                 lastMotionBlurIndex >= 0,
@@ -455,7 +491,7 @@ public final class IrisCompositeStagePlanner {
                 afterDofColorAttachment,
                 afterMotionBlurColorAttachment,
                 ready,
-                ready > 0 && resolveAltBefore(passes, altAtEndMask, ready, initialColorAttachment)
+                altAtCut(passes, altAtEndMask, ready)
         );
     }
 
@@ -473,14 +509,14 @@ public final class IrisCompositeStagePlanner {
         if (reachable.isEmpty()) {
             return 0;
         }
-        int[] scores = new int[16];
+        int[] scores = new int[Integer.SIZE];
         int sampledMask = 0;
         String[] statements = reachable.split("[;\\r\\n]+");
         for (String stmt : statements) {
             Matcher m = FINAL_COLOR_SAMPLE.matcher(stmt);
             while (m.find()) {
                 int idx = parseSamplerBufferIndex(m.group(1), m.group(2), m.group(3));
-                if (idx < 0 || idx >= 16) continue;
+                if (idx < 0 || idx >= Integer.SIZE) continue;
                 sampledMask |= (1 << idx);
                 int weight = 2;
                 boolean auxContext = FINAL_AUX_CONTEXT_HINT.matcher(stmt).find();
@@ -502,7 +538,7 @@ public final class IrisCompositeStagePlanner {
         }
         int bestIdx = 0;
         int bestScore = (sampledMask & 1) != 0 ? scores[0] : Integer.MIN_VALUE;
-        for (int idx = 0; idx < 16; idx++) {
+        for (int idx = 0; idx < Integer.SIZE; idx++) {
             if ((sampledMask & (1 << idx)) == 0) continue;
             if (scores[idx] > bestScore) {
                 bestScore = scores[idx];
@@ -529,18 +565,21 @@ public final class IrisCompositeStagePlanner {
             int passCount,
             int[] passWriteMasks,
             int[] passReadMasks,
+            int[] sceneInputs,
             int finalSceneAttachment,
             int ready,
             int resolvedMask
     ) {
         int[] timeline = new int[passCount + 1];
-        int current = (finalSceneAttachment >= 0 && finalSceneAttachment < 16) ? finalSceneAttachment : 0;
+        int current = (finalSceneAttachment >= 0 && finalSceneAttachment < Integer.SIZE) ? finalSceneAttachment : 0;
         timeline[passCount] = current;
         for (int i = passCount - 1; i >= ready; i--) {
             int curBit = 1 << current;
             if ((passWriteMasks[i] & curBit) != 0 && (passReadMasks[i] & resolvedMask) != 0) {
                 // Final output may sample both the lit scene and the original albedo.
                 current = Integer.numberOfTrailingZeros(resolvedMask);
+            } else if ((passWriteMasks[i] & curBit) != 0 && sceneInputs[i] != 0) {
+                current = Integer.numberOfTrailingZeros(sceneInputs[i]);
             } else if ((passWriteMasks[i] & curBit) != 0 && (passReadMasks[i] & curBit) == 0) {
                 int reads = passReadMasks[i];
                 // A temporal pass can route the scene through a history buffer and back.
@@ -583,7 +622,7 @@ public final class IrisCompositeStagePlanner {
         Matcher matcher = COLORIMG_WRITE.matcher(executableCompute);
         while (matcher.find()) {
             int idx = Integer.parseInt(matcher.group(1));
-            if (idx >= 0 && idx < 16) {
+            if (idx >= 0 && idx < Integer.SIZE) {
                 mask |= (1 << idx);
             }
         }
@@ -591,7 +630,7 @@ public final class IrisCompositeStagePlanner {
     }
 
     private static int readBufferMask(String executableFragment, List<String> executableComputes) {
-        int mask = scanColorBufferRefs(executableFragment);
+        int mask = scanColorBufferRefs(COLORIMG_WRITE.matcher(executableFragment).replaceAll(" "));
         for (String executableCompute : executableComputes) {
             if (!executableCompute.isEmpty()) {
                 String withoutStores = COLORIMG_WRITE.matcher(executableCompute).replaceAll(" ");
@@ -609,7 +648,7 @@ public final class IrisCompositeStagePlanner {
         Matcher matcher = COLOR_BUFFER_REF.matcher(source);
         while (matcher.find()) {
             int idx = Integer.parseInt(matcher.group(1));
-            if (idx >= 0 && idx < 16) {
+            if (idx >= 0 && idx < Integer.SIZE) {
                 mask |= (1 << idx);
             }
         }
@@ -1366,14 +1405,9 @@ public final class IrisCompositeStagePlanner {
         return isGlslIdentStart(c) || (c >= '0' && c <= '9');
     }
 
-    private static boolean resolveAltBefore(List<PassInput> passes, int altAtEndMask, int cutIndex, int bufferIndex) {
-        if (bufferIndex < 0 || bufferIndex >= 16) {
-            return false;
-        }
-        if (cutIndex >= passes.size()) {
-            return (altAtEndMask & (1 << bufferIndex)) != 0;
-        }
-        return passes.get(cutIndex).altBefore(bufferIndex);
+    private static int altAtCut(List<PassInput> passes, int altAtEndMask, int cutIndex) {
+        if (cutIndex <= 0) return 0;
+        return cutIndex >= passes.size() ? altAtEndMask : passes.get(cutIndex).altBeforeMask();
     }
 
     private static boolean hasDofEvidence(String cleanedSource) {
@@ -1410,14 +1444,26 @@ public final class IrisCompositeStagePlanner {
     private record PowMatch(int argStart, int comma, int closeParen, boolean isDecode22, boolean isEncodeInv22) { }
 
     static ColourEncoding inferPreCompositeEncoding(List<String> orderedSources, boolean floatingPointTarget) {
+        return inferPreCompositeEncoding(orderedSources, floatingPointTarget, null);
+    }
+
+    static ColourEncoding inferPreCompositeEncoding(List<String> orderedSources, boolean floatingPointTarget,
+                                                     @Nullable String lastDeferredWrite) {
         if (orderedSources != null) {
-            for (String raw : orderedSources) {
+            for (int index = 0; index < orderedSources.size(); index++) {
+                String raw = orderedSources.get(index);
                 String cleaned = stripComments(raw);
                 if (cleaned.isEmpty()) {
                     continue;
                 }
                 int slot = inferColortex0Slot(raw, true);
                 ReachableProgram prog = extractReachableMainResult(cleaned);
+                if (index == 0 && lastDeferredWrite != null
+                        && lastDeferredWrite.contains("sqrt") && hasSquareTransfer(prog, slot, false)
+                        && hasSquareTransfer(extractReachableMainResult(stripComments(lastDeferredWrite)),
+                                inferColortex0Slot(lastDeferredWrite, true), true)) {
+                    return ColourEncoding.GAMMA_2;
+                }
                 String body = sliceColortex0FlowForPreComposite(cleaned, prog, slot);
                 if (body.contains(AMBIGUOUS_ENCODING_MARKER)) {
                     return ColourEncoding.UNKNOWN;
@@ -1497,6 +1543,52 @@ public final class IrisCompositeStagePlanner {
         return floatingPointTarget ? ColourEncoding.LINEAR : ColourEncoding.SRGB;
     }
 
+    private static final Pattern SCENE_SAMPLE = Pattern.compile("texture(?:2D)?\\(colortex0,\\w+\\)");
+
+    // A square in a lighting, fog or bloom calculation is not a transfer function. Require
+    // inverse operations on the same scene attachment across the deferred/composite boundary.
+    private static boolean hasSquareTransfer(ReachableProgram program, int slot, boolean encode) {
+        List<FunctionDef> mains = program.functionDefs().get("main");
+        if (slot < 0 || mains == null || mains.size() != 1) return false;
+        List<Statement> statements = parseStatements(mains.getFirst().body());
+        String output = "gl_FragData[" + slot + "]";
+        int sink = -1;
+        for (int i = 0; i < statements.size(); i++) {
+            Statement s = statements.get(i);
+            if (s.isReturn()) return false;
+            if (!output.equals(s.lhsSinkKey())) continue;
+            if (sink >= 0 || !s.unconditionalInMain() || !s.swizzle().isEmpty()) return false;
+            sink = i;
+        }
+        if (sink < 0) return false;
+        Statement write = statements.get(sink);
+        String name = Objects.requireNonNull(write.rhs()).trim();
+        SymbolKey scene = resolveSymbolKey(write.scope(), name);
+        String rgb = name + ".rgb";
+        boolean sampled = false;
+        boolean decoded = false;
+        boolean encoded = false;
+        for (int i = 0; i < sink; i++) {
+            Statement s = statements.get(i);
+            if (!s.isAssignment() || !scene.equals(s.lhsSymbolKey()) || s.isAlphaOnlyWrite()) continue;
+            if (encode) {
+                // Only the final RGB write reaching the output can establish its encoding.
+                encoded = s.unconditionalInMain() && "rgb".equals(s.swizzle())
+                        && Objects.requireNonNull(s.rhs()).replaceAll("\\s+", "").equals("sqrt(max(" + rgb + ",vec3(0.0)))");
+            } else if (!sampled) {
+                if (!s.unconditionalInMain() || !s.swizzle().isEmpty()
+                        || !SCENE_SAMPLE.matcher(Objects.requireNonNull(s.rhs()).replaceAll("\\s+", "")).matches()) return false;
+                sampled = true;
+            } else if (!decoded) {
+                if (!s.unconditionalInMain() || !s.raw().replaceAll("\\s+", "").equals(rgb + "*=" + rgb)) return false;
+                decoded = true;
+            } else if (s.swizzle().isEmpty()) {
+                return false;
+            }
+        }
+        return encode ? encoded : decoded;
+    }
+
     private static boolean isNonSceneBufferExpr(String expression) {
         return NON_SCENE_BUFFER_HINT.matcher(expression).find() && !expression.contains("colortex0");
     }
@@ -1517,6 +1609,9 @@ public final class IrisCompositeStagePlanner {
     ) {
         if (current == ColourEncoding.UNKNOWN || fragProg.source().isEmpty() || colortex0Slot < 0) {
             return current;
+        }
+        if (current == ColourEncoding.GAMMA_2 && hasSquareTransfer(fragProg, colortex0Slot, false)) {
+            current = ColourEncoding.LINEAR;
         }
         String sliced = sliceFragmentColortex0Flow(cleanedFragment, fragProg.source(),
                 fragProg.varTypes(), fragProg.functionDefs(), colortex0Slot, true);

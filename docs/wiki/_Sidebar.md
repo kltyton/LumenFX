@@ -30,5 +30,5 @@
 
 **Links / 相关链接**
 - [GitHub Repository](https://github.com/kltyton/LumenFX)
-- [0.4.8 Release Notes](https://github.com/kltyton/LumenFX/blob/main/docs/publishing/releases/0.4.8.md)
+- [Release Notes / 更新日志](https://github.com/kltyton/LumenFX/releases)
 - [Sighs Maven Repository](https://maven.sighs.cc/repository/maven-public/)

@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.gpu.blaze3d;
 
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenMaterialLinks;
 import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import com.mojang.blaze3d.opengl.GlDevice;
 import com.mojang.blaze3d.opengl.GlRenderPipeline;
@@ -30,6 +31,10 @@ import org.lwjgl.opengl.GL41C;
 
 /** MC 26.2 Blaze3D version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
+
+    static @Nullable LumenMaterialLinks openMaterialLinks(GpuDevice device) {
+        return device.backend instanceof GlDevice gl ? GlMaterialLinks.open(gl) : null;
+    }
 
     static void realizeCompiledOpenGlProgram(@Nullable CompiledRenderPipeline compiled) {
         if (!(compiled instanceof GlRenderPipeline gl) || !gl.isValid()) return;

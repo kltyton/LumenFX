@@ -66,6 +66,9 @@ vec3 lfx_decode_host_color(vec3 color) {
     return srgbToLinear(max(color, vec3(0.0)));
 #elif LFX_HOST_ENCODING == 2
     return pow(max(color, vec3(0.0)), vec3(2.2));
+#elif LFX_HOST_ENCODING == 3
+    vec3 encoded = max(color, vec3(0.0));
+    return encoded * encoded;
 #else
     return max(color, vec3(0.0));
 #endif

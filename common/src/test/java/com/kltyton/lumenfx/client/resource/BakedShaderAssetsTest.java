@@ -3272,6 +3272,186 @@ public final class BakedShaderAssetsTest {
                 "MaterialCompiler.Cooked.cs must populate effectNormal and effectTangent on the LFX_NANITE_MATERIAL path");
     }
 
+    @Test
+    void cookedBasePassCountedLoopAndSceneColorLoweringContractAndGlslExpansion() throws IOException {
+        Path cookedDxilPath = Path.of("tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+        if (!Files.isRegularFile(cookedDxilPath)) {
+            cookedDxilPath = Path.of("../tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+        }
+        assertTrue(Files.isRegularFile(cookedDxilPath), "Missing CookedDxilMaterialCompiler.cs at " + cookedDxilPath);
+        String cookedDxilSrc = Files.readString(cookedDxilPath);
+        assertTrue(cookedDxilSrc.contains("TryMatchCountedLoopRegion("),
+                "CookedDxilMaterialCompiler must lower material-body counted loops before the engine epilogue");
+        assertTrue(cookedDxilSrc.contains("IsSceneColorDecodedSample(")
+                        && cookedDxilSrc.contains("lfx_raw_scene_color(vec2("),
+                "CookedDxilMaterialCompiler must detect BasePass SceneColor samples and lower them through lfx_raw_scene_color");
+        assertTrue(cookedDxilSrc.contains("lfx_dx_w2c")
+                        && cookedDxilSrc.contains("MaterialCamera.z")
+                        && cookedDxilSrc.contains("(int(MaterialCamera.w) & 7)"),
+                "CookedDxilMaterialCompiler must map View.TranslatedWorldToClip, OneOverPreExposure, and StateFrameIndexMod8");
+
+        Path materialCookedPath = cookedDxilPath.resolveSibling("MaterialCompiler.Cooked.cs");
+        String materialCookedSrc = Files.readString(materialCookedPath);
+        assertTrue(materialCookedSrc.contains("materialViewUsed |= compiled.MaterialViewFlags;"),
+                "MaterialCompiler.Cooked.cs must propagate compiled MaterialViewFlags into MaterialView");
+        assertTrue(materialCookedSrc.contains("vec4 lfx_raw_scene_color(vec2 uv)"),
+                "MaterialCompiler.Cooked.cs must emit lfx_raw_scene_color helper when SceneColor is used");
+
+        // Verify a representative compiled BasePass counted-loop + SceneColor + DepthFade fragment shader
+        // expands cleanly through LumenLegacyFragmentShaders and Minecraft's GlslPreprocessor.
+        String sampleShader = """
+                #version 330
+                #moj_import <lumenfx:material_view.glsl>
+                #moj_import <lumenfx:material_fog.glsl>
+                #moj_import <minecraft:projection.glsl>
+                layout(std140) uniform EffectView { vec4 CameraRight; vec4 CameraUp; vec4 Geometry;
+                #if LFX_DEPTH_PROJECTION
+                vec4 DepthTransform;
+                #endif
+                };
+                float lfx_linear_depth(float d) { return d * DepthTransform.x + DepthTransform.y + 1.0 / (d * DepthTransform.z - DepthTransform.w); }
+                float lfx_pixel_depth() { return ProjMat[3][3] >= 1.0 ? lfx_linear_depth(gl_FragCoord.z) : 100.0 / gl_FragCoord.w; }
+                vec2 lfx_material_fragment_xy() { return gl_FragCoord.xy; }
+                uniform sampler2D SceneDepthSampler;
+                float lfx_scene_depth_at(vec2 uv) { vec2 hostUV = vec2(uv.x, CameraRight.w > 0.5 ? 1.0 - uv.y : uv.y); return lfx_linear_depth(texture(SceneDepthSampler, clamp(hostUV, vec2(0.0005), vec2(0.9995))).r); }
+                #moj_import <lumenfx:material_scene_color.glsl>
+                vec4 lfx_raw_scene_color(vec2 uv) {
+                #if LFX_SCENE_COLOR
+                    return texture(LfxSceneColor, lfx_scene_color_uv(uv));
+                #else
+                    return vec4(0.0);
+                #endif
+                }
+                layout(std140) uniform EffectFrame { vec4 EffectClock; vec4 MaterialParameters; vec4 EffectTimeData; };
+                in vec2 effectUV;
+                in vec4 effectColor;
+                in vec4 effectCustom;
+                in float effectDynamicValid;
+                flat in vec3 effectParticleCenter;
+                out vec4 fragColor;
+                void main() {
+                    mat4 lfx_dx_w2c = mat4(1.0, 0.0, 0.0, 0.0, 0.0, (CameraRight.w > 0.5 ? 1.0 : -1.0), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0) * ProjMat * mat4(0.01, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 1.0) * MaterialWorldToView;
+                    vec4 clip = lfx_dx_w2c * vec4(effectParticleCenter, 1.0);
+                    vec2 uv = clamp(clip.xy / max(abs(clip.w), 1.0e-5) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+                    vec3 accum = vec3(0.0);
+                    float count = 0.0;
+                    int steps = int(floor(8.0));
+                    if (steps > 0) {
+                        for (int i = 0; i < 256; i++) {
+                            vec4 sc = lfx_raw_scene_color(uv);
+                            accum += exp2(log2(max(sc.rgb, vec3(1.0e-30))) * 4.0) * 10.0 * MaterialCamera.z;
+                            count += 1.0;
+                            if (i + 1 == steps) break;
+                        }
+                    }
+                    int validMask = int(effectDynamicValid) & 2;
+                    float fadeDist = max(validMask == 0 ? 100.0 : effectCustom.y * 100.0, 1.0e-5);
+                    float depthFade = clamp((lfx_scene_depth_at(uv) - lfx_pixel_depth()) / fadeDist, 0.0, 1.0);
+                    fragColor = lfx_apply_material_fog(vec4(max(accum / max(count, 1.0e-30), vec3(0.0)), clamp(effectColor.a * depthFade, 0.0, 1.0)));
+                }
+                """;
+        String patched = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, sampleShader);
+        assertTrue(patched.contains("int(round(effectDynamicValid))"),
+                "LumenLegacyFragmentShaders must round effectDynamicValid before bitwise masking");
+        java.util.function.Function<String, String> expand = new java.util.function.Function<>() {
+            @Override
+            public String apply(String source) {
+                StringBuilder out = new StringBuilder();
+                for (String line : source.split("\n", -1)) {
+                    String trimmed = line.trim();
+                    if (trimmed.startsWith("#moj_import <lumenfx:")) {
+                        String name = trimmed.substring("#moj_import <lumenfx:".length(), trimmed.length() - 1);
+                        try {
+                            out.append(apply(new String(readBytesResource("/assets/lumenfx/shaders/include/" + name), StandardCharsets.UTF_8))).append('\n');
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    } else if (trimmed.startsWith("#moj_import <minecraft:")) {
+                        out.append("layout(std140) uniform Projection { mat4 ProjMat; };\n");
+                    } else {
+                        out.append(line).append('\n');
+                    }
+                }
+                return out.toString();
+            }
+        };
+        String expanded = expand.apply(patched);
+        assertFalse(expanded.contains("#moj_import"), "Expanded cooked counted-loop shader must have no unresolved #moj_import");
+        assertTrue(expanded.contains("uniform sampler2D LfxSceneColor;"), "Expanded shader must import LfxSceneColor");
+        assertTrue(expanded.contains("mat4 MaterialWorldToView;"), "Expanded shader must import MaterialWorldToView");
+        assertTrue(expanded.contains("vec4 MaterialCamera;"), "Expanded shader must import MaterialCamera");
+        assertTrue(expanded.contains("vec2 lfx_scene_color_uv(vec2 viewportUV)"), "Expanded shader must import lfx_scene_color_uv");
+    }
+
+    @Test
+    void cookedUnguardedLoopPerlinLutAndVirtualTextureFragmentShadersWrapAndExpandCleanly() {
+        String sampleShader = """
+                #version 330
+                // CookedShader: owner=SyntheticUnguardedLoopAndVt vf=FNiagaraRibbonVertexFactory pass=TBasePassPSFNoLightMapPolicySkylight blend=BLEND_TranslucentGreyTransmittance depthTest=True refraction=RM_None out=SV_Target0(r=max(lfx_dx_389, 0.0),g=max(lfx_dx_157, 0.0),b=max(lfx_dx_390, 0.0),a=lfx_dx_411,normalBlk=%1352)
+                layout(std140) uniform MaterialView { mat4 MaterialWorldToView; vec4 MaterialCamera; vec4 MaterialTime; };
+                #moj_import <lumenfx:material_fog.glsl>
+                uniform sampler2D Sampler0;
+                vec4 lfx_perlin_gradient_lut(vec2 uv) { vec2 cell = floor(uv * 128.0); vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); vec3 g = normalize(fract((p.xxy + p.yzz) * p.zyx) * 2.0 - 1.0 + vec3(1.0e-4)); return vec4(g * 0.5 + 0.5, 1.0); }
+                layout(std140) uniform EffectFrame { vec4 EffectClock; vec4 MaterialParameters; vec4 EffectTimeData; };
+                in vec2 effectUV;
+                in vec4 effectColor;
+                in vec4 effectCustom;
+                in float effectDynamicValid;
+                out vec4 fragColor;
+                void main() {
+                    float lfx_dx_out_342 = 0.0;
+                    int lfx_dx_171 = 0;
+                    for (int lfx_dx_iter_166 = 0; lfx_dx_iter_166 < 256; lfx_dx_iter_166++) {
+                        vec4 g = lfx_perlin_gradient_lut(effectUV + vec2(float(lfx_dx_171) * 0.0078125));
+                        lfx_dx_out_342 += g.x * 0.125;
+                        if (((lfx_dx_171 + 1) == 6)) break;
+                        int lfx_dx_next_166_0 = (lfx_dx_171 + 1);
+                        lfx_dx_171 = lfx_dx_next_166_0;
+                    }
+                    vec4 lfx_dx_vt_415 = texture(Sampler0, effectUV);
+                    int mask = (int(effectDynamicValid) & 2);
+                    float w = ((mask == 0) ? 0.005 : effectCustom.y);
+                    float opacity = clamp(lfx_dx_out_342 * lfx_dx_vt_415.x * effectColor.w / max(w, 1.0e-5), 0.0, 1.0);
+                    fragColor = lfx_apply_material_fog(vec4(max(effectColor.rgb * lfx_dx_vt_415.y, vec3(0.0)), opacity));
+                }
+                """;
+        String patched = com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, sampleShader);
+        assertTrue(patched.contains("int(round(effectDynamicValid))"),
+                "LumenLegacyFragmentShaders must round effectDynamicValid before bitwise masking");
+        assertTrue(patched.contains("vec4 lfx_perlin_gradient_lut(vec2 uv)"),
+                "Patched shader must preserve lfx_perlin_gradient_lut helper");
+        assertTrue(patched.contains("vec4 lfx_dx_vt_415 = texture(Sampler0, effectUV);"),
+                "Patched shader must preserve flattened virtual texture 2D lookup");
+        assertTrue(patched.indexOf("if (((lfx_dx_171 + 1) == 6)) break;") < patched.indexOf("lfx_dx_171 = lfx_dx_next_166_0;"),
+                "Counted loop exit check must execute before loop-phi state update");
+    }
+
+    @Test
+    void cookedDxilCompilerContractsHandleVtMaterialCbOffsetCompanionMaskFingerprintAndMeshWorldToLocal() throws IOException {
+        Path dxilCompiler = Path.of("tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+        Path cookedMaterial = Path.of("tools/compiler/Unreal/Materials/Cooked/MaterialCompiler.Cooked.cs");
+        if (!Files.isRegularFile(dxilCompiler)) {
+            dxilCompiler = Path.of("../../tools/compiler/Unreal/Materials/Cooked/CookedDxilMaterialCompiler.cs");
+            cookedMaterial = Path.of("../../tools/compiler/Unreal/Materials/Cooked/MaterialCompiler.Cooked.cs");
+        }
+        assertTrue(Files.isRegularFile(dxilCompiler), "Expected CookedDxilMaterialCompiler.cs at " + dxilCompiler);
+        String compilerSrc = Files.readString(dxilCompiler);
+        String cookedSrc = Files.readString(cookedMaterial);
+
+        assertTrue(compilerSrc.contains("DetectPreshaderRowOffset"),
+                "Cooked DXIL compiler must detect UE5 Material CB Virtual Texture header row offset before PreshaderBuffer");
+        assertTrue(compilerSrc.contains("int pRow = row - preshaderRowOffset;"),
+                "MapCBufferExtract must subtract preshaderRowOffset when indexing matCb");
+        assertTrue(compilerSrc.contains("CollectTextureSampleFingerprints"),
+                "CompileMaskDiscardSlice must match unnamed companion mask textures against BasePass UV/CB fingerprints");
+        assertTrue(compilerSrc.contains("\"PARTICLE_WORLD_TO_LOCAL\""),
+                "Niagara Mesh VF input mapper must lower PARTICLE_WORLD_TO_LOCAL rows instead of zeroing local noise coordinates");
+        assertTrue(compilerSrc.contains("__PRIM_LOCAL_BOUNDS_MIN__") && compilerSrc.contains("__PRIM_LOCAL_BOUNDS_MAX__"),
+                "GPUScene PrimitiveData lowering must provide non-degenerate LocalObjectBoundsMin/Max slots (+26/+27)");
+        assertTrue(cookedSrc.contains("ResolveComparableDxilPath") && cookedSrc.contains("FindByShaderMapHash"),
+                "BLEND_Masked companion mask lookup must walk compatible ancestors, ShaderMapHash peers, and byte-identical BasePass peers");
+    }
+
     private static int verifyVolumeArtifactsRecursive(JsonObject node, MessageDigest sha256) throws IOException {
         if (node.has("artifacts") && node.get("artifacts").isJsonObject()) {
             JsonObject artifacts = node.getAsJsonObject("artifacts");

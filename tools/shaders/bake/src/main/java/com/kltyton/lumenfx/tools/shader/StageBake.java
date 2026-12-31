@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.lwjgl.util.spvc.Spv;
@@ -50,7 +51,7 @@ final class StageBake {
         if (!allCookedStandalone) {
             GitHead.verify(options.ueRoot(), manifest.engineHead());
         }
-        final Path runRoot = Files.createTempDirectory(options.workDirectory(), "shader-build-");
+        final Path runRoot = createRunRoot(options.workDirectory());
         try {
             final DxcCompiler dxc = new DxcCompiler(options.dxc(), options.dxcTimeout());
             final GitShaderSource gitSource = ShaderSourceStager.gitSource(manifest, runRoot);
@@ -556,6 +557,50 @@ final class StageBake {
         DxcCompiler.validateSpirv(patchedBytes, "patched SPIR-V " + outputPath);
         Files.write(outputPath, patchedBytes);
         return patchedBytes;
+    }
+
+    private static final int WINDOWS_SAFE_WORK_DIR_CHARS = 115;
+
+    static Path createRunRoot(final Path requestedWorkDirectory) throws IOException {
+        final Path workDir = requestedWorkDirectory.toAbsolutePath().normalize();
+        Files.createDirectories(workDir);
+        final boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        if (windows && workDir.toString().length() > WINDOWS_SAFE_WORK_DIR_CHARS) {
+            final Path shortBase = resolveShortWindowsTempRoot(workDir);
+            if (shortBase != null) {
+                Files.createDirectories(shortBase);
+                return Files.createTempDirectory(shortBase, "lfx-sb-");
+            }
+            return Files.createTempDirectory(workDir, "sb-");
+        }
+        return Files.createTempDirectory(workDir, "shader-build-");
+    }
+
+    private static Path resolveShortWindowsTempRoot(final Path workDir) {
+        final List<String> candidates = new ArrayList<>();
+        candidates.add(System.getenv("TEMP"));
+        candidates.add(System.getenv("TMP"));
+        final String localAppData = System.getenv("LOCALAPPDATA");
+        if (localAppData != null && !localAppData.isBlank()) {
+            candidates.add(Path.of(localAppData, "Temp").toString());
+        }
+        candidates.add(System.getProperty("java.io.tmpdir"));
+        final int workLen = workDir.toString().length();
+        for (String candidate : candidates) {
+            if (candidate == null || candidate.isBlank()) {
+                continue;
+            }
+            try {
+                final Path root = Path.of(candidate).toAbsolutePath().normalize();
+                final int len = root.toString().length();
+                if (len < workLen && len <= WINDOWS_SAFE_WORK_DIR_CHARS) {
+                    return root;
+                }
+            } catch (RuntimeException ignored) {
+                // Skip invalid candidate path.
+            }
+        }
+        return null;
     }
 
     private static void deleteRecursively(final Path root) {

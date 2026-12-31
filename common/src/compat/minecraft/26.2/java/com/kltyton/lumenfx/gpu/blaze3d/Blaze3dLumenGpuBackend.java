@@ -28,6 +28,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import java.util.List;
 
 /** Installs MC 26.2 Blaze3D / MC 26.3 RenderPearl as the active {@link LumenGpu} backend. */
 public final class Blaze3dLumenGpuBackend implements LumenGpu.Backend {
@@ -35,6 +36,12 @@ public final class Blaze3dLumenGpuBackend implements LumenGpu.Backend {
 
     private volatile @Nullable GpuDevice lastNativeDevice;
     private volatile @Nullable Blaze3dGpuDevice cachedDevice;
+
+    /** Buffers owned by this backend only. Borrowed host buffers are never registered. */
+    public static List<Blaze3dGpuBuffer> remainingBuffers() {
+        var device = INSTANCE.cachedDevice;
+        return device == null ? List.of() : device.remainingBuffers();
+    }
 
     public static void ensureInstalled() {
         if (!LumenGpu.isInstalled()) {

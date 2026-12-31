@@ -19,6 +19,7 @@ import com.kltyton.lumenfx.client.resource.texture.virtual.VirtualTextureMateria
 import com.kltyton.lumenfx.client.resource.volume.VolumeRendererJson;
 import com.kltyton.lumenfx.effect.EffectDefinition;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
+import com.kltyton.lumenfx.effect.HighlightMapping;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.effect.RenderSettings;
 import com.kltyton.lumenfx.effect.asset.EffectEmitterJson;
@@ -144,6 +145,8 @@ public final class EffectJson {
         JsonObject rootRender = root.has("render") ? root.getAsJsonObject("render") : null;
         var rootIndirect = rootRender != null ? SceneIndirectLightingJson.read(rootRender)
                 : SceneIndirectLighting.NONE;
+        var rootHighlightMapping = rootRender != null ? readHighlightMapping(rootRender, HighlightMapping.OFF)
+                : HighlightMapping.OFF;
         Map<String, MaterialDefinition> materials = new LinkedHashMap<>();
         if (root.has("materials") && root.get("materials").isJsonObject())
         for (var entry : root.getAsJsonObject("materials").entrySet()) {
@@ -212,7 +215,7 @@ public final class EffectJson {
             materials.put(entry.getKey(), new MaterialDefinition(
                     fragmentShaderId, textures,
                     blend, depth, bool(value, "cull", false), parameters,
-                    readRenderSettings(rendering, rootIndirect),
+                    readRenderSettings(rendering, rootIndirect, rootHighlightMapping),
                     new MaterialFog(bool(fog, "enabled", false), bool(fog, "per_pixel", false), bool(fog, "sky", false)),
                     TranslucencyPass.valueOf(string(value, "translucency_pass", "after_dof").toUpperCase(Locale.ROOT)),
                     integer(value, "dynamic_slots", 0), bool(value, "ribbon_particle_data", false),
@@ -373,21 +376,79 @@ public final class EffectJson {
     }
 
     private static RenderSettings readRenderSettings(JsonObject rendering) {
-        return readRenderSettings(rendering, SceneIndirectLighting.NONE);
+        return readRenderSettings(rendering, SceneIndirectLighting.NONE, HighlightMapping.OFF);
     }
 
     private static RenderSettings readRenderSettings(
             JsonObject rendering,
-            SceneIndirectLighting fallbackIndirect) {
+            SceneIndirectLighting fallbackIndirect,
+            HighlightMapping fallbackHighlightMapping) {
         var indirect = rendering.has("indirect_lighting") ? SceneIndirectLightingJson.read(rendering) : fallbackIndirect;
+        var highlightMapping = readHighlightMapping(rendering, fallbackHighlightMapping);
         var fog = FogJson.read(rendering, indirect);
-        boolean linearParticles = fog instanceof VolumetricFog;
+        boolean linearParticles = fog instanceof VolumetricFog || highlightMapping.enabled();
         var blendColorSpace = RenderSettings.BlendColorSpace.valueOf(
                 string(rendering, "blend_color_space", "linear").toUpperCase(Locale.ROOT));
         return new RenderSettings(linearParticles || bool(rendering, "hdr", false), fog,
                 new MeshLodPolicy(bool(rendering, "mesh_min_lod_per_quality", false),
                         integer(rendering, "mesh_min_lod_quality_level", -1)),
-                indirect, blendColorSpace);
+                indirect, blendColorSpace, highlightMapping);
+    }
+
+    private static HighlightMapping readHighlightMapping(JsonObject rendering, HighlightMapping fallback) {
+        if (!rendering.has("highlight_mapping") || rendering.get("highlight_mapping").isJsonNull()) {
+            return fallback;
+        }
+        JsonElement raw = rendering.get("highlight_mapping");
+        if (raw.isJsonPrimitive()) {
+            var prim = raw.getAsJsonPrimitive();
+            if (prim.isBoolean()) {
+                return prim.getAsBoolean() ? HighlightMapping.SUPERWHITE : HighlightMapping.OFF;
+            }
+            if (prim.isString()) {
+                var mode = HighlightMapping.parseModeOrNull(prim.getAsString());
+                if (mode == null) {
+                    throw new JsonParseException("Unknown highlight_mapping mode: " + prim.getAsString());
+                }
+                return switch (mode) {
+                    case OFF -> HighlightMapping.OFF;
+                    case SUPERWHITE_HUE -> HighlightMapping.SUPERWHITE;
+                    case SOFT_SHOULDER -> new HighlightMapping(mode,
+                            HighlightMapping.DEFAULT_SOFTNESS, HighlightMapping.DEFAULT_MAX_DESAT);
+                };
+            }
+            throw new JsonParseException("highlight_mapping must be a string, boolean, or object");
+        }
+        if (!raw.isJsonObject()) {
+            throw new JsonParseException("highlight_mapping must be a string, boolean, or object");
+        }
+        JsonObject obj = raw.getAsJsonObject();
+        String modeRaw = string(obj, "mode", "off");
+        var mode = HighlightMapping.parseModeOrNull(modeRaw);
+        if (mode == null) {
+            throw new JsonParseException("Unknown highlight_mapping.mode: " + modeRaw);
+        }
+        if (mode == HighlightMapping.Mode.OFF) {
+            return HighlightMapping.OFF;
+        }
+        float softness = readFiniteFloat(obj, "softness", HighlightMapping.DEFAULT_SOFTNESS);
+        float maxDesat = obj.has("max_desat")
+                ? readFiniteFloat(obj, "max_desat", HighlightMapping.DEFAULT_MAX_DESAT)
+                : readFiniteFloat(obj, "max_desaturation", HighlightMapping.DEFAULT_MAX_DESAT);
+        return new HighlightMapping(mode, softness, maxDesat);
+    }
+
+    private static float readFiniteFloat(JsonObject obj, String key, float fallback) {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new JsonParseException("highlight_mapping." + key + " must be a finite number");
+        }
+        float value = el.getAsFloat();
+        if (!Float.isFinite(value)) {
+            throw new JsonParseException("highlight_mapping." + key + " must be a finite number");
+        }
+        return value;
     }
 
 

@@ -50,6 +50,9 @@ def mcCompatTier = minecraft == '1.20.1' ? 'mc1201' : (minecraft == '1.21.1' ? '
 layers.add(new File(commonRoot, "src/compat/minecraft/mc/${mcCompatTier}"))
 layers.add(new File(commonRoot, "src/compat/minecraft/graphics/${usesBlaze3dGpu ? 'blaze3d_gpu' : 'opengl_direct'}"))
 layers.add(new File(commonRoot, "src/compat/minecraft/id/${usesIdentifier ? 'identifier' : 'resource_location'}"))
+if (minecraft in ['26.1.2', '26.2']) {
+    layers.add(new File(commonRoot, 'src/compat/minecraft/graphics/blaze3d_pipeline_cache'))
+}
 if (usesBlaze3dGpu) {
     layers.add(new File(commonRoot, 'src/compat/minecraft/26.2'))
 }
@@ -127,6 +130,8 @@ def prepareRenderPearlSources = tasks.register('prepareRenderPearlSources') {
     outputs.dir(renderPearlOutDir)
     doLast {
         Set<String> nativePaths = new HashSet<>([
+                // MC 26.2 owns GlProgram instances. RenderPearl uses its own pipeline frontend.
+                'com/kltyton/lumenfx/gpu/blaze3d/GlMaterialLinks.java',
                 // MC 26.3 RenderPearl already uses glEnablei/glDisablei in GlStateManager; keep these mixins 26.2-only.
                 'com/kltyton/lumenfx/client/graphics/mixin/GlBooleanStateMixin.java',
                 'com/kltyton/lumenfx/client/graphics/mixin/GlStateManagerBlendMixin.java',
@@ -217,7 +222,7 @@ tasks.named('compileTestJava', JavaCompile) {
     def testJavaDir = new File(commonRoot, usesBlaze3dGpu ? 'src/test/java' : 'src/test/opengl/java')
     if (usesRenderPearl) {
         dependsOn prepareRenderPearlTestSources
-        source = files(renderPearlTestOutDir)
+        source = files(renderPearlTestOutDir, new File(commonRoot, 'src/test/renderpearl/java'))
     } else if (testJavaDir.isDirectory()) {
         source testJavaDir
     } else {
@@ -308,7 +313,10 @@ tasks.named('test', Test) {
     dependsOn rootProject.tasks.named('processResources')
 }
 ext.templeResourceDirectories = resourceDirectories
-ext.templeSourceDirectories = javaDirectories + [constants]
+// Report layer priority in the same order used by the remappers. Keep the writer on its own SDK.
+ext.templeJavaLayers = usesRenderPearl ? sharedForRenderPearlDirs + native263Dirs : javaDirectories
+ext.templeSourceDirectories = templeJavaLayers + [constants]
+ext.templeAuxiliaryJavaRoots = legacySodiumSources == null ? [] : [legacySodiumSources]
 ext.templeSourceTrees = usesRenderPearl ? [files(renderPearlOutDir) { builtBy prepareRenderPearlSources }] + native263Dirs + [constants, legacySodiumSources]
         : (!usesIdentifier ? [files(legacyIdOutDir) { builtBy prepareLegacyIdSources }, constants]
         : (legacySodiumSources != null ? javaSourceTrees + [constants, legacySodiumSources] : javaSourceTrees + [constants]))

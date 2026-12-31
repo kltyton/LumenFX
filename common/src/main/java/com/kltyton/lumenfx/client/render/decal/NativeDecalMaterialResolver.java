@@ -34,6 +34,27 @@ public final class NativeDecalMaterialResolver implements AutoCloseable {
     private @Nullable LumenRenderTarget scratchScene, scratchAlbedo, scratchNormal;
     private @Nullable Formats formats;
 
+    public int prewarm(int width, int height, LumenGpuFormat sceneFormat, LumenGpuFormat albedoFormat,
+                       LumenGpuFormat normalFormat) {
+        LumenGpu.assertOnRenderThread();
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || width <= 0 || height <= 0) return 0;
+        prepareTargets(width, height, new Formats(sceneFormat, albedoFormat, normalFormat));
+        int compiled = 0;
+        for (boolean screenOcclusion : new boolean[] { false, true }) {
+            for (boolean particleProjection : new boolean[] { false, true }) {
+                var variant = new Variant(screenOcclusion, particleProjection);
+                boolean existed = pipelines.containsKey(variant);
+                var pipeline = pipelines.computeIfAbsent(variant, this::pipeline);
+                if (!existed) {
+                    device.precompilePipeline(pipeline);
+                    compiled++;
+                }
+            }
+        }
+        return compiled;
+    }
+
     public void resolve(LumenGpuTextureView encodedScene, Surfaces surface, DecalBuffers.Frame decals,
                         LumenRenderTarget target, Matrix4fc modelView) {
         resolve(encodedScene, surface, decals, target, modelView, null);

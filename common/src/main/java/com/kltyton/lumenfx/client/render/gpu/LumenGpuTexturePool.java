@@ -73,6 +73,16 @@ public final class LumenGpuTexturePool {
 
     private static final FrameDepthSlot SCENE_DEPTH = new FrameDepthSlot();
 
+    /** Reserve storage only. A depth copy is still required before the view can be resolved. */
+    public static void prewarmSceneDepth() {
+        LumenGpu.assertOnRenderThread();
+        if (SCENE_DEPTH.isPendingOrReady()) return;
+        var target = LumenGpu.mainRenderTarget();
+        var depth = target == null ? null : target.getDepthTextureView();
+        if (depth == null || depth.isClosed() || depth.texture().isClosed()) return;
+        SCENE_DEPTH.buffer.ensureAllocated(TextureSpec.of(depth.texture()));
+    }
+
     public static void requestSceneDepth() { SCENE_DEPTH.markPending(); }
     public static boolean isSceneDepthRequested() { return SCENE_DEPTH.isPendingOrReady(); }
     public static void captureMainSceneDepth() { SCENE_DEPTH.populateFromMainTarget(); }

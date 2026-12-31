@@ -227,7 +227,11 @@ final class ShaderSourceStager {
                 }
                 final Path source = generated.getValue().toAbsolutePath().normalize();
                 if (!Files.isRegularFile(source)) throw new BakeException("Generated include is missing: " + source);
-                copy(source, this.stageRoot.resolve(relative));
+                Path target = this.stageRoot.resolve(relative);
+                copy(source, target);
+                if (relative.equals("Engine/Shaders/Generated/NiagaraEmitterInstance.ush")) {
+                    NiagaraBlockDispatch.stage(target);
+                }
             }
             final String relative = normalizeRelative(sourceRelative.toString());
             final Path sourceTarget = this.stageRoot.resolve(relative);
@@ -701,9 +705,11 @@ final class ShaderSourceStager {
             boolean changed = false;
             for (Map.Entry<String, String> lowering : bufferLowerings.entrySet()) {
                 final String descriptor = lowering.getValue();
-                if (descriptor.startsWith(NiagaraChaosBufferSource.PREFIX)) {
-                    String converted = NiagaraChaosBufferSource.lower(text, lowering.getKey(),
-                            descriptor.substring(NiagaraChaosBufferSource.PREFIX.length()));
+                if (descriptor.startsWith(NiagaraChaosBufferSource.PREFIX) || descriptor.equals(NiagaraPackedVectorRead.LOWERING)) {
+                    String converted = descriptor.equals(NiagaraPackedVectorRead.LOWERING)
+                            ? NiagaraPackedVectorRead.lower(text, lowering.getKey())
+                            : NiagaraChaosBufferSource.lower(text, lowering.getKey(),
+                                    descriptor.substring(NiagaraChaosBufferSource.PREFIX.length()));
                     if (!text.equals(converted)) {
                         found.add(lowering.getKey());
                         text = converted;

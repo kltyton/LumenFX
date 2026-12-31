@@ -956,7 +956,7 @@ public final class NiagaraInterfaces {
     }
 
     void registerCollision(String identity) {
-        collisions.computeIfAbsent(identity, ignored -> new NiagaraCollisionState());
+        collisions.computeIfAbsent(identity, NiagaraCollisionState::new);
         registerFrameCallback(identity, FrameCallbackKind.COLLISION);
     }
 

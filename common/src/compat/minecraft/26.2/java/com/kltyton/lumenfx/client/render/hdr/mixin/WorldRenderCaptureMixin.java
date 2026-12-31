@@ -1,8 +1,8 @@
 package com.kltyton.lumenfx.client.render.hdr.mixin;
 
 import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.render.gpu.RendererShutdown;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
-import com.kltyton.lumenfx.client.resource.texture.EffectTextures;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -21,7 +21,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.joml.Matrix4f;
 import com.kltyton.lumenfx.client.event.ClientVfxEvents;
-import com.kltyton.lumenfx.client.render.material.overlay.MaterialSlotOverlayRegistry;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.blaze3d.Blaze3dConversions;
 
@@ -67,8 +66,6 @@ abstract class WorldRenderCaptureMixin {
 
     @Inject(method = "close", at = @At("HEAD"))
     private void lumenfx$closeTargets(CallbackInfo callback) {
-        VfxEngine.INSTANCE.releaseRenderResources();
-        EffectTextures.clear();
-        MaterialSlotOverlayRegistry.close();
+        RendererShutdown.release();
     }
 }

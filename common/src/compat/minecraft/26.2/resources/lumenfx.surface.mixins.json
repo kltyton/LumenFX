@@ -4,6 +4,8 @@
   "package": "com.kltyton.lumenfx.client.surface.adapter.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "NativePbrVideoMixin",
+    "NativePbrCacheMixin",
     "EntityRenderStateSurfaceMixin",
     "EntityRendererSurfaceMixin",
     "EntityRenderDispatcherSurfaceMixin",

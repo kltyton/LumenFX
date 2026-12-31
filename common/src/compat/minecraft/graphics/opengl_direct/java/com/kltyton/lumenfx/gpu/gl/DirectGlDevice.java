@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.gpu.LumenDeviceInfo;
 import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenCompiledPipeline;
+import com.kltyton.lumenfx.client.render.diagnostic.PipelinePrewarmTrace;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
 import com.kltyton.lumenfx.gpu.texture.LumenAddressMode;
@@ -236,6 +237,13 @@ public final class DirectGlDevice implements LumenGpuDevice {
 
     @Override
     public LumenCompiledPipeline precompilePipeline(LumenRenderPipeline pipeline, LumenShaderSource shaderSource) {
+        if (PipelinePrewarmTrace.ENABLED) {
+            return PipelinePrewarmTrace.measure(() -> precompilePipelineMeasured(pipeline, shaderSource));
+        }
+        return precompilePipelineMeasured(pipeline, shaderSource);
+    }
+
+    private DirectGlCompiledPipeline precompilePipelineMeasured(LumenRenderPipeline pipeline, LumenShaderSource shaderSource) {
         DirectGlCompiledPipeline existing = compiledPipelines.get(pipeline);
         if (existing != null && existing.isValid()) {
             return existing;

@@ -1,5 +1,8 @@
 package com.kltyton.lumenfx.client.render.niagara;
 
+import com.kltyton.lumenfx.client.render.diagnostic.PixelTrace;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
+
 import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.gpu.texture.LumenRenderTarget;
 import com.kltyton.lumenfx.gpu.LumenCommandEncoder;
@@ -8,7 +11,8 @@ import org.joml.Matrix4fc;
 
 /** A sampleable snapshot of the scene depth preceding a particle draw. */
 public final class ParticleSceneDepth implements AutoCloseable {
-    private final LumenGpuTexturePool.StagingTexture snapshot = new LumenGpuTexturePool.StagingTexture("Niagara.SceneDepth", 0);
+    private final LumenGpuTexturePool.StagingTexture snapshot = new LumenGpuTexturePool.StagingTexture(
+            "Niagara.SceneDepth", PixelTrace.ENABLED ? LumenGpuTexture.USAGE_COPY_SRC : 0);
     private long lastReadOnlyFrame = Long.MIN_VALUE;
     private LumenGpuTextureView lastReadOnlySource;
 

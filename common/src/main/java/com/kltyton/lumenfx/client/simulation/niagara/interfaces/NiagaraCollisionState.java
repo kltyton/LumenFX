@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.client.simulation.niagara.interfaces;
 
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld.Hit;
 import java.util.ArrayList;
@@ -22,6 +24,15 @@ public final class NiagaraCollisionState {
     private @Nullable Thread owner;
     private boolean enabled;
     private double originX, originY, originZ;
+    private final @Nullable String traceIdentity;
+    private long syncNanos;
+    private int syncCalls, syncChannel;
+
+    public NiagaraCollisionState() { this(""); }
+
+    public NiagaraCollisionState(String identity) {
+        traceIdentity = MaterialTrace.matches(identity) ? identity : null;
+    }
 
     public void preTick(@Nullable NiagaraCollisionWorld world, boolean enabled,
                         double originX, double originY, double originZ) {
@@ -31,6 +42,8 @@ public final class NiagaraCollisionState {
         this.originY = originY;
         this.originZ = originZ;
         owner = Thread.currentThread();
+        syncNanos = 0;
+        syncCalls = 0;
         requests.clear();
         visible = pending;
         pending = NO_RESULTS;
@@ -38,13 +51,20 @@ public final class NiagaraCollisionState {
 
     public void postSimulate() {
         requireOwner();
+        if (traceIdentity != null && syncCalls > 0)
+            MaterialTrace.collision(traceIdentity, syncChannel, false, syncCalls, syncNanos);
         if (requests.isEmpty()) return;
         var resolved = new Hit[requests.size()];
         try {
+            long start = traceIdentity != null ? System.nanoTime() : 0;
+            int channel = requests.get(0).channel();
             if (world != null) for (int i = 0; i < resolved.length; i++) {
                 Trace request = requests.get(i);
+                if (traceIdentity != null && channel != request.channel()) channel = -1;
                 resolved[i] = world.trace(request.start(), request.end(), request.channel(), request.complex());
             }
+            if (traceIdentity != null && world != null)
+                MaterialTrace.collision(traceIdentity, channel, true, resolved.length, System.nanoTime() - start);
             pending = resolved;
         } finally {
             requests.clear();
@@ -63,7 +83,14 @@ public final class NiagaraCollisionState {
 
     public @Nullable Hit trace(Vec3 start, Vec3 end, int channel, boolean complex) {
         requireOwner();
-        return enabled && world != null ? world.trace(start, end, channel, complex) : null;
+        if (!enabled || world == null) return null;
+        if (traceIdentity == null) return world.trace(start, end, channel, complex);
+        long before = System.nanoTime();
+        Hit hit = world.trace(start, end, channel, complex);
+        syncNanos += System.nanoTime() - before;
+        if (syncCalls++ == 0) syncChannel = channel;
+        else if (syncChannel != channel) syncChannel = -1;
+        return hit;
     }
 
     public Vec3 worldPosition(float x, float y, float z) {

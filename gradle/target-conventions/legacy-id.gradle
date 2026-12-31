@@ -21,6 +21,10 @@ class LegacyIdRemapper {
         // Authlib and Level expose these same values under their 1.20/1.21 names.
         String out = text.replace('getGameProfile().name()', 'getGameProfile().getName()')
                 .replace('level.isBrightOutside()', 'level.isDay()')
+        // PackLocationInfo was added after 1.20.1. The old API carries the flag on the pack itself.
+        if (is1201) {
+            out = out.replace('pack.location().source() != PackSource.BUILT_IN', '!pack.isBuiltin()')
+        }
         if (out.contains('net.minecraft.util.Util')) {
             out = UTIL_IMPORT.matcher(out).replaceAll('net.minecraft.Util')
         }

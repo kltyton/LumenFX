@@ -215,14 +215,10 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
                                int x, int y, int width, int height) {
         int target = texture instanceof DirectGlTexture glTex ? glTex.glTarget() : GL11C.GL_TEXTURE_2D;
         LumenGpuFormat fmt = texture.getFormat();
-        int prevAlign = GL11C.glGetInteger(GL11C.GL_UNPACK_ALIGNMENT);
-        int prevRowLen = GL11C.glGetInteger(GL11C.GL_UNPACK_ROW_LENGTH);
         int prevTex = GL11C.glGetInteger(target == GL30C.GL_TEXTURE_2D_ARRAY ? GL30C.GL_TEXTURE_BINDING_2D_ARRAY
                 : (target == GL13C.GL_TEXTURE_CUBE_MAP ? GL13C.GL_TEXTURE_BINDING_CUBE_MAP : GL11C.GL_TEXTURE_BINDING_2D));
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 1);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
-        GL11C.glBindTexture(target, texture.glHandle());
-        try {
+        try (var unpack = GlPixelUnpack.tight(target == GL30C.GL_TEXTURE_2D_ARRAY)) {
+            GL11C.glBindTexture(target, texture.glHandle());
             if (target == GL30C.GL_TEXTURE_2D_ARRAY) {
                 GL12C.glTexSubImage3D(target, mipLevel, x, y, depthOrLayer, width, height, 1,
                         fmt.glExternalFormat(), fmt.glType(), data);
@@ -235,8 +231,6 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             }
         } finally {
             GL11C.glBindTexture(target, prevTex);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, prevAlign);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, prevRowLen);
         }
     }
 
@@ -245,20 +239,11 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
                                     LumenGpuTexture destination, int mipLevel, int dstX, int dstY, int dstZ, int width, int height) {
         int target = destination instanceof DirectGlTexture glTex ? glTex.glTarget() : GL11C.GL_TEXTURE_2D;
         LumenGpuFormat fmt = destination.getFormat();
-        int prevPbo = GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
-        int prevAlign = GL11C.glGetInteger(GL11C.GL_UNPACK_ALIGNMENT);
-        int prevRowLen = GL11C.glGetInteger(GL11C.GL_UNPACK_ROW_LENGTH);
-        int prevSkipPix = GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_PIXELS);
-        int prevSkipRows = GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_ROWS);
         int prevTex = GL11C.glGetInteger(target == GL30C.GL_TEXTURE_2D_ARRAY ? GL30C.GL_TEXTURE_BINDING_2D_ARRAY
                 : (target == GL13C.GL_TEXTURE_CUBE_MAP ? GL13C.GL_TEXTURE_BINDING_CUBE_MAP : GL11C.GL_TEXTURE_BINDING_2D));
-        GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, source.buffer().glHandle());
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 1);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, Math.max(0, srcRowLength));
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, Math.max(0, srcX));
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, Math.max(0, srcY));
-        GL11C.glBindTexture(target, destination.glHandle());
-        try {
+        try (var unpack = GlPixelUnpack.fromBuffer(target == GL30C.GL_TEXTURE_2D_ARRAY,
+                source.buffer().glHandle(), srcRowLength, srcX, srcY, srcImageHeight)) {
+            GL11C.glBindTexture(target, destination.glHandle());
             if (target == GL30C.GL_TEXTURE_2D_ARRAY) {
                 GL12C.glTexSubImage3D(target, mipLevel, dstX, dstY, dstZ, width, height, 1,
                         fmt.glExternalFormat(), fmt.glType(), source.offset());
@@ -271,11 +256,6 @@ public final class DirectGlCommandEncoder implements LumenCommandEncoder {
             }
         } finally {
             GL11C.glBindTexture(target, prevTex);
-            GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, prevPbo);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, prevAlign);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, prevRowLen);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, prevSkipPix);
-            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, prevSkipRows);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.profile;
 
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -79,6 +80,7 @@ public final class EntitySurfaceProfileLoader implements ResourceManagerReloadLi
 
         RuntimeFlowMapRegistry.replaceResourceBaked(bakedFlows);
         var gameDirectory = Minecraft.getInstance().gameDirectory.toPath();
+        NativePbrRuntime.reload(gameDirectory, nativeLabPbrMaps);
         EntitySurfacePolicy.instance().reload(gameDirectory);
         WorldSurfaceOverlayRuntime.reload(gameDirectory.resolve("config"));
         EntitySurfaceProfileRegistry.replaceResourceProfiles(loaded, nativeLabPbrMaps);

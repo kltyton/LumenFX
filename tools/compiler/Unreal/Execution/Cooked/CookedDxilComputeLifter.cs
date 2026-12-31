@@ -237,6 +237,26 @@ internal static partial class CookedDxilComputeLifter
                 samplerNames[(0, 0)] = "SceneTexturesStruct_PointClampSampler";
         }
 
+        // Some archives omit the engine static sampler table. The SM6 instruction
+        // still identifies both the bound atlas and its trilinear wrap sampler.
+        // Do not infer missing sampler names for arbitrary textures at this slot.
+        if (!samplerNames.ContainsKey((4, 1000)) && handles.ContainsValue(new ResBind(3, 4, 1000)))
+        {
+            bool atlasRead = false;
+            foreach (string inst in blocks.SelectMany(block => block.Instructions))
+            {
+                Match sample = SampleLevelRegex().Match(inst);
+                if (!sample.Success || !handles.TryGetValue(sample.Groups[3].Value, out var sampler)
+                    || sampler != new ResBind(3, 4, 1000)) continue;
+                if (!handles.TryGetValue(sample.Groups[2].Value, out var tex) || tex.ClassId != 0
+                    || !srvNames.TryGetValue((tex.Reg, tex.Space), out var srv)
+                    || srv.Name != "GlobalDistanceFieldPageAtlasTexture")
+                    throw new ConversionException($"Unidentified static sampler s4, space1000: {entry.ScriptObjectPath}");
+                atlasRead = true;
+            }
+            if (atlasRead) samplerNames[(4, 1000)] = "GlobalDistanceFieldPageAtlasTextureSampler";
+        }
+
         // Pass 2: GEPs and SSA type inference (after handles, allocas, and implicit resources are resolved).
         foreach (BasicBlock bb in blocks)
         {

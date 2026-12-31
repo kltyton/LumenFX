@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.compat.iris;
 
+import com.kltyton.lumenfx.client.compat.shaderpack.SceneRadiance;
 import com.kltyton.lumenfx.client.compat.shaderpack.ColourEncoding;
 import com.kltyton.lumenfx.client.compat.shaderpack.HostFrameContext;
 import com.kltyton.lumenfx.client.compat.shaderpack.ShaderpackFrame;
@@ -25,8 +26,19 @@ public record IrisFrameSnapshot(
         @Nullable ShaderpackMaterialSurfaces materialSurfaces,
         float cameraExposure,
         float @Nullable [] temporalAAParameters,
-        @Nullable Matrix4fc materialProjection
+        @Nullable Matrix4fc materialProjection,
+        @Nullable SceneRadiance sceneRadiance
 ) implements ShaderpackFrame {
+    public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
+            ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
+            float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1,
+            @Nullable ShaderpackMaterialSurfaces materialSurfaces, float cameraExposure,
+            float @Nullable [] temporalAAParameters, @Nullable Matrix4fc materialProjection) {
+        this(host, packName, packKind, colourEncoding, sceneColor, sourceJitterKnown,
+                sourceJitterNdcX, sourceJitterNdcY, depth0, depth1, materialSurfaces, cameraExposure,
+                temporalAAParameters, materialProjection, null);
+    }
+
     public IrisFrameSnapshot(HostFrameContext host, String packName, ShaderpackKind packKind,
             ColourEncoding colourEncoding, IrisSceneColor sceneColor, boolean sourceJitterKnown,
             float sourceJitterNdcX, float sourceJitterNdcY, LumenGpuTexture depth0, LumenGpuTexture depth1,
@@ -64,6 +76,9 @@ public record IrisFrameSnapshot(
         Objects.requireNonNull(host, "host");
         Objects.requireNonNull(packKind, "packKind");
         Objects.requireNonNull(colourEncoding, "colourEncoding");
+        // The pack explicitly converts overlay albedo to linear light before scaling it by its meter.
+        // A gamma decode of the albedo buffer is not a gamma decode of the HDR scene attachment.
+        if (sceneRadiance != null) colourEncoding = ColourEncoding.LINEAR;
         Objects.requireNonNull(sceneColor, "sceneColor");
         Objects.requireNonNull(depth0, "depth0");
         Objects.requireNonNull(depth1, "depth1");

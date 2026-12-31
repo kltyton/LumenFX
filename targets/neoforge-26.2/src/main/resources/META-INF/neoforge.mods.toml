@@ -9,6 +9,9 @@ displayName="LumenFX"
 authors="kltyton"
 description='''Resource-driven particles, ribbons and materials without an in-game editor.'''
 
+[modproperties.lumenfx]
+sharedPngSourceV1=true
+
 [[mixins]]
 config="lumenfx.mixins.json"
 

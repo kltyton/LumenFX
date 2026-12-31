@@ -14,6 +14,7 @@ LumenFX Attribution & Third-Party License Notice
    Governed by the Unreal Engine EULA.
 
 3. sse2neon (`common/native/math/third_party/sse2neon.h`)
-   Copyright (c) 2015-2024 SSE2NEON Contributors.
-   License: MIT License (see `common/native/math/third_party/LICENSE`).
-   Used to compile the ARM64 macOS native math library with NEON SIMD intrinsics.
+   Copyright (c) 2015-2026 SSE2NEON Contributors
+   License: MIT License (see `META-INF/licenses/lumenfx/LICENSE` for the permission
+   notice and `common/native/math/third_party/LICENSE` in the source tree).
+   Used to compile the ARM64 Linux and macOS math libraries with NEON SIMD intrinsics.

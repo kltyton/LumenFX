@@ -291,6 +291,66 @@ final class IrisCompositeStagePlannerTest {
     }
 
     @Test
+    void pairsSceneSquareWithTheLastDeferredRgbWriteAndConsumesItOnce() {
+        String deferred = """
+                /* DRAWBUFFERS:40 */
+                void main() {
+                    vec4 c = vec4(light, 1.0);
+                    c.rgb = sqrt(max(c.rgb, vec3(0.0)));
+                    c.a *= fade;
+                    gl_FragData[1] = c;
+                }
+                """;
+        String composite = """
+                /* DRAWBUFFERS:01 */
+                void main() {
+                    vec4 scene = texture2D(colortex0, uv);
+                    scene.rgb *= scene.rgb;
+                    if (wet) {
+                        scene.rgb = mix(sqrt(scene.rgb), fog, amount);
+                        scene.rgb *= scene.rgb;
+                    }
+                    gl_FragData[0] = scene;
+                }
+                """;
+        ColourEncoding initial = IrisCompositeStagePlanner.inferPreCompositeEncoding(List.of(composite), true, deferred);
+        assertEquals(ColourEncoding.GAMMA_2, initial);
+        StagePlan plan = IrisCompositeStagePlanner.plan(List.of(
+                new PassInput("composite", composite, List.of(), true, false),
+                new PassInput("composite1", """
+                    void main() {
+                        vec3 color = DepthOfField(texture(colortex0, uv).rgb, uv);
+                        gl_FragData[0] = vec4(color, 1.0);
+                    }
+                    """, List.of(), true, true),
+                new PassInput("composite2", "void main() { gl_FragData[0] = texture(colortex0, uv); }",
+                        List.of(), true, false)), true, initial);
+        assertTrue(plan.hasDofPass());
+        assertEquals(ColourEncoding.LINEAR, plan.afterDofEncoding());
+        for (String other : List.of(
+                deferred.replace("40", "04"),
+                deferred.replace("c.rgb =", "if (wet) c.rgb ="),
+                deferred.replace("c.a *=", "c.rgb *="),
+                deferred.replace("max(c.rgb", "max(fog.rgb"),
+                deferred.replace("gl_FragData[1] = c", "gl_FragData[1] = fog"))) {
+            assertEquals(ColourEncoding.LINEAR,
+                    IrisCompositeStagePlanner.inferPreCompositeEncoding(List.of(composite), true, other), other);
+        }
+        for (String other : List.of(
+                composite.replace("colortex0", "colortex3"),
+                composite.replace("01", "10"),
+                composite.replace("scene.rgb *=", "if (wet) scene.rgb *="),
+                composite.replace("scene.rgb *=", "mask.rgb *="),
+                composite.replace("= scene;", "= mask;"),
+                composite.replace("= scene;", "= scene; gl_FragData[0] = fog;"))) {
+            assertEquals(ColourEncoding.LINEAR,
+                    IrisCompositeStagePlanner.inferPreCompositeEncoding(List.of(other), true, deferred), other);
+        }
+        assertEquals(ColourEncoding.LINEAR, IrisCompositeStagePlanner.inferPreCompositeEncoding(List.of(composite), true));
+        assertEquals(3, initial.shaderCode());
+    }
+
+    @Test
     void infersGenericPreCompositeEncodingWithoutFalsePositiveOnHelpersOrMaterialReads() {
         assertEquals(ColourEncoding.GAMMA_2_2, IrisCompositeStagePlanner.inferPreCompositeEncoding(List.of(
                 "vec3 srgbToLinear(vec3 c) { return pow(c, vec3(2.2)); }\nvoid main() {\n  color = pow(color, vec3(2.2));\n  color = DoCompTonemap(color);\n}"

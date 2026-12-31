@@ -97,7 +97,7 @@ public final class EmitterInstance extends ParticleEmitterSimulation {
     }
 
     Snapshot update(double now, EffectHandle.Input input, boolean emitting, Map<String, FieldState> forceFields) {
-        setBladeSegment(input.bladeSegment());
+        setBladeSegment(input.bladeSegment(), input.rigidBladePivot());
         var step = simulate(now, input.pose(), emitting, true, null, null, null,
                 UnityCollisionLayers.EMPTY, Map.of(), Map.of(), forceFields);
         return snapshot(step, input);
@@ -114,7 +114,7 @@ public final class EmitterInstance extends ParticleEmitterSimulation {
                     @Nullable Vec3 physicsVelocity, @Nullable Level level, @Nullable Pose geometryPose,
                     UnityCollisionLayers collisionLayers, Map<Identifier, StaticMeshGeometry> emissionGeometry,
                     Map<String, List<UnityTrigger.Collider>> triggerColliders) {
-        setBladeSegment(input.bladeSegment());
+        setBladeSegment(input.bladeSegment(), input.rigidBladePivot());
         var step = simulate(nextHostTime, input.pose(), emitting, sampled, physicsVelocity, level, geometryPose,
                 collisionLayers, emissionGeometry, triggerColliders);
         return snapshot(step, input);
@@ -167,7 +167,7 @@ public final class EmitterInstance extends ParticleEmitterSimulation {
             var position = new Vec3(eventScratch[0], eventScratch[1], eventScratch[2]);
             if (light.profile() == null) {
                 output.add(new ParticleLight(lightSeed, particle.unityLightId(), position, (float)(radius * 100), tint,
-                        0, 0, true, false, false, 0, 1, 1));
+                        0, 0, true, false, false, 0, 1, 1, effect.renderSettings().highlightMapping()));
             } else {
                 var pose = input.pose();
                 var basis = definition.localSpace() ? new Quaterniond(pose.x(), pose.y(), pose.z(), pose.w())

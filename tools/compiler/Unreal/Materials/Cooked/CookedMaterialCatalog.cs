@@ -3,7 +3,9 @@ using Newtonsoft.Json.Linq;
 
 namespace LumenFx.Compiler.Unreal.Materials.Cooked;
 
-internal sealed record CookedMaterialTextureSlot(int Slot, string Name, int TextureIndex, string SamplerSource);
+internal sealed record CookedMaterialTextureSlot(
+    int Slot, string Name, int TextureIndex, string SamplerSource, int TextureTypeGroup = 0,
+    string? ScopedName = null);
 
 internal sealed record CookedMaterialNumericDefault(int Index, string Name, string Type, double[] Values);
 
@@ -39,7 +41,8 @@ internal sealed record CookedMaterialSpec(
     string ShaderMapHash = "",
     IReadOnlyList<string>? ParameterCollections = null,
     IReadOnlyList<string>? SourceDirectories = null,
-    IReadOnlyDictionary<string, int>? PreshaderParameterIndices = null)
+    IReadOnlyDictionary<string, int>? PreshaderParameterIndices = null,
+    int PreshaderRowOffset = 0)
 {
     internal IReadOnlyList<string> EffectiveParameterCollections => ParameterCollections ?? Array.Empty<string>();
     internal IReadOnlyList<string> EffectiveSourceDirectories => SourceDirectories ?? Array.Empty<string>();
@@ -107,6 +110,31 @@ internal sealed class CookedMaterialCatalog
         return null;
     }
 
+    internal IEnumerable<CookedMaterialSpec> FindByShaderMapHash(string shaderMapHash)
+    {
+        if (string.IsNullOrWhiteSpace(shaderMapHash))
+            yield break;
+        var yielded = new HashSet<CookedMaterialSpec>();
+        foreach (CookedMaterialSpec spec in byKey.Values)
+        {
+            if (yielded.Contains(spec)) continue;
+            bool match = string.Equals(spec.ShaderMapHash, shaderMapHash, StringComparison.OrdinalIgnoreCase)
+                || spec.Shaders.Any(s => string.Equals(s.ShaderMapHash, shaderMapHash, StringComparison.OrdinalIgnoreCase));
+            if (match && yielded.Add(spec))
+                yield return spec;
+        }
+    }
+
+    internal IEnumerable<CookedMaterialSpec> AllDistinctSpecs()
+    {
+        var yielded = new HashSet<CookedMaterialSpec>();
+        foreach (CookedMaterialSpec spec in byKey.Values)
+        {
+            if (yielded.Add(spec))
+                yield return spec;
+        }
+    }
+
     private static CookedMaterialSpec ParseSpec(
         string jsonPath,
         IReadOnlyDictionary<string, List<string>> shaderDirsByStem,
@@ -128,6 +156,7 @@ internal sealed class CookedMaterialCatalog
         bool twoSided = doc.Value<bool?>("two_sided") ?? bpo?.Value<bool?>("TwoSided") ?? false;
         double opacityMaskClip = doc.Value<double?>("opacity_mask_clip") ?? bpo?.Value<double?>("OpacityMaskClipValue") ?? 0.3333;
         int rowsExpected = doc.Value<int?>("material_cb_rows_expected") ?? 0;
+        int preshaderRowOffset = doc.Value<int?>("preshader_row_offset") ?? 0;
         string shaderMapHash = doc.Value<string>("shader_map_hash") ?? doc.Value<string>("shadermap_hash") ?? "";
 
         bool hasStaticMeta = doc["static_parameters"] is JObject;
@@ -137,9 +166,11 @@ internal sealed class CookedMaterialCatalog
             foreach (JObject entry in swArr.OfType<JObject>())
             {
                 if (entry.Value<bool?>("bOverride") != true) continue;
-                string? swName = entry["ParameterInfo"]?.Value<string>("Name") ?? entry.Value<string>("Name");
-                if (!string.IsNullOrWhiteSpace(swName))
-                    staticSwitches[swName] = entry.Value<bool?>("Value") ?? false;
+                var info = entry["ParameterInfo"] as JObject ?? entry;
+                string? swName = info.Value<string>("Name");
+                if (string.IsNullOrWhiteSpace(swName)) continue;
+                string key = MaterialCompiler.CookedSwitchKey(swName, info["Association"], info.Value<int?>("Index") ?? -1);
+                staticSwitches[key] = entry.Value<bool?>("Value") ?? false;
             }
         }
 
@@ -163,14 +194,18 @@ internal sealed class CookedMaterialCatalog
         var textures = new List<CookedMaterialTextureSlot>();
         foreach (JObject group in doc["textures"] as JArray ?? new JArray())
         {
-            if ((group.Value<int?>("texture_type_group") ?? 0) != 0) continue;
+            int groupId = group.Value<int?>("texture_type_group") ?? 0;
+            if (groupId is not (0 or 1 or 4 or 5)) continue;
             foreach (JObject entry in group["entries"] as JArray ?? new JArray())
             {
+                string slotName = entry.Value<string>("name") ?? $"Tex_{textures.Count}";
+                string? scoped = TextureScope(slotName, entry["association"], entry.Value<int?>("layer_index"));
                 textures.Add(new CookedMaterialTextureSlot(
                     entry.Value<int>("slot"),
-                    entry.Value<string>("name") ?? $"Tex_{textures.Count}",
+                    slotName,
                     entry.Value<int?>("texture_index") ?? -1,
-                    entry.Value<string>("sampler_source") ?? "SSM_FromTextureAsset"));
+                    entry.Value<string>("sampler_source") ?? "SSM_FromTextureAsset",
+                    groupId, scoped));
             }
         }
 
@@ -221,13 +256,14 @@ internal sealed class CookedMaterialCatalog
 
         DiscoverSiblingCompanionPixelShaders(baseDir, name, shaderMapHash, shaderDirsByStem, looseShadersByStem, shaders);
 
-        var (defaultTexParams, defaultRefTexs, paramCollections) = TryLoadSiblingFullExportMetadata(name, baseDir, shaders);
+        var (defaultTexParams, defaultRefTexs, paramCollections) = TryLoadSiblingFullExportMetadata(
+            name, baseDir, shaders, textures.Any(slot => slot.ScopedName is not null));
 
         return new CookedMaterialSpec(
             name, package, className, blendMode, shadingModel, twoSided, opacityMaskClip, rowsExpected,
             hasStaticMeta, staticSwitches, preshader, textures, numeric, shaders,
             defaultTexParams, defaultRefTexs, Path.GetFullPath(jsonPath), shaderMapHash, paramCollections,
-            new[] { Path.GetFullPath(baseDir) }, preshaderParameterIndices);
+            new[] { Path.GetFullPath(baseDir) }, preshaderParameterIndices, preshaderRowOffset);
     }
 
     private static Dictionary<string, List<string>> IndexShaderDirectories(IEnumerable<string> roots)
@@ -518,11 +554,22 @@ internal sealed class CookedMaterialCatalog
         return rawLl;
     }
 
+    private static string? TextureScope(string name, JToken? association, int? index)
+    {
+        if (association is null || association.Type == JTokenType.Null || index is not >= 0 || name == "None")
+            return null;
+        string key = MaterialCompiler.CookedSwitchKey(name, association, index.Value);
+        return key.StartsWith("GlobalParameter[", StringComparison.Ordinal) ? null : key;
+    }
+
     private static (Dictionary<string, string> Params, List<string> Referenced, List<string> ParameterCollections) TryLoadSiblingFullExportMetadata(
         string materialName,
         string reportDir,
-        IReadOnlyList<CookedMaterialShaderEntry> shaders)
+        IReadOnlyList<CookedMaterialShaderEntry> shaders,
+        bool scopedTextures)
     {
+        string Key(string name, JToken? info) => scopedTextures
+            ? TextureScope(name, info?["Association"], info?.Value<int?>("Index")) ?? name : name;
         var texParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var refTextures = new List<string>();
         var paramCollections = new List<string>();
@@ -601,7 +648,7 @@ internal sealed class CookedMaterialCatalog
                             string? pName = pInfoSet[i]?.Value<string>("Name");
                             string? tPath = ExtractUnrealAssetPath(tVals[i]);
                             if (!string.IsNullOrWhiteSpace(pName) && !string.IsNullOrWhiteSpace(tPath))
-                                texParams.TryAdd(pName, tPath);
+                                texParams.TryAdd(Key(pName, pInfoSet[i]), tPath);
                         }
                     }
                 }
@@ -612,7 +659,7 @@ internal sealed class CookedMaterialCatalog
                         string? pName = entry["ParameterInfo"]?.Value<string>("Name");
                         string? tPath = ExtractUnrealAssetPath(entry["ParameterValue"]);
                         if (!string.IsNullOrWhiteSpace(pName) && !string.IsNullOrWhiteSpace(tPath))
-                            texParams[pName] = tPath;
+                            texParams[Key(pName, entry["ParameterInfo"])] = tPath;
                     }
                 }
             }
@@ -744,7 +791,8 @@ internal sealed class CookedMaterialCatalog
             DefaultReferencedTextures = mergedRefTex,
             ShaderMapHash = !string.IsNullOrWhiteSpace(primary.ShaderMapHash) ? primary.ShaderMapHash : secondary.ShaderMapHash,
             ParameterCollections = mergedParamCollections,
-            SourceDirectories = mergedSourceDirs
+            SourceDirectories = mergedSourceDirs,
+            PreshaderRowOffset = primary.PreshaderRowOffset > 0 ? primary.PreshaderRowOffset : secondary.PreshaderRowOffset
         };
     }
 }

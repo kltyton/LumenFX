@@ -64,7 +64,7 @@ Fabric 版需要对应 Minecraft 版本的 Fabric API。渲染优化、光影和
 | 模组 | 依赖类型 | 共装表现 |
 | :--- | :---: | :--- |
 | **Iris / Oculus** | 可选（Optional） | `26.3` 下兼容 **Iris `1.12+` 的 Vulkan 与 OpenGL 双后端**；`26.2` 下安装 Iris `1.11.x` 时自动选用 OpenGL 后端；全 10 个目标均支持场景颜色/深度/曝光合成与实体动态 PBR（Forge `1.20.1` 兼容 Oculus）。 |
-| **Sodium** | 可选（Optional） | 兼容 `0.9.4+` 及旧版 API，同时支持 26.2 / 26.3 Vulkan 与 OpenGL 管线，完整保留区块深度与透明粒子合成。 |
+| **Sodium** | 可选（Optional） | 在 `26.1.2` 和 `26.2` 上，Iris `1.11.4` 请搭配 Sodium `0.9.2`。Sodium `0.9.4` 可单装，其依赖声明排除了 Iris `1.11.4`。在 `26.3` 上，Sodium `0.9.4` 与 Iris 共装时请选择 Iris `1.12.1` 或兼容的后续版本。 |
 | **GeckoLib（4.x / 5.x）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动启用 3D 定位点/骨骼姿态跟随与重置清理（详见 [[动画粒子关键帧集成\|GeckoLib-and-KBR-Keyframes-zh]]）。 |
 | **KBR / KBR-Lite（KltytonBedrockRuntime）** | 可选（Optional） | 共享渲染兼容，并在 KBR 自动关键帧入口自动分流 LumenFX 与 KBR 暴雪/3D 粒子（避免 KBR 对非 KBR ID 报错，且不受 Mixin 顺序影响），并支持完整版 KBR 原生基岩动画回落。 |
 | **PAL / PALMore（PlayerAnimationLibrary / MoreRotation）** | 可选（Optional） | 保留原生回调接口语义（不做自动生成粒子）；回调中调用 `LumenFxKeyframeBridge.trigger(...)` 时自动逐帧追踪玩家骨骼（含原生及 PALMore 3 轴 bend 变形）与动画停止清理。 |

@@ -1,5 +1,9 @@
 package com.kltyton.lumenfx.client.render.scene.capture.mixin;
 
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrBindings;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrPipelines;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
 import com.kltyton.lumenfx.client.render.light.shadow.geometry.WorldShadowPassScope;
 import com.kltyton.lumenfx.client.render.scene.capture.CapturePipelineFormats;
@@ -87,6 +91,7 @@ abstract class RenderPassScenePipelineMixin implements SceneSurfacePassAccess, R
         if (this.lumenfx$pipelines != null) {
             adapted = this.lumenfx$pipelines.apply(adapted);
         }
+        adapted = lumenfx$select(adapted);
         return adapted == source ? original : RenderPearlCompat.resolvePipeline(adapted);
     }
 
@@ -128,5 +133,38 @@ abstract class RenderPassScenePipelineMixin implements SceneSurfacePassAccess, R
             try { this.setUniform(name, override); }
             finally { this.lumenfx$applyingOverrides = false; }
         }
+    }
+
+    @Unique private boolean lumenfx$materialBound;
+    @Unique private GpuTextureView lumenfx$albedo;
+    @Unique private GpuSampler lumenfx$albedoSampler;
+
+    @Unique
+    private RenderPipeline lumenfx$select(RenderPipeline host) {
+        RenderPipeline selected = NativePbrPipelines.select(host);
+        lumenfx$materialBound = selected != host;
+        return selected;
+    }
+
+    @Inject(method = "setPipeline", at = @At("RETURN"))
+    private void lumenfx$refreshMaterial(CallbackInfo ci) {
+        if (lumenfx$materialBound) lumenfx$bindMaterial();
+    }
+
+    @Inject(method = "setUniform(Ljava/lang/String;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;)V", at = @At("RETURN"))
+    private void lumenfx$texture(String name, GpuTextureView view, GpuSampler sampler, CallbackInfo ci) {
+        if (!NativePbrBindings.ready() || !("Sampler0".equals(name) || "u_BlockTex".equals(name))) return;
+        lumenfx$albedo = view;
+        lumenfx$albedoSampler = sampler;
+        if (lumenfx$materialBound) lumenfx$bindMaterial();
+    }
+
+    @Unique
+    private void lumenfx$bindMaterial() {
+        if (lumenfx$albedo == null || lumenfx$albedoSampler == null) return;
+        var pair = NativePbrBindings.get(lumenfx$albedo);
+        var pass = (FrontendRenderPass) (Object) this;
+        pass.setUniform("LfxPbrNormal", pair.normal(), lumenfx$albedoSampler);
+        pass.setUniform("LfxPbrSpecular", pair.specular(), lumenfx$albedoSampler);
     }
 }

@@ -39,6 +39,7 @@ public final class WorldSurfaceOverlayRuntime {
     private static volatile @Nullable Path configDirectory;
     private static @Nullable ClientLevel activeLevel;
     private static @Nullable FrameInput pendingFrame;
+    private static @Nullable Runnable pendingWorldEffects;
     private static boolean awaitingComposite;
 
     public static synchronized void register(WorldSurfaceOverlay overlay) {
@@ -145,12 +146,31 @@ public final class WorldSurfaceOverlayRuntime {
 
     public static void beginShaderpackWorld() {
         pendingFrame = null;
+        pendingWorldEffects = null;
         awaitingComposite = true;
     }
 
+    public static boolean awaitingShaderpackComposite() {
+        return awaitingComposite;
+    }
+
+    /** Render-thread only. Keep the last main view within this world pass, never a GPU frame. */
+    public static void deferWorldEffects(Runnable effects) {
+        if (!awaitingComposite) throw new IllegalStateException("No shaderpack world pass");
+        pendingWorldEffects = Objects.requireNonNull(effects);
+    }
+
     public static void finishShaderpackWorld() {
-        FrameInput frame = pendingFrame;
-        cancelShaderpackWorld();
+        FrameInput frame;
+        try {
+            Runnable effects = pendingWorldEffects;
+            pendingWorldEffects = null;
+            // Keep draw() in overlay-capture mode until the underlying world effects are complete.
+            if (effects != null) effects.run();
+            frame = pendingFrame;
+        } finally {
+            cancelShaderpackWorld();
+        }
         if (frame != null && frame.level() == Minecraft.getInstance().level) {
             dispatchRender(frame, PENDING_VIEW, LumenGpu.mainRenderTarget(), false);
         }
@@ -158,6 +178,7 @@ public final class WorldSurfaceOverlayRuntime {
 
     public static void cancelShaderpackWorld() {
         pendingFrame = null;
+        pendingWorldEffects = null;
         awaitingComposite = false;
     }
 

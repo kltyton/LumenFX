@@ -77,8 +77,10 @@ import org.junit.jupiter.api.Assumptions;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
@@ -534,6 +536,58 @@ class UnifiedDirectGlEngineTest {
                 () -> EffekseerPackage.parse(new byte[12]));
     }
 
+    private static void checkAtlasUnpackIsolation() {
+        int pbo = GL15C.glGenBuffers();
+        int oldTexture = GL11C.glGenTextures();
+        int white = 0;
+        try {
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, oldTexture);
+            GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, pbo);
+            GL15C.glBufferData(GL21C.GL_PIXEL_UNPACK_BUFFER, 512L, GL15C.GL_STATIC_DRAW);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 8);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 16);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 3);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 4);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SWAP_BYTES, 1);
+            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 2);
+            GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 32);
+            white = GlPixelUnpack.createWhiteTexture();
+            assertEquals(oldTexture, GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D));
+            assertEquals(pbo, GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING));
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, white);
+            ByteBuffer color = ByteBuffer.allocateDirect(4);
+            GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, color);
+            assertEquals(0xFFFFFFFF, color.getInt(0));
+            try (var unpack = GlPixelUnpack.tight(true)) {
+                assertEquals(0, GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING));
+                assertEquals(0, GL11C.glGetInteger(GL12C.GL_UNPACK_SKIP_IMAGES));
+                assertEquals(0, GL11C.glGetInteger(GL12C.GL_UNPACK_IMAGE_HEIGHT));
+                assertEquals(0, GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_ROWS));
+                assertEquals(0, GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_PIXELS));
+            }
+            assertEquals(8, GL11C.glGetInteger(GL11C.GL_UNPACK_ALIGNMENT));
+            assertEquals(16, GL11C.glGetInteger(GL11C.GL_UNPACK_ROW_LENGTH));
+            assertEquals(3, GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_ROWS));
+            assertEquals(4, GL11C.glGetInteger(GL11C.GL_UNPACK_SKIP_PIXELS));
+            assertEquals(1, GL11C.glGetInteger(GL11C.GL_UNPACK_SWAP_BYTES));
+            assertEquals(2, GL11C.glGetInteger(GL12C.GL_UNPACK_SKIP_IMAGES));
+            assertEquals(32, GL11C.glGetInteger(GL12C.GL_UNPACK_IMAGE_HEIGHT));
+            assertEquals(GL11C.GL_NO_ERROR, GL11C.glGetError());
+        } finally {
+            GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
+            GL15C.glDeleteBuffers(pbo);
+            GL11C.glDeleteTextures(oldTexture);
+            GL11C.glDeleteTextures(white);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
+            GL11C.glPixelStorei(GL11C.GL_UNPACK_SWAP_BYTES, 0);
+            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
+            GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
+        }
+    }
+
     @Test
     void directGlRealGpuDeferredBindingsDepthCopyClearSingleMipAndStateIsolation() throws IOException {
         Assumptions.assumeTrue(GLFW.glfwInit(),
@@ -550,6 +604,7 @@ class UnifiedDirectGlEngineTest {
             GLFW.glfwMakeContextCurrent(window);
             GL.createCapabilities();
             drainGlErrors();
+            checkAtlasUnpackIsolation();
 
             String deferredVs = """
                     #version 330 core

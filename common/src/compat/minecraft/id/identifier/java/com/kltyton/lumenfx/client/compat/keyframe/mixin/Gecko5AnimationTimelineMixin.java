@@ -1,24 +1,22 @@
 package com.kltyton.lumenfx.client.compat.keyframe.mixin;
 
-import com.kltyton.lumenfx.client.compat.keyframe.Gecko5KeyframeBridge;
+import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * Wraps each GeckoLib 5 particle keyframe handler invocation in a true {@code try/finally} per-dispatch identity
- * scope so public {@code LumenFxKeyframeBridge.trigger(...)} calls inside a custom handler share the exact same
- * dispatch token as KBR's automatic {@code GeckoLibHelper.processParticleEffect(event)} hook, even when the callback
- * throws an exception caught by an outer caller. Uses {@code @Redirect} because MixinExtras is not bundled across all
- * LumenFX targets and {@code @Inject(BEFORE/AFTER)} cannot guarantee exception-path cleanup. Does NOT mutate or wrap
- * {@code particleHandler}, preserving standalone callback-only semantics.
+ * GeckoLib exposes no dispatch scope shared by a particle callback and KBR's automatic hook.
+ * Wrap only that invocation so other wrappers run and exceptions always unwind the token.
+ * Modern Mixin emits a list for Redirect.at which older MixinExtras on 26.2 cannot read.
  */
 @Pseudo
 @Mixin(targets = "com.geckolib.animation.state.AnimationTimeline", remap = false)
 public abstract class Gecko5AnimationTimelineMixin {
-    @Redirect(
+    @WrapOperation(
             method = "triggerKeyframeMarkersBetween",
             at = @At(
                     value = "INVOKE",
@@ -27,7 +25,13 @@ public abstract class Gecko5AnimationTimelineMixin {
             ),
             remap = false
     )
-    private void lumenfx$dispatchParticleKeyframe(@Coerce Object handler, @Coerce Object event) {
-        Gecko5KeyframeBridge.dispatchWithScope(this, handler, event);
+    private void lumenfx$dispatchParticleKeyframe(@Coerce Object handler, @Coerce Object event,
+                                                  Operation<Void> original) {
+        Object token = KeyframeEffectManager.enterDispatchScope(this);
+        try {
+            original.call(handler, event);
+        } finally {
+            KeyframeEffectManager.exitDispatchScope(token);
+        }
     }
 }

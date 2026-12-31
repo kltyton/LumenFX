@@ -92,12 +92,16 @@ public final class UnitySubEmitterGroup<S extends ParticleEmitterSimulation> {
     }
 
     public void simulate(Frame frame, StepSink<S> sink) {
+        simulate(frame, Double.NaN, sink);
+    }
+
+    public void simulate(Frame frame, double bladePivot, StepSink<S> sink) {
         eventSources.clear();
         Pose root = frame.root();
         Pose authored = authoredTransform == null ? null : transform(root, authoredTransform);
         Pose geometryPose = authored == null ? null : root;
         if (parents.isEmpty()) {
-            emitter.setBladeSegment(frame.bladeSegment());
+            emitter.setBladeSegment(frame.bladeSegment(), bladePivot);
             emitter.drainRingOnStop(frame.stopping());
             var step = emitter.simulate(frame.time(), authored == null ? root : authored, frame.emitting(),
                     frame.attachmentSampled(), frame.physicsVelocity(), frame.level(), geometryPose, frame.layers(),

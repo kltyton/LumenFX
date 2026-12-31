@@ -15,13 +15,41 @@ import com.kltyton.lumenfx.client.scene.physics.interop.PhysicsModInterop;
 import com.kltyton.lumenfx.client.scene.water.MinecraftWaterBody;
 import com.kltyton.lumenfx.client.scene.water.MinecraftWaterRegionSnapshot;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.physics.NiagaraPhysicsFieldState;
+import com.kltyton.lumenfx.client.simulation.niagara.interfaces.NiagaraCollisionState;
 import com.kltyton.lumenfx.client.simulation.niagara.interfaces.terrain.MinecraftLandscape;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class MinecraftWorldBridgesTest {
+
+    @Test
+    void traceTimingPreservesSyncResultsAndNextStepDelivery() {
+        var collision = new NiagaraCollisionState("trace_sample");
+        var end = new Vec3(0, -2, 0);
+        var hit = new NiagaraCollisionWorld.Hit(end, new Vec3(0, 1, 0), false, .25f, .8f, 17);
+        var channels = new ArrayList<Integer>();
+        NiagaraCollisionWorld world = (from, to, channel, complex) -> {
+            channels.add(channel);
+            return to.equals(end) ? hit : null;
+        };
+        collision.preTick(world, true, 0, 0, 0);
+        assertSame(hit, collision.trace(Vec3.ZERO, end, 20, true));
+        int query = collision.submit(Vec3.ZERO, end, 20, false);
+        assertEquals(0, collision.submit(end, end, 20, false));
+        assertNull(collision.result(query));
+        assertEquals(List.of(20), channels);
+        collision.postSimulate();
+        assertEquals(List.of(20, 20), channels);
+        assertNull(collision.result(query));
+        collision.preTick(world, true, 0, 0, 0);
+        assertSame(hit, collision.result(query));
+        assertNull(collision.trace(end, Vec3.ZERO, 3, false));
+        collision.postSimulate();
+        assertEquals(List.of(20, 20, 3), channels);
+    }
 
     @Test
     void waterRegionMapsHeightDepthFlowWavesAndExcludesDryCells() {

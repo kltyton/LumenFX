@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.client.simulation;
 
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+
 import com.kltyton.lumenfx.effect.simulation.UnitySubEmitterGroup;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
 import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuEligibility;
@@ -26,6 +28,7 @@ import com.kltyton.lumenfx.api.client.NiagaraComponentTickSettings;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
 import com.kltyton.lumenfx.api.client.component.NiagaraMovieSceneEvaluation;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.Action;
+import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.EmitterDrain;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.MovieScene;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.MovieSceneEnd;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.State;
@@ -154,6 +157,7 @@ public final class EffectInstance implements AutoCloseable {
     private final @Nullable ClientLevel level;
     private @Nullable NiagaraComponentControl componentControl;
     private State componentState;
+    private NiagaraSystem.@Nullable DrainBinding componentDrain;
     private boolean componentRetirePending;
     private boolean poolReturnRequested;
     private boolean manualReleasePending;
@@ -263,10 +267,12 @@ public final class EffectInstance implements AutoCloseable {
         if (definition.niagara() == null && (!dataInterfaceParameters.isEmpty() || !handle.objectParameters().isEmpty() || playback != null))
             throw new IllegalArgumentException("Niagara parameters and cache playback require a Niagara effect");
         platformSets = definition.niagara() == null ? null : new NiagaraPlatformSetProxies(platformPublication);
+        long instanceStart = MaterialTrace.ENABLED ? MaterialTrace.start(handle.effectId()) : 0;
         niagara = definition.niagara() == null || componentControl != null ? null
                 : new NiagaraSystem(definition, seed, platformPublication, Objects.requireNonNull(platformSets), parameterObjects,
                         dataInterfaceParameters, playback, handle.objectParameters());
         if (niagara != null) niagara.dynamicMaterialObjects(dynamicMaterialObjects);
+        if (instanceStart != 0 && niagara != null) MaterialTrace.finish("niagara.create", handle.effectId(), instanceStart);
         initializeWarmup();
         if (definition.niagara() == null) {
             var bindings = definition.unityRenderers();
@@ -721,7 +727,9 @@ public final class EffectInstance implements AutoCloseable {
         var requests = componentControl.takeRequests();
         if (handle.stopping()) {
             boolean immediateDeactivate = false;
+            EmitterDrain drain = null;
             for (var request : requests) {
+                if (request instanceof EmitterDrain binding) drain = binding;
                 if (request == Action.DEACTIVATE_IMMEDIATE) {
                     immediateDeactivate = true;
                     break;
@@ -729,7 +737,7 @@ public final class EffectInstance implements AutoCloseable {
             }
             if (immediateDeactivate && componentState != State.INACTIVE) {
                 deactivateComponent(true);
-            }
+            } else if (drain != null) deactivateComponent(drain);
             if (componentState == State.INACTIVE) {
                 if (componentControl.pooling() == Pooling.AutoRelease || manualReleasePending) returnComponentToPool();
                 else handle.invalidate();
@@ -738,6 +746,11 @@ public final class EffectInstance implements AutoCloseable {
         }
         for (var request : requests) {
             if (request instanceof Action action) applyComponentAction(action);
+            else if (request instanceof EmitterDrain drain) deactivateComponent(drain);
+            else if (request instanceof EmitterDrain drain) {
+                deactivateComponent(false);
+                if (componentState == State.DRAINING) componentDrain = niagara.bindDrain(drain);
+            }
             else if (request instanceof MovieScene scene) evaluateMovieScene(scene);
             else if (request instanceof MovieSceneEnd) restoreMovieScene();
             if (!handle.isAlive() || handle.stopping()) break;
@@ -887,6 +900,11 @@ public final class EffectInstance implements AutoCloseable {
         if (frameInput != null) frameInput = componentRenderInput(handle.input());
     }
 
+    private void deactivateComponent(EmitterDrain drain) {
+        deactivateComponent(false);
+        if (componentState == State.DRAINING) componentDrain = niagara.bindDrain(drain);
+    }
+
     private void deactivateComponent(boolean immediate) {
         if (componentState == State.INACTIVE) {
             if (scalabilityCull != null) {
@@ -928,6 +946,7 @@ public final class EffectInstance implements AutoCloseable {
 
     private void setComponentState(State state) {
         componentState = state;
+        if (state != State.DRAINING) componentDrain = null;
         if (componentControl != null) componentControl.publish(state);
     }
 
@@ -1298,9 +1317,11 @@ public final class EffectInstance implements AutoCloseable {
 
     private void createNiagara(NiagaraPlatforms.Publication publication, Map<Key, Reference> interfaces,
                                @Nullable Playback playback) {
+        long instanceStart = MaterialTrace.ENABLED ? MaterialTrace.start(handle.effectId()) : 0;
         niagara = new NiagaraSystem(definition, seed, publication, Objects.requireNonNull(platformSets),
                 parameterObjects, interfaces, playback, handle.objectParameters());
         niagara.dynamicMaterialObjects(dynamicMaterialObjects);
+        if (instanceStart != 0) MaterialTrace.finish("niagara.recreate", handle.effectId(), instanceStart);
         initializeWarmup();
         niagara.virtualTextureAssets(virtualTextures, runtimeVirtualTextures);
         previousRenderedPose = null;
@@ -1358,7 +1379,7 @@ public final class EffectInstance implements AutoCloseable {
                     || scalabilityCull == Reaction.DeactivateImmediateResume);
             boolean draining = stopping || componentState == State.DRAINING || !movieSceneWantsEmission
                     || scalabilityCull == Reaction.Deactivate || scalabilityCull == Reaction.DeactivateResume;
-            boolean finished = !sharedCullProxy && niagara.finished(draining);
+            boolean finished = !sharedCullProxy && niagara.finished(draining, componentDrain);
             if (finished && retain && componentControl != null) componentControl.publish(State.INACTIVE);
             if (finished && !retain) {
                 if (componentControl == null) {
@@ -1556,7 +1577,7 @@ public final class EffectInstance implements AutoCloseable {
                     frameUnityEmissionGeometry, frameUnityTriggerColliders, frameUnityManualRequests, frameUnityForceFields,
                     frameInput.bladeSegment());
             var rootPose = frameInput.pose();
-            Objects.requireNonNull(unity).simulate(frame, (simulation, step) ->
+            Objects.requireNonNull(unity).simulate(frame, frameInput.rigidBladePivot(), (simulation, step) ->
                     packUnity(builder, simulation, simulation.snapshot(step, frameInput.withPose(step.pose()),
                             rootPose, unitySortInstanceId)));
         }
@@ -2118,7 +2139,7 @@ public final class EffectInstance implements AutoCloseable {
                     var settings = Objects.requireNonNull(renderDefinition.lightSettings());
                     runtime.lights[rendererIndex].append(settings, null, niagara.gpuSystemData(), niagara.gpuVariables(),
                             rendererInput, rendererStore, primitive, sourceOrigin.x, sourceOrigin.y, sourceOrigin.z,
-                            settings.defaultInverseExposureBlend(), lightOutput);
+                            settings.defaultInverseExposureBlend(), definition.renderSettings().highlightMapping(), lightOutput);
                 }
                 continue;
             }
@@ -2379,6 +2400,7 @@ public final class EffectInstance implements AutoCloseable {
         componentControl = Objects.requireNonNull(next.niagaraComponent());
         autoAttachment.reset(next.inputWithoutNiagaraAttachment().pose());
         componentState = State.INACTIVE;
+        componentDrain = null;
         poolReturnRequested = false;
         manualReleasePending = false;
         componentRetirePending = false;

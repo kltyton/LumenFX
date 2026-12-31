@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.gpu;
 
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenCompiledPipeline;
+import com.kltyton.lumenfx.gpu.pipeline.LumenMaterialLinks;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
 import com.kltyton.lumenfx.gpu.texture.LumenAddressMode;
@@ -21,6 +22,12 @@ import java.util.List;
 public interface LumenGpuDevice extends AutoCloseable {
     boolean isOpenGl();
     boolean isVulkan();
+
+    /** True only for hosts whose shader and texture reloads precede effect installation. */
+    default boolean supportsMaterialReloadPrewarm() { return false; }
+
+    /** Optional nonblocking submission for standard material shaders during a reload. */
+    default @Nullable LumenMaterialLinks openMaterialLinks() { return null; }
 
     LumenDeviceInfo getDeviceInfo();
     LumenCommandEncoder createCommandEncoder();

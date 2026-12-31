@@ -74,8 +74,7 @@ import net.minecraft.client.renderer.ShaderDefines;
 
 /** O(1) bidirectional conversions and cached pipeline translation between LumenGpu HAL and MC 26.2/26.3 Blaze3D. */
 public final class Blaze3dConversions {
-    private static final GpuFormat[] TO_NATIVE_FORMAT;
-    private static final LumenGpuFormat[] FROM_NATIVE_FORMAT;
+    private static final Blaze3dFormatTable<GpuFormat> FORMATS = new Blaze3dFormatTable<>(GpuFormat.values());
     private static final Map<LumenRenderPipeline, RenderPipeline> PIPELINE_CACHE =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<LumenVertexFormat, VertexFormat> VERTEX_FORMAT_CACHE =
@@ -83,21 +82,8 @@ public final class Blaze3dConversions {
     private static final Map<LumenBindGroupLayout, BindGroupLayout> BIND_GROUP_CACHE =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    static {
-        LumenGpuFormat[] lumenValues = LumenGpuFormat.values();
-        TO_NATIVE_FORMAT = new GpuFormat[lumenValues.length];
-        for (int i = 0; i < lumenValues.length; i++) {
-            TO_NATIVE_FORMAT[i] = GpuFormat.valueOf(lumenValues[i].name());
-        }
-        GpuFormat[] nativeValues = GpuFormat.values();
-        FROM_NATIVE_FORMAT = new LumenGpuFormat[nativeValues.length];
-        for (int i = 0; i < nativeValues.length; i++) {
-            FROM_NATIVE_FORMAT[i] = LumenGpuFormat.valueOf(nativeValues[i].name());
-        }
-    }
-
-    public static GpuFormat toNative(LumenGpuFormat format) { return TO_NATIVE_FORMAT[format.ordinal()]; }
-    public static LumenGpuFormat fromNative(GpuFormat format) { return FROM_NATIVE_FORMAT[format.ordinal()]; }
+    public static GpuFormat toNative(LumenGpuFormat format) { return FORMATS.toNative(format); }
+    public static LumenGpuFormat fromNative(GpuFormat format) { return FORMATS.fromNative(format); }
 
     public static Identifier toIdentifier(LumenId id) {
         return Identifier.fromNamespaceAndPath(id.namespace(), id.path());

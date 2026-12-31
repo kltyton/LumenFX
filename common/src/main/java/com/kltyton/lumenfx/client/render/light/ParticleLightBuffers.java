@@ -36,10 +36,14 @@ public final class ParticleLightBuffers implements AutoCloseable {
         return upload(encoder, lights, camera, null, maximumBatchLights);
     }
 
-    private List<Batch> upload(LumenCommandEncoder encoder, List<ParticleLight> lights, Vec3 camera, @Nullable Matrix4fc worldToView,
-                               int maximumBatchLights) {
+    /** Initialise the same three upload slots used by the first lit frames. No light is submitted. */
+    void prewarm() {
         LumenGpu.assertOnRenderThread();
-        if (lights.isEmpty()) return List.of();
+        maximumLights(1);
+        for (var slots : rings) reserve(slots, 0, STRIDE);
+    }
+
+    private int maximumLights(int maximumBatchLights) {
         var device = LumenGpu.getDevice();
         if (maximumBytes == 0) try (var runtime = ComputeRuntime.create(device)) {
             maximumBytes = Math.min(runtime.maxTexelBufferElements() * 16L,
@@ -47,6 +51,26 @@ public final class ParticleLightBuffers implements AutoCloseable {
         }
         int maximumLights = (int)Math.min(maximumBatchLights, maximumBytes / STRIDE);
         if (maximumLights == 0) throw new IllegalStateException("Device cannot hold a particle light record");
+        return maximumLights;
+    }
+
+    private static Slot reserve(List<Slot> slots, int batch, long bytes) {
+        if (batch == slots.size()) slots.add(new Slot());
+        var slot = slots.get(batch);
+        if (slot.buffer == null || slot.capacity < bytes) {
+            var next = LumenGpu.getDevice().createBuffer(() -> "LumenFX particle lights",
+                    LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | LumenGpuBuffer.USAGE_COPY_DST, bytes);
+            if (slot.buffer != null) slot.buffer.close();
+            slot.buffer = next; slot.capacity = bytes;
+        }
+        return slot;
+    }
+
+    private List<Batch> upload(LumenCommandEncoder encoder, List<ParticleLight> lights, Vec3 camera, @Nullable Matrix4fc worldToView,
+                               int maximumBatchLights) {
+        LumenGpu.assertOnRenderThread();
+        if (lights.isEmpty()) return List.of();
+        int maximumLights = maximumLights(maximumBatchLights);
         ring = (ring + 1) % rings.size();
         var slots = rings.get(ring);
         var output = new ArrayList<Batch>();
@@ -54,14 +78,7 @@ public final class ParticleLightBuffers implements AutoCloseable {
         for (int first = 0, batch = 0; first < lights.size(); batch++) {
             int count = Math.min(maximumLights, lights.size() - first);
             long bytes = count * (long)STRIDE;
-            if (batch == slots.size()) slots.add(new Slot());
-            var slot = slots.get(batch);
-            if (slot.buffer == null || slot.capacity < bytes) {
-                var next = device.createBuffer(() -> "LumenFX particle lights",
-                        LumenGpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | LumenGpuBuffer.USAGE_COPY_DST, bytes);
-                if (slot.buffer != null) slot.buffer.close();
-                slot.buffer = next; slot.capacity = bytes;
-            }
+            var slot = reserve(slots, batch, bytes);
             LumenGpuBufferSlice uploadSlice;
             try (var upload = encoder.transientMemory().allocateGpuMapped(bytes, 4, LumenGpuBuffer.USAGE_COPY_SRC)) {
                 var data = upload.data().order(ByteOrder.nativeOrder());

@@ -3,12 +3,15 @@ package com.kltyton.lumenfx.client.resource;
 import com.google.gson.JsonParser;
 import com.kltyton.lumenfx.api.client.EffectHandle;
 import com.kltyton.lumenfx.client.render.EffectMeshBuilder;
+import com.kltyton.lumenfx.client.render.diagnostic.PixelTrace;
 import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
 import com.kltyton.lumenfx.client.simulation.EffectInstance;
 import com.kltyton.lumenfx.effect.EffectDefinition;
 import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerConverterCli;
 import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerEffectMapper;
 import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage;
+import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.resources.Identifier;
@@ -30,6 +33,47 @@ import static org.junit.jupiter.api.Assertions.*;
  * 4. Standard-Z vs Reversed-Z camera nearClipCm calculation.
  */
 class RealClientRegressionsTest {
+
+    @Test
+    void niagaraMaskDecodesBeforeBitTestsAndLeavesOtherInputsIntact() {
+        String shader = "#version 330\nin float effectDynamicValid;\nin float fade;\n"
+                + "void main(){int bits = int(effectDynamicValid) & 3; int f = int(fade);}\n";
+        String fixed = LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, shader);
+        assertTrue(fixed.contains("int(round(effectDynamicValid)) & 3"));
+        assertTrue(fixed.contains("int(fade)"));
+        assertEquals(fixed, LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, fixed));
+        String local = shader.replace("in float effectDynamicValid;", "float effectDynamicValid = 0.0;");
+        assertEquals(local, LumenLegacyFragmentShaders.wrapIfLegacySnippet(null, local));
+    }
+
+    @Test
+    void pixelTraceUsesScreenshotCoordinatesForEveryTextureHeight() {
+        for (var point : PixelTrace.points("225,120;470,120")) {
+            assertEquals(419, point.textureY(540));
+            assertEquals(959, point.textureY(1080));
+        }
+        assertEquals(539, new PixelTrace.Point(0, 0).textureY(540));
+        assertEquals(0, new PixelTrace.Point(959, 539).textureY(540));
+        for (int row = 0; row < 541; row++) {
+            assertEquals(row, 541 - new PixelTrace.Point(0, row).textureY(541) - 1);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new PixelTrace.Point(0, 540).textureY(540));
+    }
+
+    @Test
+    void pixelTraceRetainsHdrAndDepthAndDistinguishesNormalizedBytes() {
+        var points = PixelTrace.points("225,120;470,120;32,120;225,120");
+        assertEquals(3, points.size());
+        assertEquals(new PixelTrace.Point(32, 120), points.get(2));
+        assertThrows(IllegalArgumentException.class, () -> PixelTrace.points("1,-2"));
+        var hdr = ByteBuffer.allocate(8).putShort((short) 0x4400).putShort((short) 0x3800)
+                .putShort((short) 0xbc00).putShort((short) 0x3c00).flip();
+        assertArrayEquals(new float[]{4, .5f, -1, 1}, PixelTrace.decode(LumenGpuFormat.RGBA16_FLOAT, hdr));
+        assertArrayEquals(new float[]{.25f}, PixelTrace.decode(LumenGpuFormat.D32_FLOAT,
+                ByteBuffer.allocate(4).putFloat(.25f).flip()));
+        assertArrayEquals(new float[]{1, 0, 128 / 255f, 1}, PixelTrace.decode(LumenGpuFormat.RGBA8_UNORM,
+                ByteBuffer.wrap(new byte[]{-1, 0, -128, -1})));
+    }
 
     @Test
     void cpuLightEmitterProducesRealParticleLightsWithoutNpe() {

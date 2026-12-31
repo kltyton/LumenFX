@@ -321,6 +321,10 @@ public final class LumenMcCompat {
         return index >= 0 && index < list.size() && list.get(index) instanceof ListTag inner ? inner : new ListTag();
     }
 
+    public static int nativePixelAbgr(NativeImage image, int x, int y) {
+        return image.getPixelRGBA(x, y);
+    }
+
     public static void setNativePixelArgb(NativeImage pixels, int x, int y, int argb) {
         int a = (argb >>> 24) & 0xFF;
         int r = (argb >>> 16) & 0xFF;
@@ -391,8 +395,13 @@ public final class LumenMcCompat {
     public static ClipContext emptyClipContext(
             Vec3 start, Vec3 end,
             ClipContext.Block block) {
+        return emptyClipContext(start, end, block, ClipContext.Fluid.NONE);
+    }
+    public static ClipContext emptyClipContext(
+            Vec3 start, Vec3 end,
+            ClipContext.Block block, ClipContext.Fluid fluid) {
         return new ClipContext(start, end, block,
-                ClipContext.Fluid.NONE,
+                fluid,
                 CollisionContext.empty());
     }
     public static ClipContext destructibleClipContext(

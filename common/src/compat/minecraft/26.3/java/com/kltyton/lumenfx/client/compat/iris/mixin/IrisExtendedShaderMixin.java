@@ -2,11 +2,14 @@ package com.kltyton.lumenfx.client.compat.iris.mixin;
 
 import com.kltyton.lumenfx.client.compat.iris.surface.EntitySurfaceShaderSource;
 import com.kltyton.lumenfx.client.compat.iris.surface.IrisEntitySurfaceProgram;
+import com.kltyton.lumenfx.client.compat.iris.surface.IrisSingleUvMaterial;
 import com.kltyton.lumenfx.client.surface.DynamicSurfaceRenderBinding;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import java.util.EnumMap;
 import java.util.Map;
+import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.samplers.ProgramSamplers;
@@ -73,7 +76,7 @@ abstract class IrisExtendedShaderMixin {
         if (vertex != null) {
             updated.put(PatchShaderType.VERTEX, surface.vertex());
         }
-        updated.put(PatchShaderType.FRAGMENT, surface.fragment());
+        updated.put(PatchShaderType.FRAGMENT, IrisSingleUvMaterial.apply(surface.fragment()));
         this.lumenfx$entitySurfacePatched = true;
         IrisEntitySurfaceProgram.onProgramPatched();
         return updated;
@@ -86,9 +89,11 @@ abstract class IrisExtendedShaderMixin {
                     target = "Lnet/irisshaders/iris/samplers/ProgramSamplers;finish()V"
             )
     )
-    private void lumenfx$registerEntitySurfaceSamplers(ProgramSamplers samplers, Operation<Void> original) {
+    private void lumenfx$registerEntitySurfaceSamplers(ProgramSamplers samplers, Operation<Void> original,
+                                                      @Local(argsOnly = true) IrisRenderingPipeline parent) {
         if (this.lumenfx$entitySurfacePatched) {
-            IrisEntitySurfaceProgram.registerDrawSamplers(samplers, () -> this.lumenfx$activeSurfaceBinding);
+            IrisEntitySurfaceProgram.registerDrawSamplers(samplers, () -> this.lumenfx$activeSurfaceBinding,
+                    parent.getWhitePixel()::getTextureView);
         }
         original.call(samplers);
     }

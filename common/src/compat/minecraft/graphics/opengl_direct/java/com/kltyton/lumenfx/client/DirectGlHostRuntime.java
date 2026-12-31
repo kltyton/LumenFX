@@ -60,6 +60,7 @@ public final class DirectGlHostRuntime {
 
     public static void onClientResourcesReloaded(ResourceManager manager) {
         ensureInitialized();
+        WorldSurfaceOverlayRuntime.cancelShaderpackWorld();
         SURFACE_PROFILES.onResourceManagerReload(manager);
         DirectGlLumenGpuBackend backend = LumenGpuBootstrap.directBackend();
         if (backend != null) {
@@ -94,6 +95,7 @@ public final class DirectGlHostRuntime {
     }
 
     public static void onLevelUnload(@Nullable ClientLevel level) {
+        WorldSurfaceOverlayRuntime.cancelShaderpackWorld();
         if (level != null) {
             WorldFxClientEvents.onLevelUnload(level);
             EntitySurfaceCoordinator.onLevelUnload();
@@ -107,10 +109,33 @@ public final class DirectGlHostRuntime {
                                    @Nullable Object targetRenderTarget) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc != null ? mc.level : null;
-        if (level == null || IrisBridge.isRenderingShadowPass()) {
+        if (level == null) {
             return;
         }
         ensureInitialized();
+        if (IrisBridge.isRenderingShadowPass()) return;
+        // Iris/Oculus still owns the final colour write on early world events. Later events
+        // (notably NeoForge 26.1.2 AfterLevel) already have the correct main target.
+        if (WorldSurfaceOverlayRuntime.awaitingShaderpackComposite()) {
+            if (!IrisBridge.isShaderPackInUse()) {
+                WorldSurfaceOverlayRuntime.cancelShaderpackWorld();
+            } else if (targetRenderTarget == null || targetRenderTarget == mc.getMainRenderTarget()) {
+                DirectGlShaderpackFrame snapshot = DirectGlShaderpackFrame.capture(mc, projection, modelView);
+                WorldSurfaceOverlayRuntime.deferWorldEffects(() -> {
+                    if (snapshot.isCurrent(mc)) {
+                        renderWorldNow(mc, level, snapshot.projection(), snapshot.modelView(),
+                                camX, camY, camZ, xRot, yRot, partialTick, targetRenderTarget);
+                    }
+                });
+                return;
+            }
+        }
+        renderWorldNow(mc, level, projection, modelView, camX, camY, camZ, xRot, yRot, partialTick, targetRenderTarget);
+    }
+
+    private static void renderWorldNow(Minecraft mc, ClientLevel level, Matrix4fc projection, Matrix4fc modelView,
+                                       double camX, double camY, double camZ, float xRot, float yRot,
+                                       float partialTick, @Nullable Object targetRenderTarget) {
         DirectGlLumenGpuBackend backend = LumenGpuBootstrap.directBackend();
         if (backend == null) {
             return;

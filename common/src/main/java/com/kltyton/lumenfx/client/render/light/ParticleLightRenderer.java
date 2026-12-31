@@ -97,13 +97,17 @@ public final class ParticleLightRenderer implements AutoCloseable {
 
     private record LegacyLighting(boolean energy, boolean conserve, boolean preserve, boolean roughDiffuse, boolean staticLighting) {
         static LegacyLighting forSurface(Inputs surface) {
+            return forMaterial(surface.particleMaterial());
+        }
+
+        static LegacyLighting forMaterial(boolean particleMaterial) {
             var settings = NiagaraPlatforms.snapshot();
-            boolean energy = surface.particleMaterial()
+            boolean energy = particleMaterial
                     && Objects.requireNonNull(settings.console("r.Material.EnergyConservation")).bits() != 0;
             return new LegacyLighting(energy, energy && Objects.requireNonNull(settings.console("r.Shading.EnergyConservation")).bits() > 0,
                     energy && Objects.requireNonNull(settings.console("r.Shading.EnergyPreservation")).bits() > 0,
-                    surface.particleMaterial() && Objects.requireNonNull(settings.console("r.Material.RoughDiffuse")).bits() != 0,
-                    surface.particleMaterial() && settings.staticLightingAllowed());
+                    particleMaterial && Objects.requireNonNull(settings.console("r.Material.RoughDiffuse")).bits() != 0,
+                    particleMaterial && settings.staticLightingAllowed());
         }
 
         boolean energyTable() { return conserve || preserve; }
@@ -172,6 +176,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
     private long prewarmedGeneration = Long.MIN_VALUE;
     private @Nullable Object prewarmedDevice;
     private boolean prewarming;
+    private boolean prewarmedParticleSurface;
 
     public ParticleLightRenderer() { this(ContactShadowControls.DEFAULT); }
     public ParticleLightRenderer(ContactShadowControls contactControls) { this.contactControls = Objects.requireNonNull(contactControls); }
@@ -182,12 +187,21 @@ public final class ParticleLightRenderer implements AutoCloseable {
      */
     public int prewarm(long resourceGeneration, LumenGpuFormat format, int encoding,
                        boolean hasParticleLights, boolean hasComponentLights, boolean hasDecals) {
+        return prewarm(resourceGeneration, format, encoding, hasParticleLights, hasComponentLights, hasDecals, false);
+    }
+
+    public int prewarm(long resourceGeneration, LumenGpuFormat format, int encoding,
+                       boolean hasParticleLights, boolean hasComponentLights, boolean hasDecals,
+                       boolean nativeParticleSurface) {
         LumenGpu.assertOnRenderThread();
         var device = LumenGpu.tryGetDevice();
         if (device == null) return 0;
         Object deviceId = device.nativeHandle();
-        if (prewarmedGeneration == resourceGeneration && prewarmedDevice == deviceId) return 0;
+        boolean warmSurface = hasParticleLights && nativeParticleSurface;
+        if (prewarmedGeneration == resourceGeneration && prewarmedDevice == deviceId
+                && (!warmSurface || prewarmedParticleSurface)) return 0;
         if (!hasParticleLights && !hasComponentLights) {
+            prewarmedParticleSurface = false;
             prewarmedGeneration = resourceGeneration;
             prewarmedDevice = deviceId;
             return 0;
@@ -195,7 +209,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
         long startNs = System.nanoTime();
         var legacy = new LegacyLighting(false, false, false, false, false);
         boolean substrateTrace = contactControls.substrateTrace();
-        var keys = new ArrayList<Key>(4);
+        var keys = new ArrayList<Key>(6);
         if (hasParticleLights) {
             keys.add(new Key(format, encoding, false, null, false, false, false, false, false, false,
                     substrateTrace, false, false, false, null, false, false, false, false, false, legacy,
@@ -204,6 +218,9 @@ public final class ParticleLightRenderer implements AutoCloseable {
                 keys.add(new Key(format, encoding, false, null, false, true, false, false, false, false,
                         substrateTrace, false, false, false, null, false, false, false, false, false, legacy,
                         false, false, false, false, false, false));
+                keys.add(new Key(format, encoding, false, null, false, true, false, false, false, false,
+                        substrateTrace, false, false, false, null, false, false, false, false, false, legacy,
+                        true, false, false, false, false, false));
             }
         }
         if (hasComponentLights) {
@@ -214,15 +231,28 @@ public final class ParticleLightRenderer implements AutoCloseable {
                 keys.add(new Key(format, encoding, false, null, false, true, true, false, false, false,
                         substrateTrace, false, false, false, null, false, false, false, false, false, legacy,
                         false, false, false, false, false, false));
+                keys.add(new Key(format, encoding, false, null, false, true, true, false, false, false,
+                        substrateTrace, false, false, false, null, false, false, false, false, false, legacy,
+                        true, false, false, false, false, false));
             }
+        }
+        if (warmSurface) {
+            // Basic native receiver, independent of any DBuffer/AO variant. Keep console-derived
+            // energy, rough diffuse and static lighting flags identical to draw().
+            keys.add(new Key(format, encoding, false, null, true, false, false, false, false, false,
+                    substrateTrace, false, false, false, null, false, false, false, false, false,
+                    LegacyLighting.forMaterial(true), false, false, false, false, false, false));
         }
         int compiled = 0;
         prewarming = true;
         try {
+            if (hasParticleLights) buffers.prewarm();
+            if (hasComponentLights) pointBuffers.prewarm();
             for (var key : keys) {
                 boolean existed = pipelines.containsKey(key);
                 var pipeline = pipelines.computeIfAbsent(key, ParticleLightRenderer::pipeline);
-                device.precompilePipeline(pipeline);
+                if (!device.precompilePipeline(pipeline).isValid())
+                    throw new IllegalArgumentException("Invalid particle light pipeline " + pipeline.getLocation());
                 if (!existed) compiled++;
             }
         } finally {
@@ -230,6 +260,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
         }
         prewarmedGeneration = resourceGeneration;
         prewarmedDevice = deviceId;
+        prewarmedParticleSurface = warmSurface;
         double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
         LOGGER.info("LumenFX pipeline prewarm [particle_light]: precompiled {} pipelines (cached={}, generation={}, backend={}) in {} ms",
                 compiled, pipelines.size(), resourceGeneration, device.getDeviceInfo().backendName(),
@@ -289,10 +320,20 @@ public final class ParticleLightRenderer implements AutoCloseable {
                      DecalBuffers.@Nullable Frame decals, @Nullable LumenGpuTextureView particleLighting,
                      @Nullable LumenGpuTextureView anisotropy, OpaqueParticleSurfaces.@Nullable Frame materialFrame,
                      @Nullable LumenGpuTextureView sceneAo) {
+        drawToLayer(lights, surface, target, target.getDepthTextureView(), projection, modelView, camera,
+                eyeExposure, preExposure, encoding, decals, particleLighting, anisotropy, materialFrame, sceneAo);
+    }
+
+    public void drawToLayer(List<ParticleLight> lights, Surfaces surface, LumenRenderTarget target,
+                            @Nullable LumenGpuTextureView sceneDepth, Matrix4fc projection,
+                            Matrix4fc modelView, Vec3 camera, float eyeExposure, float preExposure, int encoding,
+                            DecalBuffers.@Nullable Frame decals, @Nullable LumenGpuTextureView particleLighting,
+                            @Nullable LumenGpuTextureView anisotropy, OpaqueParticleSurfaces.@Nullable Frame materialFrame,
+                            @Nullable LumenGpuTextureView sceneAo) {
         draw(lights, new Inputs(surface.albedo(), surface.normalAmbient(), surface.positionDepth(), particleLighting, null, null,
                 surface.width(), surface.height(), decals, decals == null ? null : Objects.requireNonNull(surface.materialResponse(),
                         "Native decal lighting requires captured material responses").base(), anisotropy, materialFrame, sceneAo),
-                target, projection, modelView, camera, eyeExposure, preExposure, encoding);
+                target, sceneDepth, projection, modelView, camera, eyeExposure, preExposure, encoding);
     }
 
     public void draw(List<ParticleLight> lights, ShaderpackMaterialSurfaces surface, LumenRenderTarget target,
@@ -305,8 +346,8 @@ public final class ParticleLightRenderer implements AutoCloseable {
             eyeExposure = 1;
         }
         draw(lights, new Inputs(surface.baseDepth(), surface.geometry(), surface.material(), surface.lightingParameters(),
-                materialProjection, surface.specularSource(), surface.width(), surface.height(), null, null, null, null, null), target, projection,
-                modelView, camera, eyeExposure, preExposure, encoding);
+                materialProjection, surface.specularSource(), surface.width(), surface.height(), null, null, null, null, null), target,
+                target.getDepthTextureView(), projection, modelView, camera, eyeExposure, preExposure, encoding);
     }
 
     public void drawPoints(List<PointDraw> lights, Surfaces surface, LumenRenderTarget target, Matrix4fc projection,
@@ -499,11 +540,12 @@ public final class ParticleLightRenderer implements AutoCloseable {
         if (accumulatedToon != null) toonDiffuse.resolve(encoder, target, Objects.requireNonNull(surface.materialFrame()), accumulatedToon);
     }
 
-    private void draw(List<ParticleLight> lights, Inputs surface, LumenRenderTarget target, Matrix4fc projection,
+    private void draw(List<ParticleLight> lights, Inputs surface, LumenRenderTarget target,
+                      @Nullable LumenGpuTextureView sceneDepth, Matrix4fc projection,
                       Matrix4fc modelView, Vec3 camera, float eyeExposure, float preExposure, int encoding) {
         LumenGpu.assertOnRenderThread();
         if (lights.isEmpty()) return;
-        if (surface.width() != target.width || surface.height() != target.height || target.getDepthTextureView() == null)
+        if (surface.width() != target.width || surface.height() != target.height || sceneDepth == null)
             throw new IllegalArgumentException("Particle lighting requires matching opaque surface and scene depth dimensions");
         var decals = surface.decals();
         if (decals != null && (decals.width() != target.width || decals.height() != target.height))
@@ -554,7 +596,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
             else if (nativeBasis) pass.setUniform("DecalReceiverView", uniforms.slice(materialOffset, DecalReceiverView.UNIFORM_BYTES));
             var sampler = LumenGpu.getSamplerCache().getClampToEdge(LumenFilterMode.NEAREST);
             pass.bindTexture("SurfaceAlbedo", surface.albedo(), sampler); pass.bindTexture("SurfaceNormal", surface.normal(), sampler);
-            pass.bindTexture("SurfacePosition", surface.position(), sampler); pass.bindTexture("SceneDepth", target.getDepthTextureView(), sampler);
+            pass.bindTexture("SurfacePosition", surface.position(), sampler); pass.bindTexture("SceneDepth", sceneDepth, sampler);
             if (surface.hasLighting()) pass.bindTexture("SurfaceLighting", Objects.requireNonNull(surface.lighting()), sampler);
             if (key.sceneAo()) pass.bindTexture("ScreenSpaceAo", Objects.requireNonNull(surface.sceneAo()), sampler);
             if (surface.anisotropy() != null) pass.bindTexture("SurfaceAnisotropy", surface.anisotropy(), sampler);
@@ -776,7 +818,7 @@ public final class ParticleLightRenderer implements AutoCloseable {
     @Override public void close() {
         LumenGpu.assertOnRenderThread();
         buffers.close(); pointBuffers.close(); toonDiffuse.close(); pipelines.clear();
-        prewarmedGeneration = Long.MIN_VALUE; prewarmedDevice = null;
+        prewarmedGeneration = Long.MIN_VALUE; prewarmedDevice = null; prewarmedParticleSurface = false;
         if (runtimeShadingEnergy != null) { runtimeShadingEnergy.close(); runtimeShadingEnergy = null; }
     }
 }

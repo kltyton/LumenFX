@@ -58,7 +58,7 @@ public final class EntitySurfaceShaderSource {
                 vec4 lfxSurf_ModeParams;
                 vec4 lfxSurf_MaterialPresetParams;
                 vec4 lfxSurf_MaterialPresetAccentParams;
-                vec4 lfxSurf_AtlasParams_Pad;
+                vec2 lfxSurf_AtlasParams;
                 vec4 lfxSurf_Ue5Params;
                 vec4 lfxSurf_Ue5Tint;
                 vec4 lfxSurf_Ue5Surface;
@@ -67,18 +67,18 @@ public final class EntitySurfaceShaderSource {
                 vec4 lfxSurf_ViewUp;
                 vec4 lfxSurf_ViewSun;
                 mat4 lfxSurf_ProjInv;
-                vec4 lfxSurf_ViewToWorld0;
-                vec4 lfxSurf_ViewToWorld1;
-                vec4 lfxSurf_ViewToWorld2;
+                mat3 lfxSurf_ViewToWorld;
                 vec4 lfxSurf_EntityBounds;
                 vec4 lfxSurf_SoakState;
                 vec4 lfxSurf_MergeParams;
                 vec4 lfxSurf_SpriteRect;
                 vec4 lfxSurf_Contacts[16];
             };
-            #define lfxSurf_AtlasParams (lfxSurf_AtlasParams_Pad.xy)
-            #define lfxSurf_ViewToWorld (mat3(lfxSurf_ViewToWorld0.xyz, lfxSurf_ViewToWorld1.xyz, lfxSurf_ViewToWorld2.xyz))
             """;
+    // Iris 1.12 parses the injected library after preprocessing on both backends.
+    // A conditional left in the library would emit both declarations into the same scope.
+    private static final Pattern VIEW_POSITION_BRANCH = Pattern.compile(
+            "(?s)#ifdef LFX_SURFACE_VIEW_POSITION\\R(.*?)#else\\R(.*?)#endif");
     private static final Pattern LOOSE_SURF_UNIFORM = Pattern.compile(
             "(?m)^[ \\t]*uniform\\s+(?:int|float|vec2|vec3|vec4|mat3|mat4)\\s+lfxSurf_[A-Za-z0-9_\\[\\]]+\\s*;\\s*$");
     private static volatile @Nullable String cachedUboGlslSource;
@@ -185,8 +185,12 @@ public final class EntitySurfaceShaderSource {
                         + "\nout vec3 lfxSurf_ViewPosition;\n" + activeDecl
                         + "void main() { lfxSurf_packVertex(); lfxSurf_ViewPosition = lfxSurf_Active != 0"
                         + " ? (iris_transforms.ModelViewMat * vec4(iris_Position, 1.0)).xyz : vec3(0.0); }\n";
-                prefix = "#define LFX_SURFACE_VIEW_POSITION 1\nin vec3 lfxSurf_ViewPosition;\n";
+                prefix = (useUbo ? "" : "#define LFX_SURFACE_VIEW_POSITION 1\n")
+                        + "in vec3 lfxSurf_ViewPosition;\n";
             }
+        }
+        if (useUbo) {
+            library = VIEW_POSITION_BRANCH.matcher(library).replaceFirst(prefix.isEmpty() ? "$2" : "$1");
         }
         return new SurfaceShaders(vertexOut, head + "\n" + prefix + library + "\n" + rewrittenBody);
     }

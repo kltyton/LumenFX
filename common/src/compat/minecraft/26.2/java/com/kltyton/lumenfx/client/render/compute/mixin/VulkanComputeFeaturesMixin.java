@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.render.compute.mixin;
 import com.kltyton.lumenfx.client.render.compute.VulkanEnabledFeatures;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.systems.BackendCreationException;
 import com.mojang.blaze3d.vulkan.VulkanBackend;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -34,11 +35,12 @@ abstract class VulkanComputeFeaturesMixin {
             final VkAllocationCallbacks allocator,
             final PointerBuffer output,
             final Operation<Integer> original
-    ) {
+    ) throws BackendCreationException {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final VkPhysicalDeviceFeatures supported = VkPhysicalDeviceFeatures.calloc(stack);
             VK12.vkGetPhysicalDeviceFeatures(physical, supported);
             final VkPhysicalDeviceFeatures enabled = info.pEnabledFeatures();
+            VulkanEnabledFeatures.requireIndependentBlend(supported, enabled);
             if (enabled != null) {
                 if (supported.shaderStorageImageExtendedFormats()) {
                     enabled.shaderStorageImageExtendedFormats(true);

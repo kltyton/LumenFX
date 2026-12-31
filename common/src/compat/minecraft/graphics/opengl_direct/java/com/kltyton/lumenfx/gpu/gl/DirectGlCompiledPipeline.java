@@ -57,16 +57,16 @@ public final class DirectGlCompiledPipeline implements LumenCompiledPipeline {
 
     public static DirectGlCompiledPipeline compile(LumenRenderPipeline pipeline, LumenShaderSource shaderSource,
                                                    Function<Identifier, @Nullable String> includeResolver) {
-        String rawVs = shaderSource.get(pipeline.getVertexShader(), LumenShaderType.VERTEX);
-        String rawFs = shaderSource.get(pipeline.getFragmentShader(), LumenShaderType.FRAGMENT);
-        if (rawVs == null || rawFs == null) {
-            LOGGER.warn("Missing shader source for pipeline {} (vs={}, fs={})",
-                    pipeline.getLocation(), rawVs != null, rawFs != null);
-            return invalid(pipeline);
-        }
         String vsSrc;
         String fsSrc;
         try {
+            String rawVs = shaderSource.get(pipeline.getVertexShader(), LumenShaderType.VERTEX);
+            String rawFs = shaderSource.get(pipeline.getFragmentShader(), LumenShaderType.FRAGMENT);
+            if (rawVs == null || rawFs == null) {
+                LOGGER.warn("Missing shader source for pipeline {} (vs={}, fs={})",
+                        pipeline.getLocation(), rawVs != null, rawFs != null);
+                return invalid(pipeline);
+            }
             vsSrc = DirectGlShaderPreprocessor.preprocess(rawVs, pipeline.getVertexShader(),
                     pipeline.getShaderDefines(), includeResolver);
             fsSrc = DirectGlShaderPreprocessor.preprocess(rawFs, pipeline.getFragmentShader(),

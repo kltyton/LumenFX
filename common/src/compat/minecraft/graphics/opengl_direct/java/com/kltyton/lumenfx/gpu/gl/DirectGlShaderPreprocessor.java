@@ -18,10 +18,15 @@ public final class DirectGlShaderPreprocessor {
     private static final Pattern MOJ_IMPORT = Pattern.compile("^\\s*#moj_import\\s+(?:<([^>]+)>|\"([^\"]+)\")\\s*$");
     private static final Pattern VERSION_LINE = Pattern.compile("^\\s*#version\\b.*$");
 
+    static String resolveImports(String source, Identifier resource,
+                                 Function<Identifier, @Nullable String> includeResolver) {
+        return source.contains("#moj_import")
+                ? expandImports(source, resource, new HashSet<>(), includeResolver) : source;
+    }
+
     public static String preprocess(String rawSource, Identifier shaderId, LumenShaderDefines defines,
                                     Function<Identifier, @Nullable String> includeResolver) {
-        Set<Identifier> included = new HashSet<>();
-        String expanded = expandImports(rawSource, shaderId, included, includeResolver);
+        String expanded = resolveImports(rawSource, shaderId, includeResolver);
         String directives = defines.asSourceDirectives();
         if (directives.isEmpty()) {
             return expanded;

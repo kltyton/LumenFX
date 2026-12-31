@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.compositor;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.client.surface.flow.RainRunoffShader;
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.api.client.surface.DropletStyle;
@@ -134,7 +135,7 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             this.programId = prog;
             this.fboId = GL30C.glGenFramebuffers();
             this.emptyVaoId = GL30C.glGenVertexArrays();
-            this.fallbackWhiteTexId = create1x1Texture(0xFFFFFFFF);
+            this.fallbackWhiteTexId = GlPixelUnpack.createWhiteTexture();
             this.linearSamplerId = createInputSampler(GL11C.GL_LINEAR);
             this.nearestSamplerId = createInputSampler(GL11C.GL_NEAREST);
             cacheUniformLocations(prog);
@@ -569,20 +570,6 @@ public final class DynamicSurfaceCompositor implements AutoCloseable {
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS, prevPackSkipPixels);
             MemoryUtil.memFree(buf);
         }
-    }
-
-    private static int create1x1Texture(int abgr) {
-        int id = GL11C.glGenTextures();
-        int prev = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var px = stack.ints(abgr);
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, px);
-        }
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, prev);
-        return id;
     }
 
     private static String readShaderSource(ResourceManager manager, Identifier id) throws IOException {

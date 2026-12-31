@@ -32,7 +32,11 @@ internal sealed record CookedDxilMaterialOutput(
     bool UsesPerVertexDirectional = false,
     bool UsesPerPixelTlvAmbient = false,
     bool UsesPerPixelTlvDirectional = false,
-    bool ModulateFogSquared = false)
+    bool ModulateFogSquared = false,
+    int MaterialViewFlags = 0,
+    bool UsesPerlinGradientLut = false,
+    bool IsZeroBasePass = false,
+    bool IsZeroDistortion = false)
 {
     internal string TranslucencyVolumeMode => UsesPerPixelTlvAmbient
         ? "pixel"
@@ -46,6 +50,32 @@ internal static partial class CookedDxilMaterialCompiler
 {
     private readonly record struct ResourceBind(int ClassId, int Reg, int Space); // 0=SRV, 1=UAV, 2=CBV, 3=Sampler
     private readonly record struct SigInput(string Name, int Index, int Reg);
+    private readonly record struct LoopPhi(string Var, string GlslType, string InitVal, string NextVal);
+    private readonly record struct ExitPhi(string Var, string GlslType, string BypassVal, string LoopVal);
+    private readonly record struct LiveOutVar(string Var, string GlslType);
+    private sealed record CountedLoopRegion(
+        string? GuardCond,
+        bool GuardTrueEntersLoop,
+        string BodyLabel,
+        int BodyInstStart,
+        int BodyInstEnd,
+        string BackCond,
+        bool BackTrueExitsLoop,
+        string ExitBlockLabel,
+        int ExitInstStart,
+        IReadOnlyList<LoopPhi> LoopPhis,
+        IReadOnlyList<ExitPhi> ExitPhis,
+        IReadOnlyList<LiveOutVar> LiveOutVars,
+        bool HasDiscard);
+    private sealed record VirtualTextureSampleRegion(
+        string LogicalUVar,
+        string LogicalVVar,
+        int PhysTexReg,
+        string PhysSampleVar,
+        IReadOnlyList<(string PhiVar, int ComponentIndex)> OutputPhis,
+        IReadOnlyList<(string PhiVar, string GlslType)> MidPhis,
+        string OutBlockLabel,
+        int OutInstStart);
 
     internal static CookedDxilMaterialOutput CompilePixelShader(
         CookedMaterialSpec spec,
@@ -54,7 +84,7 @@ internal static partial class CookedDxilMaterialCompiler
         string blendMode,
         CookedMaterialOverrides overrides,
         Func<string, int, string?> fallbackTextureResolver,
-        Func<string, MaterialTextureSamplerSource, string> allocateSampler,
+        Func<string, MaterialTextureSamplerSource, bool, string> allocateSampler,
         CookedMaterialShaderEntry? companionMaskPs = null,
         Func<int, string?>? resolveMaterialCollectionUniform = null)
     {
@@ -68,8 +98,9 @@ internal static partial class CookedDxilMaterialCompiler
         int mainEnd = Array.FindIndex(lines, mainStart + 1, l => l.Trim() == "}");
         if (mainEnd < 0) mainEnd = lines.Length;
 
-        // Parse DXIL metadata to detect CBuffer roles generically (View, DistortionPass, Niagara*VF, Material, MaterialCollection<N>).
+        // Parse DXIL metadata to detect CBuffer roles generically (View, Primitive, DistortionPass, Niagara*VF, Material, MaterialCollection<N>).
         int viewCbReg = 0;
+        int primitiveCbReg = -1;
         int distortionPassCbReg = -1;
         int vfCbReg = -1;
         string vfCbKind = "";
@@ -83,6 +114,8 @@ internal static partial class CookedDxilMaterialCompiler
             int reg = int.Parse(cm.Groups[2].Value, CultureInfo.InvariantCulture);
             if (structName.EndsWith(".View", StringComparison.Ordinal) || structName == "View")
                 viewCbReg = reg;
+            else if (structName.EndsWith(".Primitive", StringComparison.Ordinal) || structName == "Primitive")
+                primitiveCbReg = reg;
             else if (structName.Contains("DistortionPass", StringComparison.Ordinal))
                 distortionPassCbReg = reg;
             else if (structName == "Material" || structName.EndsWith(".Material", StringComparison.Ordinal))
@@ -111,16 +144,63 @@ internal static partial class CookedDxilMaterialCompiler
 
         var sigInputs = BuildInputSignatureMap(lines, mainStart, mainEnd, ps.Inputs);
 
-        // First pass: scan handles, conditional-discard diamonds, material texture registers, and the epilogue/AVSM boundary.
+        // First pass: scan handles, conditional-discard diamonds, material-body counted loops, texture registers, and the epilogue/AVSM boundary.
         var handles = new Dictionary<string, ResourceBind>(StringComparer.Ordinal);
         var resourceTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var cubeSrvRegs = CollectCubeSrvRegisters(lines, mainEnd, ps);
         var sampleTexRegs = new List<int>();
+        var sampleCubeRegs = new List<int>();
+        var vtTexRegs = new List<int>();
+        var sceneColorTexRegs = new HashSet<int>();
+        var perlinGradientTexRegs = new HashSet<int>();
         var discardDiamondRanges = new Dictionary<int, (string CondVar, int ResumeLine)>();
+        var countedLoopRanges = new Dictionary<int, CountedLoopRegion>();
+        var vtSampleRanges = new Dictionary<int, VirtualTextureSampleRegion>();
+        var vtPageUvs = new Dictionary<string, (string U, string V)>(StringComparer.Ordinal);
+        string currentScanBlock = "%0";
         int stopLine = mainEnd;
+
+        void ScanTextureSample(string stmt, int lineIdx, int scanLimit)
+        {
+            if (!TryParseSampleAny(stmt, out string smpVar, out string texH, out _, out _, out _, out _, out string? lodArg, out DxilSampleKind sampleKind, out _))
+                return;
+            if (!handles.TryGetValue(texH, out var tb) || tb.ClassId != 0)
+                return;
+            if (cubeSrvRegs.Contains(tb.Reg))
+            {
+                if (!sampleCubeRegs.Contains(tb.Reg))
+                    sampleCubeRegs.Add(tb.Reg);
+                return;
+            }
+            if (!isDistortionPass && blendMode is not ("BLEND_Opaque" or "BLEND_Masked")
+                && IsSceneColorDecodedSample(lines, lineIdx, scanLimit, smpVar))
+            {
+                sceneColorTexRegs.Add(tb.Reg);
+                return;
+            }
+            if (sampleKind == DxilSampleKind.Level && lodArg == "0.000000e+00"
+                && IsPerlinGradientNoiseSample(lines, lineIdx, scanLimit, smpVar))
+            {
+                perlinGradientTexRegs.Add(tb.Reg);
+                return;
+            }
+            bool isSceneDepthSample = blendMode is not ("BLEND_Opaque" or "BLEND_Masked")
+                && sampleKind == DxilSampleKind.Level && lodArg == "0.000000e+00";
+            if (!isSceneDepthSample && !sceneColorTexRegs.Contains(tb.Reg) && !perlinGradientTexRegs.Contains(tb.Reg)
+                && !vtTexRegs.Contains(tb.Reg) && !sampleTexRegs.Contains(tb.Reg))
+                sampleTexRegs.Add(tb.Reg);
+        }
 
         for (int i = mainStart + 1; i < mainEnd; i++)
         {
             string s = lines[i].Trim();
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal))
+            {
+                string rest = s["; <label>:".Length..].TrimStart();
+                int sp = rest.IndexOfAny(new[] { ' ', '\t', ';' });
+                currentScanBlock = "%" + (sp > 0 ? rest[..sp] : rest);
+                continue;
+            }
             if (TryParseCreateHandle(s, out string hVar, out ResourceBind bind))
             {
                 handles[hVar] = bind;
@@ -128,7 +208,12 @@ internal static partial class CookedDxilMaterialCompiler
             }
             if (TryParseAnnotateHandle(s, out string aVar, out string srcH, out string resDesc))
             {
-                if (handles.TryGetValue(srcH, out var b)) handles[aVar] = b;
+                if (handles.TryGetValue(srcH, out var b))
+                {
+                    handles[aVar] = b;
+                    if (b.ClassId == 0 && IsCubeResourceDescription(resDesc))
+                        cubeSrvRegs.Add(b.Reg);
+                }
                 resourceTypes[aVar] = resDesc;
                 continue;
             }
@@ -158,123 +243,207 @@ internal static partial class CookedDxilMaterialCompiler
                     i = resumeLine - 1;
                     continue;
                 }
+                // Check for a material-body counted loop (guarded or unguarded, e.g. radial blur, simplex noise, or dead engine plane loop) before the engine epilogue.
+                if (!isDistortionPass && TryMatchCountedLoopRegion(lines, i, mainEnd, currentScanBlock, out CountedLoopRegion? loopRegion) && loopRegion is not null)
+                {
+                    countedLoopRanges[i] = loopRegion;
+                    bool isDeadEngineLoop = loopRegion.GuardCond is null
+                        && loopRegion.LiveOutVars.Count == 0
+                        && loopRegion.ExitPhis.Count == 0
+                        && !loopRegion.HasDiscard;
+                    if (!isDeadEngineLoop)
+                    {
+                        for (int li = loopRegion.BodyInstStart; li < loopRegion.BodyInstEnd; li++)
+                        {
+                            string ls = lines[li].Trim();
+                            if (TryParseCreateHandle(ls, out string lhVar, out ResourceBind lbind))
+                                handles[lhVar] = lbind;
+                            else if (TryParseAnnotateHandle(ls, out string laVar, out string lsrcH, out string lresDesc))
+                            {
+                                if (handles.TryGetValue(lsrcH, out var lb))
+                                {
+                                    handles[laVar] = lb;
+                                    if (lb.ClassId == 0 && IsCubeResourceDescription(lresDesc))
+                                        cubeSrvRegs.Add(lb.Reg);
+                                }
+                                resourceTypes[laVar] = lresDesc;
+                            }
+                            else
+                            {
+                                ScanTextureSample(ls, li, loopRegion.BodyInstEnd);
+                            }
+                        }
+                    }
+                    currentScanBlock = loopRegion.ExitBlockLabel;
+                    i = loopRegion.ExitInstStart - 1;
+                    continue;
+                }
+                // Check for a UE5 Virtual Texture page-table + physical-texture lookup pair before the engine epilogue.
+                if (!isDistortionPass && TryMatchVirtualTextureSampleRegion(lines, mainStart, i, mainEnd, currentScanBlock, handles, vtPageUvs, out VirtualTextureSampleRegion? vtRegion) && vtRegion is not null)
+                {
+                    vtSampleRanges[i] = vtRegion;
+                    if (!vtTexRegs.Contains(vtRegion.PhysTexReg))
+                        vtTexRegs.Add(vtRegion.PhysTexReg);
+                    currentScanBlock = vtRegion.OutBlockLabel;
+                    i = vtRegion.OutInstStart - 1;
+                    continue;
+                }
                 stopLine = i;
                 break;
             }
-            if (TryParseSampleAny(s, out _, out string texH, out _, out _, out _, out string? lodArg, out DxilSampleKind sampleKind, out _))
-            {
-                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0)
-                {
-                    bool isSceneDepthSample = blendMode is not ("BLEND_Opaque" or "BLEND_Masked")
-                        && sampleKind == DxilSampleKind.Level && lodArg == "0.000000e+00";
-                    if (!isSceneDepthSample && !sampleTexRegs.Contains(tb.Reg))
-                        sampleTexRegs.Add(tb.Reg);
-                }
-            }
+            ScanTextureSample(s, i, mainEnd);
         }
+        sampleTexRegs.RemoveAll(r => sceneColorTexRegs.Contains(r) || perlinGradientTexRegs.Contains(r) || vtTexRegs.Contains(r));
 
-        // Bind only the material Texture2D registers actually sampled by this pixel shader to spec.Textures slots in ascending order.
+        // Bind material Texture2D (group 0), TextureCube (group 1), and VirtualTexture (group 5) registers independently to avoid cross-shape aliasing.
         sampleTexRegs.Sort();
-        var orderedSlots = spec.Textures.OrderBy(t => t.Slot).ToList();
-        if (sampleTexRegs.Count == 0 && orderedSlots.Count > 0)
+        sampleCubeRegs.Sort();
+        vtTexRegs.Sort();
+        var ordered2DSlots = spec.Textures.Where(t => t.TextureTypeGroup == 0).OrderBy(t => t.Slot).ToList();
+        var orderedCubeSlots = spec.Textures.Where(t => t.TextureTypeGroup == 1).OrderBy(t => t.Slot).ToList();
+        var orderedVtSlots = spec.Textures.Where(t => t.TextureTypeGroup == 5).OrderBy(t => t.Slot).ToList();
+        if (sampleTexRegs.Count == 0 && ordered2DSlots.Count > 0)
         {
             foreach (JObject r in ps.Resources.OfType<JObject>())
             {
                 if (r.Value<string>("type") == "texture" && r.Value<string>("dim") == "2d" && r.Value<string>("format") == "f32")
                 {
                     int reg = ParseRegIndex(r.Value<string>("bind") ?? "t0");
-                    if (!(isDistortionPass && reg == 0))
+                    if (!(isDistortionPass && reg == 0)
+                        && !cubeSrvRegs.Contains(reg)
+                        && !sceneColorTexRegs.Contains(reg)
+                        && !perlinGradientTexRegs.Contains(reg)
+                        && !vtTexRegs.Contains(reg))
                         sampleTexRegs.Add(reg);
                 }
             }
             sampleTexRegs.Sort();
         }
 
-        var explicitSlotByReg = BuildExplicitTextureSlotMap(ps, orderedSlots);
         var boundTextures = new List<(string SamplerVar, string TextureObjectPath, MaterialTextureSamplerSource SamplerSource)>();
         var texRegToSampler = new Dictionary<int, string>();
-        for (int idx = 0; idx < sampleTexRegs.Count; idx++)
-        {
-            int reg = sampleTexRegs[idx];
-            CookedMaterialTextureSlot? slot = explicitSlotByReg.TryGetValue(reg, out var explicitSlot)
-                ? explicitSlot
-                : (idx < orderedSlots.Count ? orderedSlots[idx] : null);
-            string slotName = slot?.Name ?? $"Tex_{idx}";
-            int texIndex = slot?.TextureIndex ?? idx;
-            string? texPath = null;
-            if (!string.IsNullOrWhiteSpace(slotName) && !string.Equals(slotName, "None", StringComparison.OrdinalIgnoreCase)
-                && overrides.Textures.TryGetValue(slotName, out string? ov))
-            {
-                texPath = ov;
-            }
-            texPath ??= fallbackTextureResolver(slotName, texIndex);
-            if (string.IsNullOrWhiteSpace(texPath))
-            {
-                throw new ConversionException(
-                    $"Cooked material {spec.Name} ({ps.VertexFactory}:{ps.ShaderType}) texture register t{reg} " +
-                    $"(slot {slot?.Slot ?? idx}, param '{slotName}', texture_index={texIndex}) has no bound Texture2D");
-            }
+        var boundCubeRegs = new HashSet<int>();
+        var basePassUsed2DSlots = new HashSet<int>();
+        var basePass2DSlotByReg = new Dictionary<int, CookedMaterialTextureSlot>();
 
-            MaterialTextureSamplerSource samplerSource = ParseCookedSamplerSource(slot?.SamplerSource);
-            string samplerVar = allocateSampler(texPath, samplerSource);
-            texRegToSampler[reg] = samplerVar;
-            boundTextures.Add((samplerVar, texPath, samplerSource));
+        void BindMaterialTextureGroup(
+            IReadOnlyList<int> regs,
+            IReadOnlyList<CookedMaterialTextureSlot> orderedSlots,
+            bool isCube,
+            bool isVt = false)
+        {
+            if (regs.Count == 0) return;
+            string expectedDim = isCube ? "cube" : "2d";
+            string kindLabel = isCube ? "TextureCube" : "Texture2D";
+            var explicitSlotByReg = BuildExplicitTextureSlotMap(ps, orderedSlots, expectedDim);
+            for (int idx = 0; idx < regs.Count; idx++)
+            {
+                int reg = regs[idx];
+                CookedMaterialTextureSlot? slot = explicitSlotByReg.TryGetValue(reg, out var explicitSlot)
+                    ? explicitSlot
+                    : (idx < orderedSlots.Count ? orderedSlots[idx] : null);
+                string slotName = slot?.Name ?? $"Tex_{idx}";
+                int texIndex = slot?.TextureIndex ?? idx;
+                string? texPath = ResolveCookedTexturePath(slot?.ScopedName ?? slotName, texIndex, overrides, fallbackTextureResolver);
+                if (string.IsNullOrWhiteSpace(texPath))
+                {
+                    throw new ConversionException(
+                        $"Cooked material {spec.Name} ({ps.VertexFactory}:{ps.ShaderType}) texture register t{reg} " +
+                        $"(slot {slot?.Slot ?? idx}, param '{slotName}', texture_index={texIndex}) has no bound {kindLabel}");
+                }
+
+                MaterialTextureSamplerSource samplerSource = ParseCookedSamplerSource(slot?.SamplerSource);
+                string samplerVar = allocateSampler(texPath, samplerSource, isCube);
+                texRegToSampler[reg] = samplerVar;
+                if (isCube) boundCubeRegs.Add(reg);
+                else if (slot is not null && !isVt)
+                {
+                    basePassUsed2DSlots.Add(slot.Slot);
+                    basePass2DSlotByReg[reg] = slot;
+                }
+                boundTextures.Add((samplerVar, texPath, samplerSource));
+            }
         }
 
-        // Pass 2: lower instructions from mainStart + 1 up to stopLine (flattening conditional-discard diamonds).
+        // Only single-level, wrapped, explicitly exported volume atlases are eligible here.
+        // Keep the independent Texture3D group out of the sequential Texture2D register map.
+        var volumeAtlases = new Dictionary<int, JObject>();
+        if (ps.BindingInfo?["volume_atlases"] is JObject atlases)
+        {
+            var slots = spec.Textures.Where(t => t.TextureTypeGroup == 4).ToDictionary(t => t.Slot);
+            foreach (var entry in atlases.Properties())
+            {
+                if (!TryParseTextureRegisterKey(entry.Name, out int reg) || entry.Value is not JObject atlas
+                        || !sampleTexRegs.Remove(reg) || !slots.TryGetValue(atlas.Value<int?>("slot") ?? -1, out var slot)
+                        || !handles.Any(h => h.Value.ClassId == 0 && h.Value.Reg == reg
+                            && resourceTypes.GetValueOrDefault(h.Key)?.StartsWith("Texture3D", StringComparison.Ordinal) == true))
+                    throw new ConversionException($"Invalid cooked volume binding {entry.Name} in {spec.Name}");
+                string? path = ResolveCookedTexturePath(slot.ScopedName ?? slot.Name, slot.TextureIndex,
+                    overrides, fallbackTextureResolver);
+                if (string.IsNullOrWhiteSpace(path))
+                    throw new ConversionException($"Cooked volume {spec.Name} has no source for t{reg}");
+                var source = ParseCookedSamplerSource(slot.SamplerSource);
+                string sampler = allocateSampler(path, source, false);
+                boundTextures.Add((sampler, path, source));
+                texRegToSampler.Add(reg, sampler);
+                volumeAtlases.Add(reg, atlas);
+            }
+        }
+        BindMaterialTextureGroup(sampleTexRegs, ordered2DSlots, isCube: false);
+        BindMaterialTextureGroup(sampleCubeRegs, orderedCubeSlots, isCube: true);
+        if (vtTexRegs.Count > 0)
+            BindMaterialTextureGroup(vtTexRegs, orderedVtSlots.Count > 0 ? orderedVtSlots : ordered2DSlots, isCube: false, isVt: true);
+
+        int preshaderRowOffset = DetectPreshaderRowOffset(spec, lines, mainStart, mainEnd, matCbReg, orderedVtSlots.Count, vtTexRegs.Count, matCb.Length);
+
+        // Pass 2: lower instructions from mainStart + 1 up to stopLine (flattening conditional-discard diamonds and counted loops).
         var cbLoads = new Dictionary<string, (int CbReg, int Row)>(StringComparer.Ordinal);
         var ssaExpr = new Dictionary<string, string>(StringComparer.Ordinal);
         var ssaType = new Dictionary<string, string>(StringComparer.Ordinal);
         var emittedLines = new List<(string? VarName, string Code)>();
+        var compoundDefs = new Dictionary<int, HashSet<string>>();
 
         bool usesDynamic0 = false, usesDynamic1 = false, usesDynamic2 = false, usesDynamic3 = false;
         bool usesSceneDepth = false, usesPixelDepth = false, usesSceneColor = false;
         bool usesViewUniform = false, usesProjectionMatrix = false, usesCameraDistance = false;
-        bool usesTangentBasis = false, usesViewBasis = false;
+        bool usesTangentBasis = false, usesViewBasis = false, usesWorldToClip = false;
         bool usesPerVertexAmbient = false, usesPerVertexDirectional = false;
         bool usesPerPixelTlvAmbient = false, usesPerPixelTlvDirectional = false;
         bool hasDiscard = false;
+        bool usesPerlinGradientLut = false;
 
         var invDeviceZVars = new HashSet<string>(StringComparer.Ordinal);
         var sceneDepthLinearExpr = new Dictionary<string, string>(StringComparer.Ordinal);
         var pixelDepthVars = new HashSet<string>(StringComparer.Ordinal);
         var svPosToWorldMatVars = new HashSet<string>(StringComparer.Ordinal);
         var homogeneousWorldDivComponents = new Dictionary<string, int>(StringComparer.Ordinal);
+        var gpuScenePrimitiveOffset = new Dictionary<string, int>(StringComparer.Ordinal);
+        var gpuScenePrimitiveMulVars = new HashSet<string>(StringComparer.Ordinal);
 
-        for (int i = mainStart + 1; i < stopLine; i++)
+        void LowerSingleStatement(string s, List<(string? VarName, string Code)> destEmitted)
         {
-            if (discardDiamondRanges.TryGetValue(i, out var diamond))
-            {
-                string cond = ResolveBool(diamond.CondVar, ssaExpr);
-                emittedLines.Add((null, $"if ({cond}) discard;"));
-                hasDiscard = true;
-                i = diamond.ResumeLine - 1;
-                continue;
-            }
-
-            string s = lines[i].Trim();
-            if (string.IsNullOrEmpty(s) || s.StartsWith(';')) continue;
+            if (string.IsNullOrEmpty(s) || s.StartsWith(';')) return;
 
             if (TryParseCreateHandle(s, out string chVar, out ResourceBind chBind))
             {
                 handles[chVar] = chBind;
-                continue;
+                return;
             }
             if (TryParseAnnotateHandle(s, out string ahVar, out string ahSrc, out string ahDesc))
             {
                 if (handles.TryGetValue(ahSrc, out var b)) handles[ahVar] = b;
                 resourceTypes[ahVar] = ahDesc;
-                continue;
+                return;
             }
             if (TryParseCBufferLoad(s, out string cbVar, out string cbH, out int cbRow, out _))
             {
                 if (handles.TryGetValue(cbH, out var b) && b.ClassId == 2)
                     cbLoads[cbVar] = (b.Reg, cbRow);
-                continue;
+                return;
             }
 
             // LoadInput mapped generically by active UE5 VertexFactory interpolator layout.
-            if (TryParseLoadInput(s, out string inVar, out int sigId, out int colIdx, out bool isIntInput))
+            if (TryParseLoadInput(s, out string inVar, out int sigId, out int rowIdx, out int colIdx, out bool isIntInput))
             {
                 if (sigInputs.TryGetValue(sigId, out var sig))
                 {
@@ -283,11 +452,12 @@ internal static partial class CookedDxilMaterialCompiler
                         pixelDepthVars,
                         ref usesDynamic0, ref usesDynamic1, ref usesDynamic2, ref usesDynamic3,
                         ref usesPixelDepth, ref usesViewUniform, ref usesTangentBasis,
-                        ref usesPerVertexAmbient, ref usesPerVertexDirectional);
+                        ref usesPerVertexAmbient, ref usesPerVertexDirectional,
+                        rowIdx);
                     ssaExpr[inVar] = mapped;
                     ssaType[inVar] = isIntInput ? "int" : "float";
                 }
-                continue;
+                return;
             }
 
             // extractvalue
@@ -297,14 +467,14 @@ internal static partial class CookedDxilMaterialCompiler
                 {
                     MapCBufferExtract(
                         cbl.CbReg, cbl.Row, fieldIdx, aggType, evVar,
-                        matCb, matCbReg, viewCbReg, distortionPassCbReg, vfCbReg, vfCbKind,
+                        matCb, matCbReg, viewCbReg, primitiveCbReg, distortionPassCbReg, vfCbReg, vfCbKind,
                         matCollectionCbRegs, resolveMaterialCollectionUniform, spec.Name, ps.VertexFactory, ps.ShaderType,
                         invDeviceZVars, svPosToWorldMatVars,
-                        ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis,
-                        out string mappedExpr, out string mappedType);
+                        ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis, ref usesWorldToClip,
+                        out string mappedExpr, out string mappedType, preshaderRowOffset);
                     ssaExpr[evVar] = mappedExpr;
                     ssaType[evVar] = mappedType;
-                    continue;
+                    return;
                 }
                 if (ssaExpr.TryGetValue(aggVar, out string? vecExpr))
                 {
@@ -321,6 +491,34 @@ internal static partial class CookedDxilMaterialCompiler
                         ssaExpr[evVar] = "1.0";
                         ssaType[evVar] = "float";
                     }
+                    else if (vecExpr == "__PRIM_WORLD_TILE__")
+                    {
+                        ssaExpr[evVar] = "0.0";
+                        ssaType[evVar] = "float";
+                    }
+                    else if (vecExpr == "__PRIM_WORLD_OFFSET__")
+                    {
+                        ssaExpr[evVar] = fieldIdx < 3 ? $"effectParticleCenter.{"xyz"[fieldIdx]}" : "0.0";
+                        ssaType[evVar] = "float";
+                    }
+                    else if (vecExpr is "__PRIM_W2L_ROW0__" or "__PRIM_W2L_ROW1__" or "__PRIM_W2L_ROW2__")
+                    {
+                        int w2lRow = vecExpr[^3] - '0';
+                        ssaExpr[evVar] = fieldIdx < 3
+                            ? (fieldIdx == w2lRow ? "1.0" : "0.0")
+                            : $"(-effectParticleCenter.{"xyz"[w2lRow]})";
+                        ssaType[evVar] = "float";
+                    }
+                    else if (vecExpr == "__PRIM_LOCAL_BOUNDS_MIN__")
+                    {
+                        ssaExpr[evVar] = fieldIdx < 3 ? "-50.0" : "0.0";
+                        ssaType[evVar] = "float";
+                    }
+                    else if (vecExpr == "__PRIM_LOCAL_BOUNDS_MAX__")
+                    {
+                        ssaExpr[evVar] = fieldIdx < 3 ? "50.0" : "0.0";
+                        ssaType[evVar] = "float";
+                    }
                     else if (vecExpr == "__STENCIL_ZERO__")
                     {
                         ssaExpr[evVar] = "0";
@@ -331,23 +529,61 @@ internal static partial class CookedDxilMaterialCompiler
                         ssaExpr[evVar] = $"{vecExpr}.{swz}";
                         ssaType[evVar] = isInt ? "int" : "float";
                     }
-                    continue;
+                    return;
                 }
                 ssaExpr[evVar] = aggType.Contains(".i32") ? "0" : "0.0";
                 ssaType[evVar] = aggType.Contains(".i32") ? "int" : "float";
-                continue;
+                return;
             }
 
             // sample / sampleBias / sampleLevel / sampleGrad
-            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
+            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out string wArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
             {
-                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0 && texRegToSampler.TryGetValue(tb.Reg, out string? samplerName))
+                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0 && sceneColorTexRegs.Contains(tb.Reg))
                 {
-                    string glName = GlVar(smpVar);
+                    usesSceneColor = true;
+                    usesViewUniform = true;
                     string u = ResolveFloat(uArg, ssaExpr);
                     string v = ResolveFloat(vArg, ssaExpr);
-                    string sampleExpr = FormatMaterialTextureSample(samplerName, u, v, sampleKind, lodOrBiasArg, gradArgs, ssaExpr);
-                    emittedLines.Add((glName, $"vec4 {glName} = {sampleExpr};"));
+                    string glName = GlVar(smpVar);
+                    destEmitted.Add((glName, $"vec4 {glName} = lfx_raw_scene_color(vec2({u}, {v}));"));
+                    ssaExpr[smpVar] = glName;
+                    ssaType[smpVar] = "vec4";
+                }
+                else if (handles.TryGetValue(texH, out var tbPerlin) && tbPerlin.ClassId == 0 && perlinGradientTexRegs.Contains(tbPerlin.Reg))
+                {
+                    usesPerlinGradientLut = true;
+                    string u = ResolveFloat(uArg, ssaExpr);
+                    string v = ResolveFloat(vArg, ssaExpr);
+                    string glName = GlVar(smpVar);
+                    destEmitted.Add((glName, $"vec4 {glName} = lfx_perlin_gradient_lut(vec2({u}, {v}));"));
+                    ssaExpr[smpVar] = glName;
+                    ssaType[smpVar] = "vec4";
+                }
+                else if (handles.TryGetValue(texH, out var tbMat) && tbMat.ClassId == 0 && texRegToSampler.TryGetValue(tbMat.Reg, out string? samplerName))
+                {
+                    string glName = GlVar(smpVar);
+                    bool isCube = boundCubeRegs.Contains(tbMat.Reg);
+                    string u = ResolveFloat(uArg, ssaExpr);
+                    string v = ResolveFloat(vArg, ssaExpr);
+                    if (volumeAtlases.TryGetValue(tbMat.Reg, out var atlas))
+                    {
+                        destEmitted.Add((glName, VolumeAtlasSample(atlas, glName, samplerName, u, v,
+                            ResolveFloat(wArg, ssaExpr), sampleKind)));
+                        ssaExpr[smpVar] = glName;
+                        ssaType[smpVar] = "vec4";
+                        return;
+                    }
+                    string? w = isCube ? ResolveFloat(wArg, ssaExpr) : null;
+                    string sampleExpr = FormatMaterialTextureSample(samplerName, u, v, sampleKind, lodOrBiasArg, gradArgs, ssaExpr, w, isCube);
+                    // A cooked linear G16 plane can be stored in the two UNORM8 channels
+                    // of an LFTR surface. Recombine after filtering, before any swizzle.
+                    if (ps.BindingInfo?["packed_g16"]?[$"t{tbMat.Reg}"]?.Value<string>() == "rg_msb_first")
+                    {
+                        if (isCube) throw new ConversionException("Packed G16 requires a linear 2D texture");
+                        sampleExpr = $"vec4(dot(({sampleExpr}).rg, vec2(256.0, 1.0) / 257.0), 0.0, 0.0, 1.0)";
+                    }
+                    destEmitted.Add((glName, $"vec4 {glName} = {sampleExpr};"));
                     ssaExpr[smpVar] = glName;
                     ssaType[smpVar] = "vec4";
                 }
@@ -363,20 +599,37 @@ internal static partial class CookedDxilMaterialCompiler
                         ? "lfx_scene_depth()"
                         : $"lfx_scene_depth_at(vec2({u}, {v}))";
                     string glName = GlVar(smpVar);
-                    emittedLines.Add((glName, $"float {glName} = {depthCall};"));
+                    destEmitted.Add((glName, $"float {glName} = {depthCall};"));
                     sceneDepthLinearExpr[smpVar] = glName;
                     ssaExpr[smpVar] = $"vec4({glName})";
                     ssaType[smpVar] = "vec4";
                 }
-                continue;
+                return;
             }
 
-            // rawBufferLoad (EyeAdaptation buffer -> 1.0)
-            if (TryParseRawBufferLoad(s, out string rblVar))
+            // rawBufferLoad (EyeAdaptation index 0 -> 1.0; GPUScene PrimitiveData slots +1/+5..+7/+18/+19/+26/+27)
+            if (TryParseRawBufferLoadWithIndex(s, out string rblVar, out string rblIndex))
             {
-                ssaExpr[rblVar] = "__EYE_ADAPT__";
+                if (gpuScenePrimitiveOffset.TryGetValue(rblIndex, out int primSlot))
+                {
+                    ssaExpr[rblVar] = primSlot switch
+                    {
+                        1 or 18 => "__PRIM_WORLD_TILE__",
+                        5 => "__PRIM_W2L_ROW0__",
+                        6 => "__PRIM_W2L_ROW1__",
+                        7 => "__PRIM_W2L_ROW2__",
+                        19 => "__PRIM_WORLD_OFFSET__",
+                        26 => "__PRIM_LOCAL_BOUNDS_MIN__",
+                        27 => "__PRIM_LOCAL_BOUNDS_MAX__",
+                        _ => "__EYE_ADAPT__"
+                    };
+                }
+                else
+                {
+                    ssaExpr[rblVar] = "__EYE_ADAPT__";
+                }
                 ssaType[rblVar] = "vec4";
-                continue;
+                return;
             }
 
             // textureLoad (CustomStencil Texture2D<2xU32> -> 0)
@@ -384,30 +637,39 @@ internal static partial class CookedDxilMaterialCompiler
             {
                 ssaExpr[tlVar] = "__STENCIL_ZERO__";
                 ssaType[tlVar] = "ivec4";
-                continue;
+                return;
             }
 
             // discard
             if (TryParseDiscard(s, out string discCond))
             {
                 string cond = ResolveBool(discCond, ssaExpr);
-                emittedLines.Add((null, $"if ({cond}) discard;"));
+                destEmitted.Add((null, $"if ({cond}) discard;"));
                 hasDiscard = true;
-                continue;
+                return;
             }
 
             // Binary/Unary/Tertiary/Dot DXIL ops & LLVM ALU
             if (TryTranslateAluOrDxOp(s, ssaExpr, ssaType, invDeviceZVars, sceneDepthLinearExpr, pixelDepthVars,
                     svPosToWorldMatVars, homogeneousWorldDivComponents,
                     ref usesCameraDistance, ref usesViewUniform, out string? outVar, out string? outGlslType, out string? outExpr,
-                    out _, out _, out _))
+                    out string? outOp, out string? opA, out string? opB))
             {
+                if (outVar is not null && outGlslType == "int" && outOp == "mul" && (opB == "44" || opA == "44"))
+                    gpuScenePrimitiveMulVars.Add(outVar);
+                else if (outVar is not null && outGlslType == "int" && outOp is "add" or "or")
+                {
+                    if (opA is not null && gpuScenePrimitiveMulVars.Contains(opA) && int.TryParse(opB, CultureInfo.InvariantCulture, out int offB))
+                        gpuScenePrimitiveOffset[outVar] = offB;
+                    else if (opB is not null && gpuScenePrimitiveMulVars.Contains(opB) && int.TryParse(opA, CultureInfo.InvariantCulture, out int offA))
+                        gpuScenePrimitiveOffset[outVar] = offA;
+                }
                 if (outVar is not null && outExpr is not null && outGlslType is not null)
                 {
                     if (ShouldEmitTemp(outExpr))
                     {
                         string glName = GlVar(outVar);
-                        emittedLines.Add((glName, $"{outGlslType} {glName} = {outExpr};"));
+                        destEmitted.Add((glName, $"{outGlslType} {glName} = {outExpr};"));
                         ssaExpr[outVar] = glName;
                     }
                     else
@@ -419,12 +681,145 @@ internal static partial class CookedDxilMaterialCompiler
             }
         }
 
+        for (int i = mainStart + 1; i < stopLine; i++)
+        {
+            if (discardDiamondRanges.TryGetValue(i, out var diamond))
+            {
+                string cond = ResolveBool(diamond.CondVar, ssaExpr);
+                emittedLines.Add((null, $"if ({cond}) discard;"));
+                hasDiscard = true;
+                i = diamond.ResumeLine - 1;
+                continue;
+            }
+            if (countedLoopRanges.TryGetValue(i, out var loop))
+            {
+                bool isDeadEngineLoop = loop.GuardCond is null
+                    && loop.LiveOutVars.Count == 0
+                    && loop.ExitPhis.Count == 0
+                    && !loop.HasDiscard;
+                if (isDeadEngineLoop)
+                {
+                    i = loop.ExitInstStart - 1;
+                    continue;
+                }
+
+                var loopCode = new StringBuilder();
+                var exitDefs = new HashSet<string>(StringComparer.Ordinal);
+                int declCount = 0;
+                foreach (var ep in loop.ExitPhis)
+                {
+                    string epGl = GlVar(ep.Var);
+                    string bypassExpr = ep.GlslType == "int" ? ResolveInt(ep.BypassVal, ssaExpr) : ResolveFloat(ep.BypassVal, ssaExpr);
+                    if (declCount++ > 0) loopCode.Append("    ");
+                    loopCode.AppendLine($"{ep.GlslType} {epGl} = {bypassExpr};");
+                    exitDefs.Add(epGl);
+                }
+                foreach (var lo in loop.LiveOutVars)
+                {
+                    string loGl = "lfx_dx_out_" + lo.Var.TrimStart('%');
+                    string zeroLit = lo.GlslType == "int" ? "0" : (lo.GlslType == "bool" ? "false" : "0.0");
+                    if (declCount++ > 0) loopCode.Append("    ");
+                    loopCode.AppendLine($"{lo.GlslType} {loGl} = {zeroLit};");
+                    exitDefs.Add(loGl);
+                }
+
+                bool hasGuard = !string.IsNullOrEmpty(loop.GuardCond);
+                string indent = hasGuard ? "        " : "    ";
+                string innerIndent = hasGuard ? "            " : "        ";
+                if (hasGuard)
+                {
+                    string guardExpr = ResolveBool(loop.GuardCond!, ssaExpr);
+                    string enterCond = loop.GuardTrueEntersLoop ? guardExpr : $"!({guardExpr})";
+                    if (declCount > 0) loopCode.Append("    ");
+                    loopCode.AppendLine($"if ({enterCond}) {{");
+                }
+                for (int pi = 0; pi < loop.LoopPhis.Count; pi++)
+                {
+                    var lp = loop.LoopPhis[pi];
+                    string lpGl = GlVar(lp.Var);
+                    string initExpr = lp.GlslType == "int" ? ResolveInt(lp.InitVal, ssaExpr) : ResolveFloat(lp.InitVal, ssaExpr);
+                    if (!hasGuard && declCount == 0 && pi == 0)
+                        loopCode.AppendLine($"{lp.GlslType} {lpGl} = {initExpr};");
+                    else
+                        loopCode.AppendLine($"{indent}{lp.GlslType} {lpGl} = {initExpr};");
+                    ssaExpr[lp.Var] = lpGl;
+                    ssaType[lp.Var] = lp.GlslType;
+                }
+                loopCode.AppendLine($"{indent}for (int lfx_dx_iter_{loop.BodyLabel} = 0; lfx_dx_iter_{loop.BodyLabel} < 256; lfx_dx_iter_{loop.BodyLabel}++) {{");
+                var bodyEmitted = new List<(string? VarName, string Code)>();
+                for (int li = loop.BodyInstStart; li < loop.BodyInstEnd; li++)
+                    LowerSingleStatement(lines[li].Trim(), bodyEmitted);
+                foreach (var (_, bCode) in bodyEmitted)
+                    loopCode.AppendLine($"{innerIndent}{bCode}");
+                foreach (var ep in loop.ExitPhis)
+                {
+                    string epGl = GlVar(ep.Var);
+                    string loopValExpr = ep.GlslType == "int" ? ResolveInt(ep.LoopVal, ssaExpr) : ResolveFloat(ep.LoopVal, ssaExpr);
+                    loopCode.AppendLine($"{innerIndent}{epGl} = {loopValExpr};");
+                }
+                foreach (var lo in loop.LiveOutVars)
+                {
+                    string loGl = "lfx_dx_out_" + lo.Var.TrimStart('%');
+                    string loExpr = lo.GlslType == "int"
+                        ? ResolveInt(lo.Var, ssaExpr)
+                        : (lo.GlslType == "bool" ? ResolveBool(lo.Var, ssaExpr) : ResolveFloat(lo.Var, ssaExpr));
+                    loopCode.AppendLine($"{innerIndent}{loGl} = {loExpr};");
+                }
+                string backExpr = ResolveBool(loop.BackCond, ssaExpr);
+                string exitCond = loop.BackTrueExitsLoop ? backExpr : $"!({backExpr})";
+                loopCode.AppendLine($"{innerIndent}if ({exitCond}) break;");
+                var nextTmps = new List<(string LpGl, string TmpName)>();
+                for (int pi = 0; pi < loop.LoopPhis.Count; pi++)
+                {
+                    var lp = loop.LoopPhis[pi];
+                    string lpGl = GlVar(lp.Var);
+                    string nextTmp = $"lfx_dx_next_{loop.BodyLabel}_{pi}";
+                    string nextExpr = lp.GlslType == "int" ? ResolveInt(lp.NextVal, ssaExpr) : ResolveFloat(lp.NextVal, ssaExpr);
+                    loopCode.AppendLine($"{innerIndent}{lp.GlslType} {nextTmp} = {nextExpr};");
+                    nextTmps.Add((lpGl, nextTmp));
+                }
+                foreach (var (lpGl, nextTmp) in nextTmps)
+                    loopCode.AppendLine($"{innerIndent}{lpGl} = {nextTmp};");
+                loopCode.AppendLine($"{indent}}}");
+                if (hasGuard)
+                    loopCode.Append("    }");
+
+                int compoundIdx = emittedLines.Count;
+                emittedLines.Add((loop.HasDiscard ? null : "__LFX_COMPOUND__", loopCode.ToString().TrimEnd()));
+                if (!loop.HasDiscard)
+                    compoundDefs[compoundIdx] = exitDefs;
+
+                foreach (var ep in loop.ExitPhis)
+                {
+                    ssaExpr[ep.Var] = GlVar(ep.Var);
+                    ssaType[ep.Var] = ep.GlslType;
+                }
+                foreach (var lo in loop.LiveOutVars)
+                {
+                    ssaExpr[lo.Var] = "lfx_dx_out_" + lo.Var.TrimStart('%');
+                    ssaType[lo.Var] = lo.GlslType;
+                }
+                i = loop.ExitInstStart - 1;
+                continue;
+            }
+            if (vtSampleRanges.TryGetValue(i, out var vt))
+            {
+                EmitVirtualSample(vt, "lfx_dx_vt_", texRegToSampler, ssaExpr, ssaType, emittedLines, ps.BindingInfo);
+                i = vt.OutInstStart - 1;
+                continue;
+            }
+
+            LowerSingleStatement(lines[i].Trim(), emittedLines);
+        }
+
         // Determine shader outputs strictly from actual dx.op.storeOutput targets (FDistortionMeshPS vs TBasePassPS*).
         var glsl = new StringBuilder();
         string emissionExpr;
         string opacityExpr;
         string outputProvenance;
         bool modulateFogSquared = false;
+        bool isZeroBasePass = false;
+        bool isZeroDistortion = false;
         var rootOutputs = new List<string>();
         var maskDiscardLines = new List<string>();
 
@@ -435,6 +830,10 @@ internal static partial class CookedDxilMaterialCompiler
             string posY = ResolveFloat(distOut[1], ssaExpr);
             string negX = ResolveFloat(distOut[2], ssaExpr);
             string negY = ResolveFloat(distOut[3], ssaExpr);
+            isZeroDistortion = IsConstantZeroGlslExpr(posX)
+                && IsConstantZeroGlslExpr(posY)
+                && IsConstantZeroGlslExpr(negX)
+                && IsConstantZeroGlslExpr(negY);
 
             emittedLines.Add(("lfx_distort_offset", $"vec2 lfx_distort_offset = (vec2({posX}, {posY}) - vec2({negX}, {negY})) * 0.25;"));
             rootOutputs.Add("lfx_distort_offset");
@@ -455,7 +854,7 @@ internal static partial class CookedDxilMaterialCompiler
             // while skipping internal engine volumetric-fog texture lookups.
             int normalPreMergeStartLine = LowerNormalPreMergeBlock(
                 lines, mainStart, stopLine, mainEnd,
-                matCb, matCbReg, viewCbReg, distortionPassCbReg, vfCbReg, vfCbKind,
+                matCb, matCbReg, preshaderRowOffset, viewCbReg, distortionPassCbReg, vfCbReg, vfCbKind,
                 matCollectionCbRegs, resolveMaterialCollectionUniform,
                 spec.Name, ps.VertexFactory, ps.ShaderType,
                 handles, resourceTypes, cbLoads, ssaExpr, ssaType, emittedLines,
@@ -511,6 +910,10 @@ internal static partial class CookedDxilMaterialCompiler
                 string aExpr = bpOut.A;
                 rootOutputs.Add(aExpr);
                 opacityExpr = $"clamp({aExpr}, 0.0, 1.0)";
+                isZeroBasePass = IsConstantZeroGlslExpr(rExpr)
+                    && IsConstantZeroGlslExpr(gExpr)
+                    && IsConstantZeroGlslExpr(bExpr)
+                    && IsConstantZeroGlslExpr(aExpr);
             }
 
             outputProvenance = bpOut.Provenance;
@@ -518,10 +921,12 @@ internal static partial class CookedDxilMaterialCompiler
             // For BLEND_Masked compiled with EarlyZ-only material masking (disc=0 in BasePass), lower discard conditions from a companion mask/depth pass.
             if (blendMode == "BLEND_Masked" && !hasDiscard && companionMaskPs is not null && CookedDxilDisassembler.PathExists(companionMaskPs.DxilLlPath))
             {
+                var basePass2DFingerprints = BuildBasePass2DSlotFingerprints(
+                    lines, mainStart, stopLine, matCbReg, sigInputs, basePass2DSlotByReg);
                 var maskSlice = CompileMaskDiscardSlice(
-                    spec, companionMaskPs, vertexFactory, matCb, overrides,
+                    spec, companionMaskPs, vertexFactory, matCb, preshaderRowOffset, overrides,
                     fallbackTextureResolver, allocateSampler, resolveMaterialCollectionUniform,
-                    boundTextures,
+                    boundTextures, basePassUsed2DSlots, basePass2DFingerprints,
                     ref usesDynamic0, ref usesDynamic1, ref usesDynamic2, ref usesDynamic3,
                     ref usesSceneDepth, ref usesPixelDepth, ref usesViewUniform, ref usesProjectionMatrix,
                     ref usesCameraDistance, ref usesTangentBasis, ref usesViewBasis);
@@ -539,31 +944,50 @@ internal static partial class CookedDxilMaterialCompiler
         foreach (string r in rootOutputs) CollectVars(r, live);
         foreach (var entry in emittedLines)
             if (entry.VarName is null) CollectVars(entry.Code, live);
+        bool IsEmittedLive(int idx)
+        {
+            string? v = emittedLines[idx].VarName;
+            if (v is null) return true;
+            if (compoundDefs.TryGetValue(idx, out var defsSet))
+            {
+                foreach (string d in defsSet)
+                    if (live.Contains(d)) return true;
+                return false;
+            }
+            return live.Contains(v);
+        }
         bool changed = true;
         while (changed)
         {
             changed = false;
             for (int idx = emittedLines.Count - 1; idx >= 0; idx--)
             {
-                var (v, code) = emittedLines[idx];
-                if (v is not null && live.Contains(v))
+                if (emittedLines[idx].VarName is not null && IsEmittedLive(idx))
                 {
                     int before = live.Count;
-                    CollectVars(code, live);
+                    CollectVars(emittedLines[idx].Code, live);
                     if (live.Count != before) changed = true;
                 }
             }
         }
 
+        bool LiveContainsToken(string token) =>
+            rootOutputs.Any(r => r.Contains(token, StringComparison.Ordinal))
+            || emittedLines.Where((_, idx) => IsEmittedLive(idx)).Any(e => e.Code.Contains(token, StringComparison.Ordinal))
+            || maskDiscardLines.Any(l => l.Contains(token, StringComparison.Ordinal));
+
         // Emit standard UE5 basis helpers if referenced by any live expression (including companion mask clip lines).
         bool liveUsesTangent = usesTangentBasis && (live.Contains("lfx_dx_surf_t") || live.Contains("lfx_dx_surf_n") || live.Contains("lfx_dx_surf_sign")
-            || rootOutputs.Any(r => r.Contains("lfx_dx_surf_", StringComparison.Ordinal))
-            || emittedLines.Any(e => (e.VarName is null || live.Contains(e.VarName)) && e.Code.Contains("lfx_dx_surf_", StringComparison.Ordinal))
-            || maskDiscardLines.Any(l => l.Contains("lfx_dx_surf_", StringComparison.Ordinal)));
-        bool liveUsesViewBasis = usesViewBasis && (
-            rootOutputs.Any(r => r.Contains("lfx_dx_cam_", StringComparison.Ordinal))
-            || emittedLines.Any(e => (e.VarName is null || live.Contains(e.VarName)) && e.Code.Contains("lfx_dx_cam_", StringComparison.Ordinal))
-            || maskDiscardLines.Any(l => l.Contains("lfx_dx_cam_", StringComparison.Ordinal)));
+            || LiveContainsToken("lfx_dx_surf_"));
+        bool liveUsesViewBasis = usesViewBasis && LiveContainsToken("lfx_dx_cam_");
+        bool liveUsesWorldToClip = usesWorldToClip && LiveContainsToken("lfx_dx_w2c");
+        int liveMaterialViewFlags = 0;
+        if (usesSceneColor || LiveContainsToken("MaterialCamera.y") || LiveContainsToken("MaterialCamera.z"))
+            liveMaterialViewFlags |= 2;
+        if (liveUsesWorldToClip)
+            liveMaterialViewFlags |= 32;
+        if (LiveContainsToken("MaterialCamera.w"))
+            liveMaterialViewFlags |= 256;
 
         if (liveUsesViewBasis)
         {
@@ -571,6 +995,12 @@ internal static partial class CookedDxilMaterialCompiler
             glsl.AppendLine("    vec3 lfx_dx_cam_r = normalize(CameraRight.xyz.xzy);");
             glsl.AppendLine("    vec3 lfx_dx_cam_u = normalize(CameraUp.xyz.xzy);");
             glsl.AppendLine("    vec3 lfx_dx_cam_f = normalize(-cross(CameraRight.xyz, CameraUp.xyz)).xzy;");
+        }
+        if (liveUsesWorldToClip)
+        {
+            usesViewUniform = true;
+            usesProjectionMatrix = true;
+            glsl.AppendLine("    mat4 lfx_dx_w2c = mat4(1.0, 0.0, 0.0, 0.0, 0.0, (CameraRight.w > 0.5 ? 1.0 : -1.0), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0) * ProjMat * mat4(0.01, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, -0.01, 0.0, 0.0, 0.0, 0.0, 1.0) * MaterialWorldToView;");
         }
         if (liveUsesTangent)
         {
@@ -683,12 +1113,13 @@ internal static partial class CookedDxilMaterialCompiler
         foreach (string maskLine in maskDiscardLines)
             glsl.AppendLine("    " + maskLine);
 
-        foreach (var (v, code) in emittedLines)
+        for (int idx = 0; idx < emittedLines.Count; idx++)
         {
-            if (v is null || live.Contains(v))
-                glsl.AppendLine("    " + code);
+            if (IsEmittedLive(idx))
+                glsl.AppendLine("    " + emittedLines[idx].Code);
         }
 
+        bool liveUsesPerlinGradientLut = usesPerlinGradientLut && LiveContainsToken("lfx_perlin_gradient_lut");
         return new CookedDxilMaterialOutput(
             glsl.ToString(),
             emissionExpr,
@@ -711,7 +1142,11 @@ internal static partial class CookedDxilMaterialCompiler
             liveUsesPerVertexDirectional,
             liveUsesPerPixelTlvAmbient,
             liveUsesPerPixelTlvDirectional,
-            modulateFogSquared);
+            modulateFogSquared,
+            liveMaterialViewFlags,
+            liveUsesPerlinGradientLut,
+            isZeroBasePass,
+            isZeroDistortion);
     }
 
     private const string EpilogueSkipSentinel = "__EPILOGUE_SKIP__";
@@ -723,6 +1158,7 @@ internal static partial class CookedDxilMaterialCompiler
         int mainEnd,
         double[][] matCb,
         int matCbReg,
+        int preshaderRowOffset,
         int viewCbReg,
         int distortionPassCbReg,
         int vfCbReg,
@@ -835,19 +1271,30 @@ internal static partial class CookedDxilMaterialCompiler
                 continue;
             }
 
-            // Phis entering normalPreMergeBlock come from the skipped forward-light-grid loop; default to 0.0 (NumLocalLights == 0 path).
+            // Phis entering normalPreMergeBlock come either from a skipped forward-light-grid loop (pre-loop arm = 0.0)
+            // or from a skipped deferred DBuffer-decal branch (bypass arm = already-lowered pre-stopLine BaseColor/Normal/etc.).
             Match pm = PhiFloatRegex().Match(s);
             if (pm.Success)
             {
                 string phiVar = pm.Groups[1].Value;
-                ssaExpr[phiVar] = "0.0";
+                string resolvedPhi = "0.0";
+                foreach (Match pair in PhiIncomingWithPredRegex().Matches(pm.Groups[2].Value))
+                {
+                    string val = pair.Groups[1].Value.Trim();
+                    if (val.StartsWith('%') && ssaExpr.TryGetValue(val, out string? preExpr) && preExpr != EpilogueSkipSentinel)
+                    {
+                        resolvedPhi = preExpr;
+                        break;
+                    }
+                }
+                ssaExpr[phiVar] = resolvedPhi;
                 ssaType[phiVar] = "float";
                 continue;
             }
 
             // Bind UE5 per-pixel TranslucencyLightingVolume Texture3D samples (AmbientInner/Outer, optional DirectionalInner/Outer)
             // directly to LumenFX's lfx_tlv_coefficients() output; skip unrelated engine volumetric-fog/atlas lookups.
-            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out _, out _, out _, out _, out _))
+            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out _, out _, out _, out _, out _, out _))
             {
                 if (!usesPerVertexTlv && sawTlvViewCb
                     && resourceTypes.TryGetValue(texH, out string? resDesc)
@@ -903,7 +1350,7 @@ internal static partial class CookedDxilMaterialCompiler
                         matCollectionCbRegs, resolveMaterialCollectionUniform, materialName, vertexFactoryName, shaderTypeName,
                         invDeviceZVars, svPosToWorldMatVars,
                         ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis,
-                        out string mappedExpr, out string mappedType);
+                        out string mappedExpr, out string mappedType, preshaderRowOffset);
                     ssaExpr[evVar] = mappedExpr;
                     ssaType[evVar] = mappedType;
                     continue;
@@ -1324,16 +1771,167 @@ internal static partial class CookedDxilMaterialCompiler
         return null;
     }
 
+    private sealed record TextureSampleFingerprint(HashSet<int> MatCbRows, bool UsesScreenPos);
+
+    private static int DetectPreshaderRowOffset(
+        CookedMaterialSpec spec,
+        string[] lines,
+        int mainStart,
+        int mainEnd,
+        int matCbReg,
+        int vtSlotCount,
+        int vtTexRegCount,
+        int matCbLength)
+    {
+        if (spec.PreshaderRowOffset > 0)
+            return spec.PreshaderRowOffset;
+        if (vtSlotCount <= 0 && vtTexRegCount <= 0)
+            return 0;
+
+        var matHandles = new HashSet<string>(StringComparer.Ordinal);
+        int maxI32Row = -1;
+        int minF32Row = int.MaxValue;
+        int maxF32Row = -1;
+        for (int i = mainStart + 1; i < mainEnd; i++)
+        {
+            string s = lines[i].Trim();
+            if (TryParseCreateHandle(s, out string hVar, out ResourceBind bind))
+            {
+                if (bind.ClassId == 2 && bind.Reg == matCbReg)
+                    matHandles.Add(hVar);
+                continue;
+            }
+            if (TryParseAnnotateHandle(s, out string aVar, out string srcH, out _))
+            {
+                if (matHandles.Contains(srcH))
+                    matHandles.Add(aVar);
+                continue;
+            }
+            if (TryParseCBufferLoad(s, out _, out string cbH, out int cbRow, out string ty) && matHandles.Contains(cbH))
+            {
+                if (ty == "i32")
+                {
+                    if (cbRow > maxI32Row) maxI32Row = cbRow;
+                }
+                else if (ty == "f32")
+                {
+                    if (cbRow < minF32Row) minF32Row = cbRow;
+                    if (cbRow > maxF32Row) maxF32Row = cbRow;
+                }
+            }
+        }
+
+        // In UE5 FMaterialUniformExpressionSet::CreateBufferStruct, VTPackedPageTableUniform (2 uint4 per VTStack)
+        // and VTPackedUniform (1 uint4 per VT texture) sit at rows [0..offset-1] ahead of PreshaderBuffer (float4[]).
+        if (maxI32Row >= 0 && (minF32Row == int.MaxValue || minF32Row > maxI32Row))
+            return maxI32Row + 1;
+        if (vtSlotCount > 0 && maxF32Row >= matCbLength)
+            return vtSlotCount * 3;
+        return 0;
+    }
+
+    private static Dictionary<int, TextureSampleFingerprint> CollectTextureSampleFingerprints(
+        string[] lines,
+        int mainStart,
+        int stopLine,
+        int matCbReg,
+        IReadOnlyDictionary<int, SigInput> sigInputs)
+    {
+        var handles = new Dictionary<string, ResourceBind>(StringComparer.Ordinal);
+        var cbRowsByVar = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        var screenPosVars = new HashSet<string>(StringComparer.Ordinal);
+        var result = new Dictionary<int, TextureSampleFingerprint>();
+
+        for (int i = mainStart + 1; i < stopLine; i++)
+        {
+            string s = lines[i].Trim();
+            if (string.IsNullOrEmpty(s) || s.StartsWith(';')) continue;
+            if (TryParseCreateHandle(s, out string hVar, out ResourceBind bind)) { handles[hVar] = bind; continue; }
+            if (TryParseAnnotateHandle(s, out string aVar, out string srcH, out _))
+            {
+                if (handles.TryGetValue(srcH, out var b)) handles[aVar] = b;
+                continue;
+            }
+            if (TryParseCBufferLoad(s, out string cbVar, out string cbH, out int cbRow, out _))
+            {
+                if (handles.TryGetValue(cbH, out var b) && b.ClassId == 2 && b.Reg == matCbReg)
+                    cbRowsByVar[cbVar] = new HashSet<int> { cbRow };
+                continue;
+            }
+            if (TryParseLoadInput(s, out string inVar, out int sigId, out _, out _, out _))
+            {
+                if (sigInputs.TryGetValue(sigId, out var sig) && sig.Name == "SV_Position")
+                    screenPosVars.Add(inVar);
+                continue;
+            }
+            if (TryParseSampleAny(s, out _, out string texH, out _, out string uArg, out string vArg, out _, out _, out _, out _))
+            {
+                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0)
+                {
+                    if (!result.TryGetValue(tb.Reg, out var fp))
+                        result[tb.Reg] = fp = new TextureSampleFingerprint(new HashSet<int>(), false);
+                    bool usesScreen = fp.UsesScreenPos || screenPosVars.Contains(uArg) || screenPosVars.Contains(vArg);
+                    if (cbRowsByVar.TryGetValue(uArg, out var uRows)) fp.MatCbRows.UnionWith(uRows);
+                    if (cbRowsByVar.TryGetValue(vArg, out var vRows)) fp.MatCbRows.UnionWith(vRows);
+                    result[tb.Reg] = new TextureSampleFingerprint(fp.MatCbRows, usesScreen);
+                }
+                continue;
+            }
+
+            Match defM = SsaDefRegex().Match(s);
+            if (!defM.Success) continue;
+            string outVar = defM.Groups[1].Value;
+            string rhs = defM.Groups[2].Value;
+            HashSet<int>? mergedRows = null;
+            bool isScreen = false;
+            foreach (Match refM in SsaRefRegex().Matches(rhs))
+            {
+                string r = refM.Value;
+                if (screenPosVars.Contains(r)) isScreen = true;
+                if (cbRowsByVar.TryGetValue(r, out var rRows))
+                {
+                    mergedRows ??= new HashSet<int>();
+                    mergedRows.UnionWith(rRows);
+                }
+            }
+            if (isScreen) screenPosVars.Add(outVar);
+            if (mergedRows is not null) cbRowsByVar[outVar] = mergedRows;
+        }
+        return result;
+    }
+
+    private static List<(CookedMaterialTextureSlot Slot, TextureSampleFingerprint Fingerprint)> BuildBasePass2DSlotFingerprints(
+        string[] lines,
+        int mainStart,
+        int stopLine,
+        int matCbReg,
+        IReadOnlyDictionary<int, SigInput> sigInputs,
+        IReadOnlyDictionary<int, CookedMaterialTextureSlot> basePass2DSlotByReg)
+    {
+        var list = new List<(CookedMaterialTextureSlot, TextureSampleFingerprint)>();
+        if (basePass2DSlotByReg.Count == 0) return list;
+        var byReg = CollectTextureSampleFingerprints(lines, mainStart, stopLine, matCbReg, sigInputs);
+        foreach (var (reg, slot) in basePass2DSlotByReg)
+        {
+            if (byReg.TryGetValue(reg, out var fp))
+                list.Add((slot, fp));
+        }
+        return list;
+    }
+
     private static List<string> CompileMaskDiscardSlice(
         CookedMaterialSpec spec,
         CookedMaterialShaderEntry maskPs,
         MaterialVertexFactory vertexFactory,
         double[][] matCb,
+        int preshaderRowOffset,
         CookedMaterialOverrides overrides,
         Func<string, int, string?> fallbackTextureResolver,
-        Func<string, MaterialTextureSamplerSource, string> allocateSampler,
+        Func<string, MaterialTextureSamplerSource, bool, string> allocateSampler,
         Func<int, string?>? resolveMaterialCollectionUniform,
         List<(string SamplerVar, string TextureObjectPath, MaterialTextureSamplerSource SamplerSource)> boundTextures,
+        IReadOnlySet<int> basePassUsed2DSlots,
+        IReadOnlyList<(CookedMaterialTextureSlot Slot, TextureSampleFingerprint Fingerprint)> basePass2DFingerprints,
         ref bool usesDynamic0, ref bool usesDynamic1, ref bool usesDynamic2, ref bool usesDynamic3,
         ref bool usesSceneDepth, ref bool usesPixelDepth, ref bool usesViewUniform, ref bool usesProjectionMatrix,
         ref bool usesCameraDistance, ref bool usesTangentBasis, ref bool usesViewBasis)
@@ -1367,17 +1965,34 @@ internal static partial class CookedDxilMaterialCompiler
         var sigInputs = BuildInputSignatureMap(lines, mainStart, mainEnd, maskPs.Inputs);
 
         var handles = new Dictionary<string, ResourceBind>(StringComparer.Ordinal);
+        var cubeSrvRegs = CollectCubeSrvRegisters(lines, mainEnd, maskPs);
         var sampleTexRegs = new List<int>();
+        var sampleCubeRegs = new List<int>();
         var discardDiamondRanges = new Dictionary<int, (string CondVar, int ResumeLine)>();
+        var maskVirtualSamples = new Dictionary<int, VirtualTextureSampleRegion>();
+        var pageUvs = new Dictionary<string, (string U, string V)>(StringComparer.Ordinal);
+        string scanBlock = "%0";
         int stopLine = mainEnd;
 
         for (int i = mainStart + 1; i < mainEnd; i++)
         {
             string s = lines[i].Trim();
-            if (TryParseCreateHandle(s, out string hVar, out ResourceBind bind)) { handles[hVar] = bind; continue; }
-            if (TryParseAnnotateHandle(s, out string aVar, out string srcH, out _))
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal))
             {
-                if (handles.TryGetValue(srcH, out var b)) handles[aVar] = b;
+                string label = s["; <label>:".Length..].TrimStart();
+                int split = label.IndexOfAny(new[] { ' ', '\t', ';' });
+                scanBlock = "%" + (split > 0 ? label[..split] : label);
+                continue;
+            }
+            if (TryParseCreateHandle(s, out string hVar, out ResourceBind bind)) { handles[hVar] = bind; continue; }
+            if (TryParseAnnotateHandle(s, out string aVar, out string srcH, out string resDesc))
+            {
+                if (handles.TryGetValue(srcH, out var b))
+                {
+                    handles[aVar] = b;
+                    if (b.ClassId == 0 && IsCubeResourceDescription(resDesc))
+                        cubeSrvRegs.Add(b.Reg);
+                }
                 continue;
             }
             if (s.StartsWith("br ", StringComparison.Ordinal))
@@ -1388,19 +2003,104 @@ internal static partial class CookedDxilMaterialCompiler
                     i = resumeLine - 1;
                     continue;
                 }
+                // Early-Z may fetch the albedo alpha from a compacted subset of the base-pass VT slots.
+                if (TryMatchVirtualTextureSampleRegion(lines, mainStart, i, mainEnd, scanBlock, handles,
+                        pageUvs, out var sample) && sample is not null)
+                {
+                    maskVirtualSamples[i] = sample;
+                    scanBlock = sample.OutBlockLabel;
+                    i = sample.OutInstStart - 1;
+                    continue;
+                }
                 stopLine = i;
                 break;
             }
-            if (TryParseSampleAny(s, out _, out string texH, out _, out _, out _, out _, out _, out _))
+            if (TryParseSampleAny(s, out _, out string texH, out _, out _, out _, out _, out _, out _, out _))
             {
-                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0 && !sampleTexRegs.Contains(tb.Reg))
-                    sampleTexRegs.Add(tb.Reg);
+                if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0)
+                {
+                    if (cubeSrvRegs.Contains(tb.Reg))
+                    {
+                        if (!sampleCubeRegs.Contains(tb.Reg)) sampleCubeRegs.Add(tb.Reg);
+                    }
+                    else if (!sampleTexRegs.Contains(tb.Reg))
+                    {
+                        sampleTexRegs.Add(tb.Reg);
+                    }
+                }
             }
         }
 
         sampleTexRegs.Sort();
-        var orderedSlots = spec.Textures.OrderBy(t => t.Slot).ToList();
-        if (sampleTexRegs.Count < orderedSlots.Count)
+        sampleCubeRegs.Sort();
+        var ordered2DSlots = spec.Textures.Where(t => t.TextureTypeGroup == 0).OrderBy(t => t.Slot).ToList();
+        var explicit2DSlotByReg = BuildExplicitTextureSlotMap(maskPs, ordered2DSlots, "2d");
+        foreach (var vt in maskVirtualSamples.Values) explicit2DSlotByReg.Remove(vt.PhysTexReg);
+        var claimed2DSlots = new HashSet<int>(explicit2DSlotByReg.Values.Select(s => s.Slot));
+
+        // When companion mask passes omit SRV names and share textures with BasePass (e.g. MaskTex + DitherTemporalAA),
+        // match each unnamed 2D texture register by its structural UV fingerprint (SV_Position screen-space or Material CB rows).
+        if (basePass2DFingerprints.Count > 0 && sampleTexRegs.Any(r => !explicit2DSlotByReg.ContainsKey(r)))
+        {
+            var maskFingerprints = CollectTextureSampleFingerprints(lines, mainStart, stopLine, matCbReg, sigInputs);
+            foreach (int reg in sampleTexRegs)
+            {
+                if (explicit2DSlotByReg.ContainsKey(reg) || !maskFingerprints.TryGetValue(reg, out var mfp))
+                    continue;
+
+                if (mfp.UsesScreenPos)
+                {
+                    var screenMatches = basePass2DFingerprints
+                        .Where(bp => bp.Fingerprint.UsesScreenPos
+                            && !claimed2DSlots.Contains(bp.Slot.Slot)
+                            && (mfp.MatCbRows.Count == 0 ? bp.Fingerprint.MatCbRows.Count == 0 : true))
+                        .ToList();
+                    if (screenMatches.Count == 0)
+                    {
+                        screenMatches = basePass2DFingerprints
+                            .Where(bp => bp.Fingerprint.UsesScreenPos && !claimed2DSlots.Contains(bp.Slot.Slot))
+                            .ToList();
+                    }
+                    if (screenMatches.Count == 1)
+                    {
+                        explicit2DSlotByReg[reg] = screenMatches[0].Slot;
+                        claimed2DSlots.Add(screenMatches[0].Slot.Slot);
+                        continue;
+                    }
+                }
+
+                if (mfp.MatCbRows.Count > 0)
+                {
+                    int bestOverlap = 0;
+                    CookedMaterialTextureSlot? bestSlot = null;
+                    bool tied = false;
+                    foreach (var (slot, bfp) in basePass2DFingerprints)
+                    {
+                        if (claimed2DSlots.Contains(slot.Slot) || bfp.UsesScreenPos != mfp.UsesScreenPos) continue;
+                        int overlap = mfp.MatCbRows.Count(r => bfp.MatCbRows.Contains(r));
+                        if (overlap > bestOverlap)
+                        {
+                            bestOverlap = overlap;
+                            bestSlot = slot;
+                            tied = false;
+                        }
+                        else if (overlap == bestOverlap && overlap > 0)
+                        {
+                            tied = true;
+                        }
+                    }
+                    if (bestSlot is not null && bestOverlap > 0 && !tied)
+                    {
+                        explicit2DSlotByReg[reg] = bestSlot;
+                        claimed2DSlots.Add(bestSlot.Slot);
+                    }
+                }
+            }
+        }
+
+        var fallback2DSlots = ordered2DSlots.Where(s => !claimed2DSlots.Contains(s.Slot)).ToList();
+        int unmatched2DCount = sampleTexRegs.Count(r => !explicit2DSlotByReg.ContainsKey(r));
+        if (unmatched2DCount > 0 && unmatched2DCount < fallback2DSlots.Count)
         {
             static bool IsShadingOnlySlot(CookedMaterialTextureSlot slot)
             {
@@ -1412,29 +2112,83 @@ internal static partial class CookedDxilMaterialCompiler
                     || n.Contains("Roughness", StringComparison.OrdinalIgnoreCase)
                     || n.Contains("Metallic", StringComparison.OrdinalIgnoreCase);
             }
-            var maskCandidateSlots = orderedSlots.Where(s => !IsShadingOnlySlot(s)).ToList();
-            if (maskCandidateSlots.Count == sampleTexRegs.Count)
-                orderedSlots = maskCandidateSlots;
+            var maskCandidateSlots = fallback2DSlots.Where(s => !IsShadingOnlySlot(s)).ToList();
+            if (maskCandidateSlots.Count == unmatched2DCount)
+            {
+                fallback2DSlots = maskCandidateSlots;
+            }
+            else if (basePassUsed2DSlots.Count > 0)
+            {
+                // Companion EarlyZ/shadow/hit-proxy passes strip BasePass-only shading textures; when unnamed 2D
+                // registers compact, bind the slots unused by BasePass when their counts match cleanly.
+                var basePassUnused = maskCandidateSlots.Where(s => !basePassUsed2DSlots.Contains(s.Slot)).ToList();
+                if (basePassUnused.Count == unmatched2DCount)
+                    fallback2DSlots = basePassUnused;
+            }
         }
+
         var texRegToSampler = new Dictionary<int, string>();
+        var boundCubeRegs = new HashSet<int>();
+        if (maskVirtualSamples.Count != 0)
+        {
+            var vtSlots = spec.Textures.Where(slot => slot.TextureTypeGroup == 5).ToList();
+            var vtByReg = BuildExplicitTextureSlotMap(maskPs, vtSlots);
+            foreach (int reg in maskVirtualSamples.Values.Select(sample => sample.PhysTexReg).Distinct())
+            {
+                var slot = vtByReg.GetValueOrDefault(reg) ?? (vtSlots.Count == 1 ? vtSlots[0] : null);
+                if (slot is null)
+                    throw new ConversionException($"Cooked mask {spec.Name} needs the physical VT slot for t{reg}");
+                string? path = ResolveCookedTexturePath(slot.ScopedName ?? slot.Name, slot.TextureIndex, overrides, fallbackTextureResolver);
+                if (string.IsNullOrWhiteSpace(path))
+                    throw new ConversionException($"Cooked mask {spec.Name} has no VT source for t{reg}");
+                var source = ParseCookedSamplerSource(slot.SamplerSource);
+                string sampler = allocateSampler(path, source, false);
+                texRegToSampler[reg] = sampler;
+                if (!boundTextures.Any(bt => bt.SamplerVar == sampler))
+                    boundTextures.Add((sampler, path, source));
+            }
+        }
+        int fallbackIdx = 0;
         for (int idx = 0; idx < sampleTexRegs.Count; idx++)
         {
             int reg = sampleTexRegs[idx];
-            CookedMaterialTextureSlot? slot = idx < orderedSlots.Count ? orderedSlots[idx] : null;
+            CookedMaterialTextureSlot? slot = explicit2DSlotByReg.TryGetValue(reg, out var explicitSlot)
+                ? explicitSlot
+                : (fallbackIdx < fallback2DSlots.Count ? fallback2DSlots[fallbackIdx++] : null);
             string slotName = slot?.Name ?? $"Tex_{idx}";
             int texIndex = slot?.TextureIndex ?? idx;
-            string? texPath = null;
-            if (!string.IsNullOrWhiteSpace(slotName) && !string.Equals(slotName, "None", StringComparison.OrdinalIgnoreCase)
-                && overrides.Textures.TryGetValue(slotName, out string? ov))
-                texPath = ov;
-            texPath ??= fallbackTextureResolver(slotName, texIndex);
+            string? texPath = ResolveCookedTexturePath(slot?.ScopedName ?? slotName, texIndex, overrides, fallbackTextureResolver);
             if (string.IsNullOrWhiteSpace(texPath)) continue;
 
             MaterialTextureSamplerSource samplerSource = ParseCookedSamplerSource(slot?.SamplerSource);
-            string samplerVar = allocateSampler(texPath, samplerSource);
+            string samplerVar = allocateSampler(texPath, samplerSource, false);
             texRegToSampler[reg] = samplerVar;
             if (!boundTextures.Any(bt => bt.SamplerVar == samplerVar))
                 boundTextures.Add((samplerVar, texPath, samplerSource));
+        }
+
+        if (sampleCubeRegs.Count > 0)
+        {
+            var orderedCubeSlots = spec.Textures.Where(t => t.TextureTypeGroup == 1).OrderBy(t => t.Slot).ToList();
+            var explicitCubeSlotByReg = BuildExplicitTextureSlotMap(maskPs, orderedCubeSlots, "cube");
+            for (int idx = 0; idx < sampleCubeRegs.Count; idx++)
+            {
+                int reg = sampleCubeRegs[idx];
+                CookedMaterialTextureSlot? slot = explicitCubeSlotByReg.TryGetValue(reg, out var explicitSlot)
+                    ? explicitSlot
+                    : (idx < orderedCubeSlots.Count ? orderedCubeSlots[idx] : null);
+                string slotName = slot?.Name ?? $"Cube_{idx}";
+                int texIndex = slot?.TextureIndex ?? idx;
+                string? texPath = ResolveCookedTexturePath(slot?.ScopedName ?? slotName, texIndex, overrides, fallbackTextureResolver);
+                if (string.IsNullOrWhiteSpace(texPath)) continue;
+
+                MaterialTextureSamplerSource samplerSource = ParseCookedSamplerSource(slot?.SamplerSource);
+                string samplerVar = allocateSampler(texPath, samplerSource, true);
+                texRegToSampler[reg] = samplerVar;
+                boundCubeRegs.Add(reg);
+                if (!boundTextures.Any(bt => bt.SamplerVar == samplerVar))
+                    boundTextures.Add((samplerVar, texPath, samplerSource));
+            }
         }
 
         var cbLoads = new Dictionary<string, (int CbReg, int Row)>(StringComparer.Ordinal);
@@ -1446,6 +2200,8 @@ internal static partial class CookedDxilMaterialCompiler
         var pixelDepthVars = new HashSet<string>(StringComparer.Ordinal);
         var svPosToWorldMatVars = new HashSet<string>(StringComparer.Ordinal);
         var homogeneousWorldDivComponents = new Dictionary<string, int>(StringComparer.Ordinal);
+        var gpuScenePrimitiveOffset = new Dictionary<string, int>(StringComparer.Ordinal);
+        var gpuScenePrimitiveMulVars = new HashSet<string>(StringComparer.Ordinal);
         bool foundAnyDiscard = false;
 
         static string MaskVar(string ssa) => "lfx_dxm_" + ssa.TrimStart('%');
@@ -1457,6 +2213,12 @@ internal static partial class CookedDxilMaterialCompiler
                 emitted.Add((null, $"if ({ResolveBool(diamond.CondVar, ssaExpr)}) discard;"));
                 foundAnyDiscard = true;
                 i = diamond.ResumeLine - 1;
+                continue;
+            }
+            if (maskVirtualSamples.TryGetValue(i, out var sample))
+            {
+                EmitVirtualSample(sample, "lfx_dxm_vt_", texRegToSampler, ssaExpr, ssaType, emitted, maskPs.BindingInfo);
+                i = sample.OutInstStart - 1;
                 continue;
             }
             string s = lines[i].Trim();
@@ -1472,7 +2234,7 @@ internal static partial class CookedDxilMaterialCompiler
                 if (handles.TryGetValue(cbH, out var b) && b.ClassId == 2) cbLoads[cbVar] = (b.Reg, cbRow);
                 continue;
             }
-            if (TryParseLoadInput(s, out string inVar, out int sigId, out int colIdx, out bool isIntInput))
+            if (TryParseLoadInput(s, out string inVar, out int sigId, out int rowIdx, out int colIdx, out bool isIntInput))
             {
                 if (sigInputs.TryGetValue(sigId, out var sig))
                 {
@@ -1481,7 +2243,7 @@ internal static partial class CookedDxilMaterialCompiler
                         vertexFactory, sig, colIdx, inVar, isIntInput, pixelDepthVars,
                         ref usesDynamic0, ref usesDynamic1, ref usesDynamic2, ref usesDynamic3,
                         ref usesPixelDepth, ref usesViewUniform, ref usesTangentBasis,
-                        ref dummyAmbient, ref dummyDir);
+                        ref dummyAmbient, ref dummyDir, rowIdx);
                     ssaType[inVar] = isIntInput ? "int" : "float";
                 }
                 continue;
@@ -1496,7 +2258,7 @@ internal static partial class CookedDxilMaterialCompiler
                         matCollectionCbRegs, resolveMaterialCollectionUniform, spec.Name, maskPs.VertexFactory, maskPs.ShaderType,
                         invDeviceZVars, svPosToWorldMatVars,
                         ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis,
-                        out string mappedExpr, out string mappedType);
+                        out string mappedExpr, out string mappedType, preshaderRowOffset);
                     ssaExpr[evVar] = mappedExpr;
                     ssaType[evVar] = mappedType;
                     continue;
@@ -1520,14 +2282,16 @@ internal static partial class CookedDxilMaterialCompiler
                 ssaType[evVar] = aggType.Contains(".i32") ? "int" : "float";
                 continue;
             }
-            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
+            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out string wArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
             {
                 if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0 && texRegToSampler.TryGetValue(tb.Reg, out string? samplerName))
                 {
                     string glName = MaskVar(smpVar);
+                    bool isCube = boundCubeRegs.Contains(tb.Reg);
                     string u = ResolveFloat(uArg, ssaExpr);
                     string v = ResolveFloat(vArg, ssaExpr);
-                    string sampleExpr = FormatMaterialTextureSample(samplerName, u, v, sampleKind, lodOrBiasArg, gradArgs, ssaExpr);
+                    string? w = isCube ? ResolveFloat(wArg, ssaExpr) : null;
+                    string sampleExpr = FormatMaterialTextureSample(samplerName, u, v, sampleKind, lodOrBiasArg, gradArgs, ssaExpr, w, isCube);
                     emitted.Add((glName, $"vec4 {glName} = {sampleExpr};"));
                     ssaExpr[smpVar] = glName;
                     ssaType[smpVar] = "vec4";
@@ -1751,6 +2515,754 @@ internal static partial class CookedDxilMaterialCompiler
         return true;
     }
 
+    private static bool IsSceneColorDecodedSample(string[] lines, int sampleLine, int scanLimit, string smpVar)
+    {
+        var extVars = new HashSet<string>(StringComparer.Ordinal);
+        var logVars = new HashSet<string>(StringComparer.Ordinal);
+        var mul4Vars = new HashSet<string>(StringComparer.Ordinal);
+        var expVars = new HashSet<string>(StringComparer.Ordinal);
+        var mul10Vars = new HashSet<string>(StringComparer.Ordinal);
+        bool sawOneOverPreExposure = false;
+        int end = Math.Min(scanLimit, sampleLine + 40);
+        for (int i = sampleLine + 1; i < end; i++)
+        {
+            string s = lines[i].Trim();
+            if (string.IsNullOrEmpty(s) || s.StartsWith(';')) continue;
+            if (s.StartsWith("br ", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal)) break;
+            if (TryParseCBufferLoad(s, out _, out _, out int cbRow, out _) && cbRow == 156)
+            {
+                sawOneOverPreExposure = true;
+                continue;
+            }
+            if (TryParseExtractValue(s, out string evVar, out _, out string aggVar, out int fieldIdx)
+                && aggVar == smpVar && fieldIdx is >= 0 and <= 2)
+            {
+                extVars.Add(evVar);
+                continue;
+            }
+            Match un = DxUnaryRegex().Match(s);
+            if (un.Success)
+            {
+                string dst = un.Groups[1].Value;
+                int opcode = int.Parse(un.Groups[2].Value, CultureInfo.InvariantCulture);
+                string arg = un.Groups[3].Value.Trim();
+                if (opcode == 23 && extVars.Contains(arg)) logVars.Add(dst);
+                else if (opcode == 21 && mul4Vars.Contains(arg)) expVars.Add(dst);
+                continue;
+            }
+            Match bin = BinaryOpRegex().Match(s);
+            if (bin.Success && bin.Groups[2].Value == "fmul" && bin.Groups[3].Value == "float")
+            {
+                string dst = bin.Groups[1].Value;
+                string a = bin.Groups[4].Value.Trim();
+                string b = bin.Groups[5].Value.Trim();
+                if ((logVars.Contains(a) && b == "4.000000e+00") || (logVars.Contains(b) && a == "4.000000e+00"))
+                    mul4Vars.Add(dst);
+                else if ((expVars.Contains(a) && b == "1.000000e+01") || (expVars.Contains(b) && a == "1.000000e+01"))
+                    mul10Vars.Add(dst);
+            }
+        }
+        return mul10Vars.Count >= 3 || (expVars.Count >= 3 && sawOneOverPreExposure);
+    }
+
+    private static bool IsPerlinGradientNoiseSample(string[] lines, int sampleLine, int scanLimit, string smpVar)
+    {
+        var extVars = new HashSet<string>(StringComparer.Ordinal);
+        var mul2Vars = new HashSet<string>(StringComparer.Ordinal);
+        int sub1Count = 0;
+        int end = Math.Min(scanLimit, sampleLine + 18);
+        for (int i = sampleLine + 1; i < end; i++)
+        {
+            string s = lines[i].Trim();
+            if (string.IsNullOrEmpty(s) || s.StartsWith(';')) continue;
+            if (s.StartsWith("br ", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal)) break;
+            if (TryParseExtractValue(s, out string evVar, out _, out string aggVar, out int fieldIdx)
+                && aggVar == smpVar && fieldIdx is >= 0 and <= 2)
+            {
+                extVars.Add(evVar);
+                continue;
+            }
+            Match bin = BinaryOpRegex().Match(s);
+            if (!bin.Success || bin.Groups[3].Value != "float") continue;
+            string dst = bin.Groups[1].Value;
+            string op = bin.Groups[2].Value;
+            string a = bin.Groups[4].Value.Trim();
+            string b = bin.Groups[5].Value.Trim();
+            if (op == "fmul" && ((extVars.Contains(a) && b == "2.000000e+00") || (extVars.Contains(b) && a == "2.000000e+00")))
+                mul2Vars.Add(dst);
+            else if ((op == "fadd" && ((mul2Vars.Contains(a) && b == "-1.000000e+00") || (mul2Vars.Contains(b) && a == "-1.000000e+00")))
+                || (op == "fsub" && mul2Vars.Contains(a) && b == "1.000000e+00"))
+                sub1Count++;
+        }
+        return extVars.Count >= 3 && sub1Count >= 3;
+    }
+
+    private static bool TryMatchCountedLoopRegion(
+        string[] lines,
+        int brLine,
+        int mainEnd,
+        string currentBlockLabel,
+        out CountedLoopRegion? region)
+    {
+        region = null;
+        string brTrim = lines[brLine].Trim();
+        string? guardCond = null;
+        bool guardTrueEntersLoop = true;
+        string preheaderLabel;
+        string bodyLabel;
+        string? guardedExitLabel = null;
+
+        int pos = brLine + 1;
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd) return false;
+
+        Match bm = CondBranchRegex().Match(brTrim);
+        if (bm.Success)
+        {
+            guardCond = bm.Groups[1].Value;
+            string trueLabel = bm.Groups[2].Value;
+            string falseLabel = bm.Groups[3].Value;
+
+            string firstLine = lines[pos].TrimStart();
+            string enterLabel;
+            if (firstLine.StartsWith($"; <label>:{trueLabel}", StringComparison.Ordinal))
+            {
+                guardTrueEntersLoop = true;
+                enterLabel = trueLabel;
+                guardedExitLabel = falseLabel;
+            }
+            else if (firstLine.StartsWith($"; <label>:{falseLabel}", StringComparison.Ordinal))
+            {
+                guardTrueEntersLoop = false;
+                enterLabel = falseLabel;
+                guardedExitLabel = trueLabel;
+            }
+            else
+            {
+                return false;
+            }
+
+            // Optional empty preheader block containing only `br label %bodyLabel`.
+            pos++;
+            while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+            if (pos >= mainEnd) return false;
+            Match preBr = UncondBranchRegex().Match(lines[pos].Trim());
+            if (preBr.Success)
+            {
+                preheaderLabel = "%" + enterLabel;
+                bodyLabel = preBr.Groups[1].Value;
+                pos++;
+                while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+                if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{bodyLabel}", StringComparison.Ordinal))
+                    return false;
+                pos++;
+            }
+            else
+            {
+                preheaderLabel = currentBlockLabel;
+                bodyLabel = enterLabel;
+            }
+        }
+        else
+        {
+            // Unguarded counted loop entry: `br label %bodyLabel` directly followed by `; <label>:bodyLabel`.
+            Match um = UncondBranchRegex().Match(brTrim);
+            if (!um.Success) return false;
+            preheaderLabel = currentBlockLabel;
+            bodyLabel = um.Groups[1].Value;
+            if (!lines[pos].TrimStart().StartsWith($"; <label>:{bodyLabel}", StringComparison.Ordinal))
+                return false;
+            pos++;
+        }
+
+        string bodyBlockRef = "%" + bodyLabel;
+        var loopPhis = new List<LoopPhi>();
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (string.IsNullOrEmpty(s)) { pos++; continue; }
+            Match pm = PhiScalarRegex().Match(s);
+            if (!pm.Success) break;
+            string phiVar = pm.Groups[1].Value;
+            string glslType = pm.Groups[2].Value == "i32" ? "int" : "float";
+            string? initVal = null, nextVal = null;
+            foreach (Match pair in PhiIncomingWithPredRegex().Matches(pm.Groups[3].Value))
+            {
+                string val = pair.Groups[1].Value.Trim();
+                string pred = pair.Groups[2].Value.Trim();
+                if (pred == preheaderLabel) initVal = val;
+                else if (pred == bodyBlockRef) nextVal = val;
+            }
+            if (initVal is null || nextVal is null) return false;
+            loopPhis.Add(new LoopPhi(phiVar, glslType, initVal, nextVal));
+            pos++;
+        }
+        if (loopPhis.Count == 0) return false;
+
+        int bodyInstStart = pos;
+        int bodyInstEnd = -1;
+        string backCond = "";
+        bool backTrueExitsLoop = false;
+        string latchOrExitLabel = "";
+        bool hasDiscard = false;
+
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal))
+                return false;
+            if (s.Contains("@dx.op.discard", StringComparison.Ordinal))
+                hasDiscard = true;
+            if (s.StartsWith("br ", StringComparison.Ordinal))
+            {
+                Match backM = CondBranchRegex().Match(s);
+                if (!backM.Success) return false;
+                backCond = backM.Groups[1].Value;
+                string bt = backM.Groups[2].Value;
+                string bf = backM.Groups[3].Value;
+                if (bt == bodyLabel)
+                {
+                    backTrueExitsLoop = false;
+                    latchOrExitLabel = bf;
+                }
+                else if (bf == bodyLabel)
+                {
+                    backTrueExitsLoop = true;
+                    latchOrExitLabel = bt;
+                }
+                else
+                {
+                    return false;
+                }
+                bodyInstEnd = pos;
+                pos++;
+                break;
+            }
+            pos++;
+        }
+        if (bodyInstEnd < 0) return false;
+
+        string exitLabel = guardedExitLabel ?? latchOrExitLabel;
+
+        // Optional empty latch block containing only `br label %exitLabel`.
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd) return false;
+        string latchBlockRef;
+        if (latchOrExitLabel != exitLabel)
+        {
+            if (!lines[pos].TrimStart().StartsWith($"; <label>:{latchOrExitLabel}", StringComparison.Ordinal))
+                return false;
+            pos++;
+            while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+            if (pos >= mainEnd) return false;
+            Match latchBr = UncondBranchRegex().Match(lines[pos].Trim());
+            if (!latchBr.Success || latchBr.Groups[1].Value != exitLabel)
+                return false;
+            latchBlockRef = "%" + latchOrExitLabel;
+            pos++;
+            while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        }
+        else
+        {
+            latchBlockRef = bodyBlockRef;
+        }
+
+        if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{exitLabel}", StringComparison.Ordinal))
+            return false;
+        pos++;
+
+        var exitPhis = new List<ExitPhi>();
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (string.IsNullOrEmpty(s)) { pos++; continue; }
+            Match pm = PhiScalarRegex().Match(s);
+            if (!pm.Success) break;
+            if (guardCond is null) return false;
+            string phiVar = pm.Groups[1].Value;
+            string glslType = pm.Groups[2].Value == "i32" ? "int" : "float";
+            string? bypassVal = null, loopVal = null;
+            foreach (Match pair in PhiIncomingWithPredRegex().Matches(pm.Groups[3].Value))
+            {
+                string val = pair.Groups[1].Value.Trim();
+                string pred = pair.Groups[2].Value.Trim();
+                if (pred == currentBlockLabel) bypassVal = val;
+                else if (pred == latchBlockRef) loopVal = val;
+            }
+            if (bypassVal is null || loopVal is null) return false;
+            exitPhis.Add(new ExitPhi(phiVar, glslType, bypassVal, loopVal));
+            pos++;
+        }
+
+        // For unguarded loops, collect loop-defined scalar SSA variables directly referenced after the loop.
+        var liveOutVars = new List<LiveOutVar>();
+        if (guardCond is null)
+        {
+            var definedInLoop = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var lp in loopPhis)
+                definedInLoop[lp.Var] = lp.GlslType;
+            for (int li = bodyInstStart; li < bodyInstEnd; li++)
+            {
+                string ls = lines[li].Trim();
+                Match dm = SsaDefRegex().Match(ls);
+                if (!dm.Success) continue;
+                string v = dm.Groups[1].Value;
+                string rhs = dm.Groups[2].Value;
+                if (rhs.StartsWith("getelementptr", StringComparison.Ordinal)
+                    || rhs.Contains("%dx.types.Handle", StringComparison.Ordinal)
+                    || rhs.Contains("%dx.types.CBufRet", StringComparison.Ordinal)
+                    || rhs.Contains("%dx.types.ResRet", StringComparison.Ordinal))
+                    continue;
+                string ty = rhs.StartsWith("fcmp", StringComparison.Ordinal) || rhs.StartsWith("icmp", StringComparison.Ordinal)
+                    ? "bool"
+                    : (rhs.Contains(" i32 ", StringComparison.Ordinal) && !rhs.StartsWith("uitofp", StringComparison.Ordinal) && !rhs.StartsWith("sitofp", StringComparison.Ordinal)
+                        ? "int"
+                        : "float");
+                definedInLoop[v] = ty;
+            }
+
+            var seenOut = new HashSet<string>(StringComparer.Ordinal);
+            for (int ai = pos; ai < mainEnd; ai++)
+            {
+                string s = lines[ai].Trim();
+                if (string.IsNullOrEmpty(s) || s.StartsWith(';')) continue;
+                int eq = s.IndexOf('=');
+                string rhs = eq >= 0 ? s[(eq + 1)..] : s;
+                foreach (Match rm in SsaRefRegex().Matches(rhs))
+                {
+                    string tok = rm.Value;
+                    if (definedInLoop.TryGetValue(tok, out string? ty) && seenOut.Add(tok))
+                        liveOutVars.Add(new LiveOutVar(tok, ty));
+                }
+            }
+        }
+
+        region = new CountedLoopRegion(
+            guardCond,
+            guardTrueEntersLoop,
+            bodyLabel,
+            bodyInstStart,
+            bodyInstEnd,
+            backCond,
+            backTrueExitsLoop,
+            "%" + exitLabel,
+            pos,
+            loopPhis,
+            exitPhis,
+            liveOutVars,
+            hasDiscard);
+        return true;
+    }
+
+    private static void EmitVirtualSample(VirtualTextureSampleRegion vt, string prefix,
+        Dictionary<int, string> bindings, Dictionary<string, string> expr, Dictionary<string, string> types,
+        List<(string? VarName, string Code)> emitted, JObject? bindingInfo)
+    {
+        foreach (var (midVar, midType) in vt.MidPhis)
+        {
+            expr[midVar] = midType == "int" ? "0" : "0.0";
+            types[midVar] = midType;
+        }
+        string name = prefix + vt.PhysSampleVar.TrimStart('%');
+        if (bindings.TryGetValue(vt.PhysTexReg, out var sampler))
+        {
+            string u = ResolveFloat(vt.LogicalUVar, expr);
+            string v = ResolveFloat(vt.LogicalVVar, expr);
+            string uv = $"vec2({u}, {v})";
+            // Logical UDIM coordinates include the integral tile offsets. Preserve
+            // them when mapping an explicitly exported multi-tile VT to one image.
+            if (bindingInfo?["udim_atlases"]?[$"t{vt.PhysTexReg}"] is JObject grid)
+            {
+                int columns = grid.Value<int>("columns"), rows = grid.Value<int>("rows");
+                if (columns < 1 || rows < 1)
+                    throw new ConversionException($"Invalid UDIM grid for t{vt.PhysTexReg}");
+                uv = $"({uv} / vec2({columns}.0, {rows}.0))";
+            }
+            emitted.Add((name, $"vec4 {name} = texture({sampler}, {uv});"));
+        }
+        foreach (var (phiVar, component) in vt.OutputPhis)
+        {
+            char swizzle = "xyzw"[Math.Clamp(component, 0, 3)];
+            expr[phiVar] = sampler is null ? "0.5" : $"{name}.{swizzle}";
+            types[phiVar] = "float";
+        }
+    }
+
+    private static bool TryMatchVirtualTextureSampleRegion(
+        string[] lines,
+        int mainStart,
+        int brLine,
+        int mainEnd,
+        string currentBlockLabel,
+        IReadOnlyDictionary<string, ResourceBind> handles,
+        Dictionary<string, (string U, string V)> pageUvs,
+        out VirtualTextureSampleRegion? region)
+    {
+        region = null;
+        // Diamond 1: `br i1 %c1, label %ptBlk, label %midBlk` where `%ptBlk` loads a Texture2D<4xU32> VT page table.
+        Match bm1 = CondBranchRegex().Match(lines[brLine].Trim());
+        if (!bm1.Success) return false;
+        string ptLabel = bm1.Groups[2].Value;
+        string midLabel = bm1.Groups[3].Value;
+
+        // UE may share a page-table lookup across material layers. Only reuse the UV of
+        // a verified page-table channel, never the most recently sampled VT (unrelated
+        // stacks may be evaluated between two layers of the same stack).
+        var test = CmpRegex().Match(lines[brLine - 1].Trim());
+        if (test.Success && test.Groups[1].Value == bm1.Groups[1].Value
+            && test.Groups[2].Value == "icmp" && test.Groups[3].Value == "ugt"
+            && test.Groups[4].Value == "i32" && test.Groups[6].Value == "15"
+            && pageUvs.TryGetValue(test.Groups[5].Value.Trim(), out var uv))
+        {
+            return TryMatchPhysicalLayer(lines, brLine + 1, mainEnd, handles, ptLabel, midLabel,
+                uv.U, uv.V, [], out region, test.Groups[5].Value.Trim());
+        }
+
+        int pos = brLine + 1;
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{ptLabel}", StringComparison.Ordinal))
+            return false;
+        pos++;
+
+        bool sawPageTableU32 = false;
+        var pageHandles = new HashSet<string>(StringComparer.Ordinal);
+        var pageSamples = new HashSet<string>(StringComparer.Ordinal);
+        var pageChannels = new HashSet<string>(StringComparer.Ordinal);
+        var ptMulOperands = new Dictionary<string, (string A, string B)>(StringComparer.Ordinal);
+        string? derivUProduct = null;
+        string? derivVProduct = null;
+        int ptEnd = -1;
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal))
+                return false;
+            if (s.Contains("Texture2D<4xU32>", StringComparison.Ordinal))
+                sawPageTableU32 = true;
+            if (TryParseAnnotateHandle(s, out var handle, out _, out var type)
+                && type.StartsWith("Texture2D<4xU32>", StringComparison.Ordinal))
+                pageHandles.Add(handle);
+            if (TryParseTextureLoad(s, out var load) && s.Contains("@dx.op.textureLoad.i32", StringComparison.Ordinal)
+                && pageHandles.Any(h => s.Contains($"%dx.types.Handle {h},", StringComparison.Ordinal)))
+                pageSamples.Add(load);
+            if (TryParseExtractValue(s, out var channel, out _, out var source, out var index)
+                && index < 4 && pageSamples.Contains(source))
+                pageChannels.Add(channel);
+            Match mulM = BinaryOpRegex().Match(s);
+            if (mulM.Success && mulM.Groups[2].Value == "fmul" && mulM.Groups[3].Value == "float")
+                ptMulOperands[mulM.Groups[1].Value] = (mulM.Groups[4].Value.Trim(), mulM.Groups[5].Value.Trim());
+            Match unM = DxUnaryRegex().Match(s);
+            if (unM.Success && int.Parse(unM.Groups[2].Value, CultureInfo.InvariantCulture) is 83 or 84 or 85 or 86)
+            {
+                string prod = unM.Groups[3].Value.Trim();
+                if (ptMulOperands.ContainsKey(prod))
+                {
+                    if (derivUProduct is null) derivUProduct = prod;
+                    else if (derivVProduct is null && prod != derivUProduct) derivVProduct = prod;
+                }
+            }
+            if (s.StartsWith("br ", StringComparison.Ordinal))
+            {
+                Match end1 = UncondBranchRegex().Match(s);
+                if (!end1.Success || end1.Groups[1].Value != midLabel) return false;
+                ptEnd = pos;
+                pos++;
+                break;
+            }
+            pos++;
+        }
+        if (!sawPageTableU32 || ptEnd < 0 || derivUProduct is null || derivVProduct is null)
+            return false;
+
+        // Identify bitcast i32->float variables defined before Diamond 1 (UE5 VTPageTableUniform scale factors).
+        var bitcastVars = new HashSet<string>(StringComparer.Ordinal);
+        for (int bi = mainStart + 1; bi < brLine; bi++)
+        {
+            string bs = lines[bi].Trim();
+            if (bs.Contains("= bitcast i32 ", StringComparison.Ordinal))
+            {
+                int eq = bs.IndexOf('=');
+                if (eq > 0) bitcastVars.Add(bs[..eq].Trim());
+            }
+        }
+        (string uA, string uB) = ptMulOperands[derivUProduct];
+        (string vA, string vB) = ptMulOperands[derivVProduct];
+        string logicalU = bitcastVars.Contains(uA) && !bitcastVars.Contains(uB) ? uB
+            : (bitcastVars.Contains(uB) && !bitcastVars.Contains(uA) ? uA : uB);
+        string logicalV = bitcastVars.Contains(vA) && !bitcastVars.Contains(vB) ? vB
+            : (bitcastVars.Contains(vB) && !bitcastVars.Contains(vA) ? vA : vB);
+
+        // `%midBlk`: collect phis and scan straight-line to Diamond 2 (`br i1 %c2, label %physBlk, label %outBlk`).
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{midLabel}", StringComparison.Ordinal))
+            return false;
+        pos++;
+
+        var midPhis = new List<(string PhiVar, string GlslType)>();
+        var layerPages = new List<string>();
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (string.IsNullOrEmpty(s)) { pos++; continue; }
+            Match pm = PhiScalarRegex().Match(s);
+            if (!pm.Success) break;
+            midPhis.Add((pm.Groups[1].Value, pm.Groups[2].Value == "i32" ? "int" : "float"));
+            if (pm.Groups[2].Value == "i32")
+            {
+                var inputs = PhiIncomingWithPredRegex().Matches(pm.Groups[3].Value);
+                if (inputs.Count == 2 && inputs.Any(p => p.Groups[2].Value.Trim() == "%" + ptLabel
+                        && pageChannels.Contains(p.Groups[1].Value.Trim()))
+                    && inputs.Any(p => p.Groups[2].Value.Trim() == currentBlockLabel && p.Groups[1].Value.Trim() == "0"))
+                    layerPages.Add(pm.Groups[1].Value);
+            }
+            pos++;
+        }
+
+        string? physLabel = null;
+        string? outLabel = null;
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal))
+                return false;
+            if (s.StartsWith("br ", StringComparison.Ordinal))
+            {
+                Match bm2 = CondBranchRegex().Match(s);
+                if (!bm2.Success) return false;
+                physLabel = bm2.Groups[2].Value;
+                outLabel = bm2.Groups[3].Value;
+                pos++;
+                break;
+            }
+            pos++;
+        }
+        if (physLabel is null || outLabel is null) return false;
+
+        if (!TryMatchPhysicalLayer(lines, pos, mainEnd, handles, physLabel, outLabel, logicalU, logicalV,
+                midPhis, out region))
+            return false;
+        foreach (var page in layerPages) pageUvs[page] = (logicalU, logicalV);
+        return true;
+    }
+
+    private static bool TryMatchPhysicalLayer(
+        string[] lines, int pos, int mainEnd, IReadOnlyDictionary<string, ResourceBind> handles,
+        string physLabel, string outLabel, string logicalU, string logicalV,
+        IReadOnlyList<(string PhiVar, string GlslType)> midPhis, out VirtualTextureSampleRegion? region,
+        string? sharedPage = null)
+    {
+        region = null;
+        // `%physBlk`: find the physical Texture2D<4xF32> sample + component extracts, ending with `br label %outBlk`.
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{physLabel}", StringComparison.Ordinal))
+            return false;
+        pos++;
+
+        var localHandles = new Dictionary<string, ResourceBind>(handles, StringComparer.Ordinal);
+        int physTexReg = -1;
+        string? physSmpVar = null;
+        var extractedComps = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool closedPhys = false;
+        bool mipBits = false, tileBits = false;
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (sharedPage is not null)
+            {
+                var bits = BinaryOpRegex().Match(s);
+                if (bits.Success && bits.Groups[3].Value == "i32" && bits.Groups[4].Value.Trim() == sharedPage)
+                {
+                    mipBits |= bits.Groups[2].Value == "and" && bits.Groups[5].Value == "15";
+                    tileBits |= bits.Groups[2].Value == "lshr" && bits.Groups[5].Value == "4";
+                }
+            }
+            if (s.StartsWith("; <label>:", StringComparison.Ordinal) || s.StartsWith("ret ", StringComparison.Ordinal))
+                return false;
+            if (TryParseAnnotateHandle(s, out string ahVar, out string ahSrc, out _))
+            {
+                if (localHandles.TryGetValue(ahSrc, out var b)) localHandles[ahVar] = b;
+            }
+            else if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out _, out _, out _, out _, out _, out _))
+            {
+                if (localHandles.TryGetValue(texH, out var tb) && tb.ClassId == 0)
+                {
+                    physTexReg = tb.Reg;
+                    physSmpVar = smpVar;
+                }
+            }
+            else if (TryParseExtractValue(s, out string evVar, out _, out string aggVar, out int fieldIdx) && aggVar == physSmpVar)
+            {
+                extractedComps[evVar] = fieldIdx;
+            }
+            else if (s.StartsWith("br ", StringComparison.Ordinal))
+            {
+                Match end2 = UncondBranchRegex().Match(s);
+                if (!end2.Success || end2.Groups[1].Value != outLabel) return false;
+                closedPhys = true;
+                pos++;
+                break;
+            }
+            pos++;
+        }
+        if (!closedPhys || physTexReg < 0 || physSmpVar is null || extractedComps.Count == 0)
+            return false;
+        if (sharedPage is not null && !(mipBits && tileBits)) return false;
+
+        // `%outBlk`: collect float phis merging `[ %extVar, %physBlk ], [ %fallback, %midBlk ]`.
+        while (pos < mainEnd && string.IsNullOrWhiteSpace(lines[pos])) pos++;
+        if (pos >= mainEnd || !lines[pos].TrimStart().StartsWith($"; <label>:{outLabel}", StringComparison.Ordinal))
+            return false;
+        pos++;
+
+        string physBlockRef = "%" + physLabel;
+        var outputPhis = new List<(string PhiVar, int ComponentIndex)>();
+        while (pos < mainEnd)
+        {
+            string s = lines[pos].Trim();
+            if (string.IsNullOrEmpty(s)) { pos++; continue; }
+            Match pm = PhiFloatRegex().Match(s);
+            if (!pm.Success) break;
+            string phiVar = pm.Groups[1].Value;
+            int? matchedComp = null;
+            foreach (Match pair in PhiIncomingWithPredRegex().Matches(pm.Groups[2].Value))
+            {
+                string val = pair.Groups[1].Value.Trim();
+                string pred = pair.Groups[2].Value.Trim();
+                if (pred == physBlockRef && extractedComps.TryGetValue(val, out int comp))
+                    matchedComp = comp;
+            }
+            if (matchedComp is null) return false;
+            outputPhis.Add((phiVar, matchedComp.Value));
+            pos++;
+        }
+        if (outputPhis.Count == 0) return false;
+
+        region = new VirtualTextureSampleRegion(
+            logicalU,
+            logicalV,
+            physTexReg,
+            physSmpVar,
+            outputPhis,
+            midPhis,
+            "%" + outLabel,
+            pos);
+        return true;
+    }
+
+    private static bool IsConstantZeroGlslExpr(string? expr)
+    {
+        if (string.IsNullOrWhiteSpace(expr)) return true;
+        return TryEvalConstantGlslExpr(expr.Trim(), out double val) && Math.Abs(val) <= 1.0e-7;
+    }
+
+    private static bool TryEvalConstantGlslExpr(string s, out double val)
+    {
+        val = 0.0;
+        s = s.Trim();
+        if (string.IsNullOrEmpty(s)) return false;
+
+        while (s.StartsWith('(') && s.EndsWith(')') && HasMatchingOuterParens(s))
+            s = s[1..^1].Trim();
+
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out val))
+            return true;
+
+        if ((s.StartsWith("max(", StringComparison.Ordinal) || s.StartsWith("min(", StringComparison.Ordinal))
+            && s.EndsWith(')') && HasMatchingCallParen(s, 3))
+        {
+            bool isMax = s.StartsWith("max(", StringComparison.Ordinal);
+            var args = SplitTopLevelArgs(s[4..^1]);
+            if (args.Count == 2 && TryEvalConstantGlslExpr(args[0], out double a) && TryEvalConstantGlslExpr(args[1], out double b))
+            {
+                val = isMax ? Math.Max(a, b) : Math.Min(a, b);
+                return true;
+            }
+            return false;
+        }
+        if (s.StartsWith("clamp(", StringComparison.Ordinal) && s.EndsWith(')') && HasMatchingCallParen(s, 5))
+        {
+            var args = SplitTopLevelArgs(s[6..^1]);
+            if (args.Count == 3
+                && TryEvalConstantGlslExpr(args[0], out double x)
+                && TryEvalConstantGlslExpr(args[1], out double lo)
+                && TryEvalConstantGlslExpr(args[2], out double hi))
+            {
+                val = Math.Clamp(x, lo, hi);
+                return true;
+            }
+            return false;
+        }
+
+        // Top-level binary + / - (right-to-left outside parens, skipping scientific notation e+ / e-).
+        int depth = 0;
+        for (int i = s.Length - 1; i > 0; i--)
+        {
+            char c = s[i];
+            if (c == ')') depth++;
+            else if (c == '(') depth--;
+            else if (depth == 0 && (c == '+' || c == '-'))
+            {
+                char prev = s[i - 1];
+                if (prev is 'e' or 'E' or '+' or '-' or '*' or '/' or '(') continue;
+                if (TryEvalConstantGlslExpr(s[..i], out double l) && TryEvalConstantGlslExpr(s[(i + 1)..], out double r))
+                {
+                    val = c == '+' ? l + r : l - r;
+                    return true;
+                }
+                return false;
+            }
+        }
+        // Top-level binary * / /
+        depth = 0;
+        for (int i = s.Length - 1; i > 0; i--)
+        {
+            char c = s[i];
+            if (c == ')') depth++;
+            else if (c == '(') depth--;
+            else if (depth == 0 && (c == '*' || c == '/'))
+            {
+                if (TryEvalConstantGlslExpr(s[..i], out double l) && TryEvalConstantGlslExpr(s[(i + 1)..], out double r))
+                {
+                    if (c == '/' && Math.Abs(r) <= 1.0e-30) return false;
+                    val = c == '*' ? l * r : l / r;
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasMatchingOuterParens(string s)
+    {
+        int depth = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '(') depth++;
+            else if (s[i] == ')')
+            {
+                depth--;
+                if (depth == 0 && i < s.Length - 1) return false;
+            }
+        }
+        return depth == 0;
+    }
+
+    private static bool HasMatchingCallParen(string s, int openIdx)
+    {
+        int depth = 0;
+        for (int i = openIdx; i < s.Length; i++)
+        {
+            if (s[i] == '(') depth++;
+            else if (s[i] == ')')
+            {
+                depth--;
+                if (depth == 0) return i == s.Length - 1;
+            }
+        }
+        return false;
+    }
+
     private static string[] ExtractDistortionOutputs(
         string[] lines,
         int mainStart,
@@ -1837,7 +3349,8 @@ internal static partial class CookedDxilMaterialCompiler
         ref bool usesViewUniform,
         ref bool usesTangentBasis,
         ref bool usesPerVertexAmbient,
-        ref bool usesPerVertexDirectional)
+        ref bool usesPerVertexDirectional,
+        int rowIdx = 0)
     {
         string swz = "xyzw"[colIdx].ToString();
 
@@ -1925,6 +3438,21 @@ internal static partial class CookedDxilMaterialCompiler
 
         if (vf is MaterialVertexFactory.Mesh or MaterialVertexFactory.Nanite)
         {
+            if (sig.Name == "PARTICLE_WORLD_TO_LOCAL")
+            {
+                if (colIdx < 3)
+                    return rowIdx == colIdx ? "1.0" : "0.0";
+                return rowIdx is >= 0 and < 3 ? $"(-effectParticleCenter.{"xyz"[rowIdx]})" : "0.0";
+            }
+            if (sig.Name == "TEXCOORD" && sig.Index == 9 && colIdx < 3)
+            {
+                return colIdx switch
+                {
+                    0 => "(effectPosition.x * 100.0)",
+                    1 => "(effectPosition.z * 100.0)",
+                    _ => "(effectPosition.y * 100.0)"
+                };
+            }
             return (sig.Name, sig.Index) switch
             {
                 ("TEXCOORD", 0) => $"effectMeshUV01.{swz}",
@@ -1985,14 +3513,71 @@ internal static partial class CookedDxilMaterialCompiler
         ref bool usesProjectionMatrix,
         ref bool usesViewBasis,
         out string mappedExpr,
-        out string mappedType)
+        out string mappedType,
+        int preshaderRowOffset = 0)
+    {
+        bool ignoredWorldToClip = false;
+        MapCBufferExtract(
+            cbReg, row, fieldIdx, aggType, evVar,
+            matCb, matCbReg, viewCbReg, -1, distortionPassCbReg, vfCbReg, vfCbKind,
+            matCollectionCbRegs, resolveMaterialCollectionUniform, materialName, vertexFactoryName, shaderTypeName,
+            invDeviceZVars, svPosToWorldMatVars,
+            ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis, ref ignoredWorldToClip,
+            out mappedExpr, out mappedType, preshaderRowOffset);
+    }
+
+    private static void MapCBufferExtract(
+        int cbReg,
+        int row,
+        int fieldIdx,
+        string aggType,
+        string evVar,
+        double[][] matCb,
+        int matCbReg,
+        int viewCbReg,
+        int primitiveCbReg,
+        int distortionPassCbReg,
+        int vfCbReg,
+        string vfCbKind,
+        IReadOnlyDictionary<int, int> matCollectionCbRegs,
+        Func<int, string?>? resolveMaterialCollectionUniform,
+        string materialName,
+        string vertexFactoryName,
+        string shaderTypeName,
+        HashSet<string> invDeviceZVars,
+        HashSet<string> svPosToWorldMatVars,
+        ref bool usesViewUniform,
+        ref bool usesProjectionMatrix,
+        ref bool usesViewBasis,
+        ref bool usesWorldToClip,
+        out string mappedExpr,
+        out string mappedType,
+        int preshaderRowOffset = 0)
     {
         if (cbReg == matCbReg)
         {
-            double val = row >= 0 && row < matCb.Length ? matCb[row][fieldIdx] : 0d;
+            int pRow = row - preshaderRowOffset;
+            double val = pRow >= 0 && pRow < matCb.Length ? matCb[pRow][fieldIdx] : 0d;
             mappedExpr = FormatFloat(val);
             mappedType = "float";
             return;
+        }
+
+        if (primitiveCbReg >= 0 && cbReg == primitiveCbReg)
+        {
+            // Primitive.ObjectWorldPositionHigh (row 23, tile = 0 in camera-relative space) & Low (row 24, cm offset).
+            if (row == 23 && fieldIdx < 3)
+            {
+                mappedExpr = "0.0";
+                mappedType = "float";
+                return;
+            }
+            if (row == 24 && fieldIdx < 3)
+            {
+                mappedExpr = $"effectParticleCenter.{"xyz"[fieldIdx]}";
+                mappedType = "float";
+                return;
+            }
         }
 
         if (matCollectionCbRegs.TryGetValue(cbReg, out int collIdx))
@@ -2047,6 +3632,14 @@ internal static partial class CookedDxilMaterialCompiler
 
         if (cbReg == viewCbReg)
         {
+            // View.TranslatedWorldToClip (rows 4..7; HLSL row r maps to GLSL column r of lfx_dx_w2c).
+            if (row is >= 4 and <= 7)
+            {
+                usesWorldToClip = true;
+                mappedExpr = $"lfx_dx_w2c[{row - 4}][{fieldIdx}]";
+                mappedType = "float";
+                return;
+            }
             // View.TranslatedWorldToView (rows 12..14; column-major vectors for ViewNormal.x/y/z).
             if (row is >= 12 and <= 14 && fieldIdx < 3)
             {
@@ -2107,6 +3700,28 @@ internal static partial class CookedDxilMaterialCompiler
                 mappedType = "float";
                 return;
             }
+            // View.BufferBilinearUVMinMax. The host's scene copy spans the
+            // viewport, with valid taps from the first to the last texel centre.
+            if (row == 153)
+            {
+                usesViewUniform = true;
+                mappedExpr = fieldIdx switch
+                {
+                    0 => "(0.5 * Geometry.w)",
+                    1 => "(0.5 * CameraUp.w)",
+                    2 => "(1.0 - 0.5 * Geometry.w)",
+                    _ => "(1.0 - 0.5 * CameraUp.w)"
+                };
+                mappedType = "float";
+                return;
+            }
+            // View.PreExposure (156.z) and View.OneOverPreExposure (156.w)
+            if (row == 156 && fieldIdx is 2 or 3)
+            {
+                mappedExpr = fieldIdx == 2 ? "MaterialCamera.y" : "MaterialCamera.z";
+                mappedType = "float";
+                return;
+            }
             // View.DiffuseOverrideParameter (157), View.SpecularOverrideParameter (158), View.NormalOverrideParameter (159):
             // UE5 neutral default is float4(0, 0, 0, 1) so Value * Override.w + Override.xyz preserves material outputs verbatim.
             if (row is 157 or 158 or 159)
@@ -2141,6 +3756,13 @@ internal static partial class CookedDxilMaterialCompiler
             {
                 mappedExpr = "0.0";
                 mappedType = "float";
+                return;
+            }
+            // View.StateFrameIndexMod8 (row 166, component z, integer)
+            if (row == 166 && fieldIdx == 2)
+            {
+                mappedExpr = "(int(MaterialCamera.w) & 7)";
+                mappedType = "int";
                 return;
             }
         }
@@ -2364,7 +3986,15 @@ internal static partial class CookedDxilMaterialCompiler
             if (op is "uitofp" or "sitofp")
             {
                 outType = "float";
-                outExpr = $"float({ResolveInt(src, ssaExpr)})";
+                if (srcType == "i1" || (ssaType.TryGetValue(src, out string? st) && st == "bool"))
+                {
+                    string trueFloat = op == "sitofp" ? "-1.0" : "1.0";
+                    outExpr = $"({ResolveBool(src, ssaExpr)} ? {trueFloat} : 0.0)";
+                }
+                else
+                {
+                    outExpr = $"float({ResolveInt(src, ssaExpr)})";
+                }
                 return true;
             }
             if (op is "fptoui" or "fptosi")
@@ -3126,12 +4756,55 @@ internal static partial class CookedDxilMaterialCompiler
         return text;
     }
 
+    private static string? ResolveCookedTexturePath(
+        string slotName,
+        int texIndex,
+        CookedMaterialOverrides overrides,
+        Func<string, int, string?> fallbackTextureResolver)
+    {
+        if (!string.IsNullOrWhiteSpace(slotName) && !string.Equals(slotName, "None", StringComparison.OrdinalIgnoreCase)
+            && overrides.Textures.TryGetValue(slotName, out string? ov))
+        {
+            return ov;
+        }
+        return fallbackTextureResolver(slotName, texIndex);
+    }
+
+    private static bool IsCubeResourceDescription(string resDesc) =>
+        resDesc.StartsWith("TextureCube<", StringComparison.Ordinal);
+
+    private static HashSet<int> CollectCubeSrvRegisters(string[] lines, int mainEnd, CookedMaterialShaderEntry ps)
+    {
+        var cubeRegs = new HashSet<int>();
+        for (int i = mainEnd + 1; i < lines.Length; i++)
+        {
+            Match m = DxilCubeSrvMetaRegex().Match(lines[i]);
+            if (m.Success)
+                cubeRegs.Add(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+        }
+        foreach (JObject r in ps.Resources.OfType<JObject>())
+        {
+            string dim = r.Value<string>("dim") ?? "";
+            if (string.Equals(dim, "cube", StringComparison.OrdinalIgnoreCase)
+                && TryParseTextureRegisterKey(r.Value<string>("bind") ?? "", out int reg))
+            {
+                cubeRegs.Add(reg);
+            }
+        }
+        return cubeRegs;
+    }
+
     private static Dictionary<int, CookedMaterialTextureSlot> BuildExplicitTextureSlotMap(
         CookedMaterialShaderEntry ps,
-        IReadOnlyList<CookedMaterialTextureSlot> orderedSlots)
+        IReadOnlyList<CookedMaterialTextureSlot> orderedSlots,
+        string expectedDim = "2d")
     {
         var explicitSlotByReg = new Dictionary<int, CookedMaterialTextureSlot>();
         if (orderedSlots.Count == 0) return explicitSlotByReg;
+
+        bool isCube = string.Equals(expectedDim, "cube", StringComparison.OrdinalIgnoreCase);
+        string expectedPrefix = isCube ? "Material_TextureCube_" : "Material_Texture2D_";
+        string otherPrefix = isCube ? "Material_Texture2D_" : "Material_TextureCube_";
 
         var slotByIndex = new Dictionary<int, CookedMaterialTextureSlot>();
         var slotByExactName = new Dictionary<string, CookedMaterialTextureSlot>(StringComparer.Ordinal);
@@ -3154,14 +4827,17 @@ internal static partial class CookedDxilMaterialCompiler
             foreach (JProperty prop in regMap.Properties())
             {
                 if (!TryParseTextureRegisterKey(prop.Name, out int reg)) continue;
+                if (prop.Value.Type == JTokenType.String
+                    && (prop.Value.Value<string>() ?? "").Trim().StartsWith(otherPrefix, StringComparison.Ordinal))
+                    continue;
                 CookedMaterialTextureSlot? matched = ResolveExplicitTextureSlotToken(
-                    prop.Value, slotByIndex, slotByExactName, slotByNameIgnoreCase);
+                    prop.Value, slotByIndex, slotByExactName, slotByNameIgnoreCase, expectedPrefix);
                 if (matched is not null)
                     explicitSlotByReg.TryAdd(reg, matched);
             }
         }
 
-        // (b) Explicit resource names on ps.Resources (Material_Texture2D_<slot> or exact spec.Textures Name).
+        // (b) Explicit resource names on ps.Resources (Material_Texture2D_<slot> / Material_TextureCube_<slot> or exact Name).
         foreach (JObject r in ps.Resources.OfType<JObject>())
         {
             string resType = r.Value<string>("type") ?? "";
@@ -3172,17 +4848,17 @@ internal static partial class CookedDxilMaterialCompiler
                 continue;
             }
             string dim = r.Value<string>("dim") ?? "";
-            if (!string.IsNullOrEmpty(dim) && !string.Equals(dim, "2d", StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(dim) && !string.Equals(dim, expectedDim, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             string bind = r.Value<string>("bind") ?? "";
             if (!TryParseTextureRegisterKey(bind, out int reg)) continue;
 
             string resName = (r.Value<string>("name") ?? "").Trim();
-            if (resName.Length == 0) continue;
+            if (resName.Length == 0 || resName.StartsWith(otherPrefix, StringComparison.Ordinal)) continue;
 
             CookedMaterialTextureSlot? matched = null;
-            if (TryParseMaterialTexture2DSlot(resName, out int matSlot))
+            if (TryParseMaterialTextureSlot(resName, expectedPrefix, out int matSlot))
                 slotByIndex.TryGetValue(matSlot, out matched);
             else if (slotByExactName.TryGetValue(resName, out var exactSlot))
                 matched = exactSlot;
@@ -3198,7 +4874,8 @@ internal static partial class CookedDxilMaterialCompiler
         JToken value,
         IReadOnlyDictionary<int, CookedMaterialTextureSlot> slotByIndex,
         IReadOnlyDictionary<string, CookedMaterialTextureSlot> slotByExactName,
-        IReadOnlyDictionary<string, CookedMaterialTextureSlot> slotByNameIgnoreCase)
+        IReadOnlyDictionary<string, CookedMaterialTextureSlot> slotByNameIgnoreCase,
+        string expectedPrefix)
     {
         if (value.Type == JTokenType.Integer)
             return slotByIndex.TryGetValue(value.Value<int>(), out var byIdx) ? byIdx : null;
@@ -3209,7 +4886,7 @@ internal static partial class CookedDxilMaterialCompiler
             if (text.Length == 0) return null;
             if (slotByExactName.TryGetValue(text, out var exact)) return exact;
             if (slotByNameIgnoreCase.TryGetValue(text, out var ci)) return ci;
-            if (TryParseMaterialTexture2DSlot(text, out int matSlot) && slotByIndex.TryGetValue(matSlot, out var byMat))
+            if (TryParseMaterialTextureSlot(text, expectedPrefix, out int matSlot) && slotByIndex.TryGetValue(matSlot, out var byMat))
                 return byMat;
             if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedIdx)
                 && slotByIndex.TryGetValue(parsedIdx, out var byStrIdx))
@@ -3229,10 +4906,9 @@ internal static partial class CookedDxilMaterialCompiler
             && int.TryParse(span, NumberStyles.None, CultureInfo.InvariantCulture, out reg);
     }
 
-    private static bool TryParseMaterialTexture2DSlot(string name, out int slot)
+    private static bool TryParseMaterialTextureSlot(string name, string prefix, out int slot)
     {
         slot = -1;
-        const string prefix = "Material_Texture2D_";
         if (!name.StartsWith(prefix, StringComparison.Ordinal)) return false;
         return int.TryParse(name.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out slot);
     }
@@ -3291,14 +4967,18 @@ internal static partial class CookedDxilMaterialCompiler
     }
 
     private static bool TryParseLoadInput(string s, out string varName, out int sigId, out int colIdx, out bool isIntInput)
+        => TryParseLoadInput(s, out varName, out sigId, out _, out colIdx, out isIntInput);
+
+    private static bool TryParseLoadInput(string s, out string varName, out int sigId, out int rowIdx, out int colIdx, out bool isIntInput)
     {
-        varName = ""; sigId = colIdx = 0; isIntInput = false;
+        varName = ""; sigId = rowIdx = colIdx = 0; isIntInput = false;
         Match m = LoadInputRegex().Match(s);
         if (!m.Success) return false;
         varName = m.Groups[1].Value;
         isIntInput = m.Groups[2].Value.StartsWith("i", StringComparison.Ordinal);
         sigId = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
-        colIdx = int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+        rowIdx = int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+        colIdx = int.Parse(m.Groups[5].Value, CultureInfo.InvariantCulture);
         return true;
     }
 
@@ -3316,28 +4996,54 @@ internal static partial class CookedDxilMaterialCompiler
 
     private enum DxilSampleKind { Implicit, Bias, Level, Grad }
 
+    private static string VolumeAtlasSample(JObject atlas, string name, string sampler,
+        string u, string v, string w, DxilSampleKind kind)
+    {
+        int width = atlas.Value<int>("width"), height = atlas.Value<int>("height");
+        int depth = atlas.Value<int>("depth"), columns = atlas.Value<int>("columns");
+        if (kind != DxilSampleKind.Implicit || width < 1 || height < 1 || depth < 1 || columns < 1
+            || depth % columns != 0 || atlas.Value<int>("mips") != 1 || atlas.Value<string>("address") != "wrap")
+            throw new ConversionException($"Unsupported cooked volume atlas for {sampler}");
+        // Wrap the eight voxel addresses before flattening them. A plain filtered 2-D sample
+        // would cross unrelated slices at the external edges of every tile.
+        string size = $"ivec3({width}, {height}, {depth})";
+        string Corner(string x, string y, string z) =>
+            $"texelFetch({sampler}, ivec2({name}_{x}.x + ({name}_{z}.z % {columns}) * {width}, " +
+            $"{name}_{y}.y + ({name}_{z}.z / {columns}) * {height}), 0)";
+        string Row(string y, string z) => $"mix({Corner("lo", y, z)}, {Corner("hi", y, z)}, {name}_f.x)";
+        string Plane(string z) => $"mix({Row("lo", z)}, {Row("hi", z)}, {name}_f.y)";
+        return $"vec3 {name}_p = fract(vec3({u}, {v}, {w})) * vec3({size}) - vec3(0.5);\n" +
+               $"vec3 {name}_f = fract({name}_p);\n" +
+               $"ivec3 {name}_lo = (ivec3(floor({name}_p)) + {size}) % {size};\n" +
+               $"ivec3 {name}_hi = ({name}_lo + ivec3(1)) % {size};\n" +
+               $"vec4 {name} = mix({Plane("lo")}, {Plane("hi")}, {name}_f.z);";
+    }
+
     private static string FormatMaterialTextureSample(
         string samplerName,
         string u,
         string v,
         DxilSampleKind sampleKind,
         string? lodOrBiasArg,
-        (string Ddx0, string Ddx1, string Ddy0, string Ddy1)? gradArgs,
-        Dictionary<string, string> ssaExpr)
+        (string Ddx0, string Ddx1, string Ddx2, string Ddy0, string Ddy1, string Ddy2)? gradArgs,
+        Dictionary<string, string> ssaExpr,
+        string? w = null,
+        bool isCube = false)
     {
+        string coord = isCube ? $"vec3({u}, {v}, {w ?? "0.0"})" : $"vec2({u}, {v})";
         switch (sampleKind)
         {
             case DxilSampleKind.Level:
             {
                 string lod = lodOrBiasArg is not null ? ResolveFloat(lodOrBiasArg, ssaExpr) : "0.0";
-                return $"textureLod({samplerName}, vec2({u}, {v}), {lod})";
+                return $"textureLod({samplerName}, {coord}, {lod})";
             }
             case DxilSampleKind.Bias:
             {
                 string bias = lodOrBiasArg is not null ? ResolveFloat(lodOrBiasArg, ssaExpr) : "0.0";
                 return bias == "0.0"
-                    ? $"texture({samplerName}, vec2({u}, {v}))"
-                    : $"texture({samplerName}, vec2({u}, {v}), {bias})";
+                    ? $"texture({samplerName}, {coord})"
+                    : $"texture({samplerName}, {coord}, {bias})";
             }
             case DxilSampleKind.Grad when gradArgs is { } g:
             {
@@ -3345,18 +5051,24 @@ internal static partial class CookedDxilMaterialCompiler
                 string ddx1 = ResolveFloat(g.Ddx1, ssaExpr);
                 string ddy0 = ResolveFloat(g.Ddy0, ssaExpr);
                 string ddy1 = ResolveFloat(g.Ddy1, ssaExpr);
-                return $"textureGrad({samplerName}, vec2({u}, {v}), vec2({ddx0}, {ddx1}), vec2({ddy0}, {ddy1}))";
+                if (isCube)
+                {
+                    string ddx2 = ResolveFloat(g.Ddx2, ssaExpr);
+                    string ddy2 = ResolveFloat(g.Ddy2, ssaExpr);
+                    return $"textureGrad({samplerName}, {coord}, vec3({ddx0}, {ddx1}, {ddx2}), vec3({ddy0}, {ddy1}, {ddy2}))";
+                }
+                return $"textureGrad({samplerName}, {coord}, vec2({ddx0}, {ddx1}), vec2({ddy0}, {ddy1}))";
             }
             default:
-                return $"texture({samplerName}, vec2({u}, {v}))";
+                return $"texture({samplerName}, {coord})";
         }
     }
 
     private static bool TryParseSampleAny(string s, out string varName, out string texH, out string sampH,
-        out string uArg, out string vArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind,
-        out (string Ddx0, string Ddx1, string Ddy0, string Ddy1)? gradArgs)
+        out string uArg, out string vArg, out string wArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind,
+        out (string Ddx0, string Ddx1, string Ddx2, string Ddy0, string Ddy1, string Ddy2)? gradArgs)
     {
-        varName = texH = sampH = uArg = vArg = "";
+        varName = texH = sampH = uArg = vArg = wArg = "";
         lodOrBiasArg = null;
         sampleKind = DxilSampleKind.Implicit;
         gradArgs = null;
@@ -3369,7 +5081,8 @@ internal static partial class CookedDxilMaterialCompiler
             sampH = ml.Groups[3].Value;
             uArg = ml.Groups[4].Value;
             vArg = ml.Groups[5].Value;
-            lodOrBiasArg = ml.Groups[6].Value;
+            wArg = ml.Groups[6].Value;
+            lodOrBiasArg = ml.Groups[7].Value;
             sampleKind = DxilSampleKind.Level;
             return true;
         }
@@ -3381,7 +5094,8 @@ internal static partial class CookedDxilMaterialCompiler
             sampH = mbi.Groups[3].Value;
             uArg = mbi.Groups[4].Value;
             vArg = mbi.Groups[5].Value;
-            lodOrBiasArg = mbi.Groups[6].Value;
+            wArg = mbi.Groups[6].Value;
+            lodOrBiasArg = mbi.Groups[7].Value;
             sampleKind = DxilSampleKind.Bias;
             return true;
         }
@@ -3393,7 +5107,8 @@ internal static partial class CookedDxilMaterialCompiler
             sampH = mg.Groups[3].Value;
             uArg = mg.Groups[4].Value;
             vArg = mg.Groups[5].Value;
-            gradArgs = (mg.Groups[6].Value, mg.Groups[7].Value, mg.Groups[8].Value, mg.Groups[9].Value);
+            wArg = mg.Groups[6].Value;
+            gradArgs = (mg.Groups[7].Value, mg.Groups[8].Value, mg.Groups[9].Value, mg.Groups[10].Value, mg.Groups[11].Value, mg.Groups[12].Value);
             sampleKind = DxilSampleKind.Grad;
             return true;
         }
@@ -3405,6 +5120,7 @@ internal static partial class CookedDxilMaterialCompiler
             sampH = mb.Groups[3].Value;
             uArg = mb.Groups[4].Value;
             vArg = mb.Groups[5].Value;
+            wArg = mb.Groups[6].Value;
             sampleKind = DxilSampleKind.Implicit;
             return true;
         }
@@ -3452,10 +5168,16 @@ internal static partial class CookedDxilMaterialCompiler
 
     [GeneratedRegex(@"^!\d+\s*=\s*!\{i32\s+\d+,\s*%([^\s\*]+)\*\s+undef,\s*!"""",\s*i32\s+0,\s*i32\s+(\d+),\s*i32\s+1,\s*i32\s+\d+,\s*null\}")]
     private static partial Regex DxilCbMetaRegex();
+    [GeneratedRegex(@"^!\d+\s*=\s*!\{i32\s+\d+,\s*%""class\.TextureCube<[^""]*""\*\s+undef,\s*!""[^""]*"",\s*i32\s+0,\s*i32\s+(\d+),\s*i32\s+1,\s*i32\s+5,")]
+    private static partial Regex DxilCubeSrvMetaRegex();
     [GeneratedRegex(@"^br\s+i1\s+(%\d+),\s*label\s+%(\d+),\s*label\s+%(\d+)")]
     private static partial Regex CondBranchRegex();
+    [GeneratedRegex(@"^br\s+label\s+%(\d+)")]
+    private static partial Regex UncondBranchRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*phi\s+float\s+(.+)$")]
     private static partial Regex PhiFloatRegex();
+    [GeneratedRegex(@"^(%\d+)\s*=\s*phi\s+(float|i32)\s+(.+)$")]
+    private static partial Regex PhiScalarRegex();
     [GeneratedRegex(@"\[\s*([^,\]]+),\s*%[^\]]+\]")]
     private static partial Regex PhiIncomingRegex();
     [GeneratedRegex(@"^call\s+void\s+@dx\.op\.storeOutput\.f32\(i32\s+5,\s*i32\s+0,\s*i32\s+0,\s*i8\s+(\d+),\s*float\s+([^)]+)\)")]
@@ -3484,7 +5206,7 @@ internal static partial class CookedDxilMaterialCompiler
     private static partial Regex DxilFirstI32Regex();
     [GeneratedRegex(@"^;\s*([A-Za-z_][A-Za-z0-9_]*)\s+(\d+)\s+[xyzw]+\s+(\d+|N/A)\s+\w+\s+\w+")]
     private static partial Regex HeaderSigRowRegex();
-    [GeneratedRegex(@"\b(?:lfx_dx_\d+|lfx_dxm_\d+|lfx_distort_offset|lfx_distort_px|lfx_distort_mag|lfx_refract_rgb)\b")]
+    [GeneratedRegex(@"\b(?:lfx_dx_\d+|lfx_dx_out_\d+|lfx_dx_vt_\d+|lfx_dxm_(?:vt_)?\d+|lfx_distort_offset|lfx_distort_px|lfx_distort_mag|lfx_refract_rgb)\b")]
     private static partial Regex GlVarRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.Handle\s+@dx\.op\.createHandleFromBinding\(i32\s+217,\s*%dx\.types\.ResBind\s+(\{ i32 (\d+), i32 \d+, i32 (\d+), i8 (\d+) \}|zeroinitializer)")]
     private static partial Regex CreateHandleRegex();
@@ -3492,17 +5214,17 @@ internal static partial class CookedDxilMaterialCompiler
     private static partial Regex AnnotateHandleRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.CBufRet\.(\w+)\s+@dx\.op\.cbufferLoadLegacy\.\w+\(i32\s+59,\s*%dx\.types\.Handle\s+(%\d+),\s*i32\s+(\d+)\)")]
     private static partial Regex CBufferLoadRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+(\w+)\s+@dx\.op\.loadInput\.\w+\(i32\s+4,\s*i32\s+(\d+),\s*i32\s+\d+,\s*i8\s+(\d+),")]
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+(\w+)\s+@dx\.op\.loadInput\.\w+\(i32\s+4,\s*i32\s+(\d+),\s*i32\s+(\d+),\s*i8\s+(\d+),")]
     private static partial Regex LoadInputRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*extractvalue\s+(%dx\.types\.\S+)\s+(%\d+),\s*(\d+)")]
     private static partial Regex ExtractValueRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleLevel\.f32\(i32\s+62,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^)]+)\)")]
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleLevel\.f32\(i32\s+62,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^)]+)\)")]
     private static partial Regex SampleLevelRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleBias\.f32\(i32\s+61,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^,]+),")]
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleBias\.f32\(i32\s+61,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^,]+),")]
     private static partial Regex SampleBiasRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleGrad\.f32\(i32\s+63,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*float\s+([^,]+),\s*float\s+([^,]+),")]
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sampleGrad\.f32\(i32\s+63,\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*i32\s+[^,]+,\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),")]
     private static partial Regex SampleGradRegex();
-    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sample(?:Bias)?\.f32\(i32\s+(?:60|61),\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),")]
+    [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.f32\s+@dx\.op\.sample(?:Bias)?\.f32\(i32\s+(?:60|61),\s*%dx\.types\.Handle\s+(%\d+),\s*%dx\.types\.Handle\s+(%\d+),\s*float\s+([^,]+),\s*float\s+([^,]+),\s*float\s+([^,]+),")]
     private static partial Regex SampleBiasOrSampleRegex();
     [GeneratedRegex(@"^(%\d+)\s*=\s*call\s+%dx\.types\.ResRet\.\w+\s+@dx\.op\.rawBufferLoad\.")]
     private static partial Regex RawBufferLoadRegex();

@@ -1,0 +1,10 @@
+windows/x64/lumenfx/lumenfx_math.dll
+windows/x64/lumenfx/lumenfx_audio.dll
+macos/x64/lumenfx/liblumenfx_math.dylib
+macos/x64/lumenfx/liblumenfx_audio.dylib
+macos/arm64/lumenfx/liblumenfx_math.dylib
+macos/arm64/lumenfx/liblumenfx_audio.dylib
+linux/x64/lumenfx/liblumenfx_math.so
+linux/x64/lumenfx/liblumenfx_audio.so
+linux/arm64/lumenfx/liblumenfx_math.so
+linux/arm64/lumenfx/liblumenfx_audio.so

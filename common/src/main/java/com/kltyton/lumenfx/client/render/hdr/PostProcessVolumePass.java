@@ -32,7 +32,7 @@ final class PostProcessVolumePass implements AutoCloseable {
     private static final float MIN_GAMMA = 0.01f;
     private static final float MAX_GAMMA = 16.0f;
 
-    private record PipelineKey(int encoding, LumenGpuFormat format) { }
+    private record PipelineKey(int encoding, LumenGpuFormat format, NativeHighlightMapping.Settings highlightMapping) { }
 
     private final Map<PipelineKey, LumenRenderPipeline> pipelines = new HashMap<>();
     private @Nullable LumenTextureTarget linearStaging;
@@ -70,11 +70,18 @@ final class PostProcessVolumePass implements AutoCloseable {
      */
     void apply(LumenRenderTarget linearSource, LumenRenderTarget destination, int encoding,
                VfxPostProcesses.Sample sample, long frameSequence) {
+        apply(linearSource, destination, encoding, NativeHighlightMapping.Settings.OFF, sample, frameSequence);
+    }
+
+    void apply(LumenRenderTarget linearSource, LumenRenderTarget destination, int encoding,
+               NativeHighlightMapping.Settings highlightMapping,
+               VfxPostProcesses.Sample sample, long frameSequence) {
         LumenGpu.assertOnRenderThread();
         var input = Objects.requireNonNull(linearSource.getColorTextureView(), "Post-process source color view");
         var target = Objects.requireNonNull(destination.getColorTextureView(), "Post-process target color view");
+        var effectiveHighlight = highlightMapping == null ? NativeHighlightMapping.Settings.OFF : highlightMapping;
         var pipeline = pipelines.computeIfAbsent(
-                new PipelineKey(encoding, target.texture().getFormat()), PostProcessVolumePass::createPipeline);
+                new PipelineKey(encoding, target.texture().getFormat(), effectiveHighlight), PostProcessVolumePass::createPipeline);
         var device = LumenGpu.getDevice();
         var encoder = device.createCommandEncoder();
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
@@ -121,9 +128,15 @@ final class PostProcessVolumePass implements AutoCloseable {
                 ? mainTarget.getColorTexture().getFormat() : LumenGpuFormat.RGBA8_UNORM;
         int compiled = 0;
         for (int encodeMode = 0; encodeMode <= 2; encodeMode++) {
-            compiled += prewarmPipeline(device, encodeMode, mainFormat);
+            compiled += prewarmPipeline(device, encodeMode, mainFormat, NativeHighlightMapping.Settings.OFF);
+            var activeHighlight = NativeHighlightMapping.resolveForPass(
+                    !WorldHdrCapture.INSTANCE.externalSceneOwner(), encodeMode,
+                    mainFormat == LumenGpuFormat.RGBA16_FLOAT || mainFormat == LumenGpuFormat.RGBA32_FLOAT);
+            if (activeHighlight.enabled()) {
+                compiled += prewarmPipeline(device, encodeMode, mainFormat, activeHighlight);
+            }
             if (mainFormat != LumenGpuFormat.RGBA16_FLOAT) {
-                compiled += prewarmPipeline(device, encodeMode, LumenGpuFormat.RGBA16_FLOAT);
+                compiled += prewarmPipeline(device, encodeMode, LumenGpuFormat.RGBA16_FLOAT, NativeHighlightMapping.Settings.OFF);
             }
         }
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
@@ -136,14 +149,20 @@ final class PostProcessVolumePass implements AutoCloseable {
     }
 
     int prewarm(int encodeMode, LumenGpuFormat outputFormat) {
+        return prewarm(encodeMode, outputFormat, NativeHighlightMapping.Settings.OFF);
+    }
+
+    int prewarm(int encodeMode, LumenGpuFormat outputFormat, NativeHighlightMapping.Settings highlightMapping) {
         LumenGpu.assertOnRenderThread();
         var device = LumenGpu.tryGetDevice();
         if (device == null) return 0;
-        return prewarmPipeline(device, encodeMode, outputFormat);
+        var effective = highlightMapping == null ? NativeHighlightMapping.Settings.OFF : highlightMapping;
+        return prewarmPipeline(device, encodeMode, outputFormat, effective);
     }
 
-    private int prewarmPipeline(LumenGpuDevice device, int encodeMode, LumenGpuFormat outputFormat) {
-        var key = new PipelineKey(encodeMode, outputFormat);
+    private int prewarmPipeline(LumenGpuDevice device, int encodeMode, LumenGpuFormat outputFormat,
+                                NativeHighlightMapping.Settings highlightMapping) {
+        var key = new PipelineKey(encodeMode, outputFormat, highlightMapping);
         boolean existed = pipelines.containsKey(key);
         device.precompilePipeline(pipelines.computeIfAbsent(key, PostProcessVolumePass::createPipeline));
         return existed ? 0 : 1;
@@ -158,16 +177,24 @@ final class PostProcessVolumePass implements AutoCloseable {
         pipelines.clear();
     }
 
+    static LumenRenderPipeline createPipelineForKey(int encoding, LumenGpuFormat format,
+                                                    NativeHighlightMapping.Settings highlightMapping) {
+        return createPipeline(new PipelineKey(encoding, format,
+                highlightMapping == null ? NativeHighlightMapping.Settings.OFF : highlightMapping));
+    }
+
     private static LumenRenderPipeline createPipeline(PipelineKey key) {
-        return LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/post_process_volume"))
-                .withLocation(LumenFx.id("pipeline/post_process_volume/" + key.encoding() + "/" + key.format().ordinal()))
+        var builder = LumenFramePipeline.fullscreenPipeline(LumenFx.id("post/post_process_volume"))
+                .withLocation(LumenFx.id("pipeline/post_process_volume/" + key.encoding() + "/"
+                        + key.format().ordinal() + key.highlightMapping().pipelineSuffix()))
                 .withShaderDefine("LFX_WORLD_ENCODING", key.encoding())
                 .withBindGroupLayout(LumenBindGroupLayout.builder()
                         .withUniform("PostProcessVolumeParams", LumenUniformType.UNIFORM_BUFFER)
                         .withSampler("WorldSampler")
                         .build())
-                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()))
-                .build();
+                .withColorTargetState(LumenFramePipeline.opaqueColorTarget(key.format()));
+        NativeHighlightMapping.applyDefines(builder, key.highlightMapping());
+        return builder.build();
     }
 
     static void writeUniforms(ByteBuffer buffer, VfxPostProcesses.Sample sample, long frameSequence) {

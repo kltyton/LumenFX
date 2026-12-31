@@ -80,6 +80,9 @@ internal static partial class CookedDxilMaterialCompiler
         if (matCbReg < 0) matCbReg = isDeferredDecal ? 2 : 3;
         if (isDeferredDecal && decalCbReg < 0) decalCbReg = 0;
 
+        int vtSlotCount = spec.Textures.Count(t => t.TextureTypeGroup == 5);
+        int preshaderRowOffset = DetectPreshaderRowOffset(spec, lines, mainStart, mainEnd, matCbReg, vtSlotCount, 0, matCb.Length);
+
         var sigInputs = BuildInputSignatureMap(lines, mainStart, mainEnd, ps.Inputs);
 
         // Pass 1: collect resource handles, identify the SceneDepth sample (t0 feeding SvPositionToDecal),
@@ -105,7 +108,7 @@ internal static partial class CookedDxilMaterialCompiler
                 resourceTypes[aVar] = resDesc;
                 continue;
             }
-            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out _, out _, out string? lodArg, out DxilSampleKind sampleKind, out _))
+            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out _, out _, out _, out string? lodArg, out DxilSampleKind sampleKind, out _))
             {
                 if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0)
                 {
@@ -129,7 +132,7 @@ internal static partial class CookedDxilMaterialCompiler
         sampleTexRegs.Sort();
 
         // Map sampled material Texture2D registers to spec.Textures slots deterministically (preserving ascending UE declaration order).
-        var orderedSlots = spec.Textures.OrderBy(t => t.Slot).ToList();
+        var orderedSlots = spec.Textures.Where(t => t.TextureTypeGroup == 0).OrderBy(t => t.Slot).ToList();
         int[] mappedSlotIndices = ResolveDecalTextureSlotMapping(
             spec, stage, lines, mainStart, mainEnd, matCbReg, handles, sampleTexRegs, sampleLineByReg, sampleVarByReg, orderedSlots);
 
@@ -244,7 +247,7 @@ internal static partial class CookedDxilMaterialCompiler
                         matCollectionCbRegs, resolveMaterialCollectionUniform, spec.Name, ps.VertexFactory, ps.ShaderType,
                         invDeviceZVars, svPosToWorldMatVars,
                         ref usesViewUniform, ref usesProjectionMatrix, ref usesViewBasis,
-                        out string mappedExpr, out string mappedType);
+                        out string mappedExpr, out string mappedType, preshaderRowOffset);
                     ssaExpr[evVar] = mappedExpr;
                     ssaType[evVar] = mappedType;
                     continue;
@@ -290,7 +293,7 @@ internal static partial class CookedDxilMaterialCompiler
                 ssaType[evVar] = aggType.Contains(".i32", StringComparison.Ordinal) ? "int" : "float";
                 continue;
             }
-            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
+            if (TryParseSampleAny(s, out string smpVar, out string texH, out _, out string uArg, out string vArg, out _, out string? lodOrBiasArg, out DxilSampleKind sampleKind, out var gradArgs))
             {
                 if (handles.TryGetValue(texH, out var tb) && tb.ClassId == 0 && texRegToSampler.TryGetValue(tb.Reg, out string? samplerName))
                 {

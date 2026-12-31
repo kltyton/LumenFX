@@ -265,16 +265,34 @@ public final class OpaqueParticleSurfaces implements AutoCloseable {
         int nextTarget = gbuffer ? 6 : 5;
         int anisotropyTarget = frame.tangentAnisotropy() == null ? -1 : nextTarget++;
         int customDataTarget = frame.customData() == null ? -1 : nextTarget;
+        var key = variant(base, material, primitive, gbuffer, anisotropyTarget, customDataTarget,
+                frame.bottomNormal(), frame.hasLightingFeature(MaterialDefinition.FLOATING_SURFACE_DATA),
+                indirectSample, firstPerson, profileIndex);
+        return pipelines.computeIfAbsent(key, value -> create(value, shaders));
+    }
+
+    /** Compile the standard six-target layout without binding, allocating or publishing a live frame. */
+    public boolean prewarmUnlitGBuffer(LumenRenderPipeline base, MaterialDefinition material, LumenShaderSource shaders) {
+        LumenGpu.assertOnRenderThread();
+        var key = variant(base, material, PrimitiveLighting.DEFAULT, true, -1, -1, false, false, null, false, -1);
+        if (pipelines.containsKey(key)) return false;
+        pipelines.put(key, create(key, shaders));
+        return true;
+    }
+
+    private static Variant variant(LumenRenderPipeline base, MaterialDefinition material, PrimitiveLighting primitive,
+                                   boolean gbuffer, int anisotropyTarget, int customDataTarget, boolean bottomNormal,
+                                   boolean floatingCustomData, SceneIndirectDiffuse.@Nullable Sample indirectSample,
+                                   boolean firstPerson, int profileIndex) {
         boolean irisNormal = profileIndex >= 0
                 && Objects.requireNonNull(NiagaraPlatforms.snapshot().console("r.IrisNormal")).bits() != 0;
         var indirect = resolveIndirectVariant(material, indirectSample);
         boolean substrate = (material.particleLightingFeatures() & MaterialDefinition.SUBSTRATE_SURFACE_PACKING) != 0;
-        return pipelines.computeIfAbsent(new Variant(base, material.defaultLitSurface(), primitive, gbuffer,
-                        gbuffer && material.defaultLitSurface() && firstPerson,
-                        anisotropyTarget, anisotropyTarget >= 0 && material.anisotropicSurface(), customDataTarget, frame.bottomNormal(),
-                        frame.hasLightingFeature(MaterialDefinition.FLOATING_SURFACE_DATA), substrate, profileIndex, irisNormal,
-                        indirect.indirectDiffuse(), indirect.volumetricLightmap(), indirect.indirectToon()),
-                variant -> create(variant, shaders));
+        return new Variant(base, material.defaultLitSurface(), primitive, gbuffer,
+                gbuffer && material.defaultLitSurface() && firstPerson,
+                anisotropyTarget, anisotropyTarget >= 0 && material.anisotropicSurface(), customDataTarget, bottomNormal,
+                floatingCustomData, substrate, profileIndex, irisNormal,
+                indirect.indirectDiffuse(), indirect.volumetricLightmap(), indirect.indirectToon());
     }
 
     private static LumenGpuBufferSlice substratePacking(LumenCommandEncoder encoder, int height) {

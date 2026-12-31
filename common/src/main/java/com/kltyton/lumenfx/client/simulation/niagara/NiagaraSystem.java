@@ -15,6 +15,7 @@ import com.kltyton.lumenfx.effect.niagara.parameter.NiagaraCollectionBinding;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import com.kltyton.lumenfx.api.client.EffectHandle;
+import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl.EmitterDrain;
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentDraw;
 import com.kltyton.lumenfx.client.playback.EffectTeardown;
 import com.kltyton.lumenfx.api.client.NiagaraComponentTickSettings;
@@ -4091,15 +4092,56 @@ public final class NiagaraSystem implements AutoCloseable {
     private void updateComponentAttachments(EffectHandle.Pose pose) {
         for (var emitter : emitters) if (emitter != null) emitter.updateComponentAttachments(pose);
     }
-    public boolean finished(boolean stopping) {
+    /** A completion signal is scoped to the source layout that was active on deactivation. */
+    public static final class DrainBinding {
+        private final NiagaraDefinition source;
+        private final int emitter, state, flag;
+
+        private DrainBinding(NiagaraDefinition source, int emitter, int state, int flag) {
+            this.source = source;
+            this.emitter = emitter;
+            this.state = state;
+            this.flag = flag;
+        }
+
+        boolean finished(NiagaraDefinition definition, int index, VectorDataSet data) {
+            return source == definition && emitter == index && data.count() == 1
+                    && data.integer(state, 0) == 1 && data.integer(flag, 0) != 0;
+        }
+    }
+
+    public @Nullable DrainBinding bindDrain(EmitterDrain request) {
+        var flag = variables.get(request.completionFlag());
+        if (nativeSystemState == null && flag != null && flag.intCount() == 1
+                && "/Script/Niagara.NiagaraBool".equals(flag.sourceType())
+                && definition.systemUpdate().outputs().stream().anyMatch(output ->
+                    output.dataset() == 0 && output.type() == 1 && output.component() == flag.intStart())) {
+            for (int i = 0; i < emitters.length; i++) {
+                var emitter = definition.emitters().get(i);
+                if (emitters[i] instanceof NiagaraEmitter && emitter.sourceName().equals(request.sourceEmitter())) {
+                    var state = variables.get(emitter.sourceName() + ".ExecutionState");
+                    return new DrainBinding(definition, i, state.intStart(), flag.intStart());
+                }
+            }
+        }
+        LOGGER.warn("Cannot bind Niagara drain for {} to {} in {}. Keeping normal particle drain.",
+                request.sourceEmitter(), request.completionFlag(), definition.sourceSystem());
+        return null;
+    }
+
+    public boolean finished(boolean stopping) { return finished(stopping, null); }
+
+    public boolean finished(boolean stopping, @Nullable DrainBinding drain) {
         if (complete) return true;
         if (cachePlayer != null) return stopping;
         boolean allComplete = true, allDone = true;
         for (int i = 0; i < emitters.length; i++) {
             allComplete &= emitters[i] != null ? emitters[i].complete()
                     : statelessGpu[i] != null ? statelessGpu[i].complete() : gpuEmitters[i].complete();
-            allDone &= emitters[i] != null ? emitters[i].done()
+            boolean done = emitters[i] != null ? emitters[i].done()
                     : statelessGpu[i] != null ? statelessGpu[i].complete() : gpuEmitters[i].done(gpuParticleCounts[i]);
+            allDone &= done || stopping && drain != null && frame.requestedExecutionState() == 1
+                    && frame.systemExecutionState == 1 && drain.finished(definition, i, current);
         }
         return allComplete || stopping && allDone;
     }

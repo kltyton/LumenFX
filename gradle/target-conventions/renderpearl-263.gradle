@@ -258,6 +258,18 @@ class RenderPearl263Remapper {
         if (out.contains('.getShader(')) {
             out = SHADER_MANAGER_GET_SHADER_PATTERN.matcher(out).replaceAll(COMPAT + '.getShader($1, ')
         }
+        // RenderPearl moves the opaque material response into calculateFinalColor and shares
+        // its source with OIT passes. Specialize only the capture adapter's copy of the host.
+        if (out.contains('public final class SceneSurfaceShaderAdapter {')) {
+            String bridge = 'com.kltyton.lumenfx.client.graphics.shader.RenderPearlSurfaceSource'
+            String scan = 'GlslSource parsed = model(fragment);'
+            String vertex = 'model(vertex);'
+            if (!out.contains(scan) || !out.contains(vertex)) {
+                throw new GradleException('Scene surface shader adapter source contract changed')
+            }
+            out = out.replace(scan, 'fragment = ' + bridge + '.fragment(fragment, pipeline.getShaderDefines(), captureMaterial, materialResponse);\n        ' + scan)
+            out = out.replace(vertex, 'if (materialResponse) vertex = ' + bridge + '.expandLighting(vertex);\n            ' + vertex)
+        }
         if (out.contains('resolve(SoundManager')) {
             out = SOUND_RESOLVE_DECL_PATTERN.matcher(out).replaceAll('WeighedSoundEvents getOrResolve(SoundManager sounds)')
             out = SOUND_RESOLVE_SUPER_PATTERN.matcher(out).replaceAll('super.getOrResolve(sounds)')
@@ -297,9 +309,25 @@ class RenderPearl263Remapper {
         if (out.contains('TextureManager.INTENTIONAL_MISSING_TEXTURE')) {
             out = MISSING_TEXTURE_CONST_PATTERN.matcher(out).replaceAll('net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation()')
         }
+        // RenderPearl adds push constants to the pipeline layout. Preserve the byte count through
+        // both native conversion and toBuilder() so derived scene passes can reuse the host shaders.
+        if (out.contains('public final class LumenRenderPipeline {')) {
+            out = out.replace('private final int sortKey;', '''private final int sortKey;
+    private final int pushConstantSize;
+    public int pushConstantSize() { return pushConstantSize; }''')
+            out = out.replace('private LumenRenderPipeline(Identifier location,', 'private LumenRenderPipeline(int pushConstantSize, Identifier location,')
+            out = out.replace('this.sortKey =', 'this.pushConstantSize = pushConstantSize;\n        this.sortKey =')
+            out = out.replace('b.location = this.location;', 'b.pushConstantSize = this.pushConstantSize;\n        b.location = this.location;')
+            out = out.replace('public static final class Builder {', '''public static final class Builder {
+        private int pushConstantSize;
+        public Builder withPushConstantSize(int bytes) { this.pushConstantSize = bytes; return this; }''')
+            out = out.replace('return new LumenRenderPipeline(', 'return new LumenRenderPipeline(pushConstantSize,')
+        }
         // Blaze3dConversions converts between gpu.LumenShaderSource/LumenRenderPassDescriptor and Blaze3D's
         // ShaderSource/RenderPassDescriptor, which remap to client.graphics.LumenShaderSource/LumenRenderPassDescriptor on 26.3.
         if (out.contains('class Blaze3dConversions')) {
+            out = out.replace('.withCull(p.isCull())', '.withCull(p.isCull()).withPushConstantSize(p.pushConstantSize())')
+            out = out.replace('.withCull(lp.isCull())', '.withCull(lp.isCull()).withPushConstantSize(lp.pushConstantSize())')
             // Carry the LumenGpu shader contract through native pipeline copies without changing resource IDs.
             out = out.replace('.withLocation(lp.getLocation())',
                     '.withLocation(lp.getLocation()).withShaderDefine("LUMENFX_GPU_PIPELINE")')

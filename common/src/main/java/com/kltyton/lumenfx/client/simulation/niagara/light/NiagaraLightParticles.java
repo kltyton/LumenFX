@@ -7,6 +7,7 @@ import com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererFie
 import com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererFields.IntegerField;
 import com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererTransform;
 import com.kltyton.lumenfx.client.simulation.niagara.VectorDataSet;
+import com.kltyton.lumenfx.effect.HighlightMapping;
 import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
 import com.kltyton.lumenfx.effect.niagara.NiagaraParticleReadTypes;
 import com.kltyton.lumenfx.effect.niagara.NiagaraBounds;
@@ -56,6 +57,14 @@ public final class NiagaraLightParticles {
                        Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input,
                        @Nullable NiagaraParameterStore store, long sourcePrimitive, double originX, double originY, double originZ,
                        float projectInverseExposureBlend, List<ParticleLight> output) {
+        append(settings, particles, system, variables, input, store, sourcePrimitive, originX, originY, originZ,
+                projectInverseExposureBlend, HighlightMapping.OFF, output);
+    }
+
+    public void append(LightRendererSettings settings, @Nullable VectorDataSet particles, VectorDataSet system,
+                       Map<String, NiagaraDefinition.Variable> variables, EffectHandle.Input input,
+                       @Nullable NiagaraParameterStore store, long sourcePrimitive, double originX, double originY, double originZ,
+                       float projectInverseExposureBlend, HighlightMapping highlightMapping, List<ParticleLight> output) {
         if (!emitter && particles == null) throw new IllegalArgumentException("Particle light source requires CPU simulation");
         var inputs = new NiagaraRendererFields.Inputs(system, variables, input, store);
         position.defaults(0, inputs); color.defaults(1, inputs);
@@ -81,7 +90,8 @@ public final class NiagaraLightParticles {
             output.add(new ParticleLight(sourcePrimitive, id, world, lightRadius, lightColor,
                     settings.inverseSquaredFalloff() ? 0 : exponent.read(particles, row, 0), settings.exposureBlend(projectInverseExposureBlend),
                     settings.affectsTranslucency(), settings.allowMegaLights(), settings.megaLightsCastShadows(),
-                    scattering.read(particles, row, 0), specular.read(particles, row, 0), diffuse.read(particles, row, 0)));
+                    scattering.read(particles, row, 0), specular.read(particles, row, 0), diffuse.read(particles, row, 0),
+                    highlightMapping));
         }
     }
 

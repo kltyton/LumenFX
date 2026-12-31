@@ -170,32 +170,33 @@ public final class FxNbtArchive {
         String sceneName = LumenMcCompat.getStringOr(root, "name", fallbackName);
         List<FxNode> nodes = new ArrayList<>();
 
-        ListTag objects = firstNonEmptyList(root, "fxObjects", "objects", "emitters", "children");
-        if (!objects.isEmpty()) {
+        CompoundTag container = root;
+        ListTag objects = sceneObjects(root);
+        if (objects.isEmpty() && declaredKind(root) == null) {
+            container = LumenMcCompat.getCompoundOptional(root, "data").orElse(root);
+            if (container != root) objects = sceneObjects(container);
+        }
+
+        if (objects.isEmpty()) {
+            if (container != root || looksLikeSingleNode(root)) nodes.add(parseNode(root, sceneName, warnings));
+        } else if (declaredKind(container) != null) {
+            // A typed parent owns its delay, enabled state, transform and children.
+            // Only an archive envelope exposes the list as independent roots.
+            nodes.add(parseNode(container, sceneName, warnings));
+        } else {
             for (int i = 0; i < objects.size(); i++) {
                 CompoundTag item = LumenMcCompat.listCompoundOrEmpty(objects, i);
                 if (!LumenMcCompat.keySet(item).isEmpty()) {
                     nodes.add(parseNode(item, "emitter_" + i, warnings));
                 }
             }
-        } else if (looksLikeSingleNode(root)) {
-            nodes.add(parseNode(root, sceneName, warnings));
-        } else if (LumenMcCompat.getCompoundOptional(root, "data").isPresent()) {
-            CompoundTag inner = LumenMcCompat.getCompoundOrEmpty(root, "data");
-            ListTag innerList = firstNonEmptyList(inner, "fxObjects", "objects", "emitters", "children");
-            if (!innerList.isEmpty()) {
-                for (int i = 0; i < innerList.size(); i++) {
-                    CompoundTag item = LumenMcCompat.listCompoundOrEmpty(innerList, i);
-                    if (!LumenMcCompat.keySet(item).isEmpty()) {
-                        nodes.add(parseNode(item, "emitter_" + i, warnings));
-                    }
-                }
-            } else {
-                nodes.add(parseNode(root, sceneName, warnings));
-            }
         }
 
         return new FxScene(sceneName, List.copyOf(nodes), List.copyOf(warnings));
+    }
+
+    private static ListTag sceneObjects(CompoundTag tag) {
+        return firstNonEmptyList(tag, "fxObjects", "objects", "emitters", "children");
     }
 
     private static boolean looksLikeSingleNode(CompoundTag tag) {
@@ -212,10 +213,6 @@ public final class FxNbtArchive {
     }
 
     private static FxNode parseNode(CompoundTag wrapper, String fallbackName, List<String> warnings) {
-        String rawType = firstNonBlank(
-                LumenMcCompat.getStringOr(wrapper, "type", ""),
-                LumenMcCompat.getStringOr(wrapper, "_type", ""),
-                "particle");
         CompoundTag data = LumenMcCompat.getCompoundOptional(wrapper, "data").orElse(wrapper);
         CompoundTag cfg = LumenMcCompat.getCompoundOptional(data, "config").orElse(data);
 
@@ -225,7 +222,8 @@ public final class FxNbtArchive {
                 LumenMcCompat.getStringOr(wrapper, "name", ""),
                 fallbackName);
 
-        NodeKind kind = classifyKind(rawType);
+        NodeKind kind = declaredKind(wrapper);
+        if (kind == null) kind = NodeKind.PARTICLE;
         boolean enabled = LumenMcCompat.getBooleanOr(data, "enabled",
                 LumenMcCompat.getBooleanOr(cfg, "enabled", true));
         boolean localSpace = LumenMcCompat.getBooleanOr(cfg, "localSpace", false)
@@ -305,7 +303,8 @@ public final class FxNbtArchive {
 
         // Nested child objects
         List<FxNode> children = new ArrayList<>();
-        ListTag childList = firstNonEmptyList(data, "children", "fxObjects", "objects");
+        ListTag childList = firstNonEmptyList(data, "children", "fxObjects", "objects", "emitters");
+        if (childList.isEmpty() && data != wrapper) childList = sceneObjects(wrapper);
         for (int i = 0; i < childList.size(); i++) {
             CompoundTag child = LumenMcCompat.listCompoundOrEmpty(childList, i);
             if (!LumenMcCompat.keySet(child).isEmpty()) {
@@ -328,15 +327,17 @@ public final class FxNbtArchive {
                 List.copyOf(children));
     }
 
-    private static NodeKind classifyKind(String rawType) {
-        String norm = rawType.toLowerCase(Locale.ROOT);
+    private static @Nullable NodeKind declaredKind(CompoundTag tag) {
+        String norm = firstNonBlank(LumenMcCompat.getStringOr(tag, "type", ""),
+                LumenMcCompat.getStringOr(tag, "_type", "")).toLowerCase(Locale.ROOT);
         if (norm.contains("beam") || norm.contains("laser")) return NodeKind.BEAM;
         if (norm.contains("trail") || norm.contains("ribbon")) return NodeKind.TRAIL;
         if (norm.contains("light")) return NodeKind.LIGHT;
         if (norm.contains("empty") || norm.contains("group") || norm.contains("collider") || norm.contains("force")) {
             return NodeKind.GROUP;
         }
-        return NodeKind.PARTICLE;
+        if (norm.equals("particle") || norm.endsWith(":particle") || norm.endsWith("particleemitter")) return NodeKind.PARTICLE;
+        return null;
     }
 
     private static boolean isModuleEnabled(@Nullable CompoundTag module) {
@@ -383,11 +384,8 @@ public final class FxNbtArchive {
 
         if (rawType.contains("sphere")) {
             double r = radius > 0 ? radius : 1.0;
-            return new FxShape("sphere", r, r, r, 0.0, surface);
-        }
-        if (rawType.contains("hemisphere")) {
-            double r = radius > 0 ? radius : 1.0;
-            return new FxShape("hemisphere", r, r, r, 0.0, surface);
+            String sphereType = rawType.contains("hemisphere") ? "hemisphere" : "sphere";
+            return new FxShape(sphereType, r, r, r, 0.0, surface);
         }
         if (rawType.contains("cone")) {
             double r = radius > 0 ? radius : 0.5;

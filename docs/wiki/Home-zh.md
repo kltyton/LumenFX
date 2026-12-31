@@ -43,6 +43,6 @@ flowchart LR
 | **[[效果格式与着色器参考\|Effect-Format-Reference-zh]]** | 资源目录约定、LumenFX JSON v1 字段表、曲线与随机范围、发射形状、渲染器与自定义 GLSL 片元着色器。 |
 | **[[Niagara、Unity、Effekseer 与 .fx 工作流\|Niagara-and-Unity-Workflow-zh]]** | Unity UPM 编辑器插件、Unreal Engine 5 编辑器插件 / Niagara & DXIL 离线编译器 / `.uasset` 直接加载、纯 Java Effekseer `.efkefc` / `.efk` 运行时与单 JAR CLI、独立 `.fx` NBT 档案加载，以及 **[ParticleCue Studio](https://github.com/kltyton/ParticleCue-Studio)** Blockbench 可视化创作。 |
 | **[[GeckoLib 与 KBR 粒子关键帧\|GeckoLib-and-KBR-Keyframes-zh]]** | 在 GeckoLib 4.x / 5.x、KBR、PAL / PALMore 与合拍（AnimCue）的 Blockbench `particle_effects` 关键帧中触发 LumenFX 特效、3D 定位点跟随与 `LumenFxKeyframeBridge` API。 |
-| **[[图形后端与模组兼容\|Graphics-Backends-and-Compatibility-zh]]** | 统一 `LumenGpu` HAL（26.2/26.3 Renderpearl Vulkan + OIT / OpenGL 自动回退，1.20.1–26.1.2 DirectGL）、全量管线预热、Iris/Oculus 光影兼容（含 26.3 Iris `1.12+` Vulkan/OpenGL 双后端）、Sodium `0.9.4+` 兼容、粒子预算与动态 LOD、VRAM 资源池、Vibrant Visuals 与可选模组兼容矩阵。 |
+| **[[图形后端与模组兼容\|Graphics-Backends-and-Compatibility-zh]]** | 统一 `LumenGpu` HAL（26.2/26.3 Renderpearl Vulkan + OIT / OpenGL 自动回退，1.20.1–26.1.2 DirectGL）、全量管线预热、Iris/Oculus 光影兼容（含 26.3 Iris `1.12+` Vulkan/OpenGL 双后端）、Sodium 和 Iris 版本搭配、粒子预算与动态 LOD、VRAM 资源池、Vibrant Visuals 与可选模组兼容矩阵。 |
 | **[[AI Agent Skill（实验性）\|AI-Agent-Skill-zh]]** | 面向 Codex / Antigravity / Claude Code / Cursor 的专用技能包（粒子 JSON / GLSL 严格校验脚本与实体动态 PBR 制作指南）。 |
 | **[[开源许可说明\|Licensing-zh]]** | MIT 许可明细与第三方组件许可说明。 |

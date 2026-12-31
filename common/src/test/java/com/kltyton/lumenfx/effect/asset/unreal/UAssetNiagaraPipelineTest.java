@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -56,6 +57,118 @@ class UAssetNiagaraPipelineTest {
         MaterialDefinition mat = def.materials().get(em.material());
         assertNotNull(mat);
         assertEquals(MaterialDefinition.Blend.ADDITIVE, mat.blend());
+    }
+
+    @Test
+    void editorUE4ImportsRetainPackageNamesAndNativeVariableBindings() {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraSpriteRendererProperties", Layout.EDITOR_UE4);
+        UAssetPackage pkg = UAssetPackage.parse(buildPayload(w -> {
+            w.writeBytes(split.uasset());
+            w.writeBytes(split.uexp());
+        }));
+        assertEquals(-7, pkg.summary().legacyFileVersion());
+        assertEquals(0, pkg.summary().fileVersionUE5());
+        assertEquals(36 * pkg.imports().size(), pkg.summary().exportOffset() - pkg.summary().importOffset());
+        assertEquals("NiagaraSpriteRendererProperties", pkg.resolveClassName(pkg.exports().get(1)));
+        var props = UAssetPropertyReader.readExportProperties(pkg, pkg.exports().get(1));
+        assertEquals("Particles.LightColor", props.getAsJsonObject("ParamMapVariable").get("Name").getAsString());
+        assertEquals(3, props.get("SortOrderHint").getAsInt());
+        var mapped = UAssetNiagaraMapper.map(pkg, "sparks");
+        var def = EffectJson.read(mapped.effectJson());
+        assertEquals(List.of("SparksEmitter", "SparksEmitter_Secondary"),
+                def.emitters().stream().map(EmitterDefinition::name).toList());
+        assertTrue(mapped.warnings().stream().anyMatch(w -> w.contains("M_External")));
+        var sources = mapped.effectJson().getAsJsonObject("unreal_uasset_metadata").getAsJsonObject("renderer_sources");
+        assertEquals("M_External", sources.getAsJsonObject("SparksEmitter_Secondary")
+                .getAsJsonObject("material").get("path").getAsString());
+    }
+
+    @Test
+    void cookedUE5ImportsCanOmitEditorPackageNames() {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraSpriteRendererProperties", Layout.COOKED_UE5);
+        UAssetPackage pkg = UAssetPackage.parse(split.uasset(), split.uexp());
+        assertEquals(32 * pkg.imports().size(), pkg.summary().exportOffset() - pkg.summary().importOffset());
+        assertEquals(1, EffectJson.read(UAssetNiagaraMapper.map(pkg, "sparks").effectJson()).emitters().size());
+    }
+
+    @Test
+    void savedHashPrecedesCustomVersionsAndExternalMeshMustBeResolved() {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraMeshRendererProperties", Layout.SAVED_HASH_UE5);
+        UAssetPackage pkg = UAssetPackage.parse(split.uasset(), split.uexp());
+        assertEquals(1017, pkg.summary().fileVersionUE5());
+        assertEquals(split.uasset().length, pkg.summary().totalHeaderSize());
+        assertEquals(4, pkg.exports().size());
+        var skipped = UAssetNiagaraMapper.map(pkg, "sparks");
+        assertEquals(0, skipped.mappedEmitterCount());
+        assertTrue(skipped.warnings().stream().anyMatch(w -> w.contains("SM_Mesh")));
+        var resolved = UAssetNiagaraMapper.map(pkg, "sparks", Map.of("SM_Mesh", "test:mesh"));
+        assertEquals(1, resolved.mappedEmitterCount());
+        assertEquals("test:mesh", resolved.effectJson().getAsJsonArray("emitters").get(0).getAsJsonObject()
+                .getAsJsonObject("mesh").getAsJsonArray("entries").get(0).getAsJsonObject().get("asset").getAsString());
+    }
+
+    @Test
+    void ue59PackedAndZeroOffsetHeadersRespectTheEngineCeiling() {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraMeshRendererProperties", Layout.SAVED_HASH_UE5);
+        ByteBuffer header = ByteBuffer.wrap(split.uasset()).order(ByteOrder.LITTLE_ENDIAN);
+        for (int legacy : List.of(-9, 0x800012f7, 0xf7)) {
+            header.putInt(4, legacy).putInt(16, 1018);
+            var pkg = UAssetPackage.parse(split.uasset(), split.uexp());
+            assertEquals(-9, pkg.summary().legacyFileVersion());
+            assertEquals(1018, pkg.summary().fileVersionUE5());
+            assertEquals("NiagaraMeshRendererProperties", pkg.resolveClassName(pkg.exports().get(1)));
+        }
+        header.putInt(16, 1019);
+        assertThrows(IllegalArgumentException.class, () -> UAssetPackage.parse(split.uasset(), split.uexp()));
+    }
+
+    @Test
+    void cliAcceptsBakedExternalMaterialWithoutAMeshMap(@TempDir Path dir) throws IOException {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraSpriteRendererProperties", Layout.EDITOR_UE4);
+        var asset = Files.write(dir.resolve("Sparks.uasset"), split.uasset());
+        Files.write(dir.resolve("Sparks.uexp"), split.uexp());
+        var materials = Files.writeString(dir.resolve("materials.json"), """
+                {"M_External":{"fragment_shader":"lumenfx:core/effect","blend":"alpha",
+                  "textures":{"Sampler0":"demo:textures/fire.png"}}}
+                """);
+        Path output = dir.resolve("sparks.json");
+        UAssetConverterCli.main(new String[]{asset.toString(), output.toString(), "-", materials.toString()});
+        var json = com.google.gson.JsonParser.parseString(Files.readString(output)).getAsJsonObject();
+        assertEquals(2, EffectJson.read(json).emitters().size());
+        assertEquals("demo:textures/fire.png", json.getAsJsonObject("materials").getAsJsonObject("ue_mat_1")
+                .getAsJsonObject("textures").get("Sampler0").getAsString());
+        assertTrue(json.getAsJsonObject("unreal_uasset_metadata").getAsJsonArray("warnings").isEmpty());
+    }
+
+    @Test
+    void mixedSpriteAndLightRetainsTheLightSourceAndProducesAPlayableDefinition() {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraSpriteRendererProperties", Layout.EDITOR_UE4_WITH_LIGHT);
+        var mapped = UAssetNiagaraMapper.map(UAssetPackage.parse(split.uasset(), split.uexp()), "fire");
+        var def = EffectJson.read(mapped.effectJson());
+        assertEquals(1, def.emitters().size());
+        assertEquals(EmitterDefinition.Renderer.SPRITE, def.emitters().get(0).renderer());
+        var record = mapped.effectJson().getAsJsonObject("unreal_uasset_metadata")
+                .getAsJsonArray("compiler_renderers").get(0).getAsJsonObject();
+        assertEquals("SparksEmitter.Secondary", record.get("renderer").getAsString());
+        assertEquals("NiagaraLightRendererProperties", record.get("class").getAsString());
+        assertTrue(record.getAsJsonObject("properties").has("RadiusScale"));
+    }
+
+    @Test
+    void vmOnlyRendererKeepsItsBindingsAndCannotOverwriteAnEffect(@TempDir Path dir) throws IOException {
+        SplitPackage split = buildSyntheticNiagaraPackage("NiagaraLightRendererProperties");
+        var mapped = UAssetNiagaraMapper.map(UAssetPackage.parse(split.uasset(), split.uexp()), "lights");
+        assertEquals(0, mapped.mappedEmitterCount());
+        assertTrue(mapped.warnings().stream().anyMatch(w -> w.contains("offline Niagara compiler")));
+        var record = mapped.effectJson().getAsJsonObject("unreal_uasset_metadata")
+                .getAsJsonArray("compiler_renderers").get(0).getAsJsonObject();
+        assertEquals("NiagaraLightRendererProperties", record.get("class").getAsString());
+        assertEquals(3, record.getAsJsonObject("properties").get("SortOrderHint").getAsInt());
+        var input = Files.write(dir.resolve("Lights.uasset"), split.uasset());
+        Files.write(dir.resolve("Lights.uexp"), split.uexp());
+        var output = Files.writeString(dir.resolve("lights.json"), "existing");
+        assertThrows(IOException.class, () -> UAssetConverterCli.convertFile(input, output));
+        assertEquals("existing", Files.readString(output));
     }
 
     @Test
@@ -109,6 +222,16 @@ class UAssetNiagaraPipelineTest {
     }
 
     private static SplitPackage buildSyntheticNiagaraPackage(String rendererClass) {
+        return buildSyntheticNiagaraPackage(rendererClass, Layout.FULL_UE5);
+    }
+
+    private enum Layout { EDITOR_UE4, EDITOR_UE4_WITH_LIGHT, COOKED_UE5, FULL_UE5, SAVED_HASH_UE5 }
+
+    private static SplitPackage buildSyntheticNiagaraPackage(String rendererClass, Layout layout) {
+        boolean light = layout == Layout.EDITOR_UE4_WITH_LIGHT;
+        boolean ue4 = layout == Layout.EDITOR_UE4 || light;
+        boolean savedHash = layout == Layout.SAVED_HASH_UE5;
+        boolean editor = ue4 || savedHash;
         List<String> names = new ArrayList<>();
         // Register all FNames used across imports, exports, and tagged properties
         int nNone = addName(names, "None");
@@ -119,7 +242,7 @@ class UAssetNiagaraPipelineTest {
         int nNiagaraEmitter = addName(names, "NiagaraEmitter");
         int nSpriteRenderer = addName(names, rendererClass);
         int nMatInst = addName(names, "MaterialInstanceConstant");
-        int nCurveDi = addName(names, "NiagaraDataInterfaceCurve");
+        int nCurveDi = addName(names, light ? "NiagaraLightRendererProperties" : "NiagaraDataInterfaceCurve");
         int nSparksEmitter = addName(names, "SparksEmitter");
         int nSparksRenderer = addName(names, "SparksRenderer");
         int nSparksMat = addName(names, "M_Sparks_Additive");
@@ -143,6 +266,8 @@ class UAssetNiagaraPipelineTest {
         int nRichCurve = addName(names, "RichCurve");
         int nKeys = addName(names, "Keys");
         int nRichCurveKey = addName(names, "RichCurveKey");
+        int nExternal = addName(names, savedHash ? "SM_Mesh" : "M_External");
+        int nSecondary = addName(names, "Secondary");
 
         // Build export payloads (placed inside .uexp)
         byte[] emitterPayload = buildPayload(w -> {
@@ -153,6 +278,16 @@ class UAssetNiagaraPipelineTest {
         });
         byte[] rendererPayload = buildPayload(w -> {
             writeObjProp(w, nMaterial, nObjProp, 3); // Export 3 = M_Sparks_Additive
+            if (ue4) {
+                writeFName(w, addName(names, "ParamMapVariable"));
+                writeFName(w, nStructProp);
+                w.writeInt32(16);
+                w.writeInt32(0);
+                writeFName(w, addName(names, "NiagaraVariableBase"));
+                w.writeZeros(17);
+                writeFName(w, addName(names, "Particles.LightColor"));
+                writeFName(w, nNone);
+            }
             writeVec2dStructProp(w, nSubImageSize, nStructProp, nVector2D, 4.0, 2.0);
             writeIntProp(w, nSortOrderHint, nIntProp, 3);
             writeFName(w, nNone);
@@ -197,13 +332,38 @@ class UAssetNiagaraPipelineTest {
         });
 
         byte[][] payloads = {emitterPayload, rendererPayload, matPayload, curvePayload};
+        if (ue4) {
+            payloads[3] = buildPayload(w -> {
+                if (light) writeFloatProp(w, addName(names, "RadiusScale"), nFloatProp, 1.25f);
+                else writeObjProp(w, nMaterial, nObjProp, -5);
+                writeFName(w, nNone);
+            });
+        } else if (savedHash) {
+            byte[] empty = buildPayload(w -> { w.writeByte(0); writeFName(w, nNone); });
+            payloads[0] = payloads[2] = payloads[3] = empty;
+            payloads[1] = buildPayload(w -> {
+                w.writeByte(0); // object serialization control
+                writeFName(w, addName(names, "Meshes"));
+                writeFName(w, nArrayProp); w.writeInt32(1);
+                writeFName(w, nStructProp); w.writeInt32(1);
+                writeFName(w, addName(names, "NiagaraMeshRendererMeshProperties")); w.writeInt32(0);
+                w.writeInt32(4 + 8 + 12 + 5 + 4 + 8); w.writeByte(0);
+                w.writeInt32(1);
+                writeFName(w, addName(names, "Mesh"));
+                writeFName(w, nObjProp); w.writeInt32(0);
+                w.writeInt32(4); w.writeByte(0); w.writeInt32(-5);
+                writeFName(w, nNone);
+                writeFName(w, nNone);
+            });
+        }
 
-        // 4 imports: -1 NiagaraEmitter, -2 NiagaraSpriteRendererProperties, -3 MaterialInstanceConstant, -4 NiagaraDataInterfaceCurve
+        // Four classes followed by one external resource.
         int[][] importDefs = {
                 {nCore, nClass, 0, nNiagaraEmitter},
                 {nCore, nClass, 0, nSpriteRenderer},
                 {nCore, nClass, 0, nMatInst},
-                {nCore, nClass, 0, nCurveDi}
+                {nCore, nClass, 0, nCurveDi},
+                {nEngine, savedHash ? addName(names, "StaticMesh") : nMatInst, 0, nExternal}
         };
 
         // Serialize NameMap
@@ -213,33 +373,33 @@ class UAssetNiagaraPipelineTest {
                 w.writeInt32(0); // hashes
             }
         });
-        // Serialize ImportMap (UE5 >= 1004 adds 8+4 bytes per entry)
+        // PackageName and ImportOptional are independent, versioned fields.
         byte[] importMapBytes = buildPayload(w -> {
             for (int[] imp : importDefs) {
                 writeFName(w, imp[0]);
                 writeFName(w, imp[1]);
                 w.writeInt32(imp[2]);
                 writeFName(w, imp[3]);
-                w.writeZeros(8); // PackageName FName
-                w.writeInt32(0); // bImportOptional
+                if (layout != Layout.COOKED_UE5) writeFName(w, nNone);
+                if (!ue4) w.writeInt32(0); // bImportOptional
             }
         });
 
         // Header size calculation (we patch exact offsets after assembling)
-        int headerPrefixSize = computeHeaderSize("/Game/FX/NS_Sparks");
+        int headerPrefixSize = computeHeaderSize("/Game/FX/NS_Sparks")
+                + (ue4 ? -12 : 0) + (editor ? 4 : 0) + (savedHash ? 20 : 0);
         int nameOffset = headerPrefixSize;
         int importOffset = nameOffset + nameMapBytes.length;
         int exportOffset = importOffset + importMapBytes.length;
 
-        // Compute export map size (each entry for UE4>=511, UE5=1009 is fixed 84 bytes)
-        int exportEntrySize = 4 + 4 + 4 + 4 + 8 + 4 + 8 + 8 + 12 + 4 + 12 + 4 + 20; // 96 bytes
+        int exportEntrySize = ue4 ? 104 : savedHash ? 112 : 96;
         int totalHeaderSize = exportOffset + payloads.length * exportEntrySize;
 
         // Build ExportMap with SerialOffsets starting at totalHeaderSize (i.e. inside .uexp!)
         long runningOffset = totalHeaderSize;
-        int[] exportClasses = {-1, -2, -3, -4};
+        int[] exportClasses = {-1, -2, -3, ue4 && !light ? -2 : -4};
         int[] exportOuters = {0, 1, 0, 1};
-        int[] exportNames = {nSparksEmitter, nSparksRenderer, nSparksMat, nSizeCurve};
+        int[] exportNames = {nSparksEmitter, nSparksRenderer, nSparksMat, ue4 ? nSecondary : nSizeCurve};
 
         ByteWriter exportWriter = new ByteWriter();
         for (int i = 0; i < payloads.length; i++) {
@@ -254,13 +414,14 @@ class UAssetNiagaraPipelineTest {
             exportWriter.writeInt32(0); // bForcedExport
             exportWriter.writeInt32(0); // bNotForClient
             exportWriter.writeInt32(0); // bNotForServer
-            // UE5 >= 1006 has no PackageGuid
-            exportWriter.writeInt32(0); // bIsInheritedInstance
+            if (ue4) exportWriter.writeZeros(16); // PackageGuid
+            else exportWriter.writeInt32(0); // bIsInheritedInstance
             exportWriter.writeInt32(0); // PackageFlags
             exportWriter.writeInt32(0); // bNotAlwaysLoadedForEditorGame
             exportWriter.writeInt32(1); // bIsAsset
-            exportWriter.writeInt32(0); // bGeneratePublicHash
+            if (!ue4) exportWriter.writeInt32(0); // bGeneratePublicHash
             exportWriter.writeZeros(20); // Preload dependency indices
+            if (savedHash) exportWriter.writeZeros(16); // script serialization offsets
             runningOffset += payloads[i].length;
         }
         byte[] exportMapBytes = exportWriter.toByteArray();
@@ -268,19 +429,23 @@ class UAssetNiagaraPipelineTest {
 
         ByteWriter uassetWriter = new ByteWriter();
         uassetWriter.writeInt32(UAssetPackage.PACKAGE_FILE_TAG);
-        uassetWriter.writeInt32(-8); // LegacyFileVersion
+        uassetWriter.writeInt32(ue4 ? -7 : savedHash ? -9 : -8);
         uassetWriter.writeInt32(864); // LegacyUE3Version
         uassetWriter.writeInt32(522); // FileVersionUE4
-        uassetWriter.writeInt32(1009); // FileVersionUE5 (<1011 -> Legacy tags)
+        if (!ue4) uassetWriter.writeInt32(savedHash ? 1017 : 1009);
         uassetWriter.writeInt32(0); // FileVersionLicenseeUE
+        if (savedHash) {
+            uassetWriter.writeZeros(20);
+            uassetWriter.writeInt32(totalHeaderSize);
+        }
         uassetWriter.writeInt32(0); // CustomVersionCount
-        uassetWriter.writeInt32(totalHeaderSize);
+        if (!savedHash) uassetWriter.writeInt32(totalHeaderSize);
         uassetWriter.writeFString("/Game/FX/NS_Sparks");
-        uassetWriter.writeInt32(UAssetPackage.PKG_FILTER_EDITOR_ONLY); // PackageFlags
+        uassetWriter.writeInt32(editor ? 0 : UAssetPackage.PKG_FILTER_EDITOR_ONLY);
         uassetWriter.writeInt32(names.size());
         uassetWriter.writeInt32(nameOffset);
-        uassetWriter.writeInt32(0); // SoftObjectPathsCount (UE5 >= 1008)
-        uassetWriter.writeInt32(0); // SoftObjectPathsOffset
+        if (!ue4) uassetWriter.writeZeros(8); // SoftObjectPathsCount + Offset
+        if (editor) uassetWriter.writeInt32(0); // empty LocalizationId
         uassetWriter.writeInt32(0); // GatherableTextDataCount
         uassetWriter.writeInt32(0); // GatherableTextDataOffset
         uassetWriter.writeInt32(payloads.length);

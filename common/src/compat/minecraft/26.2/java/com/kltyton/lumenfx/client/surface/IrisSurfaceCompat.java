@@ -26,6 +26,10 @@ public final class IrisSurfaceCompat {
         return isIrisPresent() && IrisBridge.isShaderPackInUse();
     }
 
+    public static void releaseResources() {
+        if (isIrisPresent()) IrisEntitySurfaceProgram.releaseResources();
+    }
+
     public static boolean isRenderingShadowPass() {
         return isIrisPresent() && IrisBridge.isRenderingShadowPass();
     }

@@ -63,7 +63,7 @@ struct Quat {
 };
 inline Quat rotatorDegrees(Vec3 pitchYawRoll) {
     const __m128 angles = _mm_setr_ps(pitchYawRoll.x, pitchYawRoll.y, pitchYawRoll.z, 0.f), fullTurn = _mm_set1_ps(360.f);
-    const __m128 winding = _mm_round_ps(_mm_div_ps(angles, fullTurn), _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+    const __m128 winding = lfx_truncate_ps(_mm_div_ps(angles, fullTurn));
     const __m128 radians = _mm_mul_ps(_mm_sub_ps(angles, _mm_mul_ps(fullTurn, winding)), _mm_set1_ps((Pi / 180.f) * .5f));
     __m128 c; const __m128 s = _mm_sincos_ps(&c, radians);
     const __m128 sr = _mm_shuffle_ps(s, s, _MM_SHUFFLE(2, 2, 2, 2)), cr = _mm_shuffle_ps(c, c, _MM_SHUFFLE(2, 2, 2, 2));

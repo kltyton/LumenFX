@@ -38,6 +38,9 @@ public interface LumenVulkanBridge {
     float supportedSamplerLodBias(LumenGpuDevice device);
     void releasePipeline(LumenRenderPipeline pipeline);
 
+    /** Rotate transient transfer allocations between reload batches, outside a render pass. */
+    void submitTextureTransfers(LumenGpuDevice device);
+
     /** Checks optimal-tiling VK format features for linear sampling + transfer-dst (used by energy tables & RVT). */
     boolean supportsOptimalSampleFilterTransfer(LumenGpuDevice device, int vkFormat);
 

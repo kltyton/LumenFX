@@ -4,6 +4,7 @@ import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSource;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceException;
 import com.kltyton.lumenfx.client.resource.shader.glsl.GlslSourceScanner;
+import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrProgram;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderType;
@@ -31,19 +32,23 @@ public final class SceneSurfaceShaderAdapter {
 
     public Shaders create(LumenRenderPipeline pipeline, Mode mode, boolean materialResponse) {
         Identifier vertexId = pipeline.getVertexShader(), fragmentId = pipeline.getFragmentShader();
-        String fragment = require(fragmentId, LumenShaderType.FRAGMENT);
+        var pbr = NativePbrProgram.find(pipeline);
+        var family = pbr == null ? vertexId : pbr.family();
+        boolean sameStages = vertexId.equals(fragmentId);
+        boolean vanillaKnown = sameStages && family.getNamespace().equals("minecraft") && FAMILIES.contains(family.getPath());
+        boolean sodiumTerrain = sameStages && family.equals(SODIUM_TERRAIN);
+        boolean normals = vanillaKnown && family.getPath().equals("core/entity");
+        boolean terrain = vanillaKnown && family.getPath().equals("core/terrain");
+        boolean captureMaterial = (vanillaKnown || sodiumTerrain) && mode == Mode.OPAQUE;
+        // Validate and extract affine material response from the original host. Native PBR
+        // contributes one independent lit color pass before fog, not a second material sample.
+        String fragment = pbr == null ? require(fragmentId, LumenShaderType.FRAGMENT)
+                : captureMaterial ? pbr.originalFragment() : pbr.fragment();
         GlslSource parsed = model(fragment);
-        boolean vanillaKnown = vertexId.getNamespace().equals("minecraft") && fragmentId.getNamespace().equals("minecraft")
-                && vertexId.getPath().equals(fragmentId.getPath()) && FAMILIES.contains(vertexId.getPath());
-        boolean sodiumTerrain = vertexId.equals(SODIUM_TERRAIN) && fragmentId.equals(SODIUM_TERRAIN);
-        boolean known = vanillaKnown || sodiumTerrain;
-        boolean normals = vanillaKnown && vertexId.getPath().equals("core/entity");
-        boolean terrain = vanillaKnown && vertexId.getPath().equals("core/terrain");
-        boolean captureMaterial = known && mode == Mode.OPAQUE;
         int decalReception = captureMaterial ? NativeDecalReception.packed(pipeline) : 0;
         String vertex = null;
         if (captureMaterial) {
-            vertex = require(vertexId, LumenShaderType.VERTEX);
+            vertex = pbr == null ? require(vertexId, LumenShaderType.VERTEX) : pbr.vertex();
             model(vertex);
             if (materialResponse) {
                 vertex = sodiumTerrain ? NativeSurfaceResponseShader.sodiumVertex(vertex) : NativeSurfaceResponseShader.vertex(vertex, normals);
@@ -56,6 +61,7 @@ public final class SceneSurfaceShaderAdapter {
         String globals = "";
         String helper = "";
         String responseHelper = "";
+        String sodiumFade = "";
         if (captureMaterial) {
             var main = LumenCollections.first(parsed.mains());
             int bodyStart = fragment.indexOf('{', main.start()) + 1;
@@ -69,9 +75,10 @@ public final class SceneSurfaceShaderAdapter {
             String originalBody = body.substring(0, sampleStart) + "(" + PREFIX + "texel = " + expression + ")" + body.substring(sampleEnd);
             fragment = fragment.substring(0, bodyStart) + originalBody + fragment.substring(main.end() - 1);
             body = body.substring(0, sampleStart) + PREFIX + "texel" + body.substring(sampleEnd);
+            if (sodiumTerrain) sodiumFade = NativeSurfaceResponseContract.sodiumFadeArgument(body);
             if (materialResponse) {
                 if (sodiumTerrain) {
-                    NativeSurfaceResponseContract.requireSodium(fragment, body, PREFIX + "texel");
+                    NativeSurfaceResponseContract.requireSodium(fragment, body, PREFIX + "texel", sodiumFade);
                 } else {
                     NativeSurfaceResponseContract.require(fragment, body, PREFIX + "texel", normals, terrain);
                 }
@@ -109,7 +116,10 @@ public final class SceneSurfaceShaderAdapter {
                     + output.type() + " " + output.name() + ";";
             fragment = fragment.substring(0, output.start()) + declaration + fragment.substring(output.end());
         }
-        String tail = helper + responseHelper + fragmentTail(mode, captureMaterial, normals, terrain, sodiumTerrain, hostOutput, materialResponse, decalReception);
+        boolean capturedPbr = pbr != null && captureMaterial;
+        if (capturedPbr) fragment = pbr.lightCapturedColor(fragment);
+        String tail = helper + responseHelper + fragmentTail(mode, captureMaterial, normals, terrain, sodiumTerrain,
+                hostOutput, materialResponse, decalReception, capturedPbr, sodiumFade);
         fragment = wrap(fragment, globals, tail);
         long id = NEXT.getAndIncrement();
         Identifier generatedVertex = vertex == null ? vertexId : LumenFx.id("surface_shader/" + id + "_vertex");
@@ -118,6 +128,7 @@ public final class SceneSurfaceShaderAdapter {
         return new Shaders(generatedVertex, generatedFragment, (shader, type) -> {
             if (finalVertex != null && shader.equals(generatedVertex) && type == LumenShaderType.VERTEX) return finalVertex;
             if (shader.equals(generatedFragment) && type == LumenShaderType.FRAGMENT) return finalFragment;
+            if (pbr != null && shader.equals(vertexId) && type == LumenShaderType.VERTEX) return pbr.vertex();
             return host.get(shader, type);
         });
     }
@@ -173,7 +184,8 @@ public final class SceneSurfaceShaderAdapter {
     }
 
     private static String fragmentTail(Mode mode, boolean material, boolean normalAttribute, boolean terrain, boolean sodiumTerrain,
-                                       String output, boolean materialResponse, int decalReception) {
+                                       String output, boolean materialResponse, int decalReception, boolean capturedPbr,
+                                       String sodiumFade) {
         String declarations = "layout(location=1) out vec4 " + PREFIX + "albedo;\n"
                 + "layout(location=2) out vec4 " + PREFIX + "normalAmbient;\n"
                 + "layout(location=3) out vec4 " + PREFIX + "positionDepth;\n";
@@ -189,7 +201,7 @@ public final class SceneSurfaceShaderAdapter {
                     + (output == null ? "vec4(0.0)" : output) + ";\n    " + PREFIX + "responseUnit = "
                     + (output == null ? "vec4(0.0)" : output) + ";\n") + "}\n";
         String transmissionExpr = sodiumTerrain
-                ? "_linearFog(vec4(1.0), v_FragDistance, vec4(0.0, 0.0, 0.0, u_FogColor.a), u_EnvironmentFog, u_RenderFog, fadeFactor).r"
+                ? "_linearFog(vec4(1.0), v_FragDistance, vec4(0.0, 0.0, 0.0, u_FogColor.a), u_EnvironmentFog, u_RenderFog, " + sodiumFade + ").r"
                 : "apply_fog(vec4(1.0), sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, vec4(0.0, 0.0, 0.0, FogColor.a)).r";
         return declarations + "void main() {\n"
                 + "    vec3 normal = " + (normalAttribute ? PREFIX + "normal" : "cross(dFdx(" + PREFIX + "position), dFdy(" + PREFIX + "position))") + ";\n"
@@ -201,7 +213,9 @@ public final class SceneSurfaceShaderAdapter {
                 + (terrain ? "    response *= ChunkVisibility;\n" : "")
                 + "    float transmission = " + transmissionExpr + ";\n"
                 + "    " + PREFIX + "albedo = vec4(" + PREFIX + "baseColor.rgb, response * transmission);\n"
-                + "    " + PREFIX + "normalAmbient = vec4(normal, " + PREFIX + "ambient);\n"
+                + (capturedPbr ? "    if (dot(lfxPbrViewNormal, lfxPbrViewNormal) > 0.0) normal = lfxPbrViewNormal;\n" : "")
+                + "    " + PREFIX + "normalAmbient = vec4(normal, " + PREFIX + "ambient"
+                + (capturedPbr ? " * lfxPbrOcclusion" : "") + ");\n"
                 + "#ifdef EMISSIVE\n    const int geometryFlags = " + (decalReception | 128 | 256)
                 + ";\n#else\n    const int geometryFlags = " + (decalReception | 128) + ";\n#endif\n"
                 + "    " + PREFIX + "positionDepth = vec4(" + PREFIX + "position.xy, float(geometryFlags), gl_FragCoord.z);\n"

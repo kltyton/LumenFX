@@ -5,6 +5,7 @@ import com.kltyton.lumenfx.api.client.surface.EntitySurfaceProfile;
 import com.kltyton.lumenfx.api.client.surface.NormalMapFilter;
 import com.kltyton.lumenfx.api.client.surface.SurfaceMaterialPreset;
 import com.kltyton.lumenfx.api.client.surface.UnrealSurfaceMaterial;
+import com.kltyton.lumenfx.client.playback.EffectTeardown;
 import com.kltyton.lumenfx.client.surface.DynamicSurfaceRenderBinding;
 import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
 import com.kltyton.lumenfx.client.surface.WorldSurfaceOverlayRuntime;
@@ -13,13 +14,9 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
@@ -30,6 +27,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.irisshaders.iris.gl.sampler.GlSampler;
 import net.irisshaders.iris.gl.sampler.SamplerHolder;
 import net.irisshaders.iris.samplers.ProgramSamplers;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
@@ -80,17 +78,22 @@ public final class IrisEntitySurfaceProgram {
 
     private static @Nullable GpuBuffer inactiveUboBuffer;
     private static @Nullable GpuBufferSlice inactiveUboSlice;
-    private static @Nullable GpuTexture fallbackWhiteTexture;
-    private static @Nullable GpuTextureView fallbackWhiteView;
 
     public static void beginFrame(long frameIndex) {
         currentFrameId = frameIndex;
         frameCameraComputedId = -1L;
-        ensureFallbackWhiteTexture();
     }
 
     public static boolean hasPatchedEntityPrograms() {
         return PATCHED_PROGRAM_COUNT.get() > 0;
+    }
+
+    public static void releaseResources() {
+        try (var teardown = new EffectTeardown()) {
+            if (inactiveUboBuffer != null) teardown.run(inactiveUboBuffer::close);
+            inactiveUboBuffer = null;
+            inactiveUboSlice = null;
+        }
     }
 
     public static void onProgramPatched() {
@@ -103,48 +106,26 @@ public final class IrisEntitySurfaceProgram {
 
     public static void registerDrawSamplers(
             ProgramSamplers samplers,
-            Supplier<@Nullable DynamicSurfaceRenderBinding> activeBinding
+            Supplier<@Nullable DynamicSurfaceRenderBinding> activeBinding,
+            Supplier<GpuTextureView> whitePixel
     ) {
-        samplers.addDrawTextureSampler(
-                new SamplerHolder.TextureBinding(
-                        "lumenfx/surface_zones",
-                        () -> resolveView(activeBinding.get(), 0),
-                        () -> null,
-                        IrisEntitySurfaceProgram::nearestSampler
-                ),
-                false,
-                "lfxSurf_ZonesTex"
-        );
-        samplers.addDrawTextureSampler(
-                new SamplerHolder.TextureBinding(
-                        "lumenfx/surface_spec",
-                        () -> resolveView(activeBinding.get(), 1),
-                        () -> null,
-                        IrisEntitySurfaceProgram::nearestSampler
-                ),
-                false,
-                "lfxSurf_SpecTex"
-        );
-        samplers.addDrawTextureSampler(
-                new SamplerHolder.TextureBinding(
-                        "lumenfx/surface_normal",
-                        () -> resolveView(activeBinding.get(), 2),
-                        () -> null,
-                        () -> resolveNormalSampler(activeBinding.get())
-                ),
-                false,
-                "lfxSurf_NormalTex"
-        );
-        samplers.addDrawTextureSampler(
-                new SamplerHolder.TextureBinding(
-                        "lumenfx/surface_flow",
-                        () -> resolveView(activeBinding.get(), 3),
-                        () -> null,
-                        IrisEntitySurfaceProgram::linearSampler
-                ),
-                false,
-                "lfxSurf_FlowTex"
-        );
+        samplers.addDrawTextureSampler(surfaceSampler("lumenfx/surface_zones",
+                () -> resolveView(activeBinding.get(), 0, whitePixel), () -> FilterMode.NEAREST), false, "lfxSurf_ZonesTex");
+        samplers.addDrawTextureSampler(surfaceSampler("lumenfx/surface_spec",
+                () -> resolveView(activeBinding.get(), 1, whitePixel), () -> FilterMode.NEAREST), false, "lfxSurf_SpecTex");
+        samplers.addDrawTextureSampler(surfaceSampler("lumenfx/surface_normal",
+                () -> resolveView(activeBinding.get(), 2, whitePixel), () -> normalFilter(activeBinding.get())), false, "lfxSurf_NormalTex");
+        samplers.addDrawTextureSampler(surfaceSampler("lumenfx/surface_flow",
+                () -> resolveView(activeBinding.get(), 3, whitePixel), () -> FilterMode.LINEAR), false, "lfxSurf_FlowTex");
+    }
+
+    // Iris resolves the description on both backends, even when a native sampler is supplied.
+    // Keep both clamp-to-edge representations in sync with the currently bound normal map.
+    static SamplerHolder.TextureBinding surfaceSampler(String key, Supplier<GpuTextureView> view,
+                                                       Supplier<FilterMode> filter) {
+        return new SamplerHolder.TextureBinding(key, view,
+                () -> filter.get() == FilterMode.NEAREST ? GlSampler.NEAREST : GlSampler.LINEAR,
+                () -> RenderSystem.getSamplerCache().getClampToEdge(filter.get()));
     }
 
     public static Map<String, Object> prepareDraw(
@@ -166,7 +147,7 @@ public final class IrisEntitySurfaceProgram {
         if (!EntitySurfaceCoordinator.hasRenderBindings() || ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             return null;
         }
-        GpuTexture boundAlbedo = findSampler0Texture(drawResources);
+        GpuTextureView boundAlbedo = findSampler0View(drawResources);
         if (boundAlbedo == null) {
             return null;
         }
@@ -178,13 +159,13 @@ public final class IrisEntitySurfaceProgram {
         if (binding != null) {
             return binding;
         }
-        if (boundAlbedo instanceof GlTexture glTexture && glTexture.glId() > 0) {
+        if (boundAlbedo.texture() instanceof GlTexture glTexture && glTexture.glId() > 0) {
             return EntitySurfaceCoordinator.lookupRenderBinding(glTexture.glId());
         }
         return null;
     }
 
-    private static @Nullable GpuTexture findSampler0Texture(Map<String, Object> drawResources) {
+    private static @Nullable GpuTextureView findSampler0View(Map<String, Object> drawResources) {
         Object candidate = drawResources.get("Sampler0");
         if (!(candidate instanceof TextureViewAndSampler)) {
             candidate = drawResources.get("u_BlockTex");
@@ -192,10 +173,7 @@ public final class IrisEntitySurfaceProgram {
         if (!(candidate instanceof TextureViewAndSampler)) {
             candidate = drawResources.get("u_MainSampler");
         }
-        if (candidate instanceof TextureViewAndSampler binding && binding.view() != null) {
-            return binding.view().texture();
-        }
-        return null;
+        return candidate instanceof TextureViewAndSampler binding ? binding.view() : null;
     }
 
     private static GpuBufferSlice ensureInactiveUboSlice() {
@@ -265,7 +243,7 @@ public final class IrisEntitySurfaceProgram {
         // lfxSurf_MaterialPresetAccentParams (128..144)
         SurfaceMaterialPreset accent = p.materialPreset().albedoAccent();
         putVec4(buf, accent.perceptualSmoothness(), accent.labPbrF0Normalized(), accent.porosityNormalized(), 1.0F);
-        // lfxSurf_AtlasParams_Pad (144..160)
+        // lfxSurf_AtlasParams, padded before the next std140 vec4 (144..160)
         putVec4(buf, p.uvPatternScale(), p.heightScale(), 0.0F, 0.0F);
         // UE5 parameters (160..224)
         UnrealSurfaceMaterial ue5 = p.ue5Material();
@@ -287,7 +265,7 @@ public final class IrisEntitySurfaceProgram {
                 buf.putFloat((i % 5 == 0) ? 1.0F : 0.0F);
             }
         }
-        // lfxSurf_ViewToWorld0..2 (336..384)
+        // lfxSurf_ViewToWorld, three std140 matrix columns (336..384)
         if (frameMvValid) {
             putVec4(buf, FRAME_VIEW_TO_WORLD_MAT9[0], FRAME_VIEW_TO_WORLD_MAT9[1], FRAME_VIEW_TO_WORLD_MAT9[2], 0.0F);
             putVec4(buf, FRAME_VIEW_TO_WORLD_MAT9[3], FRAME_VIEW_TO_WORLD_MAT9[4], FRAME_VIEW_TO_WORLD_MAT9[5], 0.0F);
@@ -414,7 +392,8 @@ public final class IrisEntitySurfaceProgram {
         frameSunInt = sunIntensity;
     }
 
-    private static GpuTextureView resolveView(@Nullable DynamicSurfaceRenderBinding binding, int slot) {
+    static GpuTextureView resolveView(@Nullable DynamicSurfaceRenderBinding binding, int slot,
+                                      Supplier<GpuTextureView> whitePixel) {
         if (binding != null) {
             Object raw = switch (slot) {
                 case 0 -> binding.zonesGpuView();
@@ -427,44 +406,14 @@ public final class IrisEntitySurfaceProgram {
                 return view;
             }
         }
-        return ensureFallbackWhiteTexture();
+        // Iris may draw the hand before any entity is observed. Resolve inside the open render
+        // pass using its owning pipeline's white pixel, without uploads or cross-pack ownership.
+        return whitePixel.get();
     }
 
-    private static GpuSampler resolveNormalSampler(@Nullable DynamicSurfaceRenderBinding binding) {
-        if (binding != null && binding.profile().normalFilter() == NormalMapFilter.NEAREST) {
-            return nearestSampler();
-        }
-        return linearSampler();
+    private static FilterMode normalFilter(@Nullable DynamicSurfaceRenderBinding binding) {
+        return binding != null && binding.profile().normalFilter() == NormalMapFilter.NEAREST
+                ? FilterMode.NEAREST : FilterMode.LINEAR;
     }
 
-    private static GpuSampler nearestSampler() {
-        return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-    }
-
-    private static GpuSampler linearSampler() {
-        return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-    }
-
-    private static GpuTextureView ensureFallbackWhiteTexture() {
-        if (fallbackWhiteView != null && !fallbackWhiteView.isClosed()
-                && fallbackWhiteTexture != null && !fallbackWhiteTexture.isClosed()) {
-            return fallbackWhiteView;
-        }
-        GpuDevice device = RenderSystem.getDevice();
-        fallbackWhiteTexture = device.createTexture(
-                () -> "LumenFX Iris EntitySurface Fallback White",
-                GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST,
-                GpuFormat.RGBA8_UNORM,
-                1, 1, 1, 1
-        );
-        ByteBuffer pixel = MemoryUtil.memAlloc(4);
-        try {
-            pixel.put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).flip();
-            device.createCommandEncoder().writeToTexture(fallbackWhiteTexture, pixel, 0, 0, 0, 0, 1, 1);
-        } finally {
-            MemoryUtil.memFree(pixel);
-        }
-        fallbackWhiteView = device.createTextureView(fallbackWhiteTexture);
-        return fallbackWhiteView;
-    }
 }

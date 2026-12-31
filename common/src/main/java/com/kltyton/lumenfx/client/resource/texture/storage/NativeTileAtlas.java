@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.resource.texture.storage;
 
+import com.kltyton.lumenfx.gpu.gl.GlPixelUnpack;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
@@ -10,8 +11,6 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
-import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL21C;
 
 /** Updates one physical VT pool in the actual source storage, including BC tile payloads. */
 public final class NativeTileAtlas implements AutoCloseable {
@@ -93,26 +92,15 @@ public final class NativeTileAtlas implements AutoCloseable {
     }
 
     private static final class GlUploadState implements AutoCloseable {
-        private static final int[] PARAMETERS = {
-                GL11C.GL_UNPACK_ALIGNMENT, GL12C.GL_UNPACK_ROW_LENGTH, GL12C.GL_UNPACK_SKIP_ROWS,
-                GL12C.GL_UNPACK_SKIP_PIXELS, GL11C.GL_UNPACK_SWAP_BYTES
-        };
         private final int binding = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        private final int unpackBuffer = GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
-        private final int[] unpack = new int[PARAMETERS.length];
+        private final GlPixelUnpack unpack = GlPixelUnpack.tight(false);
 
         GlUploadState(int texture) {
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
-            GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
-            for (int index = 0; index < PARAMETERS.length; index++) {
-                unpack[index] = GL11C.glGetInteger(PARAMETERS[index]);
-                GL11C.glPixelStorei(PARAMETERS[index], index == 0 ? 1 : 0);
-            }
         }
 
         @Override public void close() {
-            for (int index = 0; index < PARAMETERS.length; index++) GL11C.glPixelStorei(PARAMETERS[index], unpack[index]);
-            GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+            unpack.close();
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, binding);
         }
     }

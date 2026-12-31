@@ -10,6 +10,8 @@
     "CompositeRendererMixin",
     "IrisFinalizeMixin",
     "IrisWorldOverlayCompositeMixin",
+    "IrisVulkanMipmapsMixin",
+    "IrisVulkanImageAccessor",
     "IrisExtendedShaderMixin"
   ],
   "mixinextras": {"minVersion": "0.5.4"},

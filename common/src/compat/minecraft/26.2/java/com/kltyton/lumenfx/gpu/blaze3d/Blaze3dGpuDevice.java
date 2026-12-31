@@ -12,6 +12,8 @@ import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenCompiledPipeline;
+import com.kltyton.lumenfx.gpu.pipeline.LumenMaterialLinks;
+import com.kltyton.lumenfx.client.render.diagnostic.PipelinePrewarmTrace;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.pipeline.LumenShaderSource;
 import com.kltyton.lumenfx.gpu.texture.LumenAddressMode;
@@ -50,6 +52,8 @@ import org.lwjgl.opengl.GL43C;
 import org.lwjgl.vulkan.VK12;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.renderer.RenderPipelines;
 
 /** Thin zero-overhead {@link LumenGpuDevice} backed by MC 26.2 Blaze3D / MC 26.3 RenderPearl. */
@@ -58,6 +62,7 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
     interface SrgbViewMarker { }
 
     private final GpuDevice device;
+    private final Set<Blaze3dGpuBuffer> ownedBuffers = ConcurrentHashMap.newKeySet();
     private volatile @Nullable LumenDeviceInfo cachedInfo;
 
     public Blaze3dGpuDevice(GpuDevice device) {
@@ -68,6 +73,10 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override public boolean isOpenGl() { return device.backend instanceof GlDevice; }
     @Override public boolean isVulkan() { return device.backend instanceof VulkanDevice; }
+    @Override public boolean supportsMaterialReloadPrewarm() { return isOpenGl() || isVulkan(); }
+    @Override public @Nullable LumenMaterialLinks openMaterialLinks() {
+        return Blaze3dPipelineCacheOps.openMaterialLinks(device);
+    }
 
     @Override
     public LumenDeviceInfo getDeviceInfo() {
@@ -276,12 +285,16 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override
     public LumenGpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, long size) {
-        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, size), true);
+        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, size), ownedBuffers);
     }
 
     @Override
     public LumenGpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, ByteBuffer initialData) {
-        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, initialData), true);
+        return new Blaze3dGpuBuffer(device.createBuffer(label, usage, initialData), ownedBuffers);
+    }
+
+    List<Blaze3dGpuBuffer> remainingBuffers() {
+        return List.copyOf(ownedBuffers);
     }
 
     @Override
@@ -293,6 +306,13 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override
     public LumenCompiledPipeline precompilePipeline(LumenRenderPipeline pipeline) {
+        if (PipelinePrewarmTrace.ENABLED) {
+            return PipelinePrewarmTrace.measure(pipeline, null, () -> {
+                var compiled = device.precompilePipeline(Blaze3dConversions.toNative(pipeline));
+                Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);
+                return (LumenCompiledPipeline) () -> compiled != null && compiled.isValid();
+            });
+        }
         var compiled = device.precompilePipeline(Blaze3dConversions.toNative(pipeline));
         Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);
         return () -> compiled != null && compiled.isValid();
@@ -300,6 +320,14 @@ public final class Blaze3dGpuDevice implements LumenGpuDevice {
 
     @Override
     public LumenCompiledPipeline precompilePipeline(LumenRenderPipeline pipeline, LumenShaderSource shaderSource) {
+        if (PipelinePrewarmTrace.ENABLED) {
+            return PipelinePrewarmTrace.measure(pipeline, shaderSource, () -> {
+                var compiled = device.precompilePipeline(
+                        Blaze3dConversions.toNative(pipeline), Blaze3dConversions.toNative(shaderSource));
+                Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);
+                return (LumenCompiledPipeline) () -> compiled != null && compiled.isValid();
+            });
+        }
         var compiled = device.precompilePipeline(
                 Blaze3dConversions.toNative(pipeline), Blaze3dConversions.toNative(shaderSource));
         Blaze3dPipelineCacheOps.realizeCompiledOpenGlProgram(compiled);

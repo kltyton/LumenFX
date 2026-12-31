@@ -17,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  * Blaze3D (OpenGL/Vulkan), and MC 26.3 RenderPearl (OpenGL/Vulkan).
  *
  * <p>Full GLSL shaders that already declare {@code #version}, {@code #moj_import}, or explicit
- * {@code out vec4} / {@code layout(} outputs are returned unmodified.</p>
+ * {@code out vec4} / {@code layout(} outputs need no wrapper. Imported Niagara shaders can
+ * still require integer decoding of an interpolated channel mask.</p>
  */
 public final class LumenLegacyFragmentShaders {
     private static final String CUSTOM_PREFIX = "legacy_custom/";
@@ -25,6 +26,9 @@ public final class LumenLegacyFragmentShaders {
     private static final Pattern FULL_SHADER_DECL = Pattern.compile(
             "(?m)^\\s*(?:#\\s*moj_import\\b|layout\\s*\\(|out\\s+vec[234]\\b|in\\s+vec[234]\\s+effect)");
     private static final Pattern MAIN_DECL = Pattern.compile("\\bvoid\\s+main\\s*\\(");
+    private static final Pattern FLOAT_MASK_INPUT = Pattern.compile(
+            "(?m)^\\h*(?:layout\\h*\\([^\\r\\n)]*\\)\\h*)?in\\h+float\\h+effectDynamicValid\\h*;");
+    private static final Pattern MASK_CAST = Pattern.compile("\\bint\\(effectDynamicValid\\)(?=\\s*&(?!&))");
     private static final Pattern LEGACY_SYMBOLS = Pattern.compile(
             "\\b(vUv|vColor|uTime|vWorldPos|uTex|fragColor|lfx_soft_particle_alpha)\\b");
 
@@ -48,12 +52,17 @@ public final class LumenLegacyFragmentShaders {
 
     /**
      * Wraps a loaded fragment shader source if it is a legacy LumenFX snippet lacking a
-     * {@code #version} header and explicit interface declarations. Complete GLSL shaders and
-     * valid versionless shaders with explicit interface declarations are preserved verbatim.
+     * {@code #version} header and explicit interface declarations. Complete shaders only need
+     * the legacy Niagara mask correction when they decode a floating-point fragment input.
      */
     public static String wrapIfLegacySnippet(@Nullable Identifier id, String source) {
         if (source == null || source.isEmpty()) return source;
         if (VERSION_DECL.matcher(source).find() || FULL_SHADER_DECL.matcher(source).find()) {
+            // Perspective interpolation can turn a constant 16-bit mask of 15 into 14.999999.
+            // Truncating that value clears a valid material channel.
+            if (source.contains("int(effectDynamicValid)") && FLOAT_MASK_INPUT.matcher(source).find()) {
+                return MASK_CAST.matcher(source).replaceAll("int(round(effectDynamicValid))");
+            }
             return source;
         }
         if (!LEGACY_SYMBOLS.matcher(source).find()) {

@@ -8,14 +8,17 @@ import com.google.gson.JsonPrimitive;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage.PropertyFormat;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Decodes Unreal Engine 4.26–5.8 tagged {@code UProperty} streams from export payloads into {@link JsonObject}.
- * Supports Legacy (UE4–5.3), LegacyWithExtensions (UE5.4), and CompleteType (UE5.5–5.8) property tag encodings.
+ * Decodes Unreal Engine 4–5.9 tagged {@code UProperty} streams from export payloads into {@link JsonObject}.
+ * Supports Legacy (UE4–5.3), LegacyWithExtensions (UE5.4), and CompleteType (UE5.5–5.9) property tag encodings.
  */
 public final class UAssetPropertyReader {
     private static final int MAX_RECURSION = 32;
+    private static final UUID CORE_VERSION = UUID.fromString("375ec13c-06e4-48fb-b500-84f0262a717e");
+    private static final UUID FRAMEWORK_VERSION = UUID.fromString("cffc743f-43b0-4480-9391-14df171d2073");
 
     private record PropertyTypeName(String name, PropertyTypeName[] parameters) {
         @Nullable PropertyTypeName param(int idx) {
@@ -27,15 +30,22 @@ public final class UAssetPropertyReader {
     private final UAssetBinaryReader reader;
     private final List<String> names;
     private final PropertyFormat format;
+    private final int ue4;
 
     private UAssetPropertyReader(UAssetPackage pkg, byte[] payload, PropertyFormat format) {
         this.pkg = pkg;
         this.reader = new UAssetBinaryReader(payload);
         this.names = pkg.nameMap();
         this.format = format;
+        this.ue4 = pkg.summary().fileVersionUE4();
     }
 
     public static JsonObject readExportProperties(UAssetPackage pkg, UAssetPackage.ExportEntry export) {
+        return readExportProperties(pkg, export, null);
+    }
+
+    static JsonObject readExportProperties(UAssetPackage pkg, UAssetPackage.ExportEntry export,
+                                           @Nullable List<String> diagnostics) {
         PropertyFormat fmt = pkg.summary().propertyFormat();
         if (fmt == PropertyFormat.UNVERSIONED) {
             return new JsonObject();
@@ -47,7 +57,11 @@ public final class UAssetPropertyReader {
         try {
             UAssetPropertyReader decoder = new UAssetPropertyReader(pkg, payload, fmt);
             return decoder.readObject();
-        } catch (RuntimeException ignored) {
+        } catch (IllegalArgumentException ex) {
+            if (diagnostics != null) {
+                diagnostics.add("Unable to read tagged fields of " + pkg.resolveObjectPath(export.index() + 1)
+                        + " (" + pkg.resolveClassName(export) + "): " + ex.getMessage());
+            }
             return new JsonObject();
         }
     }
@@ -70,7 +84,7 @@ public final class UAssetPropertyReader {
 
     private JsonObject readPropertyList(int limit, int depth) {
         JsonObject out = new JsonObject();
-        if (depth > MAX_RECURSION) return out;
+        if (depth > MAX_RECURSION) throw new IllegalArgumentException("Nested property limit exceeded");
         while (reader.position() + 8 <= limit) {
             String propName = reader.readFName(names);
             if ("None".equals(propName)) {
@@ -110,18 +124,23 @@ public final class UAssetPropertyReader {
                 switch (propType) {
                     case "StructProperty" -> {
                         structName = reader.readFName(names);
-                        reader.skip(16); // StructGuid
+                        if (ue4 >= 441) reader.skip(16); // StructGuid
                     }
                     case "BoolProperty" -> boolVal = reader.readUInt8() != 0;
                     case "ByteProperty", "EnumProperty" -> reader.readFName(names); // enumName
-                    case "ArrayProperty", "SetProperty" -> innerType = reader.readFName(names);
+                    case "ArrayProperty" -> innerType = ue4 >= 282 ? reader.readFName(names) : legacyArrayType(propName);
+                    case "SetProperty" -> {
+                        if (ue4 >= 509) innerType = reader.readFName(names);
+                    }
                     case "MapProperty" -> {
-                        keyType = reader.readFName(names);
-                        valueType = reader.readFName(names);
+                        if (ue4 >= 509) {
+                            keyType = reader.readFName(names);
+                            valueType = reader.readFName(names);
+                        }
                     }
                     default -> { }
                 }
-                if (reader.readUInt8() != 0) {
+                if (ue4 >= 503 && reader.readUInt8() != 0) {
                     reader.skip(16); // PropertyGuid
                 }
                 if (format == PropertyFormat.LEGACY_WITH_EXTENSIONS) {
@@ -129,9 +148,10 @@ public final class UAssetPropertyReader {
                 }
             }
 
+            if (arrayIndex < 0 || arrayIndex > 65_535) throw new IllegalArgumentException("Invalid property index: " + arrayIndex);
             int payloadStart = reader.position();
             int nextPos = payloadStart + size;
-            if (nextPos > limit) {
+            if (size > limit - payloadStart) {
                 throw new IllegalArgumentException("Property " + propName + " exceeds limit (" + nextPos + " > " + limit + ")");
             }
             if ((flags & 0x20) != 0) {
@@ -188,11 +208,8 @@ public final class UAssetPropertyReader {
                 ref.addProperty("name", pkg.resolveObjectName(idx));
                 yield ref;
             }
-            case "SoftObjectProperty" -> {
-                String assetPath = reader.readFName(names);
-                String subPath = reader.remaining() >= 4 ? reader.readFString() : "";
-                yield new JsonPrimitive(subPath.isEmpty() ? assetPath : assetPath + ":" + subPath);
-            }
+            case "SoftObjectProperty", "SoftClassProperty", "AssetObjectProperty", "AssetClassProperty" ->
+                    new JsonPrimitive(pkg.readSoftObjectPath(reader));
             case "StructProperty" -> readStruct(structName, size, depth);
             case "ArrayProperty", "SetProperty" -> readArray(innerType, size, completeType, depth);
             case "MapProperty" -> readMap(keyType, valueType, size, depth);
@@ -205,7 +222,22 @@ public final class UAssetPropertyReader {
         if (structName == null) {
             return new JsonPrimitive(Base64.getEncoder().encodeToString(reader.readBytes(size)));
         }
+        if (isNiagaraVariable(structName)) {
+            return readNiagaraVariable(structName, reader.position() + size, depth);
+        }
         return switch (structName) {
+            case "SoftObjectPath", "SoftClassPath", "StringAssetReference", "StringClassReference" ->
+                    new JsonPrimitive(pkg.readSoftObjectPath(reader));
+            case "ExpressionInput", "MaterialAttributesInput", "ColorMaterialInput", "ScalarMaterialInput",
+                    "ShadingModelMaterialInput", "SubstrateMaterialInput", "VectorMaterialInput", "Vector2MaterialInput" ->
+                    pkg.customVersion(CORE_VERSION) >= 1 ? readMaterialInput(structName, size, depth)
+                            : readPropertyList(reader.position() + size, depth + 1);
+            case "IntVector2", "IntPoint" -> {
+                JsonObject point = new JsonObject();
+                point.addProperty("X", reader.readInt32());
+                point.addProperty("Y", reader.readInt32());
+                yield point;
+            }
             case "Vector", "Vector3f", "Vector3d" -> {
                 JsonObject v = new JsonObject();
                 if (size == 24) {
@@ -328,6 +360,70 @@ public final class UAssetPropertyReader {
         };
     }
 
+    // MaterialShared.cpp switched material inputs from tagged structs to native
+    // fields. Pin names subsequently changed from an FString to an FName.
+    private JsonObject readMaterialInput(String kind, int size, int depth) {
+        int end = reader.position() + size;
+        JsonObject input = new JsonObject();
+        input.add("Expression", readValue("ObjectProperty", 4, false, null, null, null, null, null, depth + 1));
+        input.addProperty("OutputIndex", reader.readInt32());
+        input.addProperty("InputName", pkg.customVersion(FRAMEWORK_VERSION) >= 31
+                ? reader.readFName(names) : reader.readFString());
+        for (String mask : List.of("Mask", "MaskR", "MaskG", "MaskB", "MaskA")) {
+            input.addProperty(mask, reader.readInt32());
+        }
+        if (!"ExpressionInput".equals(kind) && !"MaterialAttributesInput".equals(kind)) {
+            input.addProperty("UseConstant", reader.readBool32());
+            int bytes = end - reader.position();
+            JsonElement constant = switch (kind) {
+                case "ScalarMaterialInput" -> new JsonPrimitive(reader.readFloat());
+                case "ColorMaterialInput" -> readStruct(bytes == 4 ? "Color" : "LinearColor", bytes, depth + 1);
+                case "VectorMaterialInput" -> readStruct("Vector3f", bytes, depth + 1);
+                case "Vector2MaterialInput" -> readStruct("Vector2f", bytes, depth + 1);
+                default -> new JsonPrimitive(reader.readUInt32());
+            };
+            input.add("Constant", constant);
+        }
+        if (reader.position() > end) throw new IllegalArgumentException("Material input exceeds its property");
+        return input;
+    }
+
+    private static boolean isNiagaraVariable(@Nullable String name) {
+        return "NiagaraVariableBase".equals(name)
+                || "NiagaraVariable".equals(name) || "NiagaraVariableWithOffset".equals(name);
+    }
+
+    // The native serializer prefixes the tagged type definition with an FName.
+    // Array elements have variable lengths, delimited by the type's None tag and optional tail.
+    private JsonObject readNiagaraVariable(@Nullable String kind, int end, int depth) {
+        JsonObject variable = new JsonObject();
+        variable.addProperty("Name", reader.readFName(names));
+        variable.add("TypeDef", readPropertyList(end, depth + 1));
+        if ("NiagaraVariableWithOffset".equals(kind)) {
+            variable.addProperty("Offset", reader.readInt32());
+        } else if ("NiagaraVariable".equals(kind)) {
+            int size = reader.readInt32();
+            if (size < 0 || size > end - reader.position()) {
+                throw new IllegalArgumentException("Invalid Niagara variable data size: " + size);
+            }
+            variable.addProperty("VarData", Base64.getEncoder().encodeToString(reader.readBytes(size)));
+        }
+        if (reader.position() > end) throw new IllegalArgumentException("Niagara variable exceeds its container");
+        return variable;
+    }
+
+    // Before VAR_UE4_ARRAY_PROPERTY_INNER_TAGS the class schema, not the tag,
+    // identifies an array's elements. Only infer fields used by the supported asset types.
+    private static @Nullable String legacyArrayType(String name) {
+        return switch (name) {
+            case "Emitters", "LODLevels", "Modules", "Expressions", "Materials" -> "ObjectProperty";
+            case "ScalarParameterValues", "VectorParameterValues", "TextureParameterValues",
+                    "BurstList", "Points" -> "StructProperty";
+            case "Table" -> "FloatProperty";
+            default -> null;
+        };
+    }
+
     private JsonArray readArray(@Nullable String innerType, int size, @Nullable PropertyTypeName completeType, int depth) {
         JsonArray arr = new JsonArray();
         int end = reader.position() + size;
@@ -351,7 +447,7 @@ public final class UAssetPropertyReader {
                 PropertyTypeName inner = completeType != null ? completeType.param(0) : null;
                 if (inner != null && inner.param(0) != null) elemStructName = inner.param(0).name();
                 structSize = count > 0 ? Math.max(0, (end - reader.position()) / count) : 0;
-            } else if (reader.position() + 8 <= end) {
+            } else if (ue4 >= 500 && reader.position() + 8 <= end) {
                 // Legacy StructProperty array inner tag header
                 reader.readFName(names); // propName
                 reader.readFName(names); // "StructProperty"
@@ -359,12 +455,17 @@ public final class UAssetPropertyReader {
                 reader.readInt32(); // arrayIndex
                 elemStructName = reader.readFName(names);
                 reader.skip(16); // StructGuid
-                if (reader.readUInt8() != 0) reader.skip(16);
+                if (ue4 >= 503 && reader.readUInt8() != 0) reader.skip(16);
+                if (format == PropertyFormat.LEGACY_WITH_EXTENSIONS) skipPropertyExtensions();
                 structSize = count > 0 ? totalStructBytes / count : 0;
             }
             for (int i = 0; i < count && reader.position() < end; i++) {
                 int remaining = end - reader.position();
-                if (isFixedSizeStruct(elemStructName)) {
+                if ("SoftObjectPath".equals(elemStructName) || "SoftClassPath".equals(elemStructName)) {
+                    arr.add(pkg.readSoftObjectPath(reader));
+                } else if (isNiagaraVariable(elemStructName)) {
+                    arr.add(readNiagaraVariable(elemStructName, end, depth + 1));
+                } else if (isFixedSizeStruct(elemStructName)) {
                     int elemLen = Math.min(structSize > 0 ? structSize : remaining, remaining);
                     int elemEnd = reader.position() + elemLen;
                     arr.add(readStruct(elemStructName, elemLen, depth + 1));
@@ -383,6 +484,7 @@ public final class UAssetPropertyReader {
                 case "BoolProperty" -> arr.add(reader.readUInt8() != 0);
                 case "StrProperty" -> arr.add(reader.readFString());
                 case "NameProperty", "EnumProperty" -> arr.add(reader.readFName(names));
+                case "SoftObjectProperty", "SoftClassProperty" -> arr.add(pkg.readSoftObjectPath(reader));
                 case "ObjectProperty" -> {
                     int idx = reader.readInt32();
                     JsonObject ref = new JsonObject();
@@ -480,7 +582,7 @@ public final class UAssetPropertyReader {
             case "Vector", "Vector3f", "Vector3d", "Vector2D", "Vector2f", "Vector2d",
                  "Vector4", "Vector4f", "Vector4d", "Quat", "Quat4f", "Quat4d",
                  "LinearColor", "Color", "Rotator", "Rotator3f", "Rotator3d",
-                 "Guid", "Box", "Box3f", "Box3d", "RichCurveKey" -> true;
+                 "IntVector2", "IntPoint", "Guid", "Box", "Box3f", "Box3d", "RichCurveKey" -> true;
             default -> false;
         };
     }

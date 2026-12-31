@@ -670,7 +670,9 @@ public sealed class NiagaraImporter(AssetLibrary library, VectorProgramCompiler 
             if (reference.Type != JTokenType.Integer || reference.Value<int>() <= 0)
                 return false;
             string cls = asset.Object(reference.Value<int>()).ClassName;
+            // Preserve the non-rendering event payload for the owning gameplay simulation.
             if (cls != "NiagaraSweepTraceObject"
+                    && cls != "NCO_ZhanMa_RegenHealth"
                     && cls != "NCO_PlaySound_C"
                     && cls != "NCO_PlaySound_Tick_C"
                     && !cls.StartsWith("NCO_PlaySound", StringComparison.Ordinal))

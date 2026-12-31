@@ -49,8 +49,9 @@ final class TemplePlugin implements Plugin<Project> {
                     if (!(model instanceof Map)) throw new IllegalArgumentException('Expected an object: ' + path)
                     new SourceLayout.Descriptor(model.schema as int, model.target as String, model.selection as String,
                             model.targetDirectory as String, model.projectDirectory as String,
-                            model.javaRoots as List<String>, model.resourceRoots as List<String>,
-                            model.inputs as Map<String, String>, model.inventory as List<String>)
+                            (model.javaRoots + (model.auxiliaryJavaRoots ?: [])) as List<String>,
+                            model.resourceRoots as List<String>, model.inputs as Map<String, String>,
+                            model.inventory as List<String>, (model.javaOverlays ?: [:]) as Map<String, List<String>>)
                 }
                 if (snapshot == null) throw new GradleException('temple_idea_project=true is required')
                 def problems = snapshot.problems().collect { text.get(it.code()) + ': ' + it.detail() } +

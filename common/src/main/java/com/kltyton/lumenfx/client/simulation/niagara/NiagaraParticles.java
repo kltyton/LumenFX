@@ -10,6 +10,7 @@ import com.kltyton.lumenfx.client.simulation.niagara.parameter.store.NiagaraPara
 import com.kltyton.lumenfx.client.simulation.niagara.renderer.NiagaraRendererFields.Inputs;
 import com.kltyton.lumenfx.effect.render.splat.SplatRendererSettings;
 import com.kltyton.lumenfx.effect.EffectDefinition;
+import com.kltyton.lumenfx.effect.HighlightMapping;
 import com.kltyton.lumenfx.effect.EmitterDefinition;
 import net.minecraft.world.phys.Vec3;
 import com.kltyton.lumenfx.effect.niagara.NiagaraComponentDefaults;
@@ -572,9 +573,13 @@ public final class NiagaraParticles {
                 new Vec3(originX, originY, originZ), this::material);
     }
     public void appendLights(List<ParticleLight> output) {
+        appendLights(HighlightMapping.OFF, output);
+    }
+
+    public void appendLights(HighlightMapping highlightMapping, List<ParticleLight> output) {
         if (lights == null || lightSettings == null) throw new IllegalStateException("Renderer has no light data accessors");
         lights.append(lightSettings, data, system, variables, input, rendererStore, sourcePrimitive, originX, originY, originZ,
-                lightSettings.defaultInverseExposureBlend(), output);
+                lightSettings.defaultInverseExposureBlend(), highlightMapping, output);
     }
     public @Nullable NiagaraBounds lightBounds(VectorDataSet particles) {
         return lights == null ? null : lights.bounds(lightSettings, particles);

@@ -64,7 +64,7 @@ Fabric builds require Fabric API for the matching Minecraft version. Rendering m
 | Mod | Dependency Type | Behavior When Installed |
 | :--- | :---: | :--- |
 | **Iris / Oculus** | Optional | Supports **Iris `1.12+` on both Vulkan and OpenGL** on `26.3`, selects OpenGL automatically for Iris `1.11.x` on `26.2`, and integrates scene color, depth, exposure, and Entity Dynamic PBR across all 10 targets (Oculus on Forge `1.20.1`). |
-| **Sodium** | Optional | Compatible with `0.9.4+` and earlier releases on both Vulkan (26.2 / 26.3) and OpenGL with full chunk-depth & scene compositing. |
+| **Sodium** | Optional | On `26.1.2` and `26.2`, use `0.9.2` with Iris `1.11.4`. Sodium `0.9.4` can run alone and excludes Iris `1.11.4`. On `26.3`, Sodium `0.9.4` requires Iris `1.12.1` or a compatible later version when shaders are enabled. |
 | **GeckoLib (4.x / 5.x)** | Optional | Preserves native callback-only semantics (no unsolicited auto-spawning); calling `LumenFxKeyframeBridge.trigger(...)` inside a callback automatically enables 3D locator/bone tracking and reset cleanup (see [[Animation Particle Keyframes\|GeckoLib-and-KBR-Keyframes]]). |
 | **KBR / KBR-Lite (KltytonBedrockRuntime)** | Optional | Full rendering co-install compatibility plus seamless keyframe coexistence at KBR's dispatchers (prevents KBR unknown-ID errors independent of Mixin apply order), and routes full KBR native animation fallbacks to LumenFX. |
 | **PAL / PALMore** | Optional | Preserves native callback-only semantics (no unsolicited auto-spawning); calling `LumenFxKeyframeBridge.trigger(...)` inside a PAL/PALMore callback automatically tracks animated player bones (including native X-bend and PALMore 3-axis bend/position/scale) and cleans up on controller reset/stop. |

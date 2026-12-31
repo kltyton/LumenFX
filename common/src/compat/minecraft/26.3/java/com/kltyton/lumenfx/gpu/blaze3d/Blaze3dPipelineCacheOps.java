@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.gpu.blaze3d;
 
 import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
 import com.kltyton.lumenfx.gpu.pipeline.LumenBindGroupLayout;
+import com.kltyton.lumenfx.gpu.pipeline.LumenMaterialLinks;
 import com.kltyton.lumenfx.gpu.pipeline.LumenUniformType;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
@@ -20,6 +21,11 @@ import org.jspecify.annotations.Nullable;
 
 /** MC 26.3 RenderPearl version-specific helper operations. */
 final class Blaze3dPipelineCacheOps {
+
+    static @Nullable LumenMaterialLinks openMaterialLinks(GpuDevice device) {
+        // RenderPearl owns its frontend/backend handle pair and has no adoption API.
+        return null;
+    }
 
     static void realizeCompiledOpenGlProgram(
             RenderPearlCompat.CompiledResult compiled) {

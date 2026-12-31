@@ -1,8 +1,10 @@
 package com.kltyton.lumenfx.client.render.hdr.mixin;
 
 import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.graphics.RenderPearlCompat;
+import com.kltyton.lumenfx.client.playback.EffectTeardown;
+import com.kltyton.lumenfx.client.render.gpu.RendererShutdown;
 import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
-import com.kltyton.lumenfx.client.resource.texture.EffectTextures;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -65,7 +67,10 @@ abstract class WorldRenderCaptureMixin {
 
     @Inject(method = "close", at = @At("HEAD"))
     private void lumenfx$closeTargets(CallbackInfo callback) {
-        VfxEngine.INSTANCE.releaseRenderResources();
-        EffectTextures.clear();
+        try (var teardown = new EffectTeardown()) {
+            teardown.run(RendererShutdown::release);
+            // Explicitly compiled pipelines do not belong to RenderSystem.currentPipelineCache.
+            teardown.run(RenderPearlCompat::clearCustomPipelines);
+        }
     }
 }

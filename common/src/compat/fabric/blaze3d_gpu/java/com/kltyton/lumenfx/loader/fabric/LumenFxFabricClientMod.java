@@ -1,7 +1,6 @@
 package com.kltyton.lumenfx.loader.fabric;
 
 import com.kltyton.lumenfx.loader.fabric.command.SurfaceClientCommands;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 
 import com.kltyton.lumenfx.LumenFx;
 import com.kltyton.lumenfx.client.event.ClientVfxEvents;
@@ -29,7 +28,6 @@ public final class LumenFxFabricClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         SurfaceClientCommands.register();
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> EntitySurfaceCoordinator.shutdown());
         Blaze3dLumenGpuBackend.ensureInstalled();
         WorldFxClientEvents.ensureInitialized();
         ClientVfxEvents.initializeShaderpackBridge();

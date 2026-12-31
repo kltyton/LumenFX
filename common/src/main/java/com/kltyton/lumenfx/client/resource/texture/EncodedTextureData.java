@@ -21,6 +21,12 @@ public record EncodedTextureData(TextureMetadata metadata, List<ByteBuffer> mips
     }
 
     public static EncodedTextureData read(ByteBuffer input, TextureMetadata source, byte[] metadataDigest, int layers, boolean volume) {
+        return read(input, source, metadataDigest, layers, volume, true);
+    }
+
+    /** Parses and validates a stream while retaining mip bytes as read-only slices of the input. */
+    public static EncodedTextureData read(ByteBuffer input, TextureMetadata source, byte[] metadataDigest,
+                                          int layers, boolean volume, boolean allocateDirectMipStorage) {
         if (layers < 1) throw new IllegalArgumentException("Invalid encoded texture layer count");
         ByteBuffer data = input.slice().order(ByteOrder.LITTLE_ENDIAN);
         if (data.getInt() != 0x5254464c) throw new IllegalArgumentException("Invalid encoded texture stream");
@@ -81,8 +87,15 @@ public record EncodedTextureData(TextureMetadata metadata, List<ByteBuffer> mips
                     || length != Math.multiplyExact(Math.multiplyExact(format.byteSize(width, height), layers), depth)
                     || length > data.remaining())
                 throw new IllegalArgumentException("Encoded mip layout differs at level " + level);
-            ByteBuffer pixels = ByteBuffer.allocateDirect(length);
-            pixels.put(data.slice(data.position(), length)).flip();
+            ByteBuffer pixels;
+            if (allocateDirectMipStorage) {
+                pixels = ByteBuffer.allocateDirect(length);
+                pixels.put(data.slice(data.position(), length)).flip();
+            } else {
+                pixels = data.slice();
+                pixels.limit(length);
+                pixels = pixels.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
+            }
             data.position(data.position() + length);
             mips.add(pixels);
         }

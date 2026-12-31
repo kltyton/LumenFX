@@ -3,7 +3,9 @@
   "minVersion": "0.8",
   "package": "com.kltyton.lumenfx.client.graphics.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": [],
+  "client": [
+    "VulkanStencilVariantsMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

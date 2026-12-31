@@ -34,6 +34,11 @@ public final class SourceVulkanTexture extends VulkanGpuTexture implements Sampl
                 () -> new SourceVulkanTexture(device, label, width, height, layers, mips, cube, cubeArray, storage));
     }
 
+    /** VkBufferImageCopy offsets must land on a full texel block, including BC formats. */
+    public static long uploadAlignment(NativeTextureStorage storage) {
+        return Math.max(4, storage.format().byteSize(1, 1));
+    }
+
     public GpuTextureView createView(VulkanDevice device) {
         return NativeTextureCreation.create(storage, () -> device.createTextureView(this));
     }

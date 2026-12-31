@@ -44,16 +44,19 @@ final class IrisShaderProfile {
     private static final Pattern COLORIMG0_WRITE = Pattern.compile("\\bimageStore\\s*\\(\\s*colorimg0\\b");
     private static final Pattern GENERIC_JITTER_HINT = Pattern.compile(
             "(?i)\\b[A-Za-z0-9_]*(?:framemod\\d+|jitter|halton|subpixel)[A-Za-z0-9_]*\\b");
-    private static final ProgramId[] GBUFFER_JITTER_PROGRAMS = {
-            ProgramId.Terrain,
-            ProgramId.TerrainSolid,
-            ProgramId.TerrainCutout,
-            ProgramId.Basic,
-            ProgramId.Water,
-            ProgramId.Entities,
-            ProgramId.DhTerrain,
-            ProgramId.DhWater
-    };
+    // Source-only jitter detection also runs without Iris on the classpath.
+    private static final class JitterPrograms {
+        private static final ProgramId[] GBUFFER = {
+                ProgramId.Terrain,
+                ProgramId.TerrainSolid,
+                ProgramId.TerrainCutout,
+                ProgramId.Basic,
+                ProgramId.Water,
+                ProgramId.Entities,
+                ProgramId.DhTerrain,
+                ProgramId.DhWater
+        };
+    }
 
     private static final float[][] STANDARD_JITTER_OFFSETS = {
             {0.125F, -0.375F},
@@ -230,8 +233,9 @@ final class IrisShaderProfile {
                     readRawSpecularEncoding(pack), exposure, profile.temporalSampleCount, profile.jitterOffsets);
         }
         List<String> postSources = orderedPostSources(programs);
+        List<String> deferred = sceneWrites(programs, ProgramArrayId.Deferred);
         ColourEncoding inferred = IrisCompositeStagePlanner.inferPreCompositeEncoding(
-                postSources, isFloatingPointFormat(colorFormat));
+                postSources, isFloatingPointFormat(colorFormat), deferred.isEmpty() ? null : deferred.getLast());
         JitterDetection genericJitter = detectGenericJitter(programs);
         return new IrisShaderProfile(ShaderpackKind.GENERIC, inferred,
                 genericJitter.known(), genericJitter.affine(),
@@ -257,10 +261,10 @@ final class IrisShaderProfile {
         return exposure;
     }
 
-    private static List<String> orderedPostSources(final ProgramSet programs) {
+    private static List<String> sceneWrites(final ProgramSet programs, ProgramArrayId group) {
         List<String> sources = new ArrayList<>();
-        ProgramSource[] composites = programs.getComposite(ProgramArrayId.Composite);
-        ComputeSource[][] computes = programs.getCompute(ProgramArrayId.Composite);
+        ProgramSource[] composites = programs.getComposite(group);
+        ComputeSource[][] computes = programs.getCompute(group);
         int maxCount = Math.max(composites == null ? 0 : composites.length, computes == null ? 0 : computes.length);
         for (int i = 0; i < maxCount; i++) {
             if (computes != null && i < computes.length && computes[i] != null) {
@@ -280,6 +284,11 @@ final class IrisShaderProfile {
                 pass.getFragmentSource().ifPresent(sources::add);
             }
         }
+        return sources;
+    }
+
+    private static List<String> orderedPostSources(final ProgramSet programs) {
+        List<String> sources = sceneWrites(programs, ProgramArrayId.Composite);
         ComputeSource[] finalCompute = programs.getFinalCompute();
         if (finalCompute != null) {
             for (ComputeSource compute : finalCompute) {
@@ -296,7 +305,7 @@ final class IrisShaderProfile {
 
     private static JitterDetection detectGenericJitter(final ProgramSet programs) {
         List<String> vertexSources = new ArrayList<>();
-        for (ProgramId id : GBUFFER_JITTER_PROGRAMS) {
+        for (ProgramId id : JitterPrograms.GBUFFER) {
             programs.get(id).filter(ProgramSource::isValid)
                     .flatMap(ProgramSource::getVertexSource)
                     .ifPresent(vertexSources::add);

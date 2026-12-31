@@ -19,7 +19,7 @@ flowchart LR
 dotnet build tools/compiler/LumenFx.Compiler.csproj -o <compiler-output>
 dotnet <compiler-output>/LumenFx.Compiler.dll niagara <json-root> /Game/effects/trail.trail my_mod:effects/trail <png-root> <resources-root> <texture-aliases.json> <render-profile.json> <vector-field-json-root> <unreal-source-root> [engine-function-json-root] [engine-texture-json-root]
 dotnet <compiler-output>/LumenFx.Compiler.dll graph <json-root> /Niagara/Modules/Update/Forces/V2/CurlNoiseForce.CurlNoiseForce <output.json> [engine-function-json-root]
-./gradlew.bat bakeEffectTextures -PtextureDirectory=<effect-texture-directory> -PtextureNativeExecutable=<LumenFxTextureBuild.exe> -PtextureSourceProject=<source.uproject> -PtextureTargetPlatform=<UE-target-platform> -PtextureContentMounts=<mounts.json> -PtextureWorkDirectory=<work-directory> -PtextureCacheDirectory=<cache-directory> [-PtextureNativeEncodeSpeed=<source-encode-speed>]
+java -cp "<tools-classpath>" com.kltyton.lumenfx.tools.texture.TextureBaker --native <effect-texture-directory> <LumenFxTextureBuild.exe> <source.uproject> <UE-target-platform> <mounts.json> <work-directory> <cache-directory> [<encode-speed>]
 ```
 
 `resources-root`通常为使用方项目的`src/main/resources`。写入前解析所需的包、图和 PNG。PNG 优先按包目录与对象名查找，`/Game/` 可使用省略 Game 的相对布局。旧平铺导出在文件名唯一时可继续使用。同名包通过独立输出 ID 保留各自绑定。PNG 的宽高必须与原 Texture2D 声明一致，转换器逐字节复制原 PNG。
@@ -68,4 +68,4 @@ GPU 仿真、未实现的 VM 指令／数据接口及材质节点给出明确来
 
 原生入口从实际包读取平台 mip，使用显式工作目录和缓存目录，校验输出后发布同名 `.lftx`。当前运行平台为 WindowsEditor 时，物理纹理使用活动设备配置的 LOD 和采样器。其他目标使用各自的平台配置。仅 cooked 目标的普通 Texture2D 应用 OnlyFirstMip 的运行时裁剪。正常模组构建使用已生成的资源。运行时由宿主 OpenGL 或 Vulkan 后端上传真实像素格式并管理纹理生命周期。
 
-如需指定源引擎编码速度，可传入 `-PtextureNativeEncodeSpeed=FinalIfAvailable`；未传入该选项时，工具使用项目的原生离线编码设置。
+`<tools-classpath>` 需包含已编译的 `tools/textures` 工具类、LumenFX 及所需依赖。可在末尾指定 `Fast`、`Final` 或 `FinalIfAvailable`，默认使用项目的原生离线编码设置。打包前检查每份纹理旁车引用的 `mip_data` 文件都已生成。修改旁车后需重新烘焙以匹配元数据摘要。

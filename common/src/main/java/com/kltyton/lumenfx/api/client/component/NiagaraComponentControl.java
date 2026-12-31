@@ -11,9 +11,15 @@ import org.jspecify.annotations.Nullable;
 
 /** Requests lifecycle changes on the world owner and publishes completed transitions. */
 public final class NiagaraComponentControl {
-    public sealed interface Request permits Action, MovieScene, MovieSceneEnd { }
+    public sealed interface Request permits Action, EmitterDrain, MovieScene, MovieSceneEnd { }
     public enum Action implements Request { ACTIVATE, ACTIVATE_RESET, REINITIALIZE, DEACTIVATE, DEACTIVATE_IMMEDIATE, RELEASE_TO_POOL }
     public enum Pooling { None, AutoRelease, ManualRelease }
+    public record EmitterDrain(String sourceEmitter, String completionFlag) implements Request {
+        public EmitterDrain {
+            if (sourceEmitter.isBlank() || !completionFlag.startsWith("System.") || completionFlag.length() == 7)
+                throw new IllegalArgumentException("Expected an emitter source name and a System boolean");
+        }
+    }
     public record MovieScene(@Nullable NiagaraSystemLifeCycleTrack track, @Nullable NiagaraMovieSceneCacheTrack cacheTrack,
                              NiagaraMovieSceneEvaluation context) implements Request { }
     public enum MovieSceneEnd implements Request { INSTANCE }
@@ -45,6 +51,15 @@ public final class NiagaraComponentControl {
     public synchronized void activate(boolean reset) { requests.add(reset ? Action.ACTIVATE_RESET : Action.ACTIVATE); }
     public synchronized void reinitialize() { requests.add(Action.REINITIALIZE); }
     public synchronized void deactivate() { requests.add(Action.DEACTIVATE); }
+
+    /**
+     * Deactivates normally, with an authored System.Update boolean marking the end of one
+     * persistent CPU emitter. The other emitters still drain, and activation cancels the binding.
+     */
+    public synchronized void deactivate(String sourceEmitter, String completionFlag) {
+        requests.add(new EmitterDrain(sourceEmitter, completionFlag));
+    }
+
     public synchronized void deactivateImmediately() { requests.add(Action.DEACTIVATE_IMMEDIATE); }
 
     /** Evaluates the saved life cycle track in the sequence's own frame space. */

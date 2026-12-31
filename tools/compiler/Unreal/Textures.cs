@@ -58,6 +58,7 @@ public sealed record TextureSettings(
     public JObject? Processing { get; init; }
     public bool CookedTextureSource { get; init; }
     internal bool FontPage { get; init; }
+    internal bool CookedCube { get; init; }
     public JObject ToJson(string pngSha256) => new()
     {
         ["format_version"] = 1,

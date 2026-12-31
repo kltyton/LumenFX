@@ -2,6 +2,9 @@ package com.kltyton.lumenfx.client.keyframe;
 
 import com.kltyton.lumenfx.api.client.keyframe.KeyframeEffectParams;
 import com.kltyton.lumenfx.api.client.keyframe.LumenFxKeyframeBridge;
+import com.kltyton.lumenfx.client.compat.keyframe.mixin.Gecko5AnimationTimelineMixin;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -22,7 +25,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import net.minecraft.world.phys.Vec3;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.service.IClassBytecodeProvider;
+import org.spongepowered.asm.mixin.injection.Redirect;
 class KeyframeCompatRuntimeTest {
+
+    @Test
+    void geckoParticleDispatchDoesNotUseArrayValuedRedirectOnOlderMixinExtras() throws Exception {
+        var type = Gecko5AnimationTimelineMixin.class;
+        for (var candidate : type.getDeclaredMethods()) {
+            assertFalse(candidate.isAnnotationPresent(Redirect.class),
+                    "MixinExtras 0.5.4 casts Redirect.at to a single AnnotationNode");
+        }
+        var method = type.getDeclaredMethod("lumenfx$dispatchParticleKeyframe",
+                Object.class, Object.class, Operation.class);
+        var wrap = method.getAnnotation(WrapOperation.class);
+        assertNotNull(wrap);
+        assertEquals(List.of("triggerKeyframeMarkersBetween"), List.of(wrap.method()));
+        assertEquals(1, wrap.at().length);
+        assertEquals(1, wrap.at()[0].ordinal());
+        assertEquals("Lcom/geckolib/animation/AnimationController$KeyframeEventHandler;"
+                + "handle(Lcom/geckolib/animation/state/KeyFrameEvent;)V", wrap.at()[0].target());
+    }
 
     @AfterEach
     void cleanup() {

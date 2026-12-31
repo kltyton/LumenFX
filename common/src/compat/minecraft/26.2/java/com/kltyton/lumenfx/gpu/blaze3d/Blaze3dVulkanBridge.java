@@ -16,6 +16,7 @@ import com.kltyton.lumenfx.client.resource.texture.storage.SourceVulkanTexture;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenGpuDevice;
 import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
+import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
 import com.kltyton.lumenfx.gpu.pipeline.LumenRenderPipeline;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuTexture;
@@ -237,6 +238,13 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
     }
 
     @Override
+    public void submitTextureTransfers(LumenGpuDevice device) {
+        // This is the same backend encoder used by uploadNativeTexture. Submitting
+        // the frontend wrapper here would also end the profiler's current frame.
+        vulkan(device).createCommandEncoder().submit();
+    }
+
+    @Override
     public LumenGpuTexture uploadNativeTexture(LumenGpuDevice device, Object preparedObj, Object storageObj) {
         VulkanDevice vk = vulkan(device);
         PreparedTexture source = (PreparedTexture) preparedObj;
@@ -279,7 +287,8 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
             VkCommandBuffer commands = ((VulkanCommandBufferAccess) encoder).lumenfx$commandBuffer();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 for (int level = 0; level < source.mips().size(); level++) {
-                    GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(level).duplicate(), 1L, 16);
+                    GpuBufferSlice staging = encoder.transientMemory().uploadStaging(source.mips().get(level).duplicate(),
+                            SourceVulkanTexture.uploadAlignment(storage), LumenGpuBuffer.USAGE_COPY_SRC);
                     VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
                     region.bufferOffset(staging.offset()).bufferRowLength(0).bufferImageHeight(0);
                     region.imageSubresource().aspectMask(VK12.VK_IMAGE_ASPECT_COLOR_BIT)
@@ -356,7 +365,8 @@ public final class Blaze3dVulkanBridge implements LumenVulkanBridge {
         SourceVulkanTexture vk = (SourceVulkanTexture) atlas.nativeHandle();
         VulkanCommandEncoder encoder = vulkan(device).createCommandEncoder();
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            GpuBufferSlice staging = encoder.transientMemory().uploadStaging(pixels, 1L, 16);
+            GpuBufferSlice staging = encoder.transientMemory().uploadStaging(pixels,
+                    SourceVulkanTexture.uploadAlignment(vk.sampledStorage()), LumenGpuBuffer.USAGE_COPY_SRC);
             VkCommandBuffer commands = ((VulkanCommandBufferAccess) encoder).lumenfx$commandBuffer();
             VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(1, stack);
             copy.bufferOffset(staging.offset());

@@ -122,7 +122,9 @@ layout(location=LFX_TOON_UNIFIED_WEIGHT_TARGET) out vec4 toonRampWeight;
 
 vec3 lfx_light_surface_linear(vec3 value) {
     value = max(value, vec3(0.0));
-#if LFX_WORLD_ENCODING == 2
+#if LFX_WORLD_ENCODING == 3
+    return value * value;
+#elif LFX_WORLD_ENCODING == 2
     return pow(value, vec3(2.2));
 #elif LFX_WORLD_ENCODING == 0
     return value;

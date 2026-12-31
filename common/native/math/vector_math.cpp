@@ -95,8 +95,8 @@ Java_com_kltyton_lumenfx_client_render_math_NativeSceneMath_evaluateRotator(
     const __m128d halfRadians = _mm_set1_pd((3.14159265358979323846264338327950288 / 180.0) / 2.0);
     const __m128d anglesXY = _mm_set_pd(yaw, pitch);
     const __m128d anglesZW = _mm_set_pd(0.0, roll);
-    const __m128d windingXY = _mm_round_pd(_mm_div_pd(anglesXY, fullTurn), _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
-    const __m128d windingZW = _mm_round_pd(_mm_div_pd(anglesZW, fullTurn), _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+    const __m128d windingXY = lfx_truncate_pd(_mm_div_pd(anglesXY, fullTurn));
+    const __m128d windingZW = lfx_truncate_pd(_mm_div_pd(anglesZW, fullTurn));
     const __m128d halfXY = _mm_mul_pd(_mm_sub_pd(anglesXY, _mm_mul_pd(fullTurn, windingXY)), halfRadians);
     const __m128d halfZW = _mm_mul_pd(_mm_sub_pd(anglesZW, _mm_mul_pd(fullTurn, windingZW)), halfRadians);
     __m128d cosineXY, cosineZW;

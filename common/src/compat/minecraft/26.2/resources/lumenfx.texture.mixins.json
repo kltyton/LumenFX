@@ -4,6 +4,8 @@
   "package": "com.kltyton.lumenfx.client.resource.texture.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "TextureDecodeLifecycleMixin",
+    "PreparedSimpleTextureMixin",
     "GpuTextureFaceViewMixin",
     "GpuTextureMipDimensionsMixin",
     "CommandEncoderCubeFaceMixin",

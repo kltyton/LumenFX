@@ -8,6 +8,9 @@ accessible	class	com/mojang/blaze3d/opengl/GlDevice
 accessible	field	com/mojang/blaze3d/opengl/GlDevice	pipelineCache	Ljava/util/Map;
 accessible	field	com/mojang/blaze3d/opengl/GlDevice	shaderCache	Ljava/util/Map;
 accessible	class	com/mojang/blaze3d/opengl/GlDevice$ShaderCompilationKey
+# GlMaterialLinks reuses host modules and adopts validated asynchronous GL links. GlProgram.link waits synchronously.
+accessible	method	com/mojang/blaze3d/opengl/GlDevice	getOrCompileShader	(Lnet/minecraft/resources/Identifier;Lcom/mojang/blaze3d/shaders/ShaderType;Lnet/minecraft/client/renderer/ShaderDefines;Lcom/mojang/blaze3d/shaders/ShaderSource;)Lcom/mojang/blaze3d/opengl/GlShaderModule;
+accessible	method	com/mojang/blaze3d/opengl/GlProgram	<init>	(ILjava/lang/String;)V
 accessible	field	com/mojang/blaze3d/vulkan/VulkanDevice	pipelineCache	Ljava/util/Map;
 accessible	field	com/mojang/blaze3d/vulkan/VulkanDevice	shaderCache	Ljava/util/Map;
 accessible	class	com/mojang/blaze3d/vulkan/VulkanDevice$ShaderCompilationKey

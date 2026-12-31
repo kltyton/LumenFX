@@ -27,6 +27,10 @@ public final class NonOwningSurfaceTexture extends AbstractTexture {
         this.textureView = view;
     }
 
+    public boolean isAttached() {
+        return texture != null && !texture.isClosed() && textureView != null && !textureView.isClosed();
+    }
+
     @Override
     public void close() {
         // Intentionally non-owning: DynamicSurfaceSlot manages GPU texture destruction.

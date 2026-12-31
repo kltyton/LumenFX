@@ -16,6 +16,16 @@ import org.junit.jupiter.api.Test;
 
 final class NiagaraGpuParticleReadTest {
     @Test
+    void particleReaderAcceptsNiagaraPositionAsVectorButKeepsPositionStrict() {
+        var attributes = List.of(new NiagaraDefinition.Attribute("Velocity", 0, 0, 3,
+                "/Script/CoreUObject.NiagaraPosition"));
+        assertTrue(NiagaraParticleReadTypes.compatible(attributes.get(0), "Vector"));
+        assertTrue(NiagaraParticleReadTypes.compatible(attributes.get(0), "Position"));
+        assertEquals(0, NiagaraParticleReadTypes.resolve(attributes, "Velocity", "Vector").component());
+        assertNull(NiagaraParticleReadTypes.resolve(attributes, "Velocity", "Vector 4"));
+    }
+
+    @Test
     void hasAttributeDistinguishesAbsentFromIncompatibleType() {
         var attributes = List.of(
                 new NiagaraDefinition.Attribute("Position", 0, 0, 3, "/Script/Niagara.NiagaraPosition"),

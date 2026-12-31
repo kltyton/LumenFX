@@ -3,6 +3,7 @@ package com.kltyton.lumenfx.client.resource.texture;
 import com.google.gson.JsonParser;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
 import com.kltyton.lumenfx.client.render.compute.ComputeVolume;
+import com.kltyton.lumenfx.client.resource.TexturePrepareTrace;
 import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureDefinition;
 import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureArray;
 import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureVolume;
@@ -17,9 +18,11 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.BufferUnderflowException;
 import java.nio.charset.StandardCharsets;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -117,11 +120,22 @@ public final class EffectTextureLoader {
     }
 
     public static PreparedTexture prepare(Identifier png, ResourceManager resources) {
+        return prepare(png, resources, null);
+    }
+
+    public static PreparedTexture prepare(Identifier png, ResourceManager resources, TexturePrepareTrace trace) {
+        return prepare(png, resources, trace, null);
+    }
+
+    static PreparedTexture prepare(Identifier png, ResourceManager resources, TexturePrepareTrace trace, TextureSourceBatch batch) {
         Identifier metadataId = metadataId(png);
+        long stageStart = trace == null ? 0L : System.nanoTime();
         Optional<Resource> metadataResource = resources.getResource(metadataId);
+        if (trace != null) trace.add(TexturePrepareTrace.Stage.RESOURCE_LOOKUP, stageStart);
         if (metadataResource.isEmpty()) return null;
 
         byte[] metadataBytes;
+        stageStart = trace == null ? 0L : System.nanoTime();
         try (InputStream input = metadataResource.get().open()) {
             metadataBytes = input.readAllBytes();
         } catch (IOException error) {
@@ -131,6 +145,7 @@ public final class EffectTextureLoader {
         var document = JsonParser.parseString(new String(metadataBytes, StandardCharsets.UTF_8)).getAsJsonObject();
         TextureMetadata metadata = TextureMetadata.parse(document);
         String sourceType = document.has("source") ? document.get("source").getAsString() : "";
+        if (trace != null) trace.add(TexturePrepareTrace.Stage.METADATA_READ_PARSE, stageStart);
         boolean array = sourceType.equals("unreal-texture2d-array-source");
         boolean cube = sourceType.equals("unreal-texture-cube-source");
         boolean cubeArray = sourceType.equals("unreal-texture-cube-array-source");
@@ -143,29 +158,59 @@ public final class EffectTextureLoader {
             throw new IllegalArgumentException("Invalid source cubemap array layer count: " + metadataId);
         var source = metadata.sourceInput();
         Identifier sourceId = source == null ? png : Identifier.parse(source.resource());
+        stageStart = trace == null ? 0L : System.nanoTime();
         Resource sourceResource = resources.getResource(sourceId).orElseThrow(
                 () -> new IllegalArgumentException("Missing effect texture source " + sourceId));
-        byte[] bytes;
-        try (InputStream input = sourceResource.open()) {
-            bytes = input.readAllBytes();
+        if (trace != null) trace.add(TexturePrepareTrace.Stage.RESOURCE_LOOKUP, stageStart);
+        byte[] bytes = null;
+        String hash;
+        stageStart = trace == null ? 0L : System.nanoTime();
+        try (var input = sourceResource.open()) {
+            if ("unity-texture2d-png".equals(sourceType) || source != null) {
+                bytes = input.readAllBytes();
+                hash = sha256(bytes);
+                if (trace != null) trace.sourceBytes(bytes.length);
+            } else {
+                var check = batch == null ? null : batch.find(sourceResource, input);
+                hash = check == null ? sourceDigest(input, trace) : check.digest(input, trace);
+            }
         } catch (IOException error) {
             throw new IllegalStateException("Cannot read effect texture source " + sourceId, error);
         }
-        String hash = sha256(bytes);
         String expected = source == null ? metadata.pngSha256() : source.sha256();
         if (!expected.equalsIgnoreCase(hash))
             throw new IllegalStateException("Texture metadata hash mismatch for " + png);
+        if (trace != null) trace.add(TexturePrepareTrace.Stage.SOURCE_READ_HASH, stageStart);
 
         if ("unity-texture2d-png".equals(sourceType)) {
-            return prepareRawPng(png, metadata, bytes);
+            stageStart = trace == null ? 0L : System.nanoTime();
+            try {
+                return prepareRawPng(png, metadata, bytes);
+            } finally {
+                if (trace != null) trace.add(TexturePrepareTrace.Stage.RAW_PNG_DECODE, stageStart);
+            }
         }
 
         Identifier mipData = Identifier.parse(metadata.mipData());
-        try (InputStream input = resources.getResourceOrThrow(mipData).open()) {
-            EncodedTextureData data = EncodedTextureData.read(ByteBuffer.wrap(input.readAllBytes()), metadata, metadataDigest,
-                    cubeArray ? cubes * 6 : cube ? 6 : Math.max(1, arrayLayers), volume);
+        stageStart = trace == null ? 0L : System.nanoTime();
+        int layers = cubeArray ? cubes * 6 : cube ? 6 : Math.max(1, arrayLayers);
+        try {
+            EncodedTextureData data = readEncodedTexture(mipData, resources, metadata, metadataDigest, layers, volume, trace);
             var addressZ = volume ? TextureMetadata.Address.valueOf(document.get("address_z").getAsString().toUpperCase(Locale.ROOT)) : null;
             return new PreparedTexture(png, data.metadata(), data.mips(), arrayLayers, cube, data.volumeDepth(), addressZ, cubes);
+        } finally {
+            if (trace != null) trace.add(TexturePrepareTrace.Stage.MIP_READ_DECODE, stageStart);
+        }
+    }
+
+    private static EncodedTextureData readEncodedTexture(Identifier mipData, ResourceManager resources,
+            TextureMetadata metadata, byte[] metadataDigest, int layers, boolean volume, TexturePrepareTrace trace) {
+        try (InputStream input = resources.getResourceOrThrow(mipData).open()) {
+            byte[] mipBytes = input.readAllBytes();
+            if (trace != null) trace.mipBytes(mipBytes.length);
+            EncodedTextureData data = EncodedTextureData.read(ByteBuffer.wrap(mipBytes), metadata, metadataDigest,
+                    layers, volume, metadata.mipMode() != TextureMetadata.MipMode.NATIVE_BUILD);
+            return data;
         } catch (IOException | BufferUnderflowException | IllegalArgumentException error) {
             throw new IllegalStateException("Cannot read encoded effect texture " + mipData, error);
         }
@@ -292,13 +337,24 @@ public final class EffectTextureLoader {
         return Identifier.fromNamespaceAndPath(png.getNamespace(), path.substring(0, path.length() - 4) + ".lftex.json");
     }
 
+    static String sourceDigest(InputStream input, TexturePrepareTrace trace) throws IOException {
+        var digest = sha256Digest();
+        long bytes = input.transferTo(new DigestOutputStream(OutputStream.nullOutputStream(), digest));
+        if (trace != null) trace.sourceBytes(bytes);
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
     private static String sha256(byte[] bytes) {
         return HexFormat.of().formatHex(sha256Bytes(bytes));
     }
 
     private static byte[] sha256Bytes(byte[] bytes) {
+        return sha256Digest().digest(bytes);
+    }
+
+    private static MessageDigest sha256Digest() {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 is unavailable", error);
         }

@@ -1,6 +1,8 @@
 package com.kltyton.lumenfx.client;
 
+import com.kltyton.lumenfx.client.render.compute.RenderUploadBatch;
 import com.kltyton.lumenfx.client.render.niagara.splat.NiagaraGaussianSplatRenderer;
+import com.kltyton.lumenfx.client.resource.PrewarmPriorityRegistry;
 
 import com.kltyton.lumenfx.client.component.mesh.StaticMeshComponentDraw;
 import com.kltyton.lumenfx.api.client.component.NiagaraComponentControl;
@@ -34,6 +36,7 @@ import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTexturePrimitive;
 import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTexturePrimitive.Bounds;
 import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTexturePrimitive.Registration;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraStreamingVirtualTexture;
+import com.kltyton.lumenfx.effect.HighlightMapping;
 import com.kltyton.lumenfx.effect.MaterialDefinition;
 import com.kltyton.lumenfx.client.render.texture.virtual.MaterialVirtualTextureBindings;
 import com.kltyton.lumenfx.client.render.texture.MaterialTextureBindings;
@@ -66,6 +69,7 @@ import com.kltyton.lumenfx.client.render.EffectGpuRenderer;
 import com.kltyton.lumenfx.client.render.EffectMeshBuilder;
 import com.kltyton.lumenfx.client.render.EffectMesh;
 import com.kltyton.lumenfx.client.render.compute.ComputeRuntime;
+import com.kltyton.lumenfx.client.render.gpu.LumenGpuTexturePool;
 import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuDrawBatch;
 import com.kltyton.lumenfx.client.render.gpu.json.JsonGpuSimulationEngine;
 import com.kltyton.lumenfx.client.render.ribbon.NiagaraCpuRibbonCompute;
@@ -126,6 +130,7 @@ import com.kltyton.lumenfx.client.render.niagara.debug.NiagaraGpuDebugLines;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteCollector;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteFrame;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting;
+import com.kltyton.lumenfx.client.render.diagnostic.PipelinePrewarmTrace;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshSorting;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraCpuSpriteCompute;
 import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshCollector;
@@ -184,6 +189,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -191,6 +197,10 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.Function;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import com.kltyton.lumenfx.client.render.compute.GlKernelPrewarm;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
@@ -322,6 +332,7 @@ public final class VfxEngine {
         private NaniteWorldRenderer naniteRenderer;
         private FogIntegration volumeIntegrator;
         private NiagaraGpuPrograms niagaraPrograms;
+        private final ReloadOwnership textures = new ReloadOwnership();
         private boolean published;
         private boolean closed;
         private PreparedReload(Map<Identifier, EffectDefinition> definitions, Map<EffectDefinition, RenderSettings> particleViews,
@@ -331,7 +342,7 @@ public final class VfxEngine {
                                 PreparedNiagaraMeshSceneShaders meshSceneShaders,
                                 PreparedNiagaraStatelessShaders statelessShaders, PreparedNiagaraNaniteShaders naniteShaders,
                                 @Nullable PreparedNiagaraGaussianSplatShaders gaussianSplatShaders,
-                                PreparedNaniteMaterials naniteMaterials) {
+                                PreparedNaniteMaterials naniteMaterials, @Nullable GlKernelPrewarm prewarmed) {
             this.definitions = definitions;
             List<NiagaraCollectionBinding> collectionBindings = new ArrayList<>();
             for (EffectDefinition effect : definitions.values()) {
@@ -364,7 +375,7 @@ public final class VfxEngine {
                                 || NiagaraGpuMeshSorting.hasCpuMeshWork(definitions.values()));
                 if (niagaraDrawShaders != null && (needsCompute || cpuSortCompute))
                     niagaraPrograms = new NiagaraGpuPrograms(niagaraShaders, niagaraDrawShaders, niagaraSortShaders, niagaraIdShaders,
-                            statelessShaders, gaussianSplatShaders);
+                            statelessShaders, gaussianSplatShaders, prewarmed);
                 if (meshSceneShaders != null) meshScenePrograms = new MeshScenePrograms(meshSceneShaders);
                 if (naniteShaders != null) {
                     var runtime = Objects.requireNonNull(niagaraPrograms).runtime();
@@ -372,24 +383,35 @@ public final class VfxEngine {
                     naniteRenderer = new NaniteWorldRenderer(runtime, naniteShaders, this.naniteMaterials);
                 }
             } catch (RuntimeException | Error error) {
-                close();
+                try { close(); }
+                catch (RuntimeException | Error cleanup) {
+                    if (cleanup != error) error.addSuppressed(cleanup);
+                }
                 throw error;
             }
         }
 
+        /** GPU program ownership moves earlier than the texture snapshot. */
+        public boolean texturesInstalled() { return textures.installed(); }
+
         @Override public void close() {
             if (closed) return;
             closed = true;
-            if (!published && volumeIntegrator != null) volumeIntegrator.close();
-            if (!published && meshScenePrograms != null) meshScenePrograms.close();
-            if (!published && naniteRenderer != null) naniteRenderer.close();
-            if (!published && naniteInstances != null) naniteInstances.close();
-            if (!published && niagaraPrograms != null) niagaraPrograms.close();
-            volumeIntegrator = null;
-            niagaraPrograms = null;
-            meshScenePrograms = null;
-            naniteInstances = null;
-            naniteRenderer = null;
+            try (var cleanup = new EffectTeardown()) {
+                if (!published) {
+                    if (volumeIntegrator != null) cleanup.run(volumeIntegrator::close);
+                    if (meshScenePrograms != null) cleanup.run(meshScenePrograms::close);
+                    if (naniteRenderer != null) cleanup.run(naniteRenderer::close);
+                    if (naniteInstances != null) cleanup.run(naniteInstances::close);
+                    if (niagaraPrograms != null) cleanup.run(niagaraPrograms::close);
+                }
+            } finally {
+                volumeIntegrator = null;
+                niagaraPrograms = null;
+                meshScenePrograms = null;
+                naniteInstances = null;
+                naniteRenderer = null;
+            }
         }
     }
     public record CameraProjection(boolean initialized, float horizontalScale, float nearClipCm, int width, int height,
@@ -565,6 +587,7 @@ public final class VfxEngine {
     private final JsonGpuSimulationEngine jsonGpuEngine = new JsonGpuSimulationEngine();
     private final JsonGpuSimulationEngine.SubmissionList frameJsonGpuSubmissions = new JsonGpuSimulationEngine.SubmissionList();
     private volatile boolean jsonGpuPrewarmPending = true;
+    private CompletableFuture<Void> materialReload = CompletableFuture.completedFuture(null);
     private volatile boolean renderPipelinesPrewarmPending = true;
     private final CopyOnWriteArrayList<Runnable> prewarmHooks =
             new CopyOnWriteArrayList<>();
@@ -773,6 +796,45 @@ public final class VfxEngine {
                                          PreparedNiagaraStatelessShaders statelessShaders, PreparedNiagaraNaniteShaders naniteShaders,
                                          @Nullable PreparedNiagaraGaussianSplatShaders gaussianSplatShaders,
                                          PreparedNaniteMaterials naniteMaterials) {
+        return planReload(values, fogIntegration, niagaraShaders, niagaraDrawShaders, niagaraSortShaders,
+                niagaraIdShaders, meshSceneShaders, statelessShaders, naniteShaders, gaussianSplatShaders,
+                naniteMaterials).create.apply(null);
+    }
+
+    /** Validated resource selection, before allocating any native objects for the new generation. */
+    public static final class ReloadPlan {
+        private final Map<Identifier, PreparedNiagaraShaders> shaders;
+        private final Function<@Nullable GlKernelPrewarm, PreparedReload> create;
+
+        private ReloadPlan(Map<Identifier, PreparedNiagaraShaders> shaders,
+                           Function<@Nullable GlKernelPrewarm, PreparedReload> create) {
+            this.shaders = shaders;
+            this.create = create;
+        }
+
+        public CompletableFuture<Void> install(Executor render, Consumer<PreparedReload> install) {
+            return NiagaraGpuPrograms.prewarm(shaders, render, warmed -> {
+                try (PreparedReload candidate = create.apply(warmed)) {
+                    install.accept(candidate);
+                }
+            });
+        }
+
+        /** Keep the candidate alive until its last render-thread upload, then release or publish it once. */
+        public CompletableFuture<Void> installStaged(Executor render, RenderUploadBatch<PreparedReload> staging) {
+            return staging.run(render, ready -> NiagaraGpuPrograms.prewarm(shaders, render,
+                    warmed -> ready.accept(() -> create.apply(warmed)), staging));
+        }
+    }
+
+    public ReloadPlan planReload(Map<Identifier, EffectDefinition> values, PreparedFogIntegration fogIntegration,
+                                         Map<Identifier, PreparedNiagaraShaders> niagaraShaders,
+                                         PreparedNiagaraDrawShaders niagaraDrawShaders, PreparedNiagaraSortShaders niagaraSortShaders,
+                                         PreparedNiagaraIdShaders niagaraIdShaders,
+                                         PreparedNiagaraMeshSceneShaders meshSceneShaders,
+                                         PreparedNiagaraStatelessShaders statelessShaders, PreparedNiagaraNaniteShaders naniteShaders,
+                                         @Nullable PreparedNiagaraGaussianSplatShaders gaussianSplatShaders,
+                                         PreparedNaniteMaterials naniteMaterials) {
         requireClientThread();
         Map<Identifier, EffectDefinition> definitions = Map.copyOf(values);
         for (var effect : definitions.values()) if (effect.niagara() != null) {
@@ -845,10 +907,11 @@ public final class VfxEngine {
         if (viewPlan.needsVolume() && fogIntegration == null)
             throw new IllegalArgumentException("Native volume integration requires its offline shader bundle");
         // CPU-simulated ribbons may request compute later, after this resource generation is installed.
-        return new PreparedReload(definitions, viewPlan.particleViews(), fogIntegration,
+        var requiredStateless = needsStateless ? statelessShaders : null;
+        return new ReloadPlan(requiredNiagara, warmed -> new PreparedReload(definitions, viewPlan.particleViews(), fogIntegration,
                 requiredNiagara, niagaraDrawShaders, niagaraSortShaders, niagaraIdShaders,
-                needsMeshScene ? meshSceneShaders : null, needsStateless ? statelessShaders : null,
-                needsNanite ? naniteShaders : null, needsSplat ? gaussianSplatShaders : null, naniteMaterials);
+                needsMeshScene ? meshSceneShaders : null, requiredStateless,
+                needsNanite ? naniteShaders : null, needsSplat ? gaussianSplatShaders : null, naniteMaterials, warmed));
     }
 
     public record ParticleViewPlan(Map<EffectDefinition, RenderSettings> particleViews, boolean needsVolume) { }
@@ -971,22 +1034,25 @@ public final class VfxEngine {
         skeletalMeshStreaming = skeletalStreaming;
         previousSkeletalMeshStreaming.clearResidency();
         renderResourcesReleased = false;
+        var retired = new ReplacedTextures(previous.textures(), previous.textureTargets(),
+                previous.textureMipPrograms() == mipPrograms ? null : previous.textureMipPrograms());
         resources = next;
-        jsonGpuEngine.close();
-        frameJsonGpuSubmissions.clear();
-        jsonGpuPrewarmPending = true;
-        renderPipelinesPrewarmPending = true;
-        niagaraExecutionPrewarmed = false;
-        if (LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
-            prewarmGpuEngine();
-        }
-        KeyframeEffectManager.onResourceReload();
-        pending.forEach(request -> {
-            if (request.scope().resourceGeneration() != next.generation() && pending.remove(request)) {
-                request.handle().invalidate();
+        return prepared.textures.afterSwap(retired, () -> {
+            jsonGpuEngine.close();
+            frameJsonGpuSubmissions.clear();
+            jsonGpuPrewarmPending = true;
+            renderPipelinesPrewarmPending = true;
+            niagaraExecutionPrewarmed = false;
+            if (LumenGpu.isInstalled() && LumenGpu.isOnRenderThread() && LumenGpu.tryGetDevice() != null) {
+                prewarmGpuEngine();
             }
-        });
-        return new ReplacedTextures(previous.textures(), previous.textureTargets(), previous.textureMipPrograms() == mipPrograms ? null : previous.textureMipPrograms());
+            KeyframeEffectManager.onResourceReload();
+            pending.forEach(request -> {
+                if (request.scope().resourceGeneration() != next.generation() && pending.remove(request)) {
+                    request.handle().invalidate();
+                }
+            });
+        }, EffectTextures::releaseReplaced);
     }
 
     private void installRenderResources(PreparedReload prepared) {
@@ -1010,7 +1076,7 @@ public final class VfxEngine {
                 snapshot.fogIntegration(), snapshot.niagaraShaders(),
                 snapshot.niagaraDrawShaders(), snapshot.niagaraSortShaders(), snapshot.niagaraIdShaders(),
                 snapshot.meshSceneShaders(), snapshot.statelessShaders(), snapshot.naniteShaders(),
-                snapshot.gaussianSplatShaders(), snapshot.naniteMaterials())) {
+                snapshot.gaussianSplatShaders(), snapshot.naniteMaterials(), null)) {
             installRenderResources(prepared);
             renderResourcesReleased = false;
             jsonGpuPrewarmPending = true;
@@ -1187,7 +1253,9 @@ public final class VfxEngine {
         boolean computeSortingAvailable = isComputeSortingAvailable(snapshot, device);
         boolean computeRibbonsAvailable = isComputeRibbonsAvailable(snapshot, device);
         int warmed = renderer.prewarmEffectDefinitions(snapshot.generation(), definitions,
-                computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform));
+                computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform),
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()));
         var skeletalMeshes = new LinkedHashSet<SkeletalMeshAsset>();
         boolean hasNiagara = false;
         for (var effect : definitions) {
@@ -1248,11 +1316,47 @@ public final class VfxEngine {
         var platform = NiagaraPlatforms.snapshot();
         return renderer.prewarmEffectMaterial(snapshot.generation(), effect, materialKey,
                 isComputeSortingAvailable(snapshot, device), isComputeRibbonsAvailable(snapshot, device),
-                linearTargetPredicate(snapshot, platform));
+                linearTargetPredicate(snapshot, platform),
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()));
+    }
+
+    /**
+     * Warm the renderer's own pipeline cache while the resource barrier is still closed.
+     * The normal world-render entry retains ownership of target allocation, overlays,
+     * execution prewarm, external hooks and its generation-complete latch.
+     */
+    public CompletableFuture<Void> prewarmReloadMaterials(Executor render) {
+        requireClientThread();
+        LumenGpu.assertOnRenderThread();
+        var snapshot = resources;
+        var device = LumenGpu.tryGetDevice();
+        if (device == null || !device.supportsMaterialReloadPrewarm() || snapshot.definitions().isEmpty()) {
+            materialReload = CompletableFuture.completedFuture(null);
+            return materialReload;
+        }
+        var platform = NiagaraPlatforms.snapshot();
+        boolean needsDecalDepth = snapshot.definitions().values().stream()
+                .anyMatch(effect -> (computeDefinitionCapabilities(effect, platform) & 2) != 0);
+        var surfaceShaders = opaqueGBufferPriorities(snapshot, platform);
+        materialReload = renderer.prewarmReloadMaterials(render, snapshot.generation(), snapshot.definitions().values(),
+                isComputeSortingAvailable(snapshot, device), isComputeRibbonsAvailable(snapshot, device),
+                linearTargetPredicate(snapshot, platform), needsDecalDepth,
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
+                PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()), surfaceShaders);
+        return materialReload;
+    }
+
+    private Set<Identifier> opaqueGBufferPriorities(Resources snapshot, NiagaraPlatformEnvironment platform) {
+        var requested = PrewarmPriorityRegistry.INSTANCE.resolveOpaqueGBufferPriorities();
+        if (requested.isEmpty()) return Set.of();
+        return snapshot.definitions().values().stream().anyMatch(effect ->
+                (computeDefinitionCapabilities(effect, platform) & NiagaraGpuBatchDispatcher.READ_CAPTURED_GBUFFER) != 0)
+                ? requested : Set.of();
     }
 
     private void ensureNiagaraExecutionPrewarmed() {
-        if (niagaraExecutionPrewarmed) return;
+        if (niagaraExecutionPrewarmed || !materialReload.isDone()) return;
         if (!LumenGpu.isInstalled() || !LumenGpu.isOnRenderThread()) return;
         var mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) return;
@@ -1283,6 +1387,9 @@ public final class VfxEngine {
             renderPipelinesPrewarmPending = true;
             return false;
         }
+        // A level may still be rendering behind a reload overlay. Its first-frame hooks
+        // need the later reload listeners and must not synchronously drain the material queue.
+        if (!materialReload.isDone()) return false;
         long totalStartNs = System.nanoTime();
         Resources snapshot = resources;
         var platform = NiagaraPlatforms.snapshot();
@@ -1311,10 +1418,17 @@ public final class VfxEngine {
         boolean needsSubsurface = false;
         boolean hasSceneDepthMaterial = false;
         var skeletalMeshes = new LinkedHashSet<SkeletalMeshAsset>();
+        var localHighlightMappings = new LinkedHashSet<HighlightMapping>();
         for (var effect : snapshot.definitions().values()) {
             int caps = computeDefinitionCapabilities(effect, platform);
             combinedCaps |= caps;
+            if (effect.renderSettings().highlightMapping().enabled()) {
+                localHighlightMappings.add(effect.renderSettings().highlightMapping());
+            }
             for (var mat : effect.materials().values()) {
+                if (mat.renderSettings().highlightMapping().enabled()) {
+                    localHighlightMappings.add(mat.renderSettings().highlightMapping());
+                }
                 if (mat.sceneDepth() || mat.depthProjection()) {
                     hasSceneDepthMaterial = true;
                 }
@@ -1384,11 +1498,17 @@ public final class VfxEngine {
         WorldHdrCapture.INSTANCE.prewarmPipelines(snapshot.generation(), surfaceCaptureNeeded, materialResponseNeeded);
         WorldHdrCapture.INSTANCE.prewarmAuxiliaryTargets(needsPostProcess, needsTranslucencyStages,
                 needsModulation, needsVelocity, needsPartialDepth, needsOpaqueMask);
+        if (!localHighlightMappings.isEmpty()) {
+            WorldHdrCapture.INSTANCE.prewarmLocalHighlightMappings(localHighlightMappings, needsModulation);
+        }
         WorldHdrCapture.INSTANCE.prewarmExecutionPaths(needsLights, needsPostProcess, needsSceneColor, needsSceneDepth);
+        if (surfaceCaptureNeeded && needsSceneDepth && !WorldHdrCapture.INSTANCE.externalSceneOwner()) {
+            LumenGpuTexturePool.prewarmSceneDepth();
+        }
         if (needsGBuffer) {
             niagaraSceneGBuffer.prewarm(mainWidth, mainHeight);
         }
-        renderer.prewarmRenderTargets(mainWidth, mainHeight, needsGammaBlend, needsDecalDepth,
+        renderer.prewarmRenderTargets(snapshot.generation(), mainWidth, mainHeight, needsGammaBlend, needsDecalDepth,
                 needsOpaqueSurfaces, needsOpaqueSurfaces, needsMaterialLighting, needsSubsurface);
         if (!skeletalMeshes.isEmpty()) {
             int loadedLods = skeletalMeshStreaming.prewarm(skeletalMeshes);
@@ -1406,8 +1526,19 @@ public final class VfxEngine {
         }
         boolean computeSortingAvailable = isComputeSortingAvailable(snapshot, device);
         boolean computeRibbonsAvailable = isComputeRibbonsAvailable(snapshot, device);
-        renderer.prewarmEffects(snapshot.generation(), snapshot.definitions().values(),
-                computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform));
+        if (PipelinePrewarmTrace.ENABLED) {
+            try (var trace = PipelinePrewarmTrace.begin(snapshot.generation())) {
+                renderer.prewarmEffects(snapshot.generation(), snapshot.definitions().values(),
+                        computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform),
+                        PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
+                        PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()));
+            }
+        } else {
+            renderer.prewarmEffects(snapshot.generation(), snapshot.definitions().values(),
+                    computeSortingAvailable, computeRibbonsAvailable, linearTargetPredicate(snapshot, platform),
+                    PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
+                    PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()));
+        }
         if (jsonGpuEngine.isAvailable()) {
             jsonGpuEngine.prewarmEffects(snapshot.definitions().values());
         }
@@ -1630,7 +1761,6 @@ public final class VfxEngine {
      * indirect draws, VAO/sampler bindings, and JIT hot paths are warmed ahead of gameplay.
      */
     private void prewarmNiagaraExecution(Resources snapshot, @Nullable NiagaraGpuPrograms programs) {
-        final int WAVE_SIZE = 16;
         final int WARMUP_TICKS = 10;
         final float WARMUP_DT = 0.08f;
         final long WALL_CLOCK_BUDGET_NS = 6_000_000_000L;
@@ -1640,7 +1770,7 @@ public final class VfxEngine {
         if (level == null || device == null || !LumenGpu.isOnRenderThread()) return;
         var allDefinitions = snapshot.definitions().values();
         if (allDefinitions.isEmpty()) return;
-        var selected = selectWarmupDefinitions(allDefinitions);
+        var selected = selectWarmupDefinitions(snapshot.definitions());
         if (selected.isEmpty()) {
             niagaraExecutionPrewarmed = true;
             return;
@@ -1655,7 +1785,9 @@ public final class VfxEngine {
                 : LumenGpuFormat.RGBA16_FLOAT;
         var offscreen = new LumenTextureTarget(
                 "LumenFX.NiagaraExecutionPrewarm", 1, 1, true, offscreenFormat);
-        var warmupWorldSim = new NiagaraWorldSystemSimulation();
+        var declarations = PrewarmPriorityRegistry.INSTANCE.resourceDeclarations();
+        var ids = new IdentityHashMap<EffectDefinition, Identifier>();
+        snapshot.definitions().forEach((id, definition) -> ids.put(definition, id));
         var warmupJsonSubmissions = new JsonGpuSimulationEngine.SubmissionList();
         var seenBatches = new HashSet<WarmupBatchKey>();
         var seenFormatMaterials = new HashSet<WarmupFormatMaterialKey>();
@@ -1685,15 +1817,28 @@ public final class VfxEngine {
             boolean computeRibbons = programs != null && programs.supportsRibbonGeneration();
             var plan = new NiagaraTickClock.Plan(1, WARMUP_DT, WARMUP_DT, false);
 
-            for (int waveStart = 0; waveStart < selected.size(); waveStart += WAVE_SIZE) {
-                if (waveStart > 0 && (System.nanoTime() - startNs) >= WALL_CLOCK_BUDGET_NS) break;
-                int waveEnd = Math.min(selected.size(), waveStart + WAVE_SIZE);
+            var queue = new ExecutionPrewarmQueue(selected.size(), WALL_CLOCK_BUDGET_NS);
+            while (queue.hasTime(System.nanoTime() - startNs)) {
+                int waveStart = queue.start();
+                int waveEnd = queue.end();
+                var warmupWorldSim = new NiagaraWorldSystemSimulation();
+                // Failed dry runs must not suppress a shader in a later retry.
+                var knownBatches = new HashSet<>(seenBatches);
+                var knownFormats = new HashSet<>(seenFormatMaterials);
+                int sprites = totalGpuSprites, meshes = totalGpuMeshes, cpuMeshes = totalCpuMeshes;
+                int ribbons = totalGpuRibbons, cpuRibbons = totalCpuRibbons;
                 var waveHandles = new ArrayList<EffectHandle>(waveEnd - waveStart);
                 var waveInstances = new ArrayList<EffectInstance>(waveEnd - waveStart);
                 try {
                     for (int i = waveStart; i < waveEnd; i++) {
                         var handle = new EffectHandle(Vec3.ZERO);
                         handle.setNiagaraAudioBackend(playback -> null);
+                        var id = ids.get(selected.get(i));
+                        var bucket = declarations.byNamespace().get(id.getNamespace());
+                        if (bucket != null) {
+                            var profile = bucket.collisionProfiles().get(id);
+                            if (profile != null) handle.setNiagaraCollisionWorld(profile.bind(level));
+                        }
                         waveHandles.add(handle);
                         waveInstances.add(new EffectInstance(selected.get(i), handle, 1L + i, level));
                     }
@@ -1897,15 +2042,32 @@ public final class VfxEngine {
                                 var warmupFrame = new EffectFrame(snapshot.generation(), simTime, simTime, simTime,
                                         sampleMeshes, sampleSprites, sampleRibbons, WARMUP_DT, sampleGpuMeshes,
                                         null, List.of(), List.of(), List.of(), List.of(), List.of(), sampleJsonGpuBatches);
-                                renderer.runDuringPrewarm(() ->
+                                renderer.runPrewarmDryRun(() ->
                                         renderIsolatedPreviewFrame(warmupFrame, modelView, projection, orientation, cameraPos, offscreen));
                             }
                         }
                     }
                     warmedDefinitions += waveInstances.size();
+                    if (PipelinePrewarmTrace.ENABLED) {
+                        LOGGER.info("LumenFX execution prewarm [{}, {}): {}", waveStart, waveEnd,
+                                selected.subList(waveStart, waveEnd).stream().map(ids::get).toList());
+                    }
+                    queue.complete();
                 } catch (RuntimeException ex) {
-                    LOGGER.warn("LumenFX pipeline prewarm [niagara_exec]: skipped wave {}-{} due to {}",
-                            waveStart, waveEnd, ex.getMessage());
+                    seenBatches = knownBatches;
+                    seenFormatMaterials = knownFormats;
+                    totalGpuSprites = sprites;
+                    totalGpuMeshes = meshes;
+                    totalCpuMeshes = cpuMeshes;
+                    totalGpuRibbons = ribbons;
+                    totalCpuRibbons = cpuRibbons;
+                    if (queue.retryIndividually()) {
+                        LOGGER.warn("LumenFX pipeline prewarm [niagara_exec]: isolating batch [{}, {}) after {}",
+                                waveStart, waveEnd, ex.getMessage());
+                    } else {
+                        LOGGER.warn("LumenFX pipeline prewarm [niagara_exec]: skipped definition {} ({}) due to {}",
+                                waveStart, ids.get(selected.get(waveStart)), ex.getMessage());
+                    }
                 } finally {
                     frameEmitters.clear();
                     warmupJsonSubmissions.clear();
@@ -1922,14 +2084,17 @@ public final class VfxEngine {
                     if (!hadPostProcesses) VfxPostProcesses.clearAll();
                 }
             }
-            LOGGER.info("LumenFX pipeline prewarm [niagara_exec]: warmed {}/{} definition(s) (gpuSprites={}, gpuMeshes={}, cpuMeshes={}, gpuRibbons={}, cpuRibbons={}) in {} ms",
-                    warmedDefinitions, allDefinitions.size(), totalGpuSprites, totalGpuMeshes, totalCpuMeshes, totalGpuRibbons, totalCpuRibbons,
+            if (queue.pending() > 0) {
+                LOGGER.warn("LumenFX pipeline prewarm [niagara_exec]: budget reached, {} definitions still pending",
+                        queue.pending());
+            }
+            LOGGER.info("LumenFX pipeline prewarm [niagara_exec]: warmed {}/{} definition(s) (selected={}, failed={}, pending={}, gpuSprites={}, gpuMeshes={}, cpuMeshes={}, gpuRibbons={}, cpuRibbons={}) in {} ms",
+                    warmedDefinitions, allDefinitions.size(), selected.size(), queue.failed(), queue.pending(), totalGpuSprites, totalGpuMeshes, totalCpuMeshes, totalGpuRibbons, totalCpuRibbons,
                     String.format(Locale.ROOT, "%.2f", (System.nanoTime() - startNs) / 1_000_000.0));
         } finally {
             frameEmitters.clear();
             warmupJsonSubmissions.clear();
             for (var builder : builders) builder.clear();
-            warmupWorldSim.discardPending();
             if (!hadCameraShakes) VfxCameraShakes.clearAll();
             if (!hadPostProcesses) VfxPostProcesses.clearAll();
             offscreen.destroyBuffers();
@@ -1937,12 +2102,13 @@ public final class VfxEngine {
     }
 
     /**
-     * Orders loaded definitions for bounded execution prewarm (up to 96 definitions): greedy feature-covering
-     * Niagara definitions first, followed by remaining Niagara definitions ranked by complexity (heaviest
-     * multi-emitter definitions in the first wave), then non-Niagara JSON/ribbon definitions.
+     * Cover the distinct Niagara features, then share the remaining bounded execution budget
+     * between explicit priorities and both simulation paths.
      */
-    private static List<EffectDefinition> selectWarmupDefinitions(Collection<EffectDefinition> definitions) {
-        final int MAX_WARMUP_DEFINITIONS = 96;
+    private static List<EffectDefinition> selectWarmupDefinitions(Map<Identifier, EffectDefinition> loaded) {
+        // Feature ties and the stable complexity sort inherit this order. Map.copyOf has no stable traversal.
+        var definitions = new TreeMap<>(loaded).values();
+        final int MAX_WARMUP_DEFINITIONS = ExecutionPrewarmQueue.LIMIT;
         final int BIT_GPU_SPRITE = 1 << 0;
         final int BIT_GPU_MESH = 1 << 1;
         final int BIT_CPU_SPRITE = 1 << 2;
@@ -2076,15 +2242,13 @@ public final class VfxEngine {
         Comparator<EffectDefinition> byComplexityDesc = (a, b) ->
                 Integer.compare(scores.getOrDefault(b, 0), scores.getOrDefault(a, 0));
         niagaraCandidates.sort(byComplexityDesc);
-        for (var candidate : niagaraCandidates) {
-            if (selected.size() >= MAX_WARMUP_DEFINITIONS) break;
-            if (chosen.add(candidate)) selected.add(candidate);
-        }
         jsonCandidates.sort(byComplexityDesc);
-        for (var candidate : jsonCandidates) {
-            if (selected.size() >= MAX_WARMUP_DEFINITIONS) break;
-            if (chosen.add(candidate)) selected.add(candidate);
+        var priorities = new ArrayList<EffectDefinition>();
+        for (var id : PrewarmPriorityRegistry.INSTANCE.resolveExecutionPriorities()) {
+            var candidate = loaded.get(id);
+            if (candidate != null && scores.containsKey(candidate)) priorities.add(candidate);
         }
+        ExecutionPrewarmQueue.fill(selected, priorities, niagaraCandidates, jsonCandidates);
         return selected;
     }
 
@@ -2168,6 +2332,8 @@ public final class VfxEngine {
     }
 
     private void releaseRenderResources(EffectTeardown teardown) {
+        teardown.run(RenderUploadBatch::cancelPending);
+        materialReload = CompletableFuture.completedFuture(null);
         NiagaraRuntimeProfiler.dumpSummary("releaseRenderResources");
         clearHostSimulationFrame();
         teardown.run(componentPool::clear);

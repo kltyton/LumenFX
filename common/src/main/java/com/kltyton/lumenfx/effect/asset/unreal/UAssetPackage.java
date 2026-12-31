@@ -1,11 +1,14 @@
 package com.kltyton.lumenfx.effect.asset.unreal;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Pure Java binary parser for Unreal Engine 4.26–5.8 {@code .uasset} + optional {@code .uexp} packages.
+ * Pure Java binary parser for Unreal Engine 4–5.9 {@code .uasset} + optional {@code .uexp} packages.
  * Decodes {@code FPackageFileSummary}, {@code NameMap}, {@code ImportMap}, and {@code ExportMap},
  * and exposes each export's serialized payload slice for {@link UAssetPropertyReader}.
  */
@@ -64,6 +67,8 @@ public final class UAssetPackage {
             long serialOffset
     ) { }
 
+    private final List<String> softObjectPaths;
+    private final Map<UUID, Integer> customVersions;
     private final Summary summary;
     private final List<String> nameMap;
     private final List<ImportEntry> imports;
@@ -71,7 +76,10 @@ public final class UAssetPackage {
     private final byte[] combinedData;
 
     private UAssetPackage(Summary summary, List<String> nameMap, List<ImportEntry> imports,
-                          List<ExportEntry> exports, byte[] combinedData) {
+                          List<ExportEntry> exports, byte[] combinedData, Map<UUID, Integer> customVersions,
+                          List<String> softObjectPaths) {
+        this.softObjectPaths = List.copyOf(softObjectPaths);
+        this.customVersions = Map.copyOf(customVersions);
         this.summary = summary;
         this.nameMap = List.copyOf(nameMap);
         this.imports = List.copyOf(imports);
@@ -93,7 +101,7 @@ public final class UAssetPackage {
         }
         byte[] combined;
         if (uexpBytes != null && uexpBytes.length > 0) {
-            combined = new byte[uassetBytes.length + uexpBytes.length];
+            combined = new byte[Math.addExact(uassetBytes.length, uexpBytes.length)];
             System.arraycopy(uassetBytes, 0, combined, 0, uassetBytes.length);
             System.arraycopy(uexpBytes, 0, combined, uassetBytes.length, uexpBytes.length);
         } else {
@@ -107,8 +115,11 @@ public final class UAssetPackage {
         }
 
         int legacyFileVersion = reader.readInt32();
-        if (legacyFileVersion >= 0) {
-            throw new IllegalArgumentException("Unsupported positive legacyFileVersion: " + legacyFileVersion);
+        // UE5.9 can store an offset table address in the upper bytes. Some early
+        // -9 packages wrote the low byte alone for a zero offset.
+        if (legacyFileVersion < 0 || legacyFileVersion == 0xf7) legacyFileVersion |= 0xffffff00;
+        if (legacyFileVersion >= 0 || legacyFileVersion < -9) {
+            throw new IllegalArgumentException("Unsupported legacyFileVersion: " + legacyFileVersion);
         }
         if (legacyFileVersion != -4) {
             reader.readInt32(); // LegacyUE3Version
@@ -116,31 +127,35 @@ public final class UAssetPackage {
         int fileVersionUE4 = reader.readInt32();
         int fileVersionUE5 = legacyFileVersion <= -8 ? reader.readInt32() : 0;
         reader.readInt32(); // FileVersionLicenseeUE
-
-        if (legacyFileVersion <= -9) {
-            // UE5.4+ SavedHash (20-byte FIoHash) or PackageSavedHash depending on version
-            // Handled via header offsets when reading standard summary layout below.
+        // UE5.9 ObjectVersion.h and PackageFileSummary.cpp. An unversioned
+        // package needs its producing build's object versions, never a guess.
+        if (fileVersionUE4 < 214 || fileVersionUE4 > 522
+                || (fileVersionUE5 != 0 && (fileVersionUE5 < 1000 || fileVersionUE5 > 1018))) {
+            throw new IllegalArgumentException("Unsupported or missing Unreal package version: "
+                    + fileVersionUE4 + "/" + fileVersionUE5);
         }
 
-        // CustomVersions (TArray<FCustomVersion>: Guid(16) + Version(4))
-        int customVersionCount = reader.readInt32();
-        if (customVersionCount < 0 || customVersionCount > 4096) {
-            throw new IllegalArgumentException("Invalid custom version count: " + customVersionCount);
+        int totalHeaderSize;
+        if (fileVersionUE5 >= 1016) {
+            // PACKAGE_SAVED_HASH moves TotalHeaderSize ahead of the custom version container.
+            reader.skip(20);
+            totalHeaderSize = reader.readInt32();
+        } else {
+            totalHeaderSize = 0;
         }
-        reader.skip(customVersionCount * 20);
 
-        int totalHeaderSize = reader.readInt32();
+        Map<UUID, Integer> customVersions = legacyFileVersion <= -2
+                ? readCustomVersions(reader, legacyFileVersion) : Map.of();
+
+        if (fileVersionUE5 < 1016) totalHeaderSize = reader.readInt32();
         String folderName = reader.readFString();
         int packageFlags = reader.readInt32();
         int nameCount = reader.readInt32();
         int nameOffset = reader.readInt32();
 
-        // UE5.1+ SoftObjectPathsCount/Offset (optional depending on version)
-        if (fileVersionUE5 >= 1008) {
-            reader.readInt32(); // SoftObjectPathsCount
-            reader.readInt32(); // SoftObjectPathsOffset
-        }
-        // LocalizationId (UE4.16+ when not FilterEditorOnly)
+        int softPathCount = fileVersionUE5 >= 1008 ? reader.readInt32() : 0;
+        int softPathOffset = fileVersionUE5 >= 1008 ? reader.readInt32() : 0;
+        // VER_UE4_ADDED_PACKAGE_SUMMARY_LOCALIZATION_ID, editor only
         if ((packageFlags & PKG_FILTER_EDITOR_ONLY) == 0 && fileVersionUE4 >= 516) {
             reader.readFString();
         }
@@ -161,14 +176,40 @@ public final class UAssetPackage {
                 exportCount, exportOffset, importCount, importOffset
         );
 
-        List<String> nameMap = readNameMap(reader, nameCount, nameOffset);
-        List<ImportEntry> imports = readImportMap(reader, nameMap, importCount, importOffset, fileVersionUE5);
-        List<ExportEntry> exports = readExportMap(reader, nameMap, exportCount, exportOffset, fileVersionUE4, fileVersionUE5);
+        List<String> nameMap = readNameMap(reader, summary);
+        if (softPathCount < 0 || softPathCount > 1_000_000) {
+            throw new IllegalArgumentException("Invalid soft object path count: " + softPathCount);
+        }
+        List<String> softObjectPaths = new ArrayList<>(softPathCount);
+        if (softPathCount > 0) {
+            reader.seek(softPathOffset);
+            for (int i = 0; i < softPathCount; i++) {
+                softObjectPaths.add(readInlinePath(reader, nameMap, summary));
+            }
+        }
+        List<ImportEntry> imports = readImportMap(reader, nameMap, summary);
+        List<ExportEntry> exports = readExportMap(reader, nameMap, summary);
 
-        return new UAssetPackage(summary, nameMap, imports, exports, combined);
+        return new UAssetPackage(summary, nameMap, imports, exports, combined, customVersions, softObjectPaths);
     }
 
-    private static List<String> readNameMap(UAssetBinaryReader reader, int count, int offset) {
+    private static Map<UUID, Integer> readCustomVersions(UAssetBinaryReader reader, int legacy) {
+        int count = reader.readInt32();
+        if (count < 0 || count > 4096) {
+            throw new IllegalArgumentException("Invalid custom version count: " + count);
+        }
+        Map<UUID, Integer> versions = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            UUID key = legacy == -2 ? new UUID(0, reader.readUInt32()) : reader.readGuid();
+            versions.put(key, reader.readInt32());
+            if (legacy <= -3 && legacy >= -5) reader.readFString(); // FriendlyName
+        }
+        return versions;
+    }
+
+    private static List<String> readNameMap(UAssetBinaryReader reader, Summary summary) {
+        int count = summary.nameCount();
+        int offset = summary.nameOffset();
         if (count < 0 || count > 1_000_000) {
             throw new IllegalArgumentException("Invalid NameMap count: " + count);
         }
@@ -178,39 +219,45 @@ public final class UAssetPackage {
         for (int i = 0; i < count; i++) {
             names.add(reader.readFString());
             // NonCasePreservingHash (uint16) + CasePreservingHash (uint16)
-            reader.skip(4);
+            if (summary.fileVersionUE4() >= 504) reader.skip(4);
         }
         return names;
     }
 
-    private static List<ImportEntry> readImportMap(UAssetBinaryReader reader, List<String> nameMap,
-                                                   int count, int offset, int ue5Version) {
+    private static List<ImportEntry> readImportMap(UAssetBinaryReader reader, List<String> nameMap, Summary summary) {
+        int count = summary.importCount();
         if (count < 0 || count > 500_000) {
             throw new IllegalArgumentException("Invalid ImportMap count: " + count);
         }
         List<ImportEntry> list = new ArrayList<>(count);
         if (count == 0) return list;
-        reader.seek(offset);
+        reader.seek(summary.importOffset());
+        // VER_UE4_NON_OUTER_PACKAGE_IMPORT added PackageName to editor imports. Cooked
+        // packages normally omit it. Later serializers may retain the full editor-width table.
+        boolean optional = summary.fileVersionUE5() >= 1003;
+        int fullWidth = 28 + 8 + (optional ? 4 : 0);
+        boolean fullTable = summary.fileVersionUE5() != 0
+                && (long) summary.exportOffset() - summary.importOffset() == (long) count * fullWidth;
+        boolean packageName = summary.fileVersionUE4() >= 520
+                && ((summary.packageFlags() & PKG_FILTER_EDITOR_ONLY) == 0 || fullTable);
         for (int i = 0; i < count; i++) {
             String classPackage = reader.readFName(nameMap);
             String className = reader.readFName(nameMap);
             int outerIndex = reader.readInt32();
             String objectName = reader.readFName(nameMap);
-            if (ue5Version >= 1002) {
-                // Optional PackageName FName (UE5.0+ VER_UE5_OPTIONAL_RESOURCES)
-                reader.skip(8);
-            }
-            if (ue5Version >= 1004) {
-                // bImportOptional (int32 bool)
-                reader.skip(4);
-            }
+            if (packageName) reader.readFName(nameMap);
+            if (optional) reader.readBool32(); // VER_UE5_OPTIONAL_RESOURCES
             list.add(new ImportEntry(i, classPackage, className, outerIndex, objectName));
         }
         return list;
     }
 
     private static List<ExportEntry> readExportMap(UAssetBinaryReader reader, List<String> nameMap,
-                                                   int count, int offset, int ue4Version, int ue5Version) {
+                                                   Summary summary) {
+        int count = summary.exportCount();
+        int offset = summary.exportOffset();
+        int ue4Version = summary.fileVersionUE4();
+        int ue5Version = summary.fileVersionUE5();
         if (count < 0 || count > 500_000) {
             throw new IllegalArgumentException("Invalid ExportMap count: " + count);
         }
@@ -229,21 +276,21 @@ public final class UAssetPackage {
             reader.skip(4); // bForcedExport
             reader.skip(4); // bNotForClient
             reader.skip(4); // bNotForServer
-            if (ue5Version < 1006) {
+            if (ue5Version < 1005) {
                 reader.skip(16); // PackageGuid (removed in UE5.1)
             }
-            if (ue5Version >= 1005) {
+            if (ue5Version >= 1006) {
                 reader.skip(4); // bIsInheritedInstance
             }
             reader.skip(4); // PackageFlags
-            reader.skip(4); // bNotAlwaysLoadedForEditorGame
-            reader.skip(4); // bIsAsset
-            if (ue5Version >= 1001) {
+            if (ue4Version >= 365) reader.skip(4); // bNotAlwaysLoadedForEditorGame
+            if (ue4Version >= 485) reader.skip(4); // bIsAsset
+            if (ue5Version >= 1003) {
                 reader.skip(4); // bGeneratePublicHash
             }
             // Dependency preload indices (FirstExportDependency + 4 counts = 20 bytes)
-            reader.skip(20);
-            if (ue5Version >= 1010) {
+            if (ue4Version >= 507) reader.skip(20);
+            if (ue5Version >= 1010 && summary.propertyFormat() != PropertyFormat.UNVERSIONED) {
                 reader.skip(16); // ScriptSerializationStartOffset + ScriptSerializationEndOffset
             }
 
@@ -253,6 +300,27 @@ public final class UAssetPackage {
         return list;
     }
 
+    String readSoftObjectPath(UAssetBinaryReader reader) {
+        if (softObjectPaths.isEmpty()) return readInlinePath(reader, nameMap, summary);
+        int index = reader.readInt32();
+        if (index < 0 || index >= softObjectPaths.size()) {
+            throw new IllegalArgumentException("Invalid soft object path index: " + index);
+        }
+        return softObjectPaths.get(index);
+    }
+
+    private static String readInlinePath(UAssetBinaryReader reader, List<String> names, Summary summary) {
+        if (summary.fileVersionUE4() < 514) return reader.readFString();
+        String asset = reader.readFName(names);
+        if (summary.fileVersionUE5() >= 1007) {
+            String object = reader.readFName(names);
+            if (!"None".equals(object)) asset += "." + object;
+        }
+        String subPath = reader.readFString();
+        return subPath.isEmpty() ? asset : asset + ":" + subPath;
+    }
+
+    public int customVersion(UUID id) { return customVersions.getOrDefault(id, -1); }
     public Summary summary() { return summary; }
     public List<String> nameMap() { return nameMap; }
     public List<ImportEntry> imports() { return imports; }
@@ -304,7 +372,7 @@ public final class UAssetPackage {
     public byte @Nullable [] sliceExportPayload(ExportEntry export) {
         long start = export.serialOffset();
         long size = export.serialSize();
-        if (start < 0 || size <= 0 || start + size > combinedData.length) {
+        if (start < 0 || size <= 0 || size > combinedData.length - start) {
             return null;
         }
         byte[] out = new byte[(int) size];

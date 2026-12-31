@@ -1,20 +1,15 @@
 package com.kltyton.lumenfx.client.simulation.niagara;
 
 import com.kltyton.lumenfx.effect.niagara.VectorProgram.Opcode;
+import com.kltyton.lumenfx.platform.LumenNativeLibrary;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.system.Library;
 import org.lwjgl.system.SharedLibrary;
 
 /** Platform intrinsic functions and SIMD VectorVM block execution over four/eight-lane batches. */
 public final class NativeVectorMath {
     static final int INSTR_WORDS = 8;
 
-    private static final SharedLibrary LIBRARY = Library.loadNative(NativeVectorMath.class, "lumenfx", "lumenfx_math", true);
-    static {
-        String path = LIBRARY.getPath();
-        if (path == null) throw new UnsatisfiedLinkError("LumenFX math library has no loadable filesystem path");
-        System.load(path);
-    }
+    private static final SharedLibrary LIBRARY = LumenNativeLibrary.load(NativeVectorMath.class, "lumenfx_math");
 
     public static long initialize() { return LIBRARY.address(); }
 

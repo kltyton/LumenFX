@@ -118,7 +118,7 @@ public record MinecraftNiagaraCollisionWorld(ClientLevel level) implements Niaga
         };
     }
 
-    private static Hit hit(BlockHitResult hit) {
+    public static Hit hit(BlockHitResult hit) {
         Direction direction = hit.getDirection();
         return new Hit(hit.getLocation(), new Vec3(direction.getStepX(), direction.getStepY(), direction.getStepZ()),
                 hit.isInside(), 0f, 0f, 0);

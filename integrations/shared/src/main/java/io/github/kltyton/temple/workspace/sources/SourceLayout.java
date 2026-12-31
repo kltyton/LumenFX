@@ -12,7 +12,15 @@ import java.util.*;
 public final class SourceLayout {
     public record Descriptor(int schema, String target, String selection, String targetDirectory,
                              String projectDirectory, List<String> javaRoots, List<String> resourceRoots,
-                             Map<String, String> inputs, List<String> inventory) {}
+                             Map<String, String> inputs, List<String> inventory,
+                             Map<String, List<String>> javaOverlays) {
+        public Descriptor(int schema, String target, String selection, String targetDirectory,
+                          String projectDirectory, List<String> javaRoots, List<String> resourceRoots,
+                          Map<String, String> inputs, List<String> inventory) {
+            this(schema, target, selection, targetDirectory, projectDirectory, javaRoots, resourceRoots,
+                    inputs, inventory, Map.of());
+        }
+    }
     public record SourceRoot(Path path, boolean resource) {}
     public record Target(String id, Path targetDirectory, Path projectDirectory, List<SourceRoot> roots) {}
     public record Problem(String code, String detail) {}
@@ -65,17 +73,21 @@ public final class SourceLayout {
                     List<SourceRoot> roots = new ArrayList<>();
                     addRoots(common, model.javaRoots(), false, roots);
                     addRoots(common, model.resourceRoots(), true, roots);
-                    Set<Path> classes = new HashSet<>();
+                    Map<String, List<String>> classes = new TreeMap<>();
                     for (SourceRoot source : roots) {
                         if (source.resource()) continue;
                         try (var javaFiles = Files.walk(source.path())) {
                             for (Path javaFile : javaFiles.filter(Files::isRegularFile)
                                     .filter(path -> path.toString().endsWith(".java")).toList()) {
-                                Path name = source.path().relativize(javaFile);
-                                if (!classes.add(name)) problems.add(new Problem("sourceDuplicate", id + ": " + name));
+                                String name = relative(source.path(), javaFile);
+                                classes.computeIfAbsent(name, ignored -> new ArrayList<>()).add(relative(root, javaFile));
                             }
                         }
                     }
+                    // A deliberate override must match every participating file in Gradle's order.
+                    // New duplicates and a removed or reordered winner must still fail the audit.
+                    classes.values().removeIf(pathsForClass -> pathsForClass.size() == 1);
+                    verifyOverlays(id, classes, model.javaOverlays(), problems);
                     targets.add(new Target(id, targetDirectory, expected, List.copyOf(roots)));
                 } catch (IOException | IllegalArgumentException error) {
                     problems.add(new Problem("sourceModelInvalid", id + ": " + error.getMessage()));
@@ -104,6 +116,17 @@ public final class SourceLayout {
             }
         }
         return new Snapshot(common, selection, List.copyOf(targets), List.copyOf(problems), List.copyOf(unassigned));
+    }
+
+    static void verifyOverlays(String target, Map<String, List<String>> actual, Map<String, List<String>> expected,
+                               List<Problem> problems) {
+        for (var entry : actual.entrySet()) {
+            if (!entry.getValue().equals(expected.get(entry.getKey())))
+                problems.add(new Problem("sourceDuplicate", target + ": " + entry.getKey()));
+        }
+        for (String name : expected.keySet()) {
+            if (!actual.containsKey(name)) problems.add(new Problem("sourceModelStale", target + ": " + name));
+        }
     }
 
     private static void addRoots(Path common, List<String> paths, boolean resource, List<SourceRoot> roots) throws IOException {
