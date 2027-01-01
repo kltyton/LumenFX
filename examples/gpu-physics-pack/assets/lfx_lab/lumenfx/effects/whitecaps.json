@@ -1,0 +1,59 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "whitecaps",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 2048,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "shallow_water",
+        "radius": 0.068,
+        "range": 0.3,
+        "columns": 64,
+        "iterations": 8,
+        "max_speed": 3,
+        "wave_drive": 14,
+        "damping": 0.15
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 8,
+      "width": 0.13,
+      "height": 0.13,
+      "start_color": [
+        0.1,
+        0.5,
+        0.9,
+        1
+      ],
+      "shape": {
+        "type": "point"
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 2048
+        }
+      ]
+    }
+  ]
+}

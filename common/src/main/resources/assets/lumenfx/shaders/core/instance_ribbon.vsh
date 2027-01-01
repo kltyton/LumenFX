@@ -89,6 +89,26 @@ void main() {
     effectColor = end ? ColorB : ColorA;
     effectParticle = end ? ParticleB : ParticleA;
     effectCustom = end ? CustomB : CustomA;
+    if (explicitCorners && (instanceControl & 0x40000u) != 0u) {
+        int k = (end ? 1 : 0) + (upper ? 2 : 0);
+        vec4 surface = upper ? effectParticle : effectCustom;
+        effectCustom = vec4(surface.xyz, 1.0);
+        effectParticle = vec4(UvTransform[k], 0.0, surface.w, surface.w);
+        if (upper) effectColor.rgb = end ? RibbonVRange.xyz : RibbonControlVRange.yzw;
+        effectUV = vec2(UvRanges[k], upper ? 1.0 : 0.0);
+        effectUV1 = effectUV;
+    } else if (explicitCorners && (instanceControl & 0x80000u) != 0u) {
+        // A cloth triangle duplicates its third vertex. Both UV axes are per corner.
+        int k = (end ? 1 : 0) + (upper ? 2 : 0);
+        effectUV = vec2(UvRanges[k], UvTransform[k]);
+        effectUV1 = effectUV;
+    } else if (explicitCorners && (instanceControl & 0x100000u) != 0u) {
+        // The second pair of volume corner colors travels in the particle lanes.
+        if (upper) effectColor = effectParticle;
+        effectParticle = vec4(0.0, 0.0, RibbonControlVRange.y, RibbonControlVRange.y);
+        effectUV = vec2(end ? 1.0 : 0.0, upper ? 1.0 : 0.0);
+        effectUV1 = effectUV;
+    }
 #if LFX_EXTRA_MATERIAL
     int extraBase = ExtraInfo.x + LFX_MOTION_INSTANCE_ID * ExtraInfo.y + (end ? 12 : 0);
     effectCustom1 = lfx_read_extra(extraBase);

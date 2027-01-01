@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "lumenfx_graph:diffusion",
+  "parameters": {"spread": {"group": "Heat", "min": 0, "default": 0.082, "max": 0.1666}},
+  "nodes": [
+    {"id":"xMinus","op":"grid_read","at":[10,23],"in":{"dx":-1}},
+    {"id":"xPlus","op":"grid_read","at":[250,23],"in":{"dx":1}},
+    {"id":"xSum","op":"compute","at":[493,23],"in":{"formula":"a+b","a":{"ref":"xMinus"},"b":{"ref":"xPlus"}}},
+    {"id":"yMinus","op":"grid_read","at":[10,325],"in":{"dy":-1}},
+    {"id":"yPlus","op":"grid_read","at":[250,325],"in":{"dy":1}},
+    {"id":"ySum","op":"compute","at":[493,325],"in":{"formula":"a+b","a":{"ref":"yMinus"},"b":{"ref":"yPlus"}}},
+    {"id":"zMinus","op":"grid_read","at":[10,627],"in":{"dz":-1}},
+    {"id":"zPlus","op":"grid_read","at":[250,627],"in":{"dz":1}},
+    {"id":"zSum","op":"compute","at":[493,627],"in":{"formula":"a+b","a":{"ref":"zMinus"},"b":{"ref":"zPlus"}}},
+    {"id":"head","op":"read","at":[255,926],"in":{"slot":"x"}},
+    {"id":"curvature","op":"compute","at":[740,115],"in":{"formula":"a+b+c-6*d","a":{"ref":"xSum"},"b":{"ref":"ySum"},"c":{"ref":"zSum"},"d":{"ref":"head"}}},
+    {"id":"heat","op":"compute","at":[982,250],"in":{"formula":"a+b*c","a":{"ref":"head"},"b":{"ref":"curvature"},"c":{"param":"spread"}}},
+    {"id":"layer","op":"read","at":[985,570],"in":{"slot":"cell_z"}},
+    {"id":"depth","op":"read","at":[985,740],"in":{"slot":"depth"}},
+    {"id":"fraction","op":"compute","at":[1220,530],"in":{"formula":"(a+0.5)/b","a":{"ref":"layer"},"b":{"ref":"depth"}}},
+    {"id":"diffusion","op":"kernel","at":[1450,185],"in":{"count":384,"rows":8,"layers":6,"steps":1,"x":{"ref":"heat"},"y":{"ref":"curvature"},"z":{"ref":"layer"},"w":{"ref":"fraction"}}}
+  ]
+}

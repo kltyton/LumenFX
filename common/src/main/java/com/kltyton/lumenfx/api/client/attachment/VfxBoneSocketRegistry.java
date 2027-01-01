@@ -1,5 +1,7 @@
 package com.kltyton.lumenfx.api.client.attachment;
 
+import com.kltyton.lumenfx.client.compat.interop.CreateStructures;
+import com.kltyton.lumenfx.client.compat.interop.PlayerModelSockets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -150,9 +152,6 @@ public final class VfxBoneSocketRegistry {
             return null;
         }
         List<Entry> snapshot = PROVIDERS;
-        if (snapshot.isEmpty()) {
-            return null;
-        }
         float clampedTick = Float.isFinite(partialTick) ? Math.max(0.0f, Math.min(1.0f, partialTick)) : 1.0f;
         for (Entry entry : snapshot) {
             try {
@@ -162,6 +161,7 @@ public final class VfxBoneSocketRegistry {
                 // Fault isolation: one optional provider failing must never break other providers or rendering.
             }
         }
-        return null;
+        if (socketName.startsWith("create:")) return CreateStructures.socket(entity, socketName, clampedTick);
+        return PlayerModelSockets.sample(entity, socketName, clampedTick);
     }
 }

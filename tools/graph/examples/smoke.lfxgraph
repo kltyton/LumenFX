@@ -1,0 +1,17 @@
+{
+  "version":1,
+  "id":"lfx_lab:smoke",
+  "parameters":{
+    "extinction":{"group":"Volume","default":3,"min":0.01,"max":100},
+    "anisotropy":{"group":"Volume","default":0.2,"min":-0.9,"max":0.9}
+  },
+  "nodes":[
+    {"id":"grid","op":"physics","at":[730,20],"in":{"source":{"ref":"spawn"},"solver":"smoke","resolution":64,"columns":8,
+      "iterations":3,"spacing":0.12,"wind":[0.08,0.3,0],"extinction":{"param":"extinction"},"anisotropy":{"param":"anisotropy"}}},
+    {"id":"source","op":"emitter","at":[20,20],"in":{"capacity":512,"rate":80,"duration":5}},
+    {"id":"pipe","op":"shape","at":[260,20],"in":{"source":{"ref":"source"},"kind":"sphere","size":[0.15,0.1,0.15]}},
+    {"id":"spawn","op":"initialize","at":[495,20],"in":{"source":{"ref":"pipe"},"lifetime":3,"speed":0.2,"tint":[0.64,0.8,1,0.55]}},
+    {"id":"mist","op":"material","at":[260,305],"in":{"blend":"alpha","mask":"texture"}},
+    {"id":"haze","op":"render","at":[970,70],"in":{"source":{"ref":"grid"},"material":{"ref":"mist"}}}
+  ]
+}

@@ -1,141 +1,141 @@
 package com.kltyton.lumenfx.client.resource;
 
-import com.kltyton.lumenfx.client.render.compute.RenderUploadBatch;
-import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
-import com.kltyton.lumenfx.client.playback.EffectTeardown;
-import java.util.ArrayDeque;
-import java.util.function.BooleanSupplier;
-import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
-
-import com.kltyton.lumenfx.effect.asset.VectorFieldLoader;
-import com.kltyton.lumenfx.client.resource.niagara.splat.NiagaraGaussianSplatLoader;
-import com.kltyton.lumenfx.effect.niagara.interfaces.splat.NiagaraGaussianSplatAsset;
-
-import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
-
-import com.kltyton.lumenfx.client.resource.niagara.cache.NiagaraSimCacheLoader;
-import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
-import com.kltyton.lumenfx.effect.render.volume.SparseVolumeTextureAsset;
-import com.kltyton.lumenfx.client.resource.volume.SparseVolumeTextureLoader;
-import com.kltyton.lumenfx.client.resource.niagara.volume.NiagaraVolumeCacheLoader;
-import com.kltyton.lumenfx.client.resource.niagara.groom.NiagaraGroomAssetLoader;
-import com.kltyton.lumenfx.api.client.groom.NiagaraGroomAsset;
-import com.kltyton.lumenfx.effect.niagara.interfaces.volume.NiagaraVolumeCacheAsset;
-import java.io.UncheckedIOException;
-
-import com.kltyton.lumenfx.client.resource.mesh.SkeletalMeshAssetLoader;
-import com.kltyton.lumenfx.client.resource.mesh.SkeletalMeshStreaming;
-import com.kltyton.lumenfx.effect.render.mesh.SkeletalMeshAsset;
-
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kltyton.lumenfx.client.VfxEngine;
-import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshSorting;
-import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting;
-import com.kltyton.lumenfx.client.resource.texture.EffectTexture;
-import com.kltyton.lumenfx.client.resource.texture.EffectTextureLoader;
-import com.kltyton.lumenfx.client.resource.texture.TextureSourceBatch;
-import com.kltyton.lumenfx.client.resource.texture.VanillaTextureWarmup;
-import com.kltyton.lumenfx.client.resource.texture.EffectTextures;
-import com.kltyton.lumenfx.effect.asset.unity.UnityShapeTextureLoader;
-import com.kltyton.lumenfx.effect.unity.UnityShapeTexture;
-import com.kltyton.lumenfx.client.resource.texture.PreparedTexture;
-import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
-import com.kltyton.lumenfx.client.resource.texture.energy.ShadingEnergyTable;
-import com.kltyton.lumenfx.client.resource.texture.energy.SimpleVolumeLookup;
-import com.kltyton.lumenfx.client.resource.texture.lighting.PerlinNoiseTextures;
-import com.kltyton.lumenfx.client.resource.texture.lighting.BlueNoiseTextures;
-import com.kltyton.lumenfx.client.resource.texture.splat.GaussianSplatLutTextures;
-import com.kltyton.lumenfx.client.resource.texture.subsurface.SubsurfaceProfiles;
-import com.kltyton.lumenfx.client.resource.texture.specular.SpecularProfiles;
-import com.kltyton.lumenfx.client.resource.texture.toon.ToonProfiles;
-import com.kltyton.lumenfx.client.resource.light.DirectionalShadowResources;
-import com.kltyton.lumenfx.client.resource.light.VolumetricLightmapResources;
-import com.kltyton.lumenfx.client.resource.light.SceneIndirectLightingJson;
-import com.kltyton.lumenfx.client.resource.light.SkyLightReflectionResources;
-import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTexture;
-import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureDefinition;
-import com.kltyton.lumenfx.client.resource.shader.PreparedFogIntegration;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraShaders;
-import com.kltyton.lumenfx.client.resource.shader.NiagaraShaderResources;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraDrawShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraSortShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraIdShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraMeshSceneShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraNaniteShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraGaussianSplatShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNaniteVertexMaterial;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNaniteMaterials;
-import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraStatelessShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedTextureMipShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedShadingEnergyShaders;
-import com.kltyton.lumenfx.client.resource.shader.PreparedVolumeMaterial;
-import com.kltyton.lumenfx.client.render.texture.target.TextureMipPrograms;
-import com.kltyton.lumenfx.client.resource.texture.virtual.VirtualTextureResources;
-import com.kltyton.lumenfx.client.resource.texture.virtual.VirtualTextureTileSource;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.kltyton.lumenfx.api.client.groom.NiagaraGroomAsset;
+import com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile;
+import com.kltyton.lumenfx.api.client.parameter.NiagaraRuntimeVirtualTexture.Material;
 import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTextureDefinition;
 import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTexturePlacement;
 import com.kltyton.lumenfx.api.client.parameter.RuntimeVirtualTexturePrimitive.Settings;
-import com.kltyton.lumenfx.api.client.parameter.NiagaraRuntimeVirtualTexture.Material;
-import com.kltyton.lumenfx.client.resource.shader.PreparedRuntimeVirtualTextureShaders;
-import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
-import com.kltyton.lumenfx.effect.render.fog.VolumetricFog;
-import com.kltyton.lumenfx.effect.EffectDefinition;
-import com.kltyton.lumenfx.effect.MaterialDefinition;
-import com.kltyton.lumenfx.effect.noise.VectorFieldVolume;
-import com.kltyton.lumenfx.client.simulation.niagara.curve.NativeCurveSampler;
-import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
-import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
-import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
-import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshStreaming;
-import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import com.kltyton.lumenfx.client.VfxEngine;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge;
+import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader;
+import com.kltyton.lumenfx.client.playback.EffectTeardown;
+import com.kltyton.lumenfx.client.render.compute.RenderUploadBatch;
+import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
+import com.kltyton.lumenfx.client.render.diagnostic.MaterialTrace;
+import com.kltyton.lumenfx.client.render.hdr.WorldHdrCapture;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuMeshSorting;
+import com.kltyton.lumenfx.client.render.niagara.gpu.NiagaraGpuSpriteSorting;
+import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
+import com.kltyton.lumenfx.client.render.texture.target.TextureMipPrograms;
 import com.kltyton.lumenfx.client.resource.effekseer.EffekseerResourceResolver;
+import com.kltyton.lumenfx.client.resource.light.DirectionalShadowResources;
+import com.kltyton.lumenfx.client.resource.light.SceneIndirectLightingJson;
+import com.kltyton.lumenfx.client.resource.light.SkyLightReflectionResources;
+import com.kltyton.lumenfx.client.resource.light.VolumetricLightmapResources;
+import com.kltyton.lumenfx.client.resource.mesh.SkeletalMeshAssetLoader;
+import com.kltyton.lumenfx.client.resource.mesh.SkeletalMeshStreaming;
+import com.kltyton.lumenfx.client.resource.niagara.cache.NiagaraSimCacheLoader;
+import com.kltyton.lumenfx.client.resource.niagara.groom.NiagaraGroomAssetLoader;
+import com.kltyton.lumenfx.client.resource.niagara.splat.NiagaraGaussianSplatLoader;
+import com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources;
+import com.kltyton.lumenfx.client.resource.niagara.volume.NiagaraVolumeCacheLoader;
+import com.kltyton.lumenfx.client.resource.shader.NiagaraShaderResources;
+import com.kltyton.lumenfx.client.resource.shader.PreparedFogIntegration;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNaniteMaterials;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNaniteVertexMaterial;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraDrawShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraGaussianSplatShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraIdShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraMeshSceneShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraNaniteShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraSortShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedNiagaraStatelessShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedRuntimeVirtualTextureShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedShadingEnergyShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedTextureMipShaders;
+import com.kltyton.lumenfx.client.resource.shader.PreparedVolumeMaterial;
+import com.kltyton.lumenfx.client.resource.shader.ShaderResourceFiles;
+import com.kltyton.lumenfx.client.resource.texture.EffectTexture;
+import com.kltyton.lumenfx.client.resource.texture.EffectTextureLoader;
+import com.kltyton.lumenfx.client.resource.texture.EffectTextures;
+import com.kltyton.lumenfx.client.resource.texture.PreparedTexture;
+import com.kltyton.lumenfx.client.resource.texture.TextureMetadata;
+import com.kltyton.lumenfx.client.resource.texture.TextureSourceBatch;
+import com.kltyton.lumenfx.client.resource.texture.VanillaTextureWarmup;
+import com.kltyton.lumenfx.client.resource.texture.energy.ShadingEnergyTable;
+import com.kltyton.lumenfx.client.resource.texture.energy.SimpleVolumeLookup;
+import com.kltyton.lumenfx.client.resource.texture.lighting.BlueNoiseTextures;
+import com.kltyton.lumenfx.client.resource.texture.lighting.PerlinNoiseTextures;
+import com.kltyton.lumenfx.client.resource.texture.specular.SpecularProfiles;
+import com.kltyton.lumenfx.client.resource.texture.splat.GaussianSplatLutTextures;
+import com.kltyton.lumenfx.client.resource.texture.subsurface.SubsurfaceProfiles;
+import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTexture;
+import com.kltyton.lumenfx.client.resource.texture.target.RenderTargetTextureDefinition;
+import com.kltyton.lumenfx.client.resource.texture.toon.ToonProfiles;
+import com.kltyton.lumenfx.client.resource.texture.virtual.VirtualTextureResources;
+import com.kltyton.lumenfx.client.resource.texture.virtual.VirtualTextureTileSource;
+import com.kltyton.lumenfx.client.resource.volume.SparseVolumeTextureLoader;
+import com.kltyton.lumenfx.client.simulation.niagara.curve.NativeCurveSampler;
+import com.kltyton.lumenfx.effect.EffectDefinition;
+import com.kltyton.lumenfx.effect.EmitterDefinition;
+import com.kltyton.lumenfx.effect.MaterialDefinition;
+import com.kltyton.lumenfx.effect.asset.EffectJsonFields;
+import com.kltyton.lumenfx.effect.asset.VectorFieldLoader;
 import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerEffectMapper;
 import com.kltyton.lumenfx.effect.asset.effekseer.EffekseerPackage;
+import com.kltyton.lumenfx.effect.asset.fx.FxEffectMapper;
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshAssetLoader;
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshGeometryLoader;
+import com.kltyton.lumenfx.effect.asset.mesh.StaticMeshStreaming;
+import com.kltyton.lumenfx.effect.asset.unity.UnityShapeTextureLoader;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetNiagaraMapper;
 import com.kltyton.lumenfx.effect.asset.unreal.UAssetPackage;
+import com.kltyton.lumenfx.effect.niagara.NiagaraDefinition;
+import com.kltyton.lumenfx.effect.niagara.cache.NiagaraSimulationCache;
+import com.kltyton.lumenfx.effect.niagara.interfaces.splat.NiagaraGaussianSplatAsset;
+import com.kltyton.lumenfx.effect.niagara.interfaces.volume.NiagaraVolumeCacheAsset;
+import com.kltyton.lumenfx.effect.noise.VectorFieldVolume;
+import com.kltyton.lumenfx.effect.render.fog.VolumetricFog;
+import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
+import com.kltyton.lumenfx.effect.render.mesh.SkeletalMeshAsset;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshAsset;
+import com.kltyton.lumenfx.effect.render.mesh.StaticMeshGeometry;
+import com.kltyton.lumenfx.effect.render.volume.SparseVolumeTextureAsset;
+import com.kltyton.lumenfx.effect.unity.UnityShapeTexture;
 import com.kltyton.lumenfx.gpu.LumenGpu;
 import com.kltyton.lumenfx.gpu.LumenVulkanBridge;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import java.util.concurrent.Executor;
-import java.util.concurrent.CompletableFuture;
 import net.minecraft.util.profiling.ProfilerFiller;
-import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import com.kltyton.lumenfx.api.client.material.MaterialSlotOverlayProfile;
-import com.kltyton.lumenfx.client.compat.vibrant.VibrantMaterialBridge;
-import com.kltyton.lumenfx.client.compat.vibrant.VibrantTextureSetLoader;
-import com.kltyton.lumenfx.client.render.compute.ShaderProgram;
-import com.kltyton.lumenfx.client.render.shader.LumenLegacyFragmentShaders;
-import com.kltyton.lumenfx.client.resource.niagara.texture.NiagaraTextureResources;
-import com.kltyton.lumenfx.client.resource.shader.ShaderResourceFiles;
-import com.kltyton.lumenfx.effect.EmitterDefinition;
-import com.kltyton.lumenfx.effect.asset.EffectJsonFields;
-import com.kltyton.lumenfx.effect.render.mesh.MeshRendererSettings;
-import java.util.stream.Stream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionService;
-import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+
 public final class EffectResources extends RenderReloadListener<EffectResources.Prepared> {
     private static final Logger LOGGER = LoggerFactory.getLogger(EffectResources.class);
     // Repeated 128- and 256-pixel effect maps often have sub-MiB mip chains.
@@ -752,14 +752,14 @@ public final class EffectResources extends RenderReloadListener<EffectResources.
 
     private static String mipFingerprint(List<ByteBuffer> mips) {
         try {
-            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            var digest = MessageDigest.getInstance("SHA-256");
             for (ByteBuffer mip : mips) {
                 ByteBuffer bytes = mip.duplicate();
-                digest.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.remaining()).array());
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.remaining()).array());
                 digest.update(bytes);
             }
-            return java.util.HexFormat.of().formatHex(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException impossible) {
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
     }
@@ -823,7 +823,7 @@ public final class EffectResources extends RenderReloadListener<EffectResources.
                 prepared.fogIntegration(), prepared.niagaraShaders(),
                 prepared.niagaraDrawShaders(), prepared.niagaraSortShaders(), prepared.niagaraIdShaders(), prepared.meshSceneShaders(), prepared.statelessShaders(), prepared.naniteShaders(), prepared.gaussianSplatShaders(), prepared.naniteMaterials())
                 .installStaged(render, new TextureInstallation(prepared, resources, ticket, background))
-                .thenCompose(ignored -> VfxEngine.INSTANCE.prewarmReloadMaterials(render));
+                .thenCompose(ignored -> VfxEngine.INSTANCE.prewarmReloadMaterials(render, background));
     }
 
     /** Holds unpublished textures across host frames. Prepared CPU payloads are released per upload. */

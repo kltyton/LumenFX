@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "quality": "HIGH",
+  "instances": [
+    {
+      "effect": "lfx_lab:campfire",
+      "count": 3,
+      "at": [
+        -2,
+        4.0,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:impact_spray",
+      "count": 3,
+      "at": [
+        -1,
+        4.0,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:rope",
+      "count": 3,
+      "at": [
+        0,
+        4.0,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:curtain",
+      "count": 3,
+      "at": [
+        1,
+        4.0,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:gel",
+      "count": 3,
+      "at": [
+        2,
+        4.0,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:water_orb",
+      "count": 3,
+      "at": [
+        -2,
+        4.4,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:shoal",
+      "count": 3,
+      "at": [
+        -1,
+        4.4,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:surface",
+      "count": 3,
+      "at": [
+        0,
+        4.4,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:gust",
+      "count": 3,
+      "at": [
+        1,
+        4.4,
+        -3
+      ]
+    },
+    {
+      "effect": "lfx_lab:whitecaps",
+      "count": 3,
+      "at": [
+        2,
+        4.4,
+        -3
+      ]
+    }
+  ]
+}

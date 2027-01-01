@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumenFX · 外部特效图</title>
+<link rel="stylesheet" href="./editor.css">
+<header>
+    <strong>✳ LumenFX</strong><span>特效图</span>
+    <button id="open">打开工程或模块</button><input id="file" type="file" accept=".lfxgraph,.lfxmodule,.json" hidden>
+    <button id="save">保存工程</button><button id="module">保存选区为模块</button><button id="undo">撤销</button><button id="redo">重做</button>
+    <label>缩放 <input id="zoom" type="range" min="35" max="130" value="73"></label>
+    <button id="fit" title="适应全图，Shift 点击适应选区">适应</button>
+    <button id="compile">导出效果 JSON</button>
+</header>
+<dialog id="boundary">
+    <form method="dialog">
+        <h3>连接模块输入</h3>
+        <p>可以先留空，插入后再接线。</p>
+        <div id="boundary-inputs"></div>
+        <button value="cancel">取消</button>
+        <button value="insert">插入选区</button>
+    </form>
+</dialog>
+<main>
+<aside>
+    <select id="samples" aria-label="打开内置示例">
+        <option value="">示例工程…</option>
+        <option value="boids">粒子 · 群集</option>
+        <option value="impact">事件 · 碰撞水花</option>
+        <option value="evaporation">物理 · 相变与蒸汽</option>
+        <option value="condensation">物理 · 蒸汽凝结</option>
+        <option value="cascade">事件 · 多级接力</option>
+        <option value="chime">动画 · 脉冲序列</option>
+        <option value="duet">子图 · 双重脉冲</option>
+        <option value="chord">子图 · 双轨分拍</option>
+        <option value="loom">时钟 · 绳索与伴星</option>
+        <option value="smoke">体积 · 烟雾重建</option>
+        <option value="helix">程序生成 · 双螺旋</option>
+        <option value="facets">离线采样 · 晶面萤火</option>
+        <option value="bronze">实体表面 · 铜</option>
+        <option value="medium">液体 · 表面重建</option>
+        <option value="dusk">后处理 · 暮色</option>
+        <option value="signal">材质 · 脉冲</option>
+        <option value="pearl">材质 · 珠光与折射</option>
+        <option value="lens">材质 · 场景透镜</option>
+        <option value="iris">材质 · 光斑</option>
+        <option value="whorl">力场 · 上升涡旋</option>
+        <option value="wave">计算 · 波动</option>
+        <option value="pool">计算 · 二维涟漪</option>
+        <option value="diffusion">计算 · 体积扩散</option>
+    </select>
+    <select id="domain" aria-label="按节点用途筛选"><option value="">全部节点</option></select>
+    <input type="search" id="search" placeholder="搜索节点…">
+    <div id="branch-tools">
+        <input id="branch-name" aria-label="新子图名称" maxlength="64" placeholder="Branch">
+        <button id="collapse" title="收起选区为共享子图 · Ctrl+G">创建子图</button>
+        <button id="detach" title="将当前实例变成独立节点">展开</button>
+        <small id="action-status" role="status"></small>
+    </div>
+    <details id="leaf-tools" hidden>
+        <summary>跨层选取</summary>
+        <p>按住 Ctrl 多选。展开所选路径所在的实例副本，保留当前绑定。</p>
+        <select id="leaf-members" multiple size="9" aria-label="按实例路径选取成员"></select>
+        <button id="save-leaves">导出选中成员</button>
+    </details>
+    <a href="./trace.html" id="trace" target="_blank" rel="noopener">实机调度记录 ↗</a>
+    <a href="./review.html" id="review" target="_blank" rel="noopener">场景缓存审阅 ↗</a>
+    <details id="formats"><summary>创作规范</summary>
+        <button id="registry">导出节点注册表</button>
+        <button id="capabilities">导出类型与阶段</button>
+        <button id="schema">导出 JSON Schema</button>
+    </details>
+    <div id="palette"></div>
+</aside>
+<section id="work">
+    <div id="viewport"><div id="plane"><svg width="4500" height="3200" id="links"></svg><div id="nodes"></div></div></div>
+    <div id="hint"><span>先点输出，再点输入。Shift 多选，Ctrl+G 创建子图，Ctrl+D 复制，Delete 删除。</span>
+        <button id="pack" hidden>导出资源包 ZIP</button>
+    </div>
+    <div id="report"></div>
+    <div id="issues" hidden>
+        <select id="issue" aria-label="编译提示"></select>
+        <button id="locate-issue">定位</button>
+    </div>
+    <details><summary>编译分析 · 调度与依赖</summary><pre id="json"></pre></details>
+</section>
+<aside id="side">
+    <div id="view-tools">
+        <div class="line">
+            <select id="view" aria-label="预览相机">
+                <option value="orbit">自由视角</option><option value="front">正视</option>
+                <option value="top">俯视</option><option value="side">侧视</option>
+            </select>
+            <button id="focus" title="将选中对象移到视图中心">聚焦</button>
+            <button id="reset-view">复位</button>
+            <button id="add-light">＋ 灯光</button>
+        </div>
+        <div id="scene-row" hidden>
+            <select id="scene" aria-label="选择场景节点"></select>
+            <select id="edit-field" aria-label="操作场景属性" title="拖动轴移动或调整尺寸。拖动圆环旋转。Ctrl 吸附 ¼ 格或 15°。" hidden></select>
+            <output id="coordinates"></output>
+        </div>
+    </div>
+    <canvas id="preview" width="640" height="390" aria-label="拖动旋转，Shift 拖动平移，滚轮缩放。拖动箭头移动对象，Ctrl 吸附四分之一格。"></canvas>
+    <div id="ruler" hidden>
+        <select id="measure" aria-label="测量选中节点到目标的距离"></select>
+        <output id="distance"></output>
+    </div>
+    <div id="playback" class="line"><button id="play">暂停</button><button id="step">单步</button>
+        <select id="speed"><option>1</option><option>0.5</option><option>0.25</option></select>
+        <input id="clock" type="range" value="0" max="10" min="0" step="0.01"><output id="time"></output></div>
+    <details id="material-tools" hidden>
+        <summary>材质试片与逐节点取样</summary>
+        <div class="line">
+            <select id="mat-name" aria-label="材质"></select>
+            <select id="mat-mode" aria-label="显示方式">
+                <option value="composite">合成</option><option value="rgb">RGB</option>
+                <option value="alpha">透明度</option><option value="raw">原值</option>
+            </select>
+        </div>
+        <div id="mat-swatch">
+            <canvas id="mat-canvas" width="96" height="96" aria-label="单击像素查看中间值"></canvas>
+            <i id="mat-cursor"></i>
+        </div>
+        <output id="mat-color"></output>
+        <div class="line"><button id="mat-sync">取当前时间</button>
+            <input type="range" id="mat-time" min="0" max="10" value="0" step=".01" aria-label="预览秒数">
+            <output id="mat-seconds">0.00 s</output>
+        </div>
+        <div class="line"><select id="mat-slot" aria-label="预览采样槽"></select>
+            <button id="mat-file">载入图片</button>
+            <input id="mat-image" type="file" accept="image/png,image/webp,image/jpeg" hidden>
+            <button id="mat-clear">还原此槽</button>
+        </div>
+        <small id="mat-binding"></small>
+        <button id="mat-demo" hidden>使用示意背景</button>
+        <label>顶点与镜头 <input id="mat-inputs" value="{}" title="JSON，可填 color、custom、particle、position、uv1、cameraRight、cameraUp、screen、exposure、flipY"></label>
+        <output id="mat-error" role="alert"></output>
+        <details><summary>中间值与片元行号</summary><div id="mat-trace"></div></details>
+        <small>预览不含场景雾和帧缓冲混合。点击图中像素检查原始 RGBA。选择本地贴图只影响试片。</small>
+    </details>
+    <details id="material-files" hidden>
+        <summary>材质贴图打包</summary>
+        <small>选择实际引用的资源 ID 和有权随包分发的 PNG。文件将原样保留，包含图片元数据。试片和场景背景不会自动加入。</small>
+        <select aria-label="打包的贴图资源 ID"></select>
+        <input type="file" accept="image/png" aria-label="要随资源包分发的 PNG">
+        <div class="line"><button>移除此图</button><button>附带 PNG 导出 ZIP</button></div>
+        <output aria-live="polite"></output>
+    </details>
+    <details id="host-tools" hidden>
+        <summary>宿主移动与事件预览 <span id="event-count" aria-live="polite"></span></summary>
+        <div class="line">
+            <select id="host-path" aria-label="预览轨迹">
+                <option value="still">静止</option><option value="line">水平往返</option>
+                <option value="orbit">绕圈升降</option><option value="jump">传送断点</option>
+                <option value="turn">原地旋转</option><option value="manual">自定义路径</option>
+            </select>
+            <label id="floor-control">平面 Y <input id="floor" type="number" value="-1" min="-100" max="100" step="any" placeholder="关"></label>
+        </div>
+        <div id="path-controls" hidden>
+            <small>依次填写秒数、位置 XYZ。可追加旋转四元数 XYZW，再追加缩放 XYZ。时间递增，最多 10 秒。</small>
+            <textarea id="path-keys" aria-label="路径关键点" rows="4">[[0,-1,0,0],[2,1,0,0],[5,0,1,0],[10,-1,0,0]]</textarea>
+            <button id="apply-path">应用路径</button>
+        </div>
+        <div id="event-jump" class="line" hidden>
+            <select id="event-cue" aria-label="事件样本"></select><button id="locate-parent">跟踪来源</button><button id="locate-event">跟踪子粒子</button>
+        </div>
+        <button id="capture-frame">保存当前帧 JSON</button>
+        <small id="host-note"></small>
+        <details id="scene-tools">
+            <summary>三维碰撞场景</summary>
+            <p>方块盒与实体盒按两组 XYZW 输入，W 分别为 0 和 1。网格使用两帧顶点和三角形索引。</p>
+            <div class="line">
+                <select id="scene-preset" aria-label="碰撞场景预设">
+                    <option value="">自定义</option>
+                    <option value="steps">台阶与侧墙</option>
+                    <option value="slope">双面斜坡</option>
+                    <option value="lift">升降台</option>
+                </select>
+                <button id="apply-scene">应用场景</button>
+                <button id="clear-scene">清空</button>
+            </div>
+            <textarea id="scene-input" aria-label="碰撞场景 JSON" rows="7" placeholder="粘贴场景或预览缓存 JSON"></textarea>
+            <small id="scene-note" role="status"></small>
+        </details>
+        <details id="cache-tools">
+            <summary>导出时间段</summary>
+            <div class="line">
+                <label>起点 <input id="cache-start" type="number" value="0" min="0" max="10" step="any" required></label>
+                <label>终点 <input id="cache-end" type="number" value="2" min="0" max="10" step="any" required></label>
+            </div>
+            <div class="line">
+                <label>帧率 <input id="cache-rate" type="number" value="30" min="1" max="60" required></label>
+                <label>每帧行数 <input id="cache-limit" type="number" value="64" min="1" max="512" required></label>
+            </div>
+            <button id="capture-range">保存区间 JSON</button><button id="review-range">审阅区间 ↗</button>
+            <small id="cache-note" role="status"></small>
+        </details>
+    </details>
+    <details id="dispatch-tools" hidden>
+        <summary>调度与缓冲依赖</summary>
+        <select id="dispatch-pass" aria-label="计算调度"></select>
+        <pre id="dispatch-note"></pre>
+    </details>
+    <div id="kernel-tools" hidden>
+        <div class="line"><button id="load-cache">打开 GPU 缓存</button><button id="leave-cache" disabled>返回 CPU 预览</button></div>
+        <div id="grid-tools" hidden>
+            <select id="grid-axis" aria-label="切片平面"><option value="xy">XY</option><option value="xz">XZ</option><option value="yz">YZ</option></select>
+            <select id="grid-channel" aria-label="状态分量"><option>x</option><option>y</option><option>z</option><option>w</option></select>
+            <input type="range" min="0" step="1" id="grid-depth" aria-label="切片位置">
+            <output id="grid-position"></output>
+            <button id="grid-expand" aria-pressed="false" aria-controls="side" title="切换宽预览">放大</button>
+        </div>
+        <div id="grid-pick" hidden>
+            <label>单元编号 <input id="grid-index" type="number" min="0" step="1" value="0"></label>
+            <output id="grid-coordinates"></output>
+        </div>
+        <input type="file" id="kernel-file" accept=".lfkc" hidden>
+        <output id="kernel-status" aria-live="polite"></output>
+    </div>
+    <div id="markers" hidden>
+        <select id="cue" aria-label="首轮发射标记"></select><button id="seek">定位</button>
+    </div>
+    <div id="surface-tools" hidden>
+        <label>湿润度 <input type="range" id="wet" min="0" max="100" step="1" value="70"><output id="wet-value"></output></label>
+        <button id="surface-pack">导出表面资源包 ZIP</button>
+    </div>
+    <div id="post-tools" hidden>
+        <label class="line">原图 <input type="range" id="split" min="0" max="100" value="45"> 后处理</label>
+        <div class="line"><button id="choose-still">载入本地参考图</button><button id="chart">恢复色卡</button></div>
+        <input type="file" id="still" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <small id="preview-note">仅预览发射与基础运动。GPU 物理和材质以游戏为准。</small>
+    <section id="inspect" hidden>
+        <div class="line"><strong id="track-name"></strong><button id="unpin">取消跟踪</button></div>
+        <pre id="track-data"></pre>
+        <div class="line" id="contact-jump" hidden><select id="contact" aria-label="碰撞次序"></select><button id="seek-contact">定位碰撞</button></div>
+        <div class="line"><button id="birth">出生</button><input id="life" type="range" min="0" max="1" step="0.001" aria-label="粒子寿命进度"><button id="death">末帧</button></div>
+    </section>
+    <details id="samples-table"><summary>状态抽样 · 粒子或计算分量</summary>
+        <pre id="particles"></pre>
+        <div id="particle-columns" hidden><span>发射器 / 编号</span><span>X</span><span>Y</span><span>Z</span><span>年龄</span></div>
+        <div id="particle-rows"></div>
+    </details>
+    <details id="project-panel"><summary>项目与公开参数</summary><div id="project"></div></details>
+    <h3 id="selection"></h3><div id="properties"></div>
+</aside>
+</main>
+<script type="module" src="./editor.mjs"></script>
+</html>

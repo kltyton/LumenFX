@@ -1,0 +1,52 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "homing",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 768,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "attraction": 8,
+        "vortex": 1.2,
+        "damping": 1.6
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 2.6,
+      "width": 0.04,
+      "height": 0.04,
+      "start_color": [
+        0.2,
+        0.95,
+        1,
+        1
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 1.85,
+        "surface": true
+      },
+      "start_speed": 0,
+      "rate": 280
+    }
+  ]
+}

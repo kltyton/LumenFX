@@ -88,7 +88,9 @@ namespace LumenFx.UnityExport
                 foreach (var wind in root.GetComponentsInChildren<WindZone>(true))
                     if ((source.influenceMask.value & (1 << wind.gameObject.layer)) != 0 && !windCandidates.Contains(wind))
                         windCandidates.Add(wind);
-#if UNITY_2023_1_OR_NEWER
+#if UNITY_6000_6_OR_NEWER
+                var sceneWinds = UnityEngine.Object.FindObjectsByType<WindZone>();
+#elif UNITY_2023_1_OR_NEWER
                 var sceneWinds = UnityEngine.Object.FindObjectsByType<WindZone>(FindObjectsSortMode.None);
 #else
                 var sceneWinds = UnityEngine.Object.FindObjectsOfType<WindZone>();

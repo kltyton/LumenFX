@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.render.compute;
 
+import com.kltyton.lumenfx.client.render.compute.GlComputeState.CapturePlan;
 import com.kltyton.lumenfx.client.resource.texture.storage.SampledTextureStorage;
 import com.kltyton.lumenfx.gpu.texture.LumenGpuFormat;
 import com.kltyton.lumenfx.gpu.buffer.LumenGpuBuffer;
@@ -192,22 +193,67 @@ public final class GlComputeKernel extends ComputeKernel {
         }
     }
 
+    /**
+     * A dependent, buffer-only chain. Every dispatch and memory barrier is immediate.
+     * Keep the host state only while the caller owns the GL context exclusively, never across draws.
+     * No ambient state is installed. Other backends keep their normal dispatch entry point.
+     */
+    public static final class BufferSequence implements AutoCloseable {
+        private final @Nullable CapturePlan layout;
+        private @Nullable GlComputeState saved;
+        private boolean closed;
+
+        public BufferSequence(ComputeKernel widest) {
+            layout = widest instanceof GlComputeKernel gl ? gl.capturePlan : null;
+        }
+
+        public void dispatch(ComputeKernel kernel, ComputeBindings bindings, int width) {
+            if (closed) throw new IllegalStateException("Dispatch sequence already closed");
+            if (!(kernel instanceof GlComputeKernel gl)) {
+                kernel.dispatch(bindings, width, 1, 1);
+                return;
+            }
+            if (gl.closed) throw new IllegalStateException("Compute kernel is closed: " + gl.program().name());
+            Objects.requireNonNull(bindings, "bindings");
+            int groups = gl.groups(width, gl.program().workgroupX());
+            if (saved == null) flushActiveDispatchBatch();
+            if (layout == null || !layout.coversBuffers(gl.capturePlan)) {
+                // For example the event route table uses an extra SSBO slot. Preserve it locally.
+                gl.dispatchCommand(bindings, groups, 1, 1, null);
+                return;
+            }
+            if (saved == null) saved = GlComputeState.capture(layout, false);
+            gl.dispatchBound(saved, bindings, groups, 1, 1, null);
+        }
+
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            if (saved != null) saved.restore();
+        }
+    }
+
     private void dispatchCommand(ComputeBindings bindings, int groupsX, int groupsY, int groupsZ, LumenGpuBufferSlice indirect) {
         final GlComputeState state = GlComputeState.capture(this.capturePlan, indirect != null);
         try {
-            GL42C.glMemoryBarrier(preDispatchBarriers);
-            GL20C.glUseProgram(this.programId);
-            bindResources(state, bindings);
-
-            if (indirect == null) GL43C.glDispatchCompute(groupsX, groupsY, groupsZ);
-            else {
-                GL15C.glBindBuffer(GL43C.GL_DISPATCH_INDIRECT_BUFFER, indirect.buffer().glHandle());
-                GL43C.glDispatchComputeIndirect(indirect.offset());
-            }
-            shaderWriteBarrier(writtenBufferBarriers(bindings));
+            dispatchBound(state, bindings, groupsX, groupsY, groupsZ, indirect);
         } finally {
             restore(state);
         }
+    }
+
+    private void dispatchBound(GlComputeState state, ComputeBindings bindings, int groupsX, int groupsY, int groupsZ,
+                               @Nullable LumenGpuBufferSlice indirect) {
+        GL42C.glMemoryBarrier(preDispatchBarriers);
+        GL20C.glUseProgram(this.programId);
+        bindResources(state, bindings);
+
+        if (indirect == null) GL43C.glDispatchCompute(groupsX, groupsY, groupsZ);
+        else {
+            GL15C.glBindBuffer(GL43C.GL_DISPATCH_INDIRECT_BUFFER, indirect.buffer().glHandle());
+            GL43C.glDispatchComputeIndirect(indirect.offset());
+        }
+        shaderWriteBarrier(writtenBufferBarriers(bindings));
     }
 
     private void restore(GlComputeState state) {

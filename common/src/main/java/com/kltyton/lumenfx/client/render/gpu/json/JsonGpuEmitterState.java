@@ -27,6 +27,7 @@ public final class JsonGpuEmitterState {
     private Pose previousPose;
     private boolean wasEmitting;
     private boolean hadEmissionInput;
+    private boolean pendingInitialBurst;
     private double timeCarry;
     private double distanceCarry;
     private int ribbonGen;
@@ -38,6 +39,9 @@ public final class JsonGpuEmitterState {
     private long catalogGeneration = Long.MIN_VALUE;
     private boolean needsGpuReset = true;
     private long lastActiveFrame = -1L;
+    long volumeFrame = -1, volumeSignature;
+    int volumeOffset, volumeEpoch;
+    float volumeX, volumeY, volumeZ;
 
     // Zero-allocation cached material pool lookup
     Object cachedPool;
@@ -76,6 +80,7 @@ public final class JsonGpuEmitterState {
     public long lastActiveFrame() { return lastActiveFrame; }
 
     void assignSlot(int slotBase, int defIndex, long generation) {
+        volumeFrame = -1;
         this.slotBase = slotBase;
         this.defIndex = defIndex;
         this.catalogGeneration = generation;
@@ -83,7 +88,11 @@ public final class JsonGpuEmitterState {
         this.spawnCursor = 0;
     }
 
+    void markSubmitted(long frame) { lastActiveFrame = frame; }
+    void relocateSlot(int base) { slotBase = base; }
+
     void detachSlot() {
+        volumeFrame = -1;
         this.slotBase = -1;
         this.defIndex = -1;
         this.needsGpuReset = true;
@@ -97,9 +106,10 @@ public final class JsonGpuEmitterState {
         return r;
     }
 
-    public boolean isFinished(double now, boolean emitting) {
-        if (Double.isNaN(started)) return !emitting;
-        if (emitting) {
+    /** mayEmitAgain describes the owner lifetime, independent of this frame's pose availability. */
+    public boolean isFinished(double now, boolean mayEmitAgain) {
+        if (Double.isNaN(started)) return !mayEmitAgain;
+        if (mayEmitAgain) {
             double elapsed = now - started - definition.delay();
             if (definition.looping() || elapsed < definition.duration()) return false;
         }
@@ -121,6 +131,7 @@ public final class JsonGpuEmitterState {
         this.lastActiveFrame = frameIndex;
         if (Double.isNaN(started)) {
             started = now;
+            pendingInitialBurst = emitting && definition.delay() == 0 && !definition.bursts().isEmpty();
             previousTime = now;
             previousPose = pose;
         }
@@ -147,14 +158,15 @@ public final class JsonGpuEmitterState {
         boolean active = emitting && elapsed >= 0.0 && (definition.looping() || before < duration);
         if (active && !wasEmitting) {
             ribbonGen++;
-            timeCarry = 0.0;
+            // Keep the fractional time-rate debt across sample gaps, but never
+            // interpolate distance across a missing pose or connect a stale ribbon.
             distanceCarry = 0.0;
             if (!hadEmissionInput) {
                 prevPoseSnapshot = pose;
             }
         }
 
-        int spawnCount = 0;
+        long requested = 0;
         if (active) {
             double activeStart = Math.max(before, 0.0);
             double activeEnd = definition.looping() ? elapsed : Math.min(elapsed, duration);
@@ -165,9 +177,9 @@ public final class JsonGpuEmitterState {
             double rate = Math.max(0.0, definition.rate().sample(emNorm, random.nextDouble()));
             if (rate > 0.0 && activeDt > 0.0) {
                 double expected = timeCarry + rate * activeDt;
-                int count = (int) Math.floor(expected);
-                timeCarry = expected - count;
-                spawnCount += count;
+                double count = Math.floor(expected);
+                timeCarry = Double.isFinite(count) ? expected - count : 0;
+                requested += (int) count;
             }
 
             // Distance-based emission
@@ -178,9 +190,9 @@ public final class JsonGpuEmitterState {
                 double dist = a.distanceTo(b);
                 if (dist > 0.0 && dist <= definition.movementThreshold()) {
                     double totalDist = distanceCarry + dist;
-                    int count = (int) Math.floor(totalDist / spacing);
-                    distanceCarry = totalDist - count * spacing;
-                    spawnCount += count;
+                    double count = Math.floor(totalDist / spacing);
+                    distanceCarry = Double.isFinite(count) ? totalDist - count * spacing : 0;
+                    requested += (int) count;
                 } else if (dist > definition.movementThreshold()) {
                     // Teleport / large jump breaks ribbon continuity cleanly
                     ribbonGen++;
@@ -192,52 +204,69 @@ public final class JsonGpuEmitterState {
             var bursts = definition.bursts();
             for (int bi = 0, bn = bursts.size(); bi < bn; bi++) {
                 var burst = bursts.get(bi);
-                double cycleTime = definition.looping() ? (elapsed % duration) : elapsed;
-                double prevCycleTime = definition.looping() ? (Math.max(0.0, before) % duration) : Math.max(0.0, before);
-                if (definition.looping() && cycleTime < prevCycleTime) {
+                // Initial pose capture is a zero step. If the next advancing frame
+                // has no sample, defer just the scheduled t=0 birth to the first fresh
+                // pose. Do not replay intervening interval bursts or previous loops.
+                if (pendingInitialBurst && burst.time() == 0 && activeStart > 0 && elapsed < duration) {
+                    requested += burstsIn(bi, burst, 0, 0, emNorm);
+                }
+                double cycleTime = definition.looping() ? elapsed % duration : Math.min(elapsed, duration);
+                double prevCycleTime = definition.looping() ? activeStart % duration : activeStart;
+                double wraps = definition.looping() ? Math.floor(elapsed / duration) - Math.floor(activeStart / duration) : 0;
+                if (wraps > 0) {
+                    // Finish the tail of the old loop before advancing to the next one.
+                    requested += burstsIn(bi, burst, prevCycleTime, duration, emNorm);
+                    if (wraps > 1) {
+                        burstNextCycle[bi] = 0;
+                        requested += Math.min(definition.maximumParticles(),
+                                (wraps - 1) * burstsIn(bi, burst, 0, duration, emNorm));
+                    }
+                    prevCycleTime = 0;
                     burstNextCycle[bi] = 0;
                 }
-                int cycle = burstNextCycle[bi];
-                while (burst.cycles() == 0 || cycle < burst.cycles()) {
-                    double trigger = burst.time() + cycle * burst.interval();
-                    if (trigger > cycleTime) break;
-                    if (trigger >= prevCycleTime || (cycle == 0 && prevCycleTime == 0.0 && trigger == 0.0)) {
-                        if (burst.probability() >= 1.0 || random.nextDouble() <= burst.probability()) {
-                            int bc;
-                            if (burst.countCurve() != null) {
-                                bc = Math.max(0, (int) Math.round(burst.countCurve().sample(emNorm, random.nextDouble())));
-                            } else if (burst.maximum() > burst.minimum()) {
-                                bc = burst.minimum() + random.nextInt(burst.maximum() - burst.minimum() + 1);
-                            } else {
-                                bc = burst.minimum();
-                            }
-                            spawnCount += bc;
-                        }
-                    }
-                    cycle++;
-                    if (burst.interval() <= 0.0) break;
-                }
-                burstNextCycle[bi] = cycle;
+                requested += burstsIn(bi, burst, prevCycleTime, cycleTime, emNorm);
             }
+            pendingInitialBurst = false;
         }
 
         // Cap per-frame spawns to maxParticles and apply adaptive global FX budget under pressure
         int maxP = definition.maximumParticles();
-        if (spawnCount > maxP) spawnCount = maxP;
-        if (spawnCount > 1) {
+        int spawnCount = (int) Math.min(requested, maxP);
+        // A constraint lattice/grid is an indivisible allocation. Partial LOD changes its topology.
+        if (spawnCount > 1 && (definition.gpuPhysics() == null || definition.gpuPhysics().solver().code < 5)) {
             var budget = LumenGlobalFxBudget.INSTANCE;
+            int requestedSpawn = spawnCount;
             if (budget.combinedPressure() > 0.85f) {
                 spawnCount = budget.scaleSpawnCount(spawnCount,
                         LumenDynamicLodPolicy.Tier.FULL);
             }
+            if (definition.gpuPhysics() != null && budget.physicsBirthScale() < 1.0f) {
+                // Both controls impose ceilings. Multiplying them would penalize the same load twice.
+                spawnCount = Math.min(spawnCount, Math.max(1, Math.round(requestedSpawn * budget.physicsBirthScale())));
+            }
         }
 
+        if (spawnCursor > Integer.MAX_VALUE - spawnCount) {
+            spawnCursor = maxP + spawnCursor % maxP;
+        }
         int cursorBefore = spawnCursor;
         if (spawnCount > 0) {
             spawnCursor += spawnCount;
             lastAliveUntil = Math.max(lastAliveUntil, now + maxLifetimeBound + 0.05);
         }
 
+        // A dormant vapor slot may return without advancing the host emission ring.
+        if (active && spawnCursor > 0 && definition.gpuPhysics() != null) {
+            var vapor = definition.gpuPhysics().dynamics().vapor();
+            if (vapor != null && vapor.condense() != null)
+                lastAliveUntil = Math.max(lastAliveUntil, now + maxLifetimeBound + 0.05);
+        }
+        // Event births never leave the device. Reserve the validated child pool and keep it
+        // alive through the last possible tail without synchronously reading a counter.
+        if (active && definition.gpuPhysics() != null && definition.gpuPhysics().onEvent() != null) {
+            spawnCursor = maxP;
+            lastAliveUntil = Math.max(lastAliveUntil, now + maxLifetimeBound + 0.05);
+        }
         wasEmitting = active;
         hadEmissionInput = emitting;
         previousTime = now;
@@ -251,6 +280,39 @@ public final class JsonGpuEmitterState {
         stepNormAge = normalizedEmitterAge(now);
         stepElapsedAge = Math.max(0.0, elapsed);
         stepEmitting = active;
+    }
+
+    private long burstsIn(int bi, EmitterDefinition.Burst burst, double from, double to, double emNorm) {
+        if (to < burst.time()) return 0;
+        double interval = burst.interval();
+        int limit = burst.cycles() == 0 ? Integer.MAX_VALUE : burst.cycles();
+        int end = interval == 0 ? 1 : Math.min(limit, (int) (1 + Math.floor((to - burst.time()) / interval)));
+        int next = burstNextCycle[bi];
+        if (interval > 0 && from > burst.time()) {
+            next = Math.max(next, (int) Math.ceil((from - burst.time()) / interval));
+        }
+        if (next >= end) return 0;
+        burstNextCycle[bi] = end;
+        if (burst.probability() == 0 || (interval == 0 && from > burst.time())) return 0;
+        var curve = burst.countCurve();
+        // Collapse dense deterministic schedules without discarding a finite burst's last cycle.
+        if (burst.probability() == 1 && end - next > 4096) {
+            if (curve == null && burst.minimum() == burst.maximum()) return (long) (end - next) * burst.minimum();
+            if (curve != null && curve.sample(emNorm, 0) == curve.sample(emNorm, 1)) {
+                return (long) (end - next) * Math.max(0, Math.min(Integer.MAX_VALUE, Math.round(curve.sample(emNorm, 0))));
+            }
+        }
+        long total = 0;
+        for (int cycle = Math.max(next, end - 4096); cycle < end; cycle++) {
+            if (burst.probability() < 1 && random.nextDouble() >= burst.probability()) continue;
+            if (curve != null) {
+                total += Math.max(0, Math.min(Integer.MAX_VALUE, Math.round(curve.sample(emNorm, random.nextDouble()))));
+            } else if (burst.maximum() > burst.minimum()) {
+                long bound = 1L + burst.maximum() - burst.minimum();
+                total += burst.minimum() + (bound <= Integer.MAX_VALUE ? random.nextInt((int) bound) : random.nextLong(bound));
+            } else total += burst.minimum();
+        }
+        return total;
     }
 
     private double normalizedEmitterAge(double now) {

@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "lumenfx_blender"
+version = "0.1.0"
+name = "LumenFX"
+tagline = "Bake geometry and surface emitters into LumenFX packs"
+maintainer = "LumenFX contributors"
+type = "add-on"
+tags = ["Import-Export"]
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Write packs and reports to your selected directory"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc"]

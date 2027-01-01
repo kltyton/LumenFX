@@ -1,0 +1,15 @@
+{
+  "version":1,
+  "id":"lfx_lab:medium",
+  "nodes":[
+    {"id":"fluid","op":"physics","at":[735,45],"in":{"source":{"ref":"start"},"solver":"liquid","resolution":24,"spacing":0.08,"iso":0.35,"phase_fraction":0.25,"density_ratio":0.8,"tension":1.5,"buoyancy":0.4,"attraction":1.5}},
+    {"id":"seed","op":"emitter","at":[20,45],"in":{"capacity":512,"rate":120,"duration":4}},
+    {"id":"pool","op":"shape","at":[255,45],"in":{"source":{"ref":"seed"},"kind":"box","size":[0.42,0.18,0.42]}},
+    {"id":"start","op":"initialize","at":[495,45],"in":{"source":{"ref":"pool"},"lifetime":3,"speed":0.1,"tint":[0.55,0.78,1,0.8]}},
+    {"id":"fraction","op":"channel","at":[25,510],"in":{"slot":"u"}},
+    {"id":"warm","op":"formula","at":[280,427],"in":{"a":{"ref":"fraction"},"formula":"0.25 + 1.55 * a"}},
+    {"id":"cool","op":"formula","at":[280,675],"in":{"a":{"ref":"fraction"},"formula":"1 - 0.82 * a"}},
+    {"id":"clear","op":"material","at":[735,550],"in":{"blend":"alpha","mask":"texture","depth_write":true,"red":{"ref":"warm"},"blue":{"ref":"cool"}}},
+    {"id":"body","op":"render","at":[995,200],"in":{"source":{"ref":"fluid"},"material":{"ref":"clear"}}}
+  ]
+}

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Attaches LumenFX locator position listeners to GeckoLib 5 render passes when effects are bound to an animatable. */
 @Pseudo
 @Mixin(targets = "com.geckolib.renderer.base.RenderPassInfo", remap = false)
-public abstract class Gecko5RenderPassInfoMixin {
+public abstract class Gecko5RenderPassInfoMixin implements Gecko5KeyframeBridge.RenderRoot {
     @Inject(method = "create", at = @At("RETURN"), remap = false)
     private static void lumenfx$attachLocatorListeners(CallbackInfoReturnable<Object> cir) {
         Gecko5KeyframeBridge.attachLocatorListeners(cir.getReturnValue());

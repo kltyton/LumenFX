@@ -41,6 +41,18 @@ public final class NiagaraPackedVectorReadTest {
             check(lowered.contains("v_" + (344 + lane * 3) + " = LfxReadArrayWord_" + BUFFER + "(uint(v_" + index + "));"),
                     "word " + lane);
         }
+        String xy = SOURCE.substring(0, SOURCE.indexOf("v_348 ="));
+        String second = SOURCE.substring(SOURCE.indexOf("float4 v_343")).replace("v_3", "v_4");
+        for (String input : new String[]{xy, xy + second, SOURCE + second.substring(0, second.indexOf("v_448 ="))}) {
+            String result = NiagaraPackedVectorRead.lower(input, BUFFER);
+            check(result.contains("v_347 = LfxReadArrayWord_" + BUFFER + "(uint(v_345));"), "XY load");
+            check(result.contains("v_350 = LfxReadArrayWord_") == input.contains("v_350 ="), "first Z");
+            check(result.contains("v_450 = LfxReadArrayWord_") == input.contains("v_450 ="), "next Z");
+        }
+        reject(xy.substring(0, xy.indexOf("v_345 =")));
+        reject(xy.replace("uint(1)", "uint(2)"));
+        reject(xy + second.replace("uint(3)", "uint(1)"));
+        reject(xy + second.replace("v_441) + uint(1)", "v_341) + uint(1)"));
         reject(SOURCE.replace(".x", ".y"));
         reject(SOURCE.replace("uint(3)", "uint(4)"));
         reject(SOURCE.replace("v_341) + uint(2)", "v_340) + uint(2)"));

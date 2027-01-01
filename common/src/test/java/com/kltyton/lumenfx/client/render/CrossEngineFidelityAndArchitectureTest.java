@@ -202,6 +202,28 @@ final class CrossEngineFidelityAndArchitectureTest {
         assertEquals(tip2.y, actualTip.y, 1e-3);
         assertEquals(tip2.z, actualTip.z, 1e-3);
 
+        // The same builder can be reused for ordinary beams after a dual-edge sweep.
+        var beam = EffectJson.read(JsonParser.parseString("""
+                {"format_version":1, "materials":{"line":{"blend":"additive"}},
+                 "emitters":[{"name":"beam","renderer":"beam","material":"line","width":0.1}]}
+                """).getAsJsonObject());
+        Vec3 start = new Vec3(-1, 0.2, 0);
+        Vec3 end = new Vec3(-3, 0.4, 1);
+        var endpoints = new EffectHandle(start);
+        endpoints.setBeamEnd(end);
+        var ray = new EmitterInstance(beam.emitters().get(0), 7L);
+        builder.begin(cam, new Quaternionf());
+        builder.add(beam, ray.update(0, endpoints.input(), true));
+        var line = builder.finish().get(0);
+        float[] positions = line.values();
+        int tail = (line.instanceCount() - 1) * stride + 3;
+        assertEquals(start.x, positions[0] + cam.x, 1e-5);
+        assertEquals(start.y, positions[1] + cam.y, 1e-5);
+        assertEquals(start.z, positions[2] + cam.z, 1e-5);
+        assertEquals(end.x, positions[tail] + cam.x, 1e-5);
+        assertEquals(end.y, positions[tail + 1] + cam.y, 1e-5);
+        assertEquals(end.z, positions[tail + 2] + cam.z, 1e-5);
+
         // Exiting blade mode via setPose clears bladeSegment cleanly
         handle.setPose(EffectHandle.Pose.at(new Vec3(1, 2, 3)));
         assertFalse(handle.input().hasBladeSegment());

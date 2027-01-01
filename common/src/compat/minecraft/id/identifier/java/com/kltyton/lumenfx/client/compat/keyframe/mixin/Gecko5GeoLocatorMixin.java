@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Captures 3D locator orientation from GeckoLib 5 posed locator matrices right before position listeners fire. */
+/** Captures bone and locator orientation from the exact stack passed to GeckoLib 5 right before position listeners fire. */
 @Pseudo
-@Mixin(targets = "com.geckolib.cache.model.GeoLocator", remap = false)
-public abstract class Gecko5GeoLocatorMixin {
+@Mixin(targets = {"com.geckolib.cache.model.GeoLocator", "com.geckolib.cache.model.GeoBone"}, remap = false)
+public abstract class Gecko5GeoLocatorMixin implements Gecko5KeyframeBridge.NamedPose {
     @Inject(
-            method = "updatePositionListeners",
+            method = {"updatePositionListeners", "updateBonePositionListeners"},
             at = @At(
                     value = "INVOKE",
                     target = "Lcom/geckolib/util/RenderUtil;providePositionsToListeners(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/geckolib/renderer/base/RenderPassInfo;[Lcom/geckolib/renderer/base/RenderPassInfo$BonePositionListener;)V"

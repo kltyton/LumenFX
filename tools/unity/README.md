@@ -440,6 +440,16 @@ Both modes support Stretch, Tile, DistributePerSegment and RepeatPerSegment thro
 texture scale with the material transform. The module scales U from the strip origin and V from the
 center. [Unity Trails module](https://docs.unity3d.com/6000.0/Documentation/Manual/PartSysTrailsModule.html)
 
+## Shader Graph
+
+See [export and verification](ShaderGraph.md) for nested subgraphs, material selectors,
+vertex interpolators, host scene data, array and volume textures, and offline checks.
+See [static texture atlases](TextureAtlases.md) for RGBA8 arrays, volumes and cubemaps, including GPU readback when Read/Write is disabled.
+For a UI Toolkit graph, supply [one draw snapshot](UiSnapshots.md). Other scene-dependent nodes
+can use [host inputs](HostInputs.md) beside the graph. These bindings are resolved during export.
+The [generated node inventory](ShaderGraphCoverage.md) lists the serialized inputs, outputs,
+filters and direct, bounded or snapshot-based paths for Shader Graph 17.6.0.
+
 ## Known limitations
 
 `ONE/ONE` is exported as `add` and `SRC_ALPHA/ONE` as `additive`. The exporter follows the
@@ -484,7 +494,8 @@ Each exported texture slot writes its source filter mode (`point` / `linear` / `
   modulation to albedo before lighting. Complex Lit graphs retain their Coat Mask and Coat Smoothness.
   The coat evaluates the base refraction, dielectric highlight and indirect reflectance using the
   active particle lighting inputs. [URP Clear Coat BRDF](https://github.com/Unity-Technologies/Graphics/blob/2022.3/staging/Packages/com.unity.render-pipelines.universal/ShaderLibrary/BRDF.hlsl#L96-L158)
-  Other custom HLSL `CustomFunctionNode`s report an export error.
+  [Custom Function](CustomFunctions.md) translates supported pure HLSL functions offline on Windows x64
+  with Unity's DXC and SPIRV-Cross. Other editor platforms can export graphs without these nodes.
 * Check **Write pack.mcmeta** in the Exporter window if you want a standalone Minecraft resource pack written directly into the output folder; leave it unchecked to merge the `assets/` tree into an existing mod or resource pack.
 * Newer optional LumenFX fields (`multiply` curve factors, `movement_threshold`,
   `width_segments`, `noise.mode`) are not emitted. The Unity limit module stores its drag

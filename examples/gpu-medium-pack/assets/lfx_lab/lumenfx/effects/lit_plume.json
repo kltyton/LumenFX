@@ -1,0 +1,131 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "fragColor = vColor * texture(uTex, vUv);"
+    }
+  },
+  "emitters": [
+    {
+      "name": "ember_volume",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 1728,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "fire",
+        "radius": 0.06,
+        "range": 0.35,
+        "world_radius": 0,
+        "columns": 12,
+        "iterations": 5,
+        "max_speed": 4,
+        "strength": 3.2,
+        "damping": 0.6,
+        "resolution": 96,
+        "extinction": 3.8,
+        "anisotropy": 0.35,
+        "interaction_group": 2,
+        "history": 0.72,
+        "shadow_steps": 6,
+        "scatter_steps": 3,
+        "edge_sensitivity": 7,
+        "lights": [
+          {
+            "position": [-0.6, 0.9, 0.35],
+            "color": [0.58, 0.75, 1],
+            "intensity": 0.86
+          },
+          {
+            "position": [0.48, 0.52, -0.12],
+            "radius": 1.35,
+            "color": [1, 0.35, 0.13],
+            "intensity": 2.6
+          }
+        ]
+      },
+      "acceleration": [0, 0, 0],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.09899999999999999,
+      "height": 0.09899999999999999,
+      "start_color": [1, 0.44, 0.11, 1],
+      "shape": {
+        "type": "sphere",
+        "size": [0.6, 0.6, 0.6]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1728
+        }
+      ]
+    },
+    {
+      "name": "smoke_layer",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 1728,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "smoke",
+        "radius": 0.06,
+        "range": 0.35,
+        "world_radius": 0,
+        "columns": 12,
+        "iterations": 5,
+        "max_speed": 4,
+        "strength": 1.2,
+        "damping": 0.54,
+        "resolution": 96,
+        "extinction": 3.8,
+        "anisotropy": 0.35,
+        "interaction_group": 2,
+        "history": 0.72,
+        "shadow_steps": 6,
+        "scatter_steps": 3,
+        "edge_sensitivity": 7,
+        "lights": [
+          {
+            "position": [-0.6, 0.9, 0.35],
+            "color": [0.58, 0.75, 1],
+            "intensity": 0.86
+          },
+          {
+            "position": [0.48, 0.52, -0.12],
+            "radius": 1.35,
+            "color": [1, 0.35, 0.13],
+            "intensity": 2.6
+          }
+        ],
+        "wind": [0.28, 0, 0.08]
+      },
+      "acceleration": [0, 0, 0],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.09899999999999999,
+      "height": 0.09899999999999999,
+      "start_color": [1, 0.44, 0.11, 1],
+      "shape": {
+        "type": "sphere",
+        "size": [0.6, 0.6, 0.6]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1728
+        }
+      ]
+    }
+  ]
+}

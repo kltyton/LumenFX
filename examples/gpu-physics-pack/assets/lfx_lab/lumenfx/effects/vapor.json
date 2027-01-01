@@ -1,0 +1,165 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    },
+    "volume": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "fragColor = vColor * texture(uTex, vUv);"
+    }
+  },
+  "emitters": [
+    {
+      "name": "pool",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 192,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "liquid",
+        "radius": 0.041,
+        "range": 0.22,
+        "world_radius": 0,
+        "strength": 8,
+        "rest_density": 5,
+        "cohesion": 0.75,
+        "restitution": 0.23,
+        "friction": 0.07,
+        "phases": [
+          {
+            "fraction": 1,
+            "density": 1,
+            "temperature": 80,
+            "heat_above": 100,
+            "heat_to": 1,
+            "tint": [
+              0.05,
+              0.63,
+              0.98
+            ]
+          },
+          {
+            "fraction": 0,
+            "density": 0.5
+          }
+        ],
+        "inlet_phase": 0,
+        "ambient_temperature": 135,
+        "heat_exchange": 2,
+        "vapor": {
+          "target": "steam",
+          "phase": 1,
+          "density": 0.2
+        }
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 2.15,
+      "width": 0.09,
+      "height": 0.09,
+      "start_color": [
+        0.05,
+        0.63,
+        0.98,
+        0.72
+      ],
+      "shape": {
+        "type": "box",
+        "size": [
+          0.4,
+          0.07,
+          0.4
+        ]
+      },
+      "start_speed": 0,
+      "velocity_min": [
+        -0.05,
+        0,
+        -0.05
+      ],
+      "velocity_max": [
+        0.05,
+        0.3,
+        0.05
+      ],
+      "rate": 65
+    },
+    {
+      "name": "steam",
+      "renderer": "sprite",
+      "material": "volume",
+      "max_particles": 1728,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "smoke",
+        "radius": 0.085,
+        "range": 0.35,
+        "world_radius": 0,
+        "columns": 12,
+        "iterations": 5,
+        "max_speed": 3,
+        "strength": 2,
+        "damping": 0.55,
+        "wind": [
+          0.2,
+          0,
+          0
+        ],
+        "resolution": 32,
+        "open_faces": 8,
+        "external_feed": true,
+        "orient_grid": true,
+        "scatter_steps": 2,
+        "scatter_orders": 2
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.14025,
+      "height": 0.14025,
+      "start_color": [
+        1,
+        1,
+        1,
+        0.45
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1728
+        }
+      ]
+    }
+  ]
+}

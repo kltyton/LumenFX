@@ -1,0 +1,28 @@
+{
+  "version":1,
+  "id":"lfx_lab:duet",
+  "parameters":{"pace":{"group":"Timing","default":1,"min":0.8,"max":2}},
+  "modules":{
+    "Chorus":{
+      "version":1,"kind":"module","inputs":{"launch":"emitter"},
+      "parameters":{"speed":{"group":"Timing","default":1,"min":0.8,"max":2}},
+      "nodes":[
+        {"id":"beat","op":"timer","at":[15,15],"in":{"interval":0.5,"repeat":5,"count":7,"envelope":[{"time":0,"value":1},{"time":0.5,"value":0.5},{"time":1,"value":1}]}},
+        {"id":"rhythm","op":"remap_events","at":[255,15],"in":{"events":{"ref":"beat"},"speed":{"param":"speed"}}},
+        {"id":"fire","op":"trigger","at":[505,15],"in":{"source":{"ref":"launch"},"events":{"ref":"rhythm"}}}
+      ],
+      "output":"fire"
+    }
+  },
+  "nodes":[
+    {"id":"high","op":"subgraph","module":"Chorus","at":[530,30],"in":{"launch":{"ref":"lead"},"@speed":{"param":"pace"}}},
+    {"id":"low","op":"subgraph","module":"Chorus","at":[530,390],"in":{"launch":{"ref":"echo"},"@speed":1.6}},
+    {"id":"lead","op":"emitter","at":[20,30],"in":{"rate":0,"capacity":80,"duration":3}},
+    {"id":"echo","op":"emitter","at":[20,390],"in":{"rate":0,"capacity":80,"duration":3,"delay":0.25}},
+    {"id":"spark","op":"initialize","at":[765,30],"in":{"source":{"ref":"high"},"speed":1.5,"direction":[-0.6,1,0],"width":0.22,"height":0.22,"tint":[0.15,1,0.85,1]}},
+    {"id":"tail","op":"initialize","at":[765,390],"in":{"source":{"ref":"low"},"speed":1.05,"direction":[0.6,1,0],"width":0.2,"height":0.2,"tint":[1,0.55,0.15,1]}},
+    {"id":"soft","op":"material","at":[275,30],"in":{"softness":0.95}},
+    {"id":"a","op":"render","at":[1010,35],"in":{"source":{"ref":"spark"},"material":{"ref":"soft"}}},
+    {"id":"b","op":"render","at":[1010,395],"in":{"source":{"ref":"tail"},"material":{"ref":"soft"}}}
+  ]
+}

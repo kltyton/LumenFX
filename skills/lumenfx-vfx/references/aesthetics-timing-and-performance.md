@@ -6,6 +6,8 @@
 
 ## 1. Gameplay Readability First
 
+For [spatial layers](spatial-authoring.md), design the side view before adding glow. The core, backing and outline of a physical object share its axes. A tiny foreground glint can face the viewer. Keep artist-authored flat marks flat when they belong on a surface.
+
 1. **The Boundary Is the Shape**: AOE rings, slash arcs, and beams must match actual gameplay hitboxes cleanly — avoid bloated blurry smoke that hides edges or misleads players.
 2. **Duration Matches State**: Impact hits should peak in `0.05s–0.20s` (2–6 frames) and clear the core quickly so player visibility stays sharp.
 3. **Brightness Is a Scarce Budget**:

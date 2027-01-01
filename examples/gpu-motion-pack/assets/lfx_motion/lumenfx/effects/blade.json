@@ -1,0 +1,71 @@
+{
+  "format_version": 2,
+  "render": {
+    "hdr": true
+  },
+  "materials": {
+    "filament": {
+      "fragment_shader": "lfx_motion:core/edge",
+      "blend": "additive",
+      "depth_write": false,
+      "depth_test": true,
+      "parameters": [0.93, 28, 0.36, 1.45]
+    }
+  },
+  "emitters": [
+    {
+      "name": "edge",
+      "renderer": "ribbon",
+      "material": "filament",
+      "local_space": false,
+      "duration": 1,
+      "loop": true,
+      "max_particles": 48,
+      "attach_head": true,
+      "rate": 84,
+      "distance_spacing": 0.072,
+      "movement_threshold": 2.4,
+      "subdivisions": 3,
+      "width_segments": 2,
+      "lifetime": 0.175,
+      "start_color": [0.15, 0.76, 1, 0.88],
+      "color": [
+        1,
+        1,
+        1,
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.39,
+              "value": 0.58
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "size_over_life": {
+        "keys": [
+          {
+            "time": 0,
+            "value": 1
+          },
+          {
+            "time": 0.69,
+            "value": 0.96
+          },
+          {
+            "time": 1,
+            "value": 0.78
+          }
+        ]
+      }
+    }
+  ]
+}

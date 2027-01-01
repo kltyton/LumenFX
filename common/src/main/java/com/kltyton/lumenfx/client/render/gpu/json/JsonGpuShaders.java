@@ -14,7 +14,7 @@ public final class JsonGpuShaders {
     static final int SPRITE_WORKGROUP = 64;
     static final int RIBBON_WORKGROUP = 64;
 
-    private static final String COMMON_STRUCTS = """
+    static final String COMMON_STRUCTS = """
             struct EmitterDefGpu {
                 vec4 startDirAndPad;
                 vec4 velMinAndFlags;
@@ -67,9 +67,7 @@ public final class JsonGpuShaders {
             const uint FLAG_SHAPE_SURFACE = 1u << 12u;
             const uint FLAG_COLOR_RANDOM_TIME = 1u << 13u;
             const uint FLAG_START_COLOR_RANDOM_TIME = 1u << 14u;
-            """;
 
-    private static final String COMMON_HELPERS = """
             uint pcgHash(uint v) {
                 uint state = v * 747796405u + 2891336453u;
                 uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -91,6 +89,9 @@ public final class JsonGpuShaders {
                 return em.curPosAndScaleY.xyz + rotateQuat(em.quat, scaled);
             }
 
+            """;
+
+    static final String COMMON_LUT = """
             float sampleLut(uint lutBase, float t, float r) {
                 float ft = clamp(t, 0.0, 1.0) * 63.0;
                 uint i0 = uint(ft);
@@ -111,6 +112,9 @@ public final class JsonGpuShaders {
                 );
             }
 
+            """;
+
+    private static final String COMMON_HELPERS = COMMON_LUT + """
             int vfWrapIndex(float value, int size, bool tile) {
                 if (tile) {
                     value -= floor(value / float(size)) * float(size);
@@ -189,26 +193,7 @@ public final class JsonGpuShaders {
             }
             """;
 
-    private static final String SIM_STEP_BODY = """
-            layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
-
-            """ + COMMON_STRUCTS + """
-
-            layout(LFX_BINDING(0), std140) uniform FrameUniforms {
-                vec4 camPosRelAndTime;
-                vec4 originDeltaAndDt;
-                vec4 frustumPlanes[6];
-                uvec4 counts; // x=emitterCount, y=simTileCount, z=unused, w=unused
-            };
-            layout(LFX_BINDING(1), std430) readonly buffer DefsBuffer { EmitterDefGpu defs[]; };
-            layout(LFX_BINDING(2), std430) readonly buffer EmittersBuffer { EmitterInstanceGpu emitters[]; };
-            layout(LFX_BINDING(3), std430) buffer ParticlesBuffer { ParticleStateGpu particles[]; };
-            layout(LFX_BINDING(4), std430) readonly buffer CurveLutBuffer { vec2 curveLut[]; };
-            layout(LFX_BINDING(5), std430) readonly buffer VfBuffer { vec4 vfData[]; };
-            layout(LFX_BINDING(6), std430) readonly buffer SimTilesBuffer { uvec2 simTiles[]; }; // x=emIdx, y=localTileStart
-
-            """ + COMMON_HELPERS + """
-
+    static final String COMMON_SHAPE = """
             vec3 sampleShapePosition(EmitterDefGpu def, uint flags, inout uint rng, out vec3 outDir) {
                 uint shapeType = floatBitsToUint(def.noiseScrollAndShapeType.w);
                 vec3 sz = def.shapeSizeAndAtlasRow.xyz;
@@ -268,6 +253,27 @@ public final class JsonGpuShaders {
                     return vec3(s1 * sz.x, s2 * sz.y, t * sz.z);
                 }
             }
+            """;
+
+    private static final String SIM_STEP_BODY = """
+            layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+            """ + COMMON_STRUCTS + """
+
+            layout(LFX_BINDING(0), std140) uniform FrameUniforms {
+                vec4 camPosRelAndTime;
+                vec4 originDeltaAndDt;
+                vec4 frustumPlanes[6];
+                uvec4 counts; // x=emitterCount, y=simTileCount, z=unused, w=unused
+            };
+            layout(LFX_BINDING(1), std430) readonly buffer DefsBuffer { EmitterDefGpu defs[]; };
+            layout(LFX_BINDING(2), std430) readonly buffer EmittersBuffer { EmitterInstanceGpu emitters[]; };
+            layout(LFX_BINDING(3), std430) buffer ParticlesBuffer { ParticleStateGpu particles[]; };
+            layout(LFX_BINDING(4), std430) readonly buffer CurveLutBuffer { vec2 curveLut[]; };
+            layout(LFX_BINDING(5), std430) readonly buffer VfBuffer { vec4 vfData[]; };
+            layout(LFX_BINDING(6), std430) readonly buffer SimTilesBuffer { uvec2 simTiles[]; }; // x=emIdx, y=localTileStart
+
+            """ + COMMON_HELPERS + COMMON_SHAPE + """
 
             void integrateParticle(EmitterDefGpu def, EmitterInstanceGpu em, uint flags,
                                    inout vec3 pos, inout vec3 vel, inout float rot,
@@ -281,8 +287,8 @@ public final class JsonGpuShaders {
                 float freq = def.accelAndNoiseFreq.w;
                 vec3 vfStrength = def.noiseStrengthAndAngle.xyz;
 
-                while (remaining > 1e-6) {
-                    float stepDt = min(remaining, MAX_SUBSTEP);
+                for (int sub = 0; sub < 64 && remaining > 1e-6; ++sub) {
+                    float stepDt = min(remaining, max(MAX_SUBSTEP, totalStep / 64.0));
                     float midNorm = clamp((age + stepDt * 0.5) / max(life, 1e-5), 0.0, 1.0);
                     vec3 acc = def.accelAndNoiseFreq.xyz + vec3(
                         sampleLut(def.lutBase3.x, midNorm, pRand),
@@ -332,6 +338,7 @@ public final class JsonGpuShaders {
                     p.velAndLife = vec4(0.0);
                     p.sizeRotRand = vec4(0.0);
                     p.colorRibbon = uvec4(0u);
+                    particles[gid] = p; // A never-born slot must not inherit the previous owner.
                 }
 
                 EmitterDefGpu def = defs[em.slotInfo.z];
@@ -472,8 +479,8 @@ public final class JsonGpuShaders {
 
                 uvec2 tile = poolTiles[wg];
                 EmitterInstanceGpu em = emitters[tile.x];
-                uint localSlot = (tile.y & 0xffffu) + gl_LocalInvocationIndex;
-                uint poolIdx = tile.y >> 16u;
+                uint localSlot = (tile.y & 0x3fffu) * 64u + gl_LocalInvocationIndex;
+                uint poolIdx = tile.y >> 14u;
                 uint maxP = em.slotInfo.y;
                 uint liveCand = min(em.slotInfo.w + em.spawnInfo.x, maxP);
                 if (localSlot >= liveCand) return;
@@ -525,6 +532,9 @@ public final class JsonGpuShaders {
 
                 uint cols = def.renderParams.w >> 16u;
                 uint rows = def.renderParams.w & 0xffffu;
+                // A full 65536-wide or -high atlas wraps to the reserved zero field.
+                if (cols == 0u) cols = 65536u;
+                if (rows == 0u) rows = 65536u;
                 int atlasRow = floatBitsToInt(def.shapeSizeAndAtlasRow.w);
                 float phase = sampleLut(def.lutBase2.w, ageNorm, p.sizeRotRand.w);
                 int frame0 = int(floor(phase));
@@ -712,6 +722,9 @@ public final class JsonGpuShaders {
                         sParticle[outN] = vec4(ageNorm, p.sizeRotRand.w, life, camPosRelAndTime.w - p.posAndAge.w);
                         sCustom[outN] = cust;
                         sRibbonGen[outN] = p.colorRibbon.z;
+                        // Ring-buffer wrap is not a structural constraint in the rope lattice.
+                        if ((em.spawnInfo.w & 8u) != 0u && slot+1u == slotBase+maxP)
+                            sRibbonGen[outN] |= 0x10000000u;
                         bMin = min(bMin, relPos);
                         bMax = max(bMax, relPos);
                         maxW = max(maxW, abs(width));
@@ -760,7 +773,12 @@ public final class JsonGpuShaders {
                             while (first < outN) {
                                 uint last = first + 1u;
                                 uint gen = sRibbonGen[first];
-                                while (last < outN && sRibbonGen[last] == gen) last++;
+                                if ((em.spawnInfo.w & 8u) != 0u) {
+                                    while (last < outN && (sRibbonGen[last-1u] & 0x10000000u) == 0u
+                                            && ((sRibbonGen[last] ^ gen) & 0x0fffffffu) == 0u) last++;
+                                } else {
+                                    while (last < outN && sRibbonGen[last] == gen) last++;
+                                }
                                 if (last - first >= 2u) {
                                     float accDist = 0.0;
                                     sDist[first] = 0.0;

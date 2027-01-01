@@ -345,6 +345,8 @@ public final class EffectInstance implements AutoCloseable {
         if (niagara == null) {
             for (int i = 0, n = frameEmitters.size(); i < n; i++) {
                 frameEmitters.get(i).jsonGpuActiveThisFrame = false;
+                frameEmitters.get(i).gpuRejection = null;
+                frameEmitters.get(i).gpuDisabled = false;
             }
             captureInput(now);
             pendingComponentBoundsUpdate = false;
@@ -373,18 +375,29 @@ public final class EffectInstance implements AutoCloseable {
         }
         var vramPressure = LumenGpuMemoryTracker.INSTANCE.pressure();
         int eligibleCount = 0;
+        int first = out.size();
         for (int i = 0, n = frameEmitters.size(); i < n; i++) {
             EmitterFrame ef = frameEmitters.get(i);
             boolean emitterEligible = ef.jsonGpuState != null && ef.jsonGpuMaterial != null;
             var decision = AdaptiveSimulationRouter.routeJsonEmitter(
                     true, emitterEligible, frameInput, emitterEligible ? ef.jsonGpuState.definition() : null, vramPressure);
-            if (decision.useGpu()) {
+            if (!decision.useGpu()) continue;
+            var def = ef.jsonGpuState.definition();
+            ef.gpuDisabled = out.disabled(def);
+            if (ef.gpuDisabled) continue;
+            var surface = handle.particleSurface(def.name());
+            var fields = handle.particleFields();
+            ef.gpuRejection = out.checkSubmission(ef.jsonGpuState, frameEmitting, surface, frameInput.pose().position(), fields);
+            var paramsOverride = frameInput.resolveMaterialParameters(ef.jsonGpuMaterialName);
+            if (ef.gpuRejection == null && fields.domain() != null)
+                ef.gpuRejection = out.volumeConflict(def, ef.jsonGpuMaterial, paramsOverride, frameInput, fields);
+            if (ef.gpuRejection == null) {
                 ef.jsonGpuActiveThisFrame = true;
-                var paramsOverride = frameInput.resolveMaterialParameters(ef.jsonGpuMaterialName);
-                out.add(ef.jsonGpuState, ef.jsonGpuMaterial, paramsOverride, frameInput, frameEmitting);
+                out.add(ef.jsonGpuState, ef.jsonGpuMaterial, paramsOverride, frameInput, frameEmitting, surface, fields);
                 eligibleCount++;
             }
         }
+        out.finishEffect(first);
         allJsonGpuActiveThisFrame = eligibleCount == frameEmitters.size();
         return allJsonGpuActiveThisFrame;
     }
@@ -1489,9 +1502,14 @@ public final class EffectInstance implements AutoCloseable {
         private final @Nullable MaterialDefinition jsonGpuMaterial;
         private final @Nullable String jsonGpuMaterialName;
         private boolean jsonGpuActiveThisFrame;
+        private final @Nullable String gpuOnlyName;
+        private boolean gpuWarned, gpuDisabled;
+        private @Nullable String gpuRejection;
         private EmitterFrame(EmitterInstance emitter, @Nullable UnityRendererBinding unityRenderer,
                              @Nullable UnityRendererBinding trailRenderer,
                              List<EmitterDefinition> secondary, EmitterDefinition unityDefinition, long seed) {
+            this.gpuOnlyName = unityDefinition.simulationPolicy() == EmitterDefinition.SimulationPolicy.GPU_REQUIRED
+                    || unityDefinition.gpuPhysics() != null ? unityDefinition.name() : null;
             this.unityRenderer = unityRenderer;
             this.secondary = List.copyOf(secondary);
             unity = new UnitySubEmitterGroup<>(emitter, unityRenderer == null ? null : unityRenderer.transform(), seed,
@@ -1514,6 +1532,7 @@ public final class EffectInstance implements AutoCloseable {
         private EmitterFrame(int nativeIndex) { this(nativeIndex, null); }
         private EmitterFrame(int nativeIndex, @Nullable CullProxyDrawState proxyDraw) {
             this.nativeIndex = nativeIndex;
+            gpuOnlyName = null;
             this.proxyDraw = proxyDraw;
             unityRenderer = null;
             unity = null;
@@ -1567,6 +1586,14 @@ public final class EffectInstance implements AutoCloseable {
 
         private void updateUnity(EffectMeshBuilder builder) {
             if (jsonGpuActiveThisFrame) return;
+            if (gpuOnlyName != null) {
+                if (!gpuDisabled && !gpuWarned) {
+                    gpuWarned = true;
+                    LOGGER.warn("Skipping GPU-only emitter {} ({})", gpuOnlyName,
+                            gpuRejection == null ? "device, view or renderer" : gpuRejection);
+                }
+                return;
+            }
             triggerEvents.clear();
             collisionEvents.clear();
             colliderForces.clear();
@@ -1605,8 +1632,11 @@ public final class EffectInstance implements AutoCloseable {
 
         private boolean unityFinished() {
             if (jsonGpuActiveThisFrame && jsonGpuState != null) {
-                return jsonGpuState.isFinished(frameTime, frameEmitting);
+                // A missing render sample suspends births, not the lifetime of a tracked
+                // emitter. Just like CPU emitters, only a real stop can drain it early.
+                return jsonGpuState.isFinished(frameTime, !handle.stopping());
             }
+            if (gpuOnlyName != null) return true;
             return Objects.requireNonNull(unity).finished(frameTime, handle.stopping());
         }
 

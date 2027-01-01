@@ -158,7 +158,11 @@ final class EffekseerStandaloneJsonWriter {
                         var info = EffekseerMaterialInspector.inspect(Files.readAllBytes(candidate));
                         if (info.hasRefraction()) mat.put("scene_color", true);
                         if (info.lit()) mat.put("lit", true);
-                    } catch (IOException | RuntimeException ignored) { }
+                    } catch (IOException | RuntimeException failure) {
+                        warnings.add("Cannot read material " + matPath + " (" + failure.getClass().getSimpleName() + ")");
+                    }
+                } else {
+                    warnings.add("Effekseer material not found: " + matPath);
                 }
             }
         }

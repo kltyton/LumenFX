@@ -18,9 +18,12 @@ flowchart LR
 ```powershell
 dotnet build tools/compiler/LumenFx.Compiler.csproj -o <compiler-output>
 dotnet <compiler-output>/LumenFx.Compiler.dll niagara <json-root> /Game/effects/trail.trail my_mod:effects/trail <png-root> <resources-root> <texture-aliases.json> <render-profile.json> <vector-field-json-root> <unreal-source-root> [engine-function-json-root] [engine-texture-json-root]
+dotnet <compiler-output>/LumenFx.Compiler.dll compile-material <json-root> /Game/M_FX.M_FX sprite <report.json> - [dependency-root] --material-engine-root <ue-root> --material-feature-level sm6 --material-quality epic
 dotnet <compiler-output>/LumenFx.Compiler.dll graph <json-root> /Niagara/Modules/Update/Forces/V2/CurlNoiseForce.CurlNoiseForce <output.json> [engine-function-json-root]
 java -cp "<tools-classpath>" com.kltyton.lumenfx.tools.texture.TextureBaker --native <effect-texture-directory> <LumenFxTextureBuild.exe> <source.uproject> <UE-target-platform> <mounts.json> <work-directory> <cache-directory> [<encode-speed>]
 ```
+
+`compile-material` 可单独检查材质图。报告包含实际静态排列、片元程序、可选顶点程序片段、纹理引用与混合参数。此文件用于诊断，不直接当成特效资源。顶点类型可选 `sprite`、`ribbon`、`mesh`、`nanite`、`decal`、`light_function` 或 `volume`。有额外依赖目录时，先给纹理别名文件，没有别名则给 `-`。画质、特性级、着色路径、移动模拟、着色平台、Substrate 预算和 `--shader-directories` 与 Niagara 共享。需要读取引擎与项目 INI 时给出 `--material-engine-root`，再按需传 `--material-source-config` 和 `--material-ini-platform`。不指定引擎根时沿用独立工具默认精度。`python tools/compiler/tests/material_permutations.py <compiler-output>/LumenFx.Compiler.dll` 专测分支、映射及失败时保留原报告。
 
 `resources-root`通常为使用方项目的`src/main/resources`。写入前解析所需的包、图和 PNG。PNG 优先按包目录与对象名查找，`/Game/` 可使用省略 Game 的相对布局。旧平铺导出在文件名唯一时可继续使用。同名包通过独立输出 ID 保留各自绑定。PNG 的宽高必须与原 Texture2D 声明一致，转换器逐字节复制原 PNG。
 

@@ -29,7 +29,8 @@ if (VfxEffects.hasEffect(id)) {
 
     // Update world position or full 3D pose (position, quaternion, scale)
     handle.moveTo(nextPos);
-    // handle.setPose(nextPos, rotationQuat, 1.0f);
+    // For a rotating socket, replace moveTo with a current-frame pose:
+    // handle.setPose(new EffectHandle.Pose(nextPos, q.x, q.y, q.z, q.w, 1.0f));
 
     // Optional: multiply RGBA tint at runtime
     // handle.setColor(0.5f, 0.9f, 1.0f, 1.0f);
@@ -55,6 +56,8 @@ For UE5 Niagara effects exposing `User.*` parameters, push values lock-free via 
 - `ParameterValue.ofSourcePosition(double x, double y, double z)` (in Unreal cm; converted per frame)
 
 ### 1.3 Ambient / Entity-Attached Effect Hygiene
+
+See [attachment and gameplay](spatial-authoring.md#attachment-and-gameplay) for same-frame socket axes, shadow-pass isolation, ray endpoints and separate impact lifetimes. `trackRenderSamples()` gates emission when samples are absent. The host still has to supply interpolated transforms.
 
 - **Check `handle != null && handle.isAlive()`** before updating; re-spawn only when needed so you never leak duplicate stacked handles on the same entity!
 - **Always call `handle.close()`** when the entity dies, dismounts, leaves render distance, or transitions state.

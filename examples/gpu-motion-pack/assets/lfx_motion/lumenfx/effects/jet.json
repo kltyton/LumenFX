@@ -1,0 +1,109 @@
+{
+  "format_version": 2,
+  "render": {
+    "hdr": true
+  },
+  "materials": {
+    "plasma": {
+      "fragment_shader": "lfx_motion:core/spray",
+      "blend": "additive",
+      "depth_write": false,
+      "depth_test": true,
+      "parameters": [2, 0.18, 4.5, 1.25]
+    }
+  },
+  "emitters": [
+    {
+      "name": "exhaust",
+      "renderer": "sprite",
+      "material": "plasma",
+      "local_space": true,
+      "duration": 1,
+      "loop": true,
+      "max_particles": 64,
+      "rate": 148,
+      "velocity_min": [-0.45, -0.45, 6.1],
+      "velocity_max": [0.45, 0.45, 9.8],
+      "width": {
+        "min": 0.24,
+        "max": 0.39
+      },
+      "height": {
+        "min": 0.23,
+        "max": 0.42
+      },
+      "rotation": {
+        "min": 0,
+        "max": 6.28
+      },
+      "lifetime": {
+        "min": 0.12,
+        "max": 0.21
+      },
+      "size_over_life": {
+        "keys": [
+          {
+            "time": 0,
+            "value": 0.72
+          },
+          {
+            "time": 0.22,
+            "value": 1.13
+          },
+          {
+            "time": 1,
+            "value": 0.08
+          }
+        ]
+      },
+      "start_color": [0.45, 0.85, 1, 0.83],
+      "color": [
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.35,
+              "value": 0.26
+            },
+            {
+              "time": 1,
+              "value": 0.8
+            }
+          ]
+        },
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 1,
+              "value": 0.12
+            }
+          ]
+        },
+        1,
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.44,
+              "value": 0.84
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

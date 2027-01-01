@@ -1,0 +1,63 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "tornado",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 540,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "radius": 0.025,
+        "range": 0.35,
+        "world_radius": 0,
+        "wind": [
+          0,
+          0.6,
+          0
+        ],
+        "attraction": 1.2,
+        "vortex": 3,
+        "damping": 0.28
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.04125,
+      "height": 0.04125,
+      "start_color": [
+        1,
+        1,
+        1,
+        0.45
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          1.4,
+          1.4,
+          1.4
+        ]
+      },
+      "start_speed": 0.8,
+      "rate": 77.14
+    }
+  ]
+}

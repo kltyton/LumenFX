@@ -7,6 +7,9 @@ import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField.ScalarCommand;
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField.ScalarTarget;
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField.VectorCommand;
 import com.kltyton.lumenfx.api.client.physics.NiagaraPhysicsField.VectorTarget;
+import com.kltyton.lumenfx.api.client.physics.ParticleFields;
+import com.kltyton.lumenfx.api.client.physics.ParticleFields.Field;
+import com.kltyton.lumenfx.api.client.physics.ParticleFields.Kind;
 import com.kltyton.lumenfx.api.client.physics.PhysicsFieldGraph;
 import com.kltyton.lumenfx.api.client.physics.PhysicsFieldNodes;
 import com.kltyton.lumenfx.api.client.physics.PhysicsFieldOperators;
@@ -46,6 +49,8 @@ public final class MinecraftPhysicsFieldBridge {
 
     private static final class WorldState {
         volatile @Nullable NiagaraPhysicsField field;
+        volatile @Nullable Environment environment;
+        long particleDemand = Long.MIN_VALUE;
         final List<TransientImpulse> impulses = new ArrayList<>();
         long lastDemandTick = Long.MIN_VALUE;
         long lastBuildTick = Long.MIN_VALUE;
@@ -78,10 +83,51 @@ public final class MinecraftPhysicsFieldBridge {
         WorldState state = STATES.get(level);
         if (state == null) return;
         long now = level.getGameTime();
-        if (now - state.lastDemandTick > DEMAND_IDLE_TICKS) {
+        if (state.lastDemandTick < now - DEMAND_IDLE_TICKS && state.particleDemand < now - DEMAND_IDLE_TICKS) {
             return;
         }
         rebuild(level, state, now, interopFrame);
+    }
+
+    /** Compact world-unit counterpart of the same tick snapshot, for native JSON particle solvers. */
+    public record Environment(Vec3 wind, ParticleFields forces) {
+        public static final Environment EMPTY = new Environment(Vec3.ZERO, ParticleFields.EMPTY);
+    }
+
+    public static Environment particles(ClientLevel level) {
+        WorldState state = STATES.computeIfAbsent(level, ignored -> new WorldState());
+        state.particleDemand = level.getGameTime();
+        if (state.environment == null) rebuild(level, state, state.particleDemand, PhysicsModInterop.FrameData.EMPTY);
+        Environment result = state.environment;
+        return result == null ? Environment.EMPTY : result;
+    }
+
+    public static Environment buildEnvironment(float seconds, float rain, float thunder,
+                                              List<TransientImpulse> impulses, List<PhysicsModInterop.ExternalForceSample> forces) {
+        var wind = computeWindVectorUe(seconds, rain, thunder);
+        var fields = new ArrayList<Field>();
+        Vec3 up = new Vec3(0, 1, 0);
+        for (var imp : impulses) {
+            if (fields.size() >= 16) break;
+            float age = Math.max(0, seconds - imp.createdAtSeconds());
+            if (!(age < imp.ttlSeconds() && imp.radiusMeters() > 0)) continue;
+            // Normalize the decaying acceleration so its integral equals the requested impulse.
+            float gain = 2 * imp.strengthMps() * (1 - age / imp.ttlSeconds()) / imp.ttlSeconds();
+            if (!Float.isFinite(gain) || !(imp.centerMc().lengthSqr() <= 1e18)) continue;
+            fields.add(Field.sphere(Kind.RADIAL, imp.centerMc(), up,
+                    Math.max(.001f, Math.min(4096, imp.radiusMeters())), Math.max(-4096, Math.min(4096, gain))));
+        }
+        int count = 0;
+        for (var force : forces) {
+            if (count >= MAX_WAKE_FIELDS) break;
+            double speed = force.vectorMc().length();
+            if (!(speed > 0.01 && Double.isFinite(speed) && force.radiusMeters() > 0.1
+                    && force.centerMc().lengthSqr() <= 1e18)) continue;
+            fields.add(Field.sphere(force.radialImpulse() ? Kind.RADIAL : Kind.DIRECTIONAL, force.centerMc(),
+                    force.vectorMc().scale(1 / speed), (float) Math.min(4096, force.radiusMeters()), (float) Math.min(4096, speed)));
+            count++;
+        }
+        return new Environment(new Vec3(wind.x, wind.z, wind.y).scale(.01), new ParticleFields(fields));
     }
 
     public static @Nullable NiagaraPhysicsField snapshot(ClientLevel level) {
@@ -222,8 +268,11 @@ public final class MinecraftPhysicsFieldBridge {
             forces.add(new PhysicsModInterop.ExternalForceSample(w.centerMc(), w.radiusMeters(), w.velocityMc(), false));
         }
 
-        state.field = buildField(worldSeconds, focus, level.getRainLevel(1.0f), level.getThunderLevel(1.0f),
-                liveImpulses, forces);
+        float rain = level.getRainLevel(1.0f), thunder = level.getThunderLevel(1.0f);
+        state.field = state.lastDemandTick >= nowTick - DEMAND_IDLE_TICKS
+                ? buildField(worldSeconds, focus, rain, thunder, liveImpulses, forces) : null;
+        state.environment = state.particleDemand >= nowTick - DEMAND_IDLE_TICKS
+                ? buildEnvironment(worldSeconds, rain, thunder, liveImpulses, forces) : null;
         state.lastBuildTick = nowTick;
     }
 

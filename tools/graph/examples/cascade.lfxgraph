@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "lfx_lab:relay",
+  "nodes": [
+    {"id":"source","op":"emitter","at":[20,20],"in":{"rate":8,"capacity":32}},
+    {"id":"spray","op":"shape","at":[265,20],"in":{"source":{"ref":"source"},"kind":"box","size":[0.25,0.05,0.25]}},
+    {"id":"bead","op":"initialize","at":[265,370],"in":{"source":{"ref":"spray"},"width":0.052,"height":0.12,"speed":0,"lifetime":1,"tint":[0.26,0.78,1,0.9]}},
+    {"id":"gravity","op":"force","at":[510,20],"in":{"source":{"ref":"bead"},"acceleration":[0,-9.81,0]}},
+    {"id":"drop","op":"physics","at":[755,20],"in":{"source":{"ref":"gravity"},"solver":"ballistic","world_radius":2,"restitution":0.16}},
+    {"id":"halo","op":"material","at":[1030,20],"in":{"blend":"alpha"}},
+    {"id":"rain","op":"render","at":[1290,20],"in":{"source":{"ref":"drop"},"material":{"ref":"halo"}}},
+    {"id":"pool","op":"emitter","at":[20,730],"in":{"rate":0,"capacity":64}},
+    {"id":"flash","op":"initialize","at":[265,730],"in":{"source":{"ref":"pool"},"speed":1.2,"lifetime":0.25,"tint":[0.3,0.9,1,1]}},
+    {"id":"spark","op":"physics","at":[510,730],"in":{"source":{"ref":"flash"},"solver":"ballistic"}},
+    {"id":"impact","op":"on_event","at":[1030,730],"in":{"source":{"ref":"spark"},"parent":{"ref":"rain"},"type":"collision","min_speed":1}},
+    {"id":"splash","op":"render","at":[1290,730],"in":{"source":{"ref":"impact"},"material":{"ref":"halo"}}},
+    {"id":"trail","op":"emitter","at":[20,1430],"in":{"rate":0,"capacity":64}},
+    {"id":"fade","op":"initialize","at":[265,1430],"in":{"source":{"ref":"trail"},"speed":0.2,"lifetime":0.5,"tint":[1,0.72,0.29,0.8]}},
+    {"id":"dust","op":"physics","at":[510,1430],"in":{"source":{"ref":"fade"},"solver":"ballistic"}},
+    {"id":"finish","op":"on_event","at":[1030,1430],"in":{"source":{"ref":"dust"},"parent":{"ref":"splash"},"type":"death"}},
+    {"id":"mist","op":"render","at":[1290,1430],"in":{"source":{"ref":"finish"},"material":{"ref":"halo"}}},
+    {"id":"finalPool","op":"emitter","at":[20,2130],"in":{"rate":0,"capacity":64}},
+    {"id":"drift","op":"initialize","at":[265,2130],"in":{"source":{"ref":"finalPool"},"speed":0.5,"lifetime":0.4,"direction":[1,0.3,0],"tint":[1,0.4,0.21,0.6]}},
+    {"id":"ember","op":"physics","at":[510,2130],"in":{"source":{"ref":"drift"},"solver":"ballistic"}},
+    {"id":"follow","op":"on_event","at":[1030,2130],"in":{"source":{"ref":"ember"},"parent":{"ref":"mist"},"type":"spawn","inherit_velocity":0.5}},
+    {"id":"flare","op":"render","at":[1290,2130],"in":{"source":{"ref":"follow"},"material":{"ref":"halo"}}}
+  ]
+}

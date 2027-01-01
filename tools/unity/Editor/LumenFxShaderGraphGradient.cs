@@ -10,26 +10,93 @@ namespace LumenFx.UnityExport
 {
     internal static partial class LumenFxShaderGraphCompiler
     {
+        private sealed class GradientRamp
+        {
+            public readonly GradientColorKey[] Colors;
+            public readonly GradientAlphaKey[] Alphas;
+            public readonly int Mode;
+
+            public GradientRamp(GradientColorKey[] colors, GradientAlphaKey[] alphas, int mode)
+            {
+                Colors = colors;
+                Alphas = alphas;
+                Mode = mode;
+            }
+        }
+
         [Serializable]
         private sealed class SerializedGradient
         {
-            public Gradient m_Value;
+            public Gradient m_Value = null;
         }
 
-        private static Gradient ReadGradientValue(CompileContext ctx, Dictionary<string, object> owner)
+        private static GradientRamp ReadGradientValue(CompileContext ctx, Dictionary<string, object> owner)
         {
-            if (owner.TryGetValue("m_Value", out object value) && value is Dictionary<string, object>)
+            if (owner.TryGetValue("m_Value", out object value) && value is Dictionary<string, object> record)
             {
-                // Let Unity decode its native Gradient layout, including the serialized key times.
+                if (record.TryGetValue("serializedVersion", out var version) && version?.ToString() == "2")
+                {
+                    try
+                    {
+                        return ReadPackedGradient(record);
+                    }
+                    catch (FormatException error)
+                    {
+                        ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Invalid gradient at "
+                            + GetString(owner, "m_ObjectId") + ": " + error.Message));
+                        return null;
+                    }
+                }
+                // Older editor formats may have different layouts. Keep Unity's decoder for them.
                 var wrapper = new Dictionary<string, object> { { "m_Value", value } };
                 Gradient gradient = JsonUtility.FromJson<SerializedGradient>(LumenFxJson.Write(wrapper))?.m_Value;
-                if (gradient != null) return gradient;
+                if (gradient != null)
+                    return new GradientRamp(gradient.colorKeys, gradient.alphaKeys, (int)gradient.mode);
             }
             ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Shader Graph gradient has no serialized value"));
             return null;
         }
 
-        private static Gradient ReadGradientNode(CompileContext ctx, Dictionary<string, object> node)
+        // Unity's v2 layout packs RGB and alpha into the same array with independent counts and UNORM16 times.
+        private static GradientRamp ReadPackedGradient(Dictionary<string, object> record)
+        {
+            int Integer(string name, int min, int max)
+            {
+                if (!record.TryGetValue(name, out var raw) || !(raw is double number)
+                    || number < min || number > max || number != Math.Truncate(number))
+                    throw new FormatException("Invalid " + name);
+                return (int)number;
+            }
+            var colors = new GradientColorKey[Integer("m_NumColorKeys", 1, 8)];
+            var alphas = new GradientAlphaKey[Integer("m_NumAlphaKeys", 1, 8)];
+            for (int i = 0; i < Math.Max(colors.Length, alphas.Length); ++i)
+            {
+                if (!record.TryGetValue("key" + i, out var raw) || !(raw is Dictionary<string, object> key))
+                    throw new FormatException("Missing key" + i);
+                float Component(string name)
+                {
+                    if (!key.TryGetValue(name, out var field) || !(field is double n)
+                        || double.IsNaN(n) || Math.Abs(n) > float.MaxValue)
+                        throw new FormatException("Invalid key" + i + "." + name);
+                    return (float)n;
+                }
+                if (i < colors.Length)
+                {
+                    float time = Integer("ctime" + i, 0, 65535) / 65535f;
+                    if (i > 0 && time < colors[i - 1].time) throw new FormatException("Unordered color keys");
+                    colors[i] = new GradientColorKey(new Color(Component("r"), Component("g"), Component("b")), time);
+                }
+                if (i < alphas.Length)
+                {
+                    float time = Integer("atime" + i, 0, 65535) / 65535f;
+                    if (i > 0 && time < alphas[i - 1].time) throw new FormatException("Unordered alpha keys");
+                    alphas[i] = new GradientAlphaKey(Component("a"), time);
+                }
+            }
+            return new GradientRamp(colors, alphas, Integer("m_Mode", 0, 2));
+        }
+
+        private static GradientRamp ReadGradientNode(CompileContext ctx, Dictionary<string, object> node)
         {
             node.TryGetValue("m_SerializableColorKeys", out object rawColors);
             node.TryGetValue("m_SerializableAlphaKeys", out object rawAlphas);
@@ -59,24 +126,23 @@ namespace LumenFx.UnityExport
                 }
                 alphaKeys[i] = new GradientAlphaKey(GetFloat(key, "x"), GetFloat(key, "y"));
             }
-            var gradient = new Gradient();
-            gradient.SetKeys(colorKeys, alphaKeys);
-            gradient.mode = (GradientMode)GetInt(node, "m_SerializableMode");
-            return gradient;
+            Array.Sort(colorKeys, (a, b) => a.time.CompareTo(b.time));
+            Array.Sort(alphaKeys, (a, b) => a.time.CompareTo(b.time));
+            return new GradientRamp(colorKeys, alphaKeys, GetInt(node, "m_SerializableMode"));
         }
 
         private static Expr CompileGradientSample(CompileContext ctx, Dictionary<string, object> node)
         {
-            Gradient ramp = Input(ctx, node, 0).Ramp;
+            GradientRamp ramp = Input(ctx, node, 0).Ramp;
             if (ramp == null)
             {
                 ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Sample Gradient requires a Gradient value on its Gradient input"));
                 return new Expr("vec4(0.0)", 4);
             }
 
-            int mode = (int)ramp.mode;
-            GradientColorKey[] colors = ramp.colorKeys;
-            GradientAlphaKey[] alphas = ramp.alphaKeys;
+            int mode = ramp.Mode;
+            GradientColorKey[] colors = ramp.Colors;
+            GradientAlphaKey[] alphas = ramp.Alphas;
             if (mode < 0 || mode > 2 || colors.Length == 0 || alphas.Length == 0)
             {
                 ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Invalid Shader Graph gradient keys or interpolation mode"));
@@ -85,7 +151,7 @@ namespace LumenFx.UnityExport
 
             Expr time = InputWidth(ctx, node, 1, 1);
             bool legacy = GetInt(node, "m_SGVersion") == 0;
-            bool gamma = PlayerSettings.colorSpace == ColorSpace.Gamma;
+            bool gamma = (ctx.WorkingColorSpace ?? PlayerSettings.colorSpace) == ColorSpace.Gamma;
             bool perceptual = !legacy && mode == 2;
             int stepWeight = legacy ? mode : mode % 2;
             if (perceptual) ctx.AddHelper("gradient_oklab");

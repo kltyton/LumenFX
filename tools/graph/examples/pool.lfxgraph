@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "lumenfx_graph:pool",
+  "parameters": {"speed": {"group": "Ripple", "min": 0, "default": 0.178, "max": 0.48}, "retention": {"group": "Ripple", "min": 0.5, "default": 0.986, "max": 1}},
+  "nodes": [
+    {"id":"xMinus","op":"grid_read","at":[10,23],"in":{"dx":-1}},
+    {"id":"xPlus","op":"grid_read","at":[250,23],"in":{"dx":1}},
+    {"id":"xSum","op":"compute","at":[493,23],"in":{"formula":"a+b","a":{"ref":"xMinus"},"b":{"ref":"xPlus"}}},
+    {"id":"yMinus","op":"grid_read","at":[10,325],"in":{"dy":-1}},
+    {"id":"yPlus","op":"grid_read","at":[250,325],"in":{"dy":1}},
+    {"id":"ySum","op":"compute","at":[493,325],"in":{"formula":"a+b","a":{"ref":"yMinus"},"b":{"ref":"yPlus"}}},
+    {"id":"head","op":"read","at":[255,624],"in":{"slot":"x"}},
+    {"id":"motion","op":"read","at":[493,624],"in":{"slot":"y"}},
+    {"id":"curvature","op":"compute","at":[740,45],"in":{"formula":"(a+b-4*c)*d","a":{"ref":"xSum"},"b":{"ref":"ySum"},"c":{"ref":"head"},"d":{"param":"speed"}}},
+    {"id":"velocity","op":"compute","at":[977,265],"in":{"formula":"(a+b)*c","a":{"ref":"motion"},"b":{"ref":"curvature"},"c":{"param":"retention"}}},
+    {"id":"height","op":"compute","at":[1208,30],"in":{"formula":"a+b","a":{"ref":"head"},"b":{"ref":"velocity"}}},
+    {"id":"activity","op":"compute","at":[1210,375],"in":{"formula":"abs(a)","a":{"ref":"velocity"}}},
+    {"id":"pool","op":"kernel","at":[1450,185],"in":{"count":441,"rows":21,"layers":1,"steps":2,"x":{"ref":"height"},"y":{"ref":"velocity"},"z":{"ref":"curvature"},"w":{"ref":"activity"}}}
+  ]
+}

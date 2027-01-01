@@ -27,7 +27,7 @@ layout(std140) uniform EffectFrame {
 in vec2 effectUV;       // Primary UV (0..1)
 in vec2 effectUV1;      // Secondary UV (dual-UV ribbons / Niagara materials)
 in vec4 effectColor;    // Evaluated particle RGBA (start_color * color * handle tint)
-in vec4 effectParticle; // (normalizedAge 0..1, randomSeed 0..1, lifetimeSeconds, birthTimeSeconds)
+in vec4 effectParticle; // Ordinary sprite path: age fraction, seed, lifetime, birth time
 in vec4 effectCustom;   // 4 per-particle floats from emitter "custom_data"
 out vec4 fragColor;
 
@@ -62,7 +62,7 @@ void main() {
 - `in vec2 effectUV;` — Primary UV coordinates (`[0, 1]` on quads/ribbons, atlas-remapped when `atlas_columns`/`atlas_rows` > 1).
 - `in vec2 effectUV1;` — Secondary UV coordinates.
 - `in vec4 effectColor;` — Combined particle RGBA color.
-- `in vec4 effectParticle;` — `x` = normalized age `0..1`, `y` = stable per-particle random `0..1`, `z` = lifetime (s), `w` = birth time (s).
+- `in vec4 effectParticle;` — For ordinary sprites, `x` = normalized age `0..1`, `y` = stable per-particle random `0..1`, `z` = lifetime (s), `w` = birth time (s). In `niagara_mesh_main.glsl`, `effectParticle.zw` are zero. Check the [mesh timing and UV guidance](spatial-authoring.md#build-a-silhouette-that-survives-a-camera-orbit) before reusing a sprite shader.
 - `in vec4 effectCustom;` — 4 animated floats from emitter `custom_data`.
 - `in vec3 effectPosition;` — Particle position (Note: already declared inside `#moj_import <lumenfx:material_fog.glsl>` — **do NOT redeclare `in vec3 effectPosition;`** if importing `material_fog.glsl`!).
 
@@ -146,3 +146,11 @@ float spokes = 0.5 + 0.5 * cos(spin * 6.0);
    - `premultiplied`: Output `vec4(rgb * alpha, alpha)` — ideal for simultaneous bright fire + dark smoke in a single pass!
 4. **Keep Fragment Cost Low for High-Count Emitters**: Avoid heavy raymarching loops (`> 8` steps) on ambient particles that spawn hundreds of overlapping billboards; reserve multi-octave procedural shaders for hero elements (L1/L2 shields, portals, beams, rings).
 5. **Use `effectParticle.y` (Random Seed) for Phase Offset**: Offset noise UV or pulse phase by `effectParticle.y * 17.3` so neighboring particles never flicker in lockstep.
+
+## Effekseer 材质图
+
+转换有 `DATA` 的 `.efkmat`，按 [bind-efkmat 的绑定说明](../../../tools/graph/README.md#直接转换-effekseer-材质图)提供效果 JSON、目标槽、实际纹理和必要的宿主输入。只读 `PRM_` 不会执行材质图。用 `bindEfkmPack` 收集顶点位移程序和修改后的 JSON，保留原发射器及计时，再用资产校验器检查资源包。缺少输入时列出节点、数据源与缺口。需要替换为原创材质时再用 `bind-material`。
+
+## Blender 节点源图
+
+活动 Emission 或 Principled 可使用 [Blender 粒子图导出](../../../tools/blender/README.md#导出可编辑的粒子材质图)。用 `bundle-local` 将已连接的 PNG 一并打包。保留源图和导出时的场景帧，明确精灵预览光源与模型烘焙的区别。

@@ -1,0 +1,17 @@
+{
+  "version": 1, "id": "lumenfx_graph:whorl",
+  "parameters":{"spin":{"default":2.4,"min":-8,"max":8,"group":"Flow"}},
+  "nodes": [
+    {"id":"wind","op":"field_source","at":[26,34],"in":{"kind":"vortex","strength":{"param":"spin"}}},
+    {"id":"rise","op":"field_source","at":[26,300],"in":{"kind":"directional","strength":0.8}},
+    {"id":"blend","op":"field_mix","at":[272,56],"in":{"a":{"ref":"wind"},"b":{"ref":"rise"}}},
+    {"id":"flow","op":"field_grid","at":[508,48],"in":{"field":{"ref":"blend"},"width":17,"height":13,"depth":17}},
+    {"id":"cloud","op":"emitter","at":[26,550],"in":{"local":true,"rate":36,"capacity":160}},
+    {"id":"shell","op":"shape","at":[272,550],"in":{"source":{"ref":"cloud"},"kind":"sphere","size":[0.6,0.6,0.6]}},
+    {"id":"seeds","op":"initialize","at":[508,550],"in":{"source":{"ref":"shell"},"lifetime":3.5,"speed":0.05,"width":0.044,"height":0.044,"tint":[0.2,0.8,1,1]}},
+    {"id":"sample","op":"sample_field","at":[748,200],"in":{"source":{"ref":"seeds"},"grid":{"ref":"flow"}}},
+    {"id":"drag","op":"motion","at":[984,210],"in":{"source":{"ref":"sample"},"drag":0.6}},
+    {"id":"halo","op":"material","at":[984,476],"in":{"softness":0.92,"gain":1.3}},
+    {"id":"fireflies","op":"render","at":[1228,210],"in":{"source":{"ref":"drag"},"material":{"ref":"halo"},"sort":"none"}}
+  ]
+}

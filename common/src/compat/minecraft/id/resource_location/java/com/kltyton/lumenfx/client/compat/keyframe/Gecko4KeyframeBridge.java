@@ -1,7 +1,9 @@
 package com.kltyton.lumenfx.client.compat.keyframe;
 
+import com.kltyton.lumenfx.client.compat.iris.IrisParticleRenderScope;
 import com.kltyton.lumenfx.client.keyframe.KbrParticleProbe;
 import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.client.keyframe.LocatorOrientation;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -210,7 +212,9 @@ public final class Gecko4KeyframeBridge {
         if (tracked.isEmpty()) return;
 
         Vec3 actorPos = entity != null ? entity.position() : null;
-        Quaternionf boneRot = new Matrix4f(matrix).getNormalizedRotation(new Quaternionf());
+        // Shadow views cannot advance a simulation attachment, even with a world-space matrix.
+        if (IrisParticleRenderScope.isShadowPass()) return;
+        Quaternionf boneRot = LocatorOrientation.world(matrix);
 
         String boneName = readBoneName(bone);
         if (boneName != null && tracked.contains(boneName)) {

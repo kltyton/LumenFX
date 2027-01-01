@@ -1,0 +1,33 @@
+{
+  "priority": 20,
+  "resolution": 512,
+  "crisp_pixel_albedo": true,
+  "droplet_style": "high_res_smooth",
+  "targets": {
+    "entities": [
+      "minecraft:cow"
+    ]
+  },
+  "material": {
+    "native_labpbr": true,
+    "normal_filter": "linear",
+    "static_sheen_scale": 1
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.33,
+    "saturation_boost": 0.11,
+    "wet_smoothness_target": 0.95,
+    "wet_f0": 0.056,
+    "droplet_scale": 32,
+    "droplet_strength": 1.21,
+    "droplet_speed": 0.71,
+    "micro_droplet_scale": 136,
+    "streak_strength": 0.84,
+    "droplet_refraction_darken": 0.19,
+    "stain_contrast": 0.32,
+    "normal_compensation": 1,
+    "body_projected_water": false,
+    "entity_space_pattern": false
+  }
+}

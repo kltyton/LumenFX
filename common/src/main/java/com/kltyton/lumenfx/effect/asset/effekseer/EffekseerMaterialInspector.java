@@ -20,80 +20,75 @@ public final class EffekseerMaterialInspector {
     ) { }
 
     public static MaterialInfo inspect(byte[] bytes) {
-        EffekseerBinaryReader r = new EffekseerBinaryReader(bytes);
-        if (r.remaining() < 12) {
-            throw new IllegalArgumentException("Truncated Effekseer .efkmat header");
+        EffekseerBinaryReader file = new EffekseerBinaryReader(bytes);
+        if (file.remaining() < 16 || !"EFKM".equals(file.readFourCc())) {
+            throw new IllegalArgumentException("Invalid Effekseer .efkmat header");
         }
-        String magic = r.readFourCc();
-        if (!"EFKM".equals(magic)) {
-            throw new IllegalArgumentException("Invalid Effekseer .efkmat magic: " + magic);
-        }
-        int version = r.readInt32();
-        boolean lit = false;
-        boolean hasRefraction = false;
-        int customData1 = 0;
-        int customData2 = 0;
-        List<String> textures = new ArrayList<>();
-        List<String> uniforms = new ArrayList<>();
-
-        // Chunk loop: PRM_ (parameters), GENE (generated GLSL/HLSL code), etc.
-        while (r.remaining() >= 8) {
-            String chunkId = r.readFourCc();
-            int chunkSize = r.readInt32();
-            if (chunkSize < 0 || chunkSize > r.remaining()) break;
-            int nextPos = r.position() + chunkSize;
-            if ("PRM_".equals(chunkId) && chunkSize >= 20) {
-                int shadingModel = r.readInt32(); // 0 = Lit, 1 = Unlit
-                lit = (shadingModel == 0);
-                int hasNormal = r.readInt32();
-                int hasRefract = r.readInt32();
-                hasRefraction = (hasRefract != 0);
-                customData1 = r.readInt32();
-                customData2 = r.readInt32();
-                if (r.position() + 4 <= nextPos) {
-                    int texCount = r.readInt32();
-                    if (texCount >= 0 && texCount <= 32) {
-                        for (int i = 0; i < texCount && r.position() + 4 <= nextPos; i++) {
-                            String name = readAsciiOrSkip(r, nextPos);
-                            if (name != null) textures.add(name);
-                            // Skip default path + index + sampler + priority if present
-                            if (r.position() + 4 <= nextPos) {
-                                String defPath = readAsciiOrSkip(r, nextPos);
-                                if (defPath != null && r.position() + 12 <= nextPos) {
-                                    r.skip(12);
-                                }
-                            }
-                        }
-                    }
-                }
-                if (r.position() + 4 <= nextPos) {
-                    int uniCount = r.readInt32();
-                    if (uniCount >= 0 && uniCount <= 64) {
-                        for (int i = 0; i < uniCount && r.position() + 4 <= nextPos; i++) {
-                            String name = readAsciiOrSkip(r, nextPos);
-                            if (name != null) uniforms.add(name);
-                            if (r.position() + 24 <= nextPos) {
-                                r.skip(24); // offset + type + default float[4]
-                            }
-                        }
-                    }
-                }
-                // keep hasNormal referenced cleanly
-                if (hasNormal < 0) lit = false;
+        int version = file.readInt32();
+        // Production EFKM includes an opaque 64-bit material ID before DESC/PRM_.
+        // The earlier standalone fixtures started immediately with a compact PRM_.
+        boolean compact = "PRM_".equals(file.readFourCc()) && file.readInt32() == bytes.length - 16;
+        file.position(compact ? 8 : 16);
+        MaterialInfo result = null;
+        while (file.remaining() > 0) {
+            if (file.remaining() < 8) throw new IllegalArgumentException("Incomplete EFKM chunk");
+            String id = file.readFourCc();
+            int length = file.readInt32();
+            if (length < 0 || length > file.remaining()) throw new IllegalArgumentException("Invalid EFKM " + id + " length");
+            if ("PRM_".equals(id)) {
+                if (result != null) throw new IllegalArgumentException("Duplicate EFKM parameters");
+                result = parameters(new EffekseerBinaryReader(bytes, file.position(), length), version, compact);
             }
-            r.position(nextPos);
+            file.skip(length);
         }
-        return new MaterialInfo(version, lit, hasRefraction, customData1, customData2,
-                List.copyOf(textures), List.copyOf(uniforms));
+        if (result == null) throw new IllegalArgumentException("No EFKM parameters");
+        return result;
     }
 
-    private static String readAsciiOrSkip(EffekseerBinaryReader r, int limit) {
-        if (r.position() + 4 > limit) return null;
-        int len = r.readInt32();
-        if (len < 0 || len > 1024 || r.position() + len > limit) return null;
-        byte[] b = r.readBytes(len);
-        String s = new String(b, StandardCharsets.UTF_8);
-        int nul = s.indexOf('\0');
-        return nul >= 0 ? s.substring(0, nul) : s;
+    private static MaterialInfo parameters(EffekseerBinaryReader block, int version, boolean compact) {
+        int shading = count(block, 1, "shading");
+        block.readInt32(); // normal input
+        boolean refraction = block.readInt32() != 0;
+        int data1 = count(block, 4, "customData1");
+        int data2 = count(block, 4, "customData2");
+        if (!compact && version >= 1703) {
+            int functions = count(block, 64, "required functions");
+            block.skip(functions * Integer.BYTES);
+        }
+        int textures = count(block, 32, "textures");
+        List<String> names = new ArrayList<>(textures);
+        for (int i = 0; i < textures; i++) {
+            names.add(parameterName(block, compact, version));
+            text(block); // default texture path, not a local file to load
+            block.skip(compact ? 12 : 20);
+        }
+        int uniforms = count(block, 64, "uniforms");
+        List<String> values = new ArrayList<>(uniforms);
+        for (int i = 0; i < uniforms; i++) {
+            values.add(parameterName(block, compact, version));
+            block.skip(compact ? 24 : 28);
+        }
+        // Later versions append gradient records. The chunk boundary is authoritative.
+        return new MaterialInfo(version, shading == 0, refraction, data1, data2, List.copyOf(names), List.copyOf(values));
+    }
+
+    private static String parameterName(EffekseerBinaryReader block, boolean compact, int version) {
+        String name = text(block);
+        if (compact || version < 3) return name;
+        String binding = text(block);
+        return name.isEmpty() ? binding : name;
+    }
+
+    private static int count(EffekseerBinaryReader block, int max, String field) {
+        int value = block.readInt32();
+        if (value < 0 || value > max) throw new IllegalArgumentException("Invalid EFKM " + field + ": " + value);
+        return value;
+    }
+
+    private static String text(EffekseerBinaryReader block) {
+        byte[] raw = block.readBytes(count(block, 4096, "string length"));
+        int end = raw.length;
+        if (end > 0 && raw[end - 1] == 0) end--;
+        return new String(raw, 0, end, StandardCharsets.UTF_8);
     }
 }

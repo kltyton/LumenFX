@@ -2,11 +2,8 @@
 """
 Deterministic LumenFX Effect JSON, GLSL Shader & Performance Budget Validator (Zero Dependencies).
 
-Validates LumenFX format_version: 1 effects against exact parser contracts from:
-- Minecraft 26.2 / 26.3 strict Blaze3D parser (EffectJson.java, EffectEmitterJson.java,
-  EffectJsonFields.java, MeshRendererJson.java, EffectResources.java)
-- Minecraft 1.20.1 - 26.1.2 OpenGL direct parser (ProductionEffectParser.java,
-  DirectGlCustomMaterialCompiler.java)
+Checks native LumenFX JSON v1/v2 and selected cross-backend constraints.
+EffectJson and EffectEmitterJson are the authoritative shared runtime parsers.
 
 Also checks referenced custom .fsh shaders & textures (when --assets-root is supplied)
 and enforces VFX visual-contrast & multi-instance performance budgets.
@@ -205,24 +202,20 @@ def _validate_vec3(value: Any, loc: str, findings: list[Finding]) -> None:
 
 
 def _validate_color(value: Any, loc: str, target: str, findings: list[Finding]) -> None:
-    strict_262 = target in ("all", "26.2")
     if isinstance(value, dict):
         if "stops" in value:
-            if strict_262:
-                findings.append(
-                    Finding(
-                        "ERROR",
-                        "COLOR_STOPS_UNSUPPORTED",
-                        loc,
-                        'Object {"stops": [...]} crashes EffectJsonFields.color on Minecraft 26.2/26.3 '
-                        '(JsonParseException: Expected four color components). Use a 4-element [R, G, B, A] array '
-                        'with per-channel {"keys": [...]} curves instead.',
-                    )
-                )
-            else:
-                stops = value.get("stops")
-                if not isinstance(stops, list) or not stops:
-                    findings.append(Finding("ERROR", "INVALID_COLOR_STOPS", loc, "'stops' must be a non-empty array."))
+            stops = value["stops"]
+            if not isinstance(stops, list):
+                findings.append(Finding("ERROR", "INVALID_COLOR_STOPS", loc, "'stops' must be an array."))
+                return
+            if not stops:
+                findings.append(Finding("WARN", "EMPTY_COLOR_STOPS", loc, "Empty gradient resolves to white."))
+            for i, stop in enumerate(stops):
+                rgb = stop.get("color") if isinstance(stop, dict) else None
+                if not (isinstance(rgb, list) and len(rgb) in (3, 4) and all(map(_is_finite_number, rgb))
+                        and _is_finite_number(stop.get("time", 0))):
+                    findings.append(Finding("ERROR", "INVALID_COLOR_STOP", f"{loc}.stops[{i}]",
+                                            "Expected a numeric time and finite RGB or RGBA stop."))
             return
         if "components" in value:
             value = value["components"]
@@ -287,7 +280,7 @@ def _mesh_enum(obj: dict, key: str, allowed: tuple[str, ...], loc: str, findings
                                 f"Unknown {key} {value!r}. Expected one of {', '.join(allowed)}."))
 
 
-def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Finding]) -> None:
+def _validate_mesh_block(mesh: Any, loc: str, full_export: bool, findings: list[Finding]) -> None:
     if not isinstance(mesh, dict):
         findings.append(Finding("ERROR", "INVALID_MESH", loc, "'mesh' must be an object."))
         return
@@ -298,7 +291,6 @@ def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Findin
     _mesh_enum(mesh, "facing_mode", ("default", "velocity", "camera_position", "camera_plane"), loc, findings)
     _mesh_enum(mesh, "locked_axis_space", ("simulation", "world", "local"), loc, findings)
     _mesh_enum(mesh, "scene_transforms", ("legacy", "gpu_scene", "gpu_scene_compressed"), loc, findings)
-    full_export = target in ("all", "26.2")
     for req in ("facing_mode", "locked_axis_enabled", "locked_axis", "locked_axis_space", "bounds_scale", "frustum_culling", "cast_shadows"):
         if full_export and req not in mesh:
             findings.append(
@@ -317,10 +309,8 @@ def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Findin
         _mesh_enum(entry, "pivot_space", ("mesh", "simulation", "world", "local"), eloc, findings)
         _mesh_enum(entry, "lod_mode", ("lod_level", "lod_bias", "by_component_bounds",
                                       "component_origin", "per_particle"), eloc, findings)
-        if not full_export:
-            continue
         for req in ("materials", "scale", "rotation", "pivot", "pivot_space", "lod_mode", "lod_level", "lod_bias", "lod_distance_factor", "use_lod_range", "lod_range_min", "lod_range_max"):
-            if req not in entry:
+            if full_export and req not in entry:
                 findings.append(
                     Finding(
                         "ERROR",
@@ -329,7 +319,11 @@ def _validate_mesh_block(mesh: Any, loc: str, target: str, findings: list[Findin
                         f"Include '{req}' for a complete cross-version mesh entry.",
                     )
                 )
-        if "rotation" in entry and (not isinstance(entry["rotation"], list) or len(entry["rotation"]) != 4):
+        for vector in ("scale", "pivot"):
+            if vector in entry:
+                _validate_vec3(entry[vector], f"{eloc}.{vector}", findings)
+        if "rotation" in entry and (not isinstance(entry["rotation"], list) or len(entry["rotation"]) != 4
+                                    or not all(map(_is_finite_number, entry["rotation"]))):
             findings.append(Finding("ERROR", "INVALID_MESH_ROTATION", f"{eloc}.rotation", "Mesh rotation must be a 4-element quaternion [x, y, z, w]."))
 
 
@@ -384,6 +378,229 @@ def _niagara_particle_budget(
         return None
 
 
+_PHYSICS = json.loads((Path(__file__).resolve().parents[1] / "references" /
+                       "gpu-physics.schema.json").read_text(encoding="utf-8"))["properties"]
+
+
+def _medium_rows(rows, rule):
+    if not isinstance(rows, list) or not rule["minItems"] <= len(rows) <= rule["maxItems"]:
+        return False
+    item = rule["items"]
+    props = item["properties"]
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict) or row.keys() - props.keys() or set(item["required"]) - row.keys():
+            return False
+        for key, v in row.items():
+            spec = props[key]
+            if spec["type"] == "array":
+                bounds = spec["items"]
+                if not isinstance(v, list) or len(v) != 3 or not all(
+                        _is_finite_number(x) and bounds["minimum"] <= x <= bounds["maximum"] for x in v):
+                    return False
+            elif (not _is_finite_number(v) or not spec["minimum"] <= v <= spec["maximum"]
+                  or spec["type"] == "integer" and int(v) != v):
+                return False
+        if "position" in row:
+            if not row.get("radius") and sum(v*v for v in row["position"]) < 1e-10:
+                return False
+        else:
+            for k, deps in item["dependentRequired"].items():
+                if k in row and set(deps) - row.keys():
+                    return False
+            for k in ("heat_to", "cool_to"):
+                if k in row and (row[k] == i or row[k] >= len(rows)):
+                    return False
+            if "heat_to" in row and "cool_to" in row and row["cool_below"] >= row["heat_above"]:
+                return False
+    return "fraction" not in props or abs(sum(r["fraction"] for r in rows) - 1) <= 1e-5
+
+
+def _validate_physics(em, mp, renderer, loc, findings):
+    def error(key, message):
+        findings.append(Finding("ERROR", "GPU_PHYSICS", f"{loc}.{key}", message))
+
+    policy = str(em.get("simulation_policy", "auto")).lower()
+    if policy not in ("auto", "gpu_required", "gpu_preferred", "cpu_compatible"):
+        error("simulation_policy", "Unknown simulation policy")
+    if "gpu_physics" not in em:
+        return
+    p = em["gpu_physics"]
+    if not isinstance(p, dict):
+        error("gpu_physics", "Expected a physics object")
+        return
+    solver = str(p.get("solver", "")).lower()
+    if solver not in _PHYSICS["solver"]["enum"]:
+        error("gpu_physics.solver", "Missing or unknown solver")
+    for key, value in p.items():
+        rule = _PHYSICS.get(key)
+        if not rule:
+            error("gpu_physics." + key, "Unknown physics field")
+            continue
+        if key == "solver":
+            continue
+        if key == "on_event":
+            fields = rule["properties"]
+            valid = (isinstance(value, dict) and not value.keys() - fields.keys()
+                     and isinstance(value.get("source"), str) and bool(value["source"].strip())
+                     and isinstance(value.get("external", False), bool)
+                     and str(value.get("type", "")).lower() in fields["type"]["enum"])
+            if valid:
+                for field in ("limit", "inherit_velocity", "min_speed"):
+                    spec = fields[field]
+                    v = value.get(field, spec["default"])
+                    valid = valid and (_is_finite_number(v) and spec["minimum"] <= v <= spec["maximum"]
+                                       and (field != "limit" or int(v) == v))
+            if solver != "ballistic" or renderer != "sprite" or em.get("local_space") or mp > 4096 or (
+                    em.get("rate") or em.get("bursts") or em.get("distance_spacing") or em.get("rate_over_distance") is not None):
+                error("gpu_physics.on_event", "Use a world-space ballistic sprite pool, <=4096 slots, no scheduled births")
+        elif key == "vapor":
+            valid = (isinstance(value, dict) and not value.keys() - rule["properties"].keys()
+                     and solver == "liquid" and not em.get("local_space")
+                     and isinstance(value.get("target"), str) and bool(value["target"].strip())
+                     and type(value.get("phase")) is int and isinstance(p.get("phases"), list)
+                     and 0 <= value["phase"] < len(p["phases"]) and _is_finite_number(value.get("density", .1))
+                     and .001 <= value.get("density", .1) <= 4)
+            if valid and "condense" in value:
+                c = value["condense"]
+                valid = (isinstance(c, dict) and not c.keys() - {"phase", "below", "reserve"}
+                         and type(c.get("phase")) is int and 0 <= c["phase"] < len(p["phases"])
+                         and c["phase"] != value["phase"] and _is_finite_number(c.get("below"))
+                         and 0 <= c["below"] <= 800 and _is_finite_number(c.get("reserve", 0))
+                         and 0 <= c.get("reserve", 0) < 4 and all(isinstance(row, dict) for row in p["phases"]))
+                if valid:
+                    dest = p["phases"][c["phase"]]
+                    incoming = [row.get("density", 1) for k, row in enumerate(p["phases"])
+                                if k == p.get("inlet_phase", -1) or
+                                (p.get("inlet_phase", -1) == -1 and row.get("fraction"))]
+                    valid = (bool(incoming) and all(_is_finite_number(m) and .1 <= m <= 10 for m in incoming)
+                             and round(min(incoming) * value.get("density", .1) * 65536)
+                             <= (4 - c.get("reserve", 0)) * 65536
+                             and (dest.get("heat_to") != value["phase"] or
+                                  _is_finite_number(dest.get("heat_above")) and c["below"] < dest["heat_above"]))
+        elif key in ("phases", "lights"):
+            valid = _medium_rows(value, rule)
+        elif key == "wind":
+            valid = (isinstance(value, list) and len(value) == 3 and
+                     all(_is_finite_number(v) and -256 <= v <= 256 for v in value))
+        elif key in ("entity_collisions", "self_collision", "pin_end", "orient_grid", "cloth_surface", "external_feed"):
+            valid = isinstance(value, bool)
+        else:
+            valid = (_is_finite_number(value) and rule["minimum"] <= value <= rule["maximum"]
+                     and (rule["type"] != "integer" or value == int(value)))
+        if not valid:
+            error("gpu_physics." + key, "Invalid type or out of bounds under gpu-physics.schema.json")
+            return
+    if policy == "cpu_compatible" or str(em.get("integrator", "analytic")).lower() != "analytic":
+        error("simulation_policy", "Physics requires the analytic GPU path")
+    if renderer not in ("sprite", "ribbon") or (renderer == "ribbon" and mp > 256):
+        error("renderer", "Use sprites or a ribbon with at most 256 slots")
+    if (p.get("pin_end") or p.get("bend")) and solver not in ("rope", "cloth"):
+        error("gpu_physics.bend", "Bending and end pins require rope or cloth")
+    if p.get("volume") and solver != "soft_body":
+        error("gpu_physics.volume", "Volume requires soft_body")
+    if p.get("self_collision") and solver not in ("rope", "cloth", "soft_body"):
+        error("gpu_physics.self_collision", "Self contact requires a lattice solver")
+    res = p.get("resolution", 0)
+    group = p.get("interaction_group")
+    if group and (em.get("local_space") or not (solver in ("boids", "contact", "granular", "liquid")
+                  or solver in ("smoke", "fire") and res)):
+        error("gpu_physics.interaction_group", "Expected world-space neighbours or a reconstructed gas grid")
+    phases = p.get("phases", [])
+    if phases and (renderer != "sprite" or solver != "liquid" or p.get("phase_fraction") or p.get("tension")
+                   or p.get("density_ratio", 1) != 1):
+        error("gpu_physics.phases", "Use liquid sprites without legacy phase settings")
+    if not phases and (p.get("heat_exchange") or p.get("ambient_temperature", 20) != 20):
+        error("gpu_physics.phases", "Thermal exchange requires phases")
+    if p.get("inlet_phase", -1) >= len(phases):
+        error("gpu_physics.inlet_phase", "No such phase")
+    if p.get("vorticity") and solver != "liquid":
+        error("gpu_physics.vorticity", "Vorticity confinement requires liquid")
+    cols = p.get("columns", 8)
+    if p.get("cloth_surface") and (solver != "cloth" or renderer != "sprite" or em.get("local_space")
+                                    or cols < 2 or mp < 2*cols or mp % cols):
+        error("gpu_physics.cloth_surface", "Expected complete world-space cloth rows")
+    if p.get("external_feed") and solver not in ("smoke", "fire"):
+        error("gpu_physics.external_feed", "Expected a smoke or fire grid")
+    mask = p.get("open_faces", 0)
+    if type(mask) is int and mask and (solver not in ("smoke", "fire", "shallow_water")
+                                       or solver == "shallow_water" and mask & 12):
+        error("gpu_physics.open_faces", "Outflow needs a grid and valid faces")
+    if p.get("scatter_orders", 1) != 1 and not p.get("scatter_steps"):
+        error("gpu_physics.scatter_orders", "Higher orders require scatter_steps")
+    if p.get("surface_steps") and (solver != "liquid" or not res):
+        error("gpu_physics.surface_steps", "Thickness tracing requires a reconstructed liquid surface")
+    tear = p.get("tear_ratio", 0)
+    if tear and (tear < 1.01 or solver not in ("rope", "cloth") or renderer == "ribbon" and solver != "rope"):
+        error("gpu_physics.tear_ratio", "Use a strain ratio >=1.01 on rope or cloth nodes")
+    if (p.get("orient_grid") or p.get("lights") or p.get("shadow_steps", 5) != 5 or p.get("scatter_steps") or p.get("history") or p.get("edge_sensitivity")) and (
+            not res or solver not in ("fire", "smoke")):
+        error("gpu_physics.lights", "Integrated optics need a reconstructed smoke or fire grid")
+    if res and (solver not in ("liquid", "smoke", "fire") or res < 8 or (solver == "liquid" and res > 48)
+                or renderer != "sprite" or em.get("local_space")):
+        error("gpu_physics.resolution", "World-space sprite pool required, liquid 8..48 or smoke/fire 8..128")
+    if solver != "liquid" and (p.get("phase_fraction") or p.get("density_ratio", 1) != 1
+                               or p.get("tension") or p.get("buoyancy")):
+        error("gpu_physics.phase_fraction", "Phase properties require liquid")
+    if p.get("wave_drive") and solver != "shallow_water":
+        error("gpu_physics.wave_drive", "Wave drive requires shallow_water")
+    if (p.get("world_radius") or p.get("environment")) and em.get("local_space"):
+        error("local_space", "World collision and environment require world space")
+    if p.get("entity_collisions") and not p.get("world_radius"):
+        error("gpu_physics.entity_collisions", "Entity collision needs a positive world_radius")
+    if "range" in p and p["range"] < 2 * p.get("radius", 0.08):
+        error("gpu_physics.range", "Interaction range must cover the particle diameter")
+    w = int(p.get("columns", 8))
+    if solver == "cloth" and w > mp:
+        error("gpu_physics.columns", "Cloth width exceeds capacity")
+    if solver in ("soft_body", "shallow_water", "smoke", "fire"):
+        layer = w if solver == "shallow_water" else w * w
+        if renderer != "sprite" or w < 2 or mp % layer or mp < 2 * layer:
+            error("gpu_physics.columns", "Grid needs sprites with at least two complete rows or layers")
+
+
+def _particle_light_budget(em, renderer, particles, windows):
+    # Native light renderers retain their per-renderer cost. Unity particle
+    # lights also run on invisible simulation emitters and on mesh/sprite draws.
+    count = int(renderer == "light")
+    binding = em.get("unity_renderer")
+    lights = binding.get("lights") if isinstance(binding, dict) else None
+    if isinstance(lights, dict):
+        maximum = lights.get("maximum", 0)
+        if (type(maximum) is int and maximum > 0
+                and lights.get("ratio", 1) != 0 and lights.get("intensity", 1) != 0):
+            count += min(maximum, particles)
+
+    # A baked light track partitions time into one-particle, one-burst
+    # windows. Separate unrelated loop periods and bound all other emitters
+    # conservatively rather than assuming their birth times or random samples.
+    bursts = em.get("bursts")
+    if (not count or particles != 1 or em.get("rate") != 0 or em.get("delay", 0) != 0
+            or em.get("rate_over_distance") or em.get("prewarm")
+            or not isinstance(bursts, list) or len(bursts) != 1 or not isinstance(bursts[0], dict)):
+        return count
+    burst = bursts[0]
+    start, life, period = burst.get("time", 0), em.get("lifetime"), em.get("duration", 1)
+    if (burst.get("cycles", 1) != 1 or not all(map(_is_finite_number, (start, life, period)))
+            or start < 0 or life <= 0 or start + life > period + 1e-12
+            or round(start, 12) >= round(start + life, 12)):
+        return count
+    timeline = windows.setdefault(period if em.get("loop", True) else None, [])
+    timeline.extend(((round(start, 12), count), (round(start + life, 12), -count)))
+    return 0
+
+
+def _concurrent_lights(windows):
+    total = 0
+    for timeline in windows.values():
+        current = peak = 0
+        # End events precede starts at the same boundary.
+        for _, delta in sorted(timeline):
+            current += delta
+            peak = max(peak, current)
+        total += peak
+    return total
+
+
 def validate_effect(
     data: Any,
     source: str,
@@ -392,6 +609,7 @@ def validate_effect(
     assets_root: Path | None = None,
     niagara_peaks: dict[str, Any] | None = None,
     require_niagara_peaks: bool = False,
+    full_mesh_export: bool = False,
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings: list[Finding] = []
     strict_262 = target in ("all", "26.2")
@@ -401,36 +619,36 @@ def validate_effect(
         findings.append(Finding("ERROR", "INVALID_ROOT", source, "Effect JSON root must be an object."))
         return findings, {"source": source, "error_count": 1, "warn_count": 0}
 
-    fv = data.get("format_version")
-    if fv != 1:
-        findings.append(Finding("ERROR", "INVALID_FORMAT_VERSION", "format_version", f"Expected integer 'format_version': 1 (got {fv!r})."))
+    fv = data.get("format_version", data.get("schema_version", 1))
+    if isinstance(fv, str):
+        fv = re.sub(r"^[vV]", "", fv.strip()).split(".", 1)[0]
+        fv = int(fv) if fv in ("1", "2") else fv
+    if fv is not None and (type(fv) is not int or fv not in (1, 2)):
+        findings.append(Finding("ERROR", "INVALID_FORMAT_VERSION", "format_version", f"Expected format version 1 or 2 (got {fv!r})."))
 
     root_render = data.get("render") if isinstance(data.get("render"), dict) else {}
     root_hdr = bool(root_render.get("hdr", False))
 
-    materials = data.get("materials")
+    scene = False
+    for section in ("lights", "volumes", "decals", "grooms", "hair", "splats", "gaussian_splats"):
+        if section not in data:
+            continue
+        allowed = (list,) if section in ("lights", "volumes", "decals") else (list, dict)
+        if not isinstance(data[section], allowed):
+            findings.append(Finding("ERROR", "INVALID_SCENE_SECTION", section, "Unexpected scene section type"))
+        else:
+            scene |= bool(data[section])
+    materials = data.get("materials", {})
     if not isinstance(materials, dict):
-        sev = "ERROR" if strict_262 else "WARN"
-        findings.append(Finding(sev, "MISSING_MATERIALS", "materials", "Root must contain a 'materials' object."))
+        findings.append(Finding("ERROR", "MISSING_MATERIALS", "materials", "Expected a materials object"))
         materials = {}
-
-    emitters = data.get("emitters")
+    emitters = data.get("emitters", [] if scene else None)
     if not isinstance(emitters, list):
-        sev = "ERROR" if strict_262 else "WARN"
-        findings.append(Finding(sev, "MISSING_EMITTERS", "emitters", "Root must contain an 'emitters' array."))
+        findings.append(Finding("ERROR", "MISSING_EMITTERS", "emitters", "Expected an emitters array"))
         emitters = []
-
-    if strict_262:
-        for legacy_root_key in ("lights", "volumes", "decals"):
-            if legacy_root_key in data:
-                findings.append(
-                    Finding(
-                        "WARN",
-                        "LEGACY_ROOT_SECTION",
-                        legacy_root_key,
-                        f"Top-level '{legacy_root_key}' array is only parsed by opengl_direct (1.20.1-26.1.2) and ignored by 26.2/26.3 EffectJson.",
-                    )
-                )
+    solver_slots = regions = 0
+    cooling_targets = {}
+    domain_members = {}
 
     material_blends: dict[str, str] = {}
     for mat_name, mat in materials.items():
@@ -438,11 +656,10 @@ def validate_effect(
         if not isinstance(mat, dict):
             findings.append(Finding("ERROR", "INVALID_MATERIAL", mloc, "Material definition must be an object."))
             continue
-        blend_raw = str(mat.get("blend", "alpha")).lower()
+        blend_raw = str(mat.get("blend", mat.get("blend_mode", "alpha"))).lower()
         material_blends[mat_name] = blend_raw
         if blend_raw == "multiply":
-            sev = "ERROR" if strict_262 else "WARN"
-            findings.append(Finding(sev, "INVALID_BLEND_MULTIPLY", f"{mloc}.blend", 'Blend "multiply" is NOT in MaterialDefinition.Blend on 26.2/26.3; use "modulate" instead.'))
+            findings.append(Finding("ERROR", "INVALID_BLEND_MULTIPLY", f"{mloc}.blend", 'Blend "multiply" is NOT in MaterialDefinition.Blend on 26.2/26.3; use "modulate" instead.'))
         elif blend_raw not in VALID_BLENDS:
             findings.append(Finding("ERROR", "INVALID_BLEND", f"{mloc}.blend", f"Unknown blend '{blend_raw}'; valid values: {sorted(VALID_BLENDS)}."))
 
@@ -459,14 +676,14 @@ def validate_effect(
                 findings.append(Finding("ERROR", "INVALID_PARAMETERS", f"{mloc}.parameters", "Material 'parameters' must be an array of exactly 4 finite numbers."))
 
         mat_render = mat.get("render") if isinstance(mat.get("render"), dict) else {}
-        mat_hdr = bool(mat_render.get("hdr", root_hdr))
+        mat_hdr = bool(mat_render.get("hdr", mat.get("hdr", root_hdr)))
         if strict_262 and not mat_hdr and (mat.get("hdr") is True or _estimate_scalar_max(mat.get("bloom_intensity"), 0) > 0):
             findings.append(
                 Finding(
                     "WARN",
                     "HDR_LEGACY_KEY_ONLY",
                     mloc,
-                    'Top-level material "hdr"/"bloom_intensity" only affects 1.20.1-26.1.2. Add "render": {"hdr": true} (at root or material) to activate HDR on 26.2/26.3.',
+                    'Check HDR precedence and set render.hdr explicitly for the intended material.',
                 )
             )
 
@@ -527,6 +744,7 @@ def validate_effect(
     contrast_backing_emitters = 0
     visible_emitters = 0
     light_count = len(data.get("lights") or []) if isinstance(data.get("lights"), list) else 0
+    light_windows = {}
     overdraw_score = 0.0
     seen_names: set[str] = set()
 
@@ -552,9 +770,6 @@ def validate_effect(
         else:
             renderer = renderer_raw.lower()
 
-        if renderer == "light":
-            light_count += 1
-
         mat_ref = em.get("material", "")
         if renderer in RENDERERS_USING_MATERIAL:
             if not isinstance(mat_ref, str) or mat_ref not in materials:
@@ -565,12 +780,91 @@ def validate_effect(
             mp = 4096
         else:
             mp_val = em["max_particles"]
-            if not isinstance(mp_val, int) or isinstance(mp_val, bool) or mp_val < 0:
-                findings.append(Finding("ERROR", "INVALID_MAX_PARTICLES", f"{eloc}.max_particles", "'max_particles' must be a non-negative integer."))
+            if not isinstance(mp_val, int) or isinstance(mp_val, bool) or not 1 <= mp_val <= 1000000:
+                findings.append(Finding("ERROR", "INVALID_MAX_PARTICLES", f"{eloc}.max_particles", "'max_particles' must be an integer from 1 through 1000000."))
                 mp = 64
             else:
                 mp = mp_val
 
+        light_count += _particle_light_budget(em, renderer, mp, light_windows)
+        _validate_physics(em, mp, renderer, eloc, findings)
+        if isinstance(em.get("gpu_physics"), dict):
+            params = em["gpu_physics"]
+            domain = params.get("interaction_group")
+            if _is_finite_number(domain) and domain > 0:
+                gas = str(params.get("solver")).lower() in ("fire", "smoke")
+                keys = ["radius", "range", "iterations", "resolution", "spacing", "iso", "extinction", "anisotropy",
+                        "phase_fraction", "density_ratio", "tension", "buoyancy", "phases", "surface_steps"]
+                if gas:
+                    keys.extend(("columns", "lights", "history", "shadow_steps", "scatter_steps", "edge_sensitivity",
+                                 "open_faces", "scatter_orders", "orient_grid", "external_feed"))
+                solver = str(params.get("solver")).lower()
+                signature = ["gas" if gas else "particle", mp if gas else None]
+                for k in keys:
+                    default = _PHYSICS[k].get("default")
+                    if k == "range" and _is_finite_number(params.get("radius", .08)):
+                        default = max(.4, 2 * params.get("radius", .08))
+                    val = params.get(k, default)
+                    if isinstance(val, list) and k in ("phases", "lights"):
+                        nested = _PHYSICS[k]["items"]["properties"]
+                        val = [{field: row.get(field, spec.get("default", [1, 1, 1] if field in ("color", "tint") else None))
+                                for field, spec in nested.items()} for row in val if isinstance(row, dict)]
+                    if k == "iterations" and solver in ("liquid", "boids"):
+                        val = 1
+                    signature.append(val)
+                if params.get("resolution"):
+                    signature.extend((mat_ref, em.get("sort_order", 0)))
+                members = domain_members.setdefault(domain, [])
+                if solver == "liquid":
+                    liquids = domain_members.setdefault(("liquid", domain), [])
+                    if liquids and liquids[0] != signature:
+                        findings.append(Finding("ERROR", "GPU_GROUP", eloc, "Incompatible liquid fields or material"))
+                    liquids.append(signature)
+                if not gas:
+                    signature = signature[:5]  # domain type, capacity marker, radius, range and step count
+                if members and (signature != members[0] or gas and len(members) >= 4):
+                    findings.append(Finding("ERROR", "GPU_GROUP", eloc, "Mismatched solver domain or more than four gas grids"))
+                members.append(signature)
+            vapor = em["gpu_physics"].get("vapor")
+            if isinstance(vapor, dict):
+                if "condense" in vapor and isinstance(vapor.get("target"), str):
+                    gas_name = vapor["target"]
+                    cooling_targets[gas_name] = cooling_targets.get(gas_name, 0) + 1
+                    if cooling_targets[gas_name] > 4:
+                        findings.append(Finding("ERROR", "GPU_CONDENSE_TARGET", eloc, "At most four return routes per gas grid"))
+                sink = next((item for item in emitters if isinstance(item, dict)
+                             and item.get("name") == vapor.get("target")), {})
+                cfg = sink.get("gpu_physics")
+                if (not isinstance(cfg, dict) or sink.get("local_space")
+                        or str(cfg.get("solver")).lower() not in ("smoke", "fire")):
+                    findings.append(Finding("ERROR", "GPU_VAPOR_TARGET", eloc, "Use a world-space smoke or fire grid"))
+            link = em["gpu_physics"].get("on_event")
+            if isinstance(link, dict):
+                parent = next((item for item in emitters if isinstance(item, dict)
+                               and item.get("name") == link.get("source")), None)
+                cfg = parent.get("gpu_physics") if parent else None
+                if not link.get("external") and (not isinstance(cfg, dict) or parent.get("local_space")
+                        or str(cfg.get("solver")).lower() in ("fire", "smoke", "shallow_water")
+                        or str(link.get("type")).lower() == "collision" and not cfg.get("world_radius")):
+                    findings.append(Finding("ERROR", "GPU_EVENT_SOURCE", eloc,
+                                            "Use a world-space GPU particle source with world_radius for collisions."))
+                seen = {str(em.get("name"))}
+                while isinstance(link, dict):
+                    key = str(link.get("source"))
+                    if (not link.get("external") and key in seen) or len(seen) > 8:
+                        findings.append(Finding("ERROR", "GPU_EVENT_CHAIN", eloc,
+                                                f"Cycle or more than eight event links at {key}."))
+                        break
+                    if link.get("external"):
+                        break
+                    seen.add(key)
+                    entry = next((item for item in emitters if isinstance(item, dict) and item.get("name") == key), {})
+                    settings = entry.get("gpu_physics")
+                    link = settings.get("on_event") if isinstance(settings, dict) else None
+            solver_slots += mp
+            regions += bool(em["gpu_physics"].get("world_radius"))
+            if solver_slots > 65536 or regions > 16:
+                findings.append(Finding("ERROR", "GPU_BUDGET", eloc, "One frame supports 65536 solver slots and 16 world windows."))
         is_niagara_emitter = is_niagara_effect and str(em.get("integrator", "")).lower() == "niagara"
         sim_emitter_name = (
             str(em.get("source_emitter")).lower()
@@ -712,7 +1006,7 @@ def validate_effect(
             findings.append(Finding("WARN", "HEAVY_RIBBON_TESSELLATION", f"{eloc}.subdivisions", f"Ribbon subdivisions={em.get('subdivisions')} is high; prefer 1-6."))
 
         if "mesh" in em and em["mesh"] is not None:
-            _validate_mesh_block(em["mesh"], f"{eloc}.mesh", target, findings)
+            _validate_mesh_block(em["mesh"], f"{eloc}.mesh", full_mesh_export, findings)
 
         if renderer in ("sprite", "ribbon", "beam", "mesh"):
             visible_emitters += 1
@@ -761,6 +1055,7 @@ def validate_effect(
         findings.append(Finding(sev, "PARTICLE_BUDGET_EXCEEDED", source, f"Total active/budget particles={total_particles} exceeds '{tier}' budget ({limits['max_particles']})."))
     if emitter_count > limits["max_emitters"]:
         findings.append(Finding("WARN", "EMITTER_COUNT_HIGH", source, f"Emitter count={emitter_count} exceeds '{tier}' guideline ({limits['max_emitters']})."))
+    light_count += _concurrent_lights(light_windows)
     if light_count > limits["max_lights"]:
         findings.append(Finding("WARN", "DYNAMIC_LIGHTS_HIGH", source, f"Dynamic lights={light_count} exceeds '{tier}' cap ({limits['max_lights']})."))
     if overdraw_score > limits["max_overdraw"]:
@@ -810,6 +1105,7 @@ def main() -> int:
     parser.add_argument("--assets-root", type=Path, default=None, help="Optional path to resource pack 'assets/' directory to verify shaders & textures exist.")
     parser.add_argument("--niagara-peaks", type=Path, default=None, help="Optional JSON file mapping effect name/path -> {emitter_name: peak_live_particles} from VM evaluation.")
     parser.add_argument("--require-niagara-peaks", action="store_true", help="Warn when a Niagara AutomaticEstimate emitter lacks measured or compiler-estimated peak counts.")
+    parser.add_argument("--full-mesh-export", action="store_true", help="Require explicit mesh defaults for source-engine fidelity audits.")
     parser.add_argument("--strict", action="store_true", help="Fail with exit code 1 if any WARN is reported.")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit machine-readable JSON report.")
     args = parser.parse_args()
@@ -843,6 +1139,7 @@ def main() -> int:
                 assets_root=args.assets_root,
                 niagara_peaks=niagara_peaks_data,
                 require_niagara_peaks=args.require_niagara_peaks,
+                full_mesh_export=args.full_mesh_export,
             )
         total_errors += summary["error_count"]
         total_warns += summary["warn_count"]

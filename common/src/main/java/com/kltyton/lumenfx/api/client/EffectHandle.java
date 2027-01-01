@@ -25,6 +25,8 @@ import com.kltyton.lumenfx.api.client.parameter.NiagaraStaticMeshInputs;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraSkeletalMeshInputs;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraRigidMeshInputs;
 import com.kltyton.lumenfx.api.client.geometry.NiagaraGeometryCollectionInputs;
+import com.kltyton.lumenfx.api.client.geometry.ParticleSurface;
+import com.kltyton.lumenfx.api.client.physics.ParticleFields;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPropertyInterfaceInputs;
 import com.kltyton.lumenfx.api.client.groom.NiagaraGroomInputs;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraSceneCaptureInputs;
@@ -581,6 +583,26 @@ public final class EffectHandle implements AutoCloseable {
     private final AtomicBoolean alive = new AtomicBoolean(true);
     private final AtomicReference<List<String>> unitySubEmitterRequests = new AtomicReference<>(List.of());
     private volatile UnityCollisionLayers unityCollisionLayers = UnityCollisionLayers.EMPTY;
+    private volatile ParticleFields particleFields = ParticleFields.EMPTY;
+
+    /** Share this snapshot between world-space physics emitters. Never reads or changes server state. */
+    public synchronized EffectHandle particleFields(ParticleFields fields) {
+        if (alive.get()) particleFields = Objects.requireNonNull(fields);
+        return this;
+    }
+
+    public ParticleFields particleFields() { return particleFields; }
+
+    private volatile Map<String, ParticleSurface.Binding> particleSurfaces = Map.of();
+
+    /** Publish immutable snapshots for named ballistic sprite emitters. An empty map clears them. */
+    public synchronized EffectHandle particleSurfaces(Map<String, ParticleSurface.Binding> surfaces) {
+        if (alive.get()) particleSurfaces = Map.copyOf(surfaces);
+        return this;
+    }
+
+    public ParticleSurface.@Nullable Binding particleSurface(String emitter) { return particleSurfaces.get(emitter); }
+
     private volatile Map<Identifier, StaticMeshGeometry> unityEmissionGeometry = Map.of();
     private volatile Map<String, FieldState> unityForceFields = Map.of();
     private volatile Map<String, List<UnityTrigger.Collider>> unityTriggerColliders = Map.of();
@@ -1458,7 +1480,7 @@ public final class EffectHandle implements AutoCloseable {
 
     public boolean stopping() { return stopping.get(); }
     public boolean isAlive() { return alive.get(); }
-    public void invalidate() { alive.set(false); stopping.set(true); }
+    public synchronized void invalidate() { alive.set(false); stopping.set(true); particleSurfaces = Map.of(); particleFields = ParticleFields.EMPTY; }
     @Override public void close() { stopping.set(true); }
 
     private static boolean finite(Vec3 value) {

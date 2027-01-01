@@ -1,0 +1,184 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": true,
+      "depth_test": true,
+      "scene_color": true,
+      "fragment_shader": "lfx_lab:core/liquid"
+    }
+  },
+  "emitters": [
+    {
+      "name": "cooling",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 320,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "liquid",
+        "radius": 0.044,
+        "range": 0.35,
+        "world_radius": 0,
+        "strength": 18,
+        "rest_density": 4,
+        "cohesion": 1.2,
+        "alignment": 1,
+        "attraction": 2.8,
+        "resolution": 24,
+        "spacing": 0.122,
+        "iso": 0.62,
+        "surface_steps": 16,
+        "buoyancy": 2.0,
+        "heat_exchange": 0.68,
+        "ambient_temperature": 14,
+        "vorticity": 0.35,
+        "interaction_group": 1,
+        "phases": [
+          {
+            "fraction": 0.625,
+            "density": 1.06,
+            "viscosity": 1.8,
+            "tension": 2.1,
+            "temperature": 18,
+            "conductivity": 1.8,
+            "heat_capacity": 1.3,
+            "heat_above": 44,
+            "heat_to": 1,
+            "latent_heat": 2.5,
+            "tint": [0.05, 0.27, 0.83]
+          },
+          {
+            "fraction": 0.375,
+            "density": 0.82,
+            "viscosity": 0.45,
+            "tension": 1.7,
+            "temperature": 82,
+            "conductivity": 2.3,
+            "heat_capacity": 1,
+            "cool_below": 36,
+            "cool_to": 2,
+            "latent_heat": 3.2,
+            "tint": [1, 0.36, 0.045]
+          },
+          {
+            "fraction": 0,
+            "density": 0.98,
+            "viscosity": 2.6,
+            "temperature": 28,
+            "conductivity": 1.4,
+            "heat_above": 48,
+            "heat_to": 1,
+            "latent_heat": 3.2,
+            "tint": [0.18, 0.92, 0.7]
+          }
+        ],
+        "inlet_phase": 0
+      },
+      "acceleration": [0, 0, 0],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.0726,
+      "height": 0.0726,
+      "start_color": [1, 1, 1, 1],
+      "shape": {
+        "type": "sphere",
+        "size": [0.55, 0.55, 0.55]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 320
+        }
+      ]
+    },
+    {
+      "name": "warm_inlet",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 192,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "liquid",
+        "radius": 0.044,
+        "range": 0.35,
+        "world_radius": 0,
+        "strength": 18,
+        "rest_density": 4,
+        "cohesion": 1.2,
+        "alignment": 1,
+        "attraction": 2.8,
+        "resolution": 24,
+        "spacing": 0.122,
+        "iso": 0.62,
+        "surface_steps": 16,
+        "buoyancy": 2.0,
+        "heat_exchange": 0.68,
+        "ambient_temperature": 14,
+        "vorticity": 0.35,
+        "interaction_group": 1,
+        "phases": [
+          {
+            "fraction": 0.625,
+            "density": 1.06,
+            "viscosity": 1.8,
+            "tension": 2.1,
+            "temperature": 18,
+            "conductivity": 1.8,
+            "heat_capacity": 1.3,
+            "heat_above": 44,
+            "heat_to": 1,
+            "latent_heat": 2.5,
+            "tint": [0.05, 0.27, 0.83]
+          },
+          {
+            "fraction": 0.375,
+            "density": 0.82,
+            "viscosity": 0.45,
+            "tension": 1.7,
+            "temperature": 82,
+            "conductivity": 2.3,
+            "heat_capacity": 1,
+            "cool_below": 36,
+            "cool_to": 2,
+            "latent_heat": 3.2,
+            "tint": [1, 0.36, 0.045]
+          },
+          {
+            "fraction": 0,
+            "density": 0.98,
+            "viscosity": 2.6,
+            "temperature": 28,
+            "conductivity": 1.4,
+            "heat_above": 48,
+            "heat_to": 1,
+            "latent_heat": 3.2,
+            "tint": [0.18, 0.92, 0.7]
+          }
+        ],
+        "inlet_phase": 1
+      },
+      "acceleration": [0, 0, 0],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.0726,
+      "height": 0.0726,
+      "start_color": [1, 1, 1, 1],
+      "shape": {
+        "type": "sphere",
+        "size": [0.34, 0.34, 0.34]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0.35,
+          "count": 192
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version":1,
+  "id":"lfx_lab:dusk",
+  "parameters":{"blend":{"group":"Lens","default":0.75,"min":0,"max":1}},
+  "nodes":[
+    {"id":"lens","op":"optics","at":[300,190],"in":{"source":{"ref":"tone"},"vignette":0.85,"fringe":9}},
+    {"id":"tone","op":"grade","at":[35,100],"in":{"gamma":[1.35,0.96,0.74],"master":1.08}},
+    {"id":"grain","op":"film_grain","at":[555,285],"in":{"source":{"ref":"lens"},"intensity":0.45,"texel":2}},
+    {"id":"output","op":"post_process","at":[810,400],"in":{"source":{"ref":"grain"},"priority":3,"weight":{"param":"blend"}}}
+  ]
+}

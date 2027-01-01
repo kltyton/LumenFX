@@ -32,7 +32,38 @@ public record EmitterDefinition(String name, Renderer renderer, String material,
                                 @Nullable MeshRendererSettings meshSettings, @Nullable LightRendererSettings lightSettings,
                                 @Nullable DecalRendererSettings decalSettings, @Nullable VolumeRendererSettings volumeSettings,
                                 @Nullable SplatRendererSettings splatSettings,
+                                boolean castsShadows, @Nullable ScalarFunction rateOverDistance,
+                                @Nullable GpuPhysics gpuPhysics, SimulationPolicy simulationPolicy) {
+    public enum SimulationPolicy { AUTO, GPU_PREFERRED, GPU_REQUIRED, CPU_COMPATIBLE }
+
+    // Preserve the v1 constructor descriptor for compiled integrations.
+    public EmitterDefinition(String name, Renderer renderer, String material, boolean localSpace,
+                                double delay, double duration, boolean looping, int maximumParticles,
+                                ScalarFunction rate, double distanceSpacing, double movementThreshold, List<Burst> bursts,
+                                ScalarFunction lifetime, ScalarFunction mass, ScalarFunction width, ScalarFunction height,
+                                ScalarFunction rotation, ScalarFunction angularVelocity,
+                                ScalarFunction startSpeed, Vec3 startDirection, ColorFunction startColor,
+                                Vec3 velocityMinimum, Vec3 velocityMaximum, Vec3 acceleration, ScalarFunction drag,
+                                List<ScalarFunction> velocityOverLife, List<ScalarFunction> forceOverLife,
+                                Shape shape, ScalarFunction sizeOverLife, ColorFunction colorOverLife,
+                                List<ScalarFunction> customData, Noise noise, Integration integration, Randomization randomization,
+                                UvMode uvMode, double uvDistance, int atlasColumns, int atlasRows,
+                                ScalarFunction atlasFrame, int subdivisions, int widthSegments, boolean attachHead,
+                                RibbonSettings ribbonSettings, boolean scaleSizeWithOwner, int sortOrder, SortMode sortMode,
+                                int atlasRow, double macroUVRadius, @Nullable SpriteCutout spriteCutout,
+                                @Nullable MeshRendererSettings meshSettings, @Nullable LightRendererSettings lightSettings,
+                                @Nullable DecalRendererSettings decalSettings, @Nullable VolumeRendererSettings volumeSettings,
+                                @Nullable SplatRendererSettings splatSettings,
                                 boolean castsShadows, @Nullable ScalarFunction rateOverDistance) {
+        this(name, renderer, material, localSpace, delay, duration, looping, maximumParticles,
+                rate, distanceSpacing, movementThreshold, bursts, lifetime, mass, width, height, rotation, angularVelocity,
+                startSpeed, startDirection, startColor, velocityMinimum, velocityMaximum, acceleration, drag,
+                velocityOverLife, forceOverLife, shape, sizeOverLife, colorOverLife, customData, noise, integration, randomization,
+                uvMode, uvDistance, atlasColumns, atlasRows, atlasFrame, subdivisions, widthSegments, attachHead, ribbonSettings,
+                scaleSizeWithOwner, sortOrder, sortMode, atlasRow, macroUVRadius, spriteCutout, meshSettings, lightSettings,
+                decalSettings, volumeSettings, splatSettings, castsShadows, rateOverDistance, null, SimulationPolicy.AUTO);
+    }
+
     public EmitterDefinition inLocalSpace() {
         return drawDefinition(true, sortOrder);
     }
@@ -40,14 +71,25 @@ public record EmitterDefinition(String name, Renderer renderer, String material,
     public EmitterDefinition withSortOrder(int order) { return drawDefinition(localSpace, order); }
 
     private EmitterDefinition drawDefinition(boolean localSpace, int sortOrder) {
-        if (this.localSpace == localSpace && this.sortOrder == sortOrder) return this;
+        return copy(localSpace, sortOrder, gpuPhysics, simulationPolicy);
+    }
+
+    /** Attach a solver, or pass null to clear it. Existing draw, timing and binding settings are retained. */
+    public EmitterDefinition withSimulation(SimulationPolicy policy, @Nullable GpuPhysics physics) {
+        return copy(localSpace, sortOrder, physics, policy);
+    }
+
+    private EmitterDefinition copy(boolean localSpace, int sortOrder, @Nullable GpuPhysics gpuPhysics,
+                                   SimulationPolicy simulationPolicy) {
+        if (this.localSpace == localSpace && this.sortOrder == sortOrder
+                && this.gpuPhysics == gpuPhysics && this.simulationPolicy == simulationPolicy) return this;
         return new EmitterDefinition(name, renderer, material, localSpace, delay, duration, looping, maximumParticles,
                 rate, distanceSpacing, movementThreshold, bursts, lifetime, mass, width, height, rotation, angularVelocity,
                 startSpeed, startDirection, startColor, velocityMinimum, velocityMaximum, acceleration, drag,
                 velocityOverLife, forceOverLife, shape, sizeOverLife, colorOverLife, customData, noise, integration, randomization,
                 uvMode, uvDistance, atlasColumns, atlasRows, atlasFrame, subdivisions, widthSegments, attachHead, ribbonSettings,
                 scaleSizeWithOwner, sortOrder, sortMode, atlasRow, macroUVRadius, spriteCutout, meshSettings, lightSettings,
-                decalSettings, volumeSettings, splatSettings, castsShadows, rateOverDistance);
+                decalSettings, volumeSettings, splatSettings, castsShadows, rateOverDistance, gpuPhysics, simulationPolicy);
     }
 
     public EmitterDefinition(String name, Renderer renderer, String material, boolean localSpace,
@@ -320,6 +362,40 @@ public record EmitterDefinition(String name, Renderer renderer, String material,
     }
 
     public EmitterDefinition {
+        if (simulationPolicy == null) throw new IllegalArgumentException("Missing simulation policy");
+        if (gpuPhysics != null) {
+            var dynamics = gpuPhysics.dynamics();
+            if (dynamics.interactionGroup() != 0 && localSpace)
+                throw new IllegalArgumentException("shared interaction requires world space");
+            if (!dynamics.phases().isEmpty() && renderer != Renderer.SPRITE)
+                throw new IllegalArgumentException("phase state needs sprite slots");
+            if (dynamics.tearRatio() > 0 && renderer != Renderer.SPRITE
+                    && !(renderer == Renderer.RIBBON && gpuPhysics.solver() == GpuPhysics.Solver.ROPE))
+                throw new IllegalArgumentException("tearing needs sprite nodes or a rope ribbon");
+            if (gpuPhysics.medium().resolution() != 0 && (renderer != Renderer.SPRITE || localSpace))
+                throw new IllegalArgumentException(name + ": medium reconstruction needs a world-space sprite pool");
+            if (gpuPhysics.onEvent() != null && (renderer != Renderer.SPRITE || localSpace
+                    || !bursts.isEmpty() || rate.magnitudeBound() > 0 || distanceSpacing > 0 || rateOverDistance != null
+                    || maximumParticles > 4096)) {
+                throw new IllegalArgumentException(name + ": on_event needs a world-space sprite pool of at most 4096 slots without scheduled births");
+            }
+            if (simulationPolicy == SimulationPolicy.CPU_COMPATIBLE || integration != Integration.ANALYTIC
+                    || renderer != Renderer.SPRITE && renderer != Renderer.RIBBON
+                    || localSpace && (gpuPhysics.worldRadius() > 0 || gpuPhysics.environment() > 0)) {
+                throw new IllegalArgumentException(name + ": gpu_physics needs analytic GPU sprites or ribbons, world collisions and environment need world space");
+            }
+            if (gpuPhysics.solver().code >= 7) {
+                int w = gpuPhysics.columns();
+                int layer = gpuPhysics.solver() == GpuPhysics.Solver.SHALLOW_WATER ? w : w * w;
+                if (renderer != Renderer.SPRITE || w < 2 || maximumParticles % layer != 0 || maximumParticles < 2 * layer)
+                    throw new IllegalArgumentException(name + ": grid needs a sprite with at least two complete rows/layers");
+            }
+            if (dynamics.clothSurface() && (renderer != Renderer.SPRITE || localSpace || gpuPhysics.columns() < 2
+                    || maximumParticles % gpuPhysics.columns() != 0 || maximumParticles < 2 * gpuPhysics.columns()))
+                throw new IllegalArgumentException(name + ": cloth_surface needs complete world-space rows");
+            if (gpuPhysics.solver() == GpuPhysics.Solver.CLOTH && maximumParticles < gpuPhysics.columns())
+                throw new IllegalArgumentException(name + ": cloth columns exceed particle count");
+        }
         bursts = List.copyOf(bursts);
         customData = List.copyOf(customData);
         velocityOverLife = List.copyOf(velocityOverLife);

@@ -251,13 +251,27 @@ public sealed partial class MaterialCompiler
             return defaultInput;
         }
         var inputs = properties["Inputs"] as JArray;
-        JToken? overrideInput = selected < (inputs?.Count ?? 0) ? inputs![selected] : null;
-        if (overrideInput is null)
+        // Static arrays are delta serialized. Sorting the surviving entries loses skipped indices.
+        // A single array property (and decoded raw packages) may instead contain dense input data.
+        var tagged = (node.Raw["Data"] as JArray)?.OfType<JObject>()
+            .Where(property => property.Value<string>("Name") == "Inputs").ToArray();
+        JToken? overrideInput;
+        if (tagged is { Length: > 0 } && (tagged.Length > 1 || inputs is null)
+                && tagged.Any(property => property["ArrayIndex"] is not null))
         {
-            var source = (node.Raw["Data"] as JArray)?.OfType<JObject>().FirstOrDefault(property =>
-                property.Value<string>("Name") == "Inputs" && property.Value<int>("ArrayIndex") == selected);
-            overrideInput = source is null ? null : SourceAsset.Value(source);
+            var indices = new HashSet<int>();
+            overrideInput = null;
+            foreach (var property in tagged)
+            {
+                int index = property.Value<int>("ArrayIndex");
+                if (index < 0 || !indices.Add(index))
+                    throw new ConversionException($"Invalid material switch input {index} in {context.Asset.Name}:{node.Name}");
+                if (index == selected) overrideInput = SourceAsset.Value(property);
+            }
         }
+        else
+            overrideInput = inputs is not null && selected < inputs.Count
+                ? inputs[selected] : selected == 0 && inputs is null ? properties["Inputs"] : null;
         if (HasExpressionConnection(context, overrideInput, "Inputs")) return overrideInput;
         RequireExpressionConnection(context, defaultInput, "Default");
         return defaultInput;

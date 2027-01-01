@@ -1,7 +1,9 @@
 package com.kltyton.lumenfx.client.compat.keyframe;
 
+import com.kltyton.lumenfx.client.compat.iris.IrisParticleRenderScope;
 import com.kltyton.lumenfx.client.keyframe.KbrParticleProbe;
 import com.kltyton.lumenfx.client.keyframe.KeyframeEffectManager;
+import com.kltyton.lumenfx.client.keyframe.LocatorOrientation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -65,7 +67,14 @@ public final class Gecko5KeyframeBridge {
     private static Method renderPassAddLocatorListenerMethod;
     private static Method renderPassAddBoneListenerMethod;
     private static Class<?> bonePositionListenerInterface;
-    private static Method geoLocatorNameMethod;
+    // The optional mixins expose existing public methods without reflective calls per sample.
+    public interface RenderRoot {
+        Matrix4f getPreRenderMatrixState();
+    }
+
+    public interface NamedPose {
+        String name();
+    }
 
     public static void recordBakedParticleEffect(@Nullable Object source, @Nullable Object baked) {
         if (source == null || baked == null) return;
@@ -102,7 +111,9 @@ public final class Gecko5KeyframeBridge {
             if (stack.isEmpty()) RENDER_PASS_STACK.remove();
         }
         if (renderPassInfo != null) {
-            PASS_ATTACHED_LOCATORS.remove(renderPassInfo);
+            // A pass may be submitted again for another view. Its listeners remain
+            // installed on GeckoLib's pass object. Keep their weak registration
+            // until that object dies, but never carry rotations across submissions.
             PASS_LOCATOR_ROTATIONS.remove(renderPassInfo);
         }
     }
@@ -140,6 +151,9 @@ public final class Gecko5KeyframeBridge {
                         new Class<?>[] { bonePositionListenerInterface },
                         (p, method, args) -> {
                             if ("accept".equals(method.getName()) && args != null && args.length >= 3) {
+                                // A queued pass can execute in a different view than the one
+                                // that created it. Reject the entire sample at delivery.
+                                if (IrisParticleRenderScope.isShadowPass()) return null;
                                 Vec3 worldPos = args[0] instanceof Vec3 w ? w : null;
                                 Vec3 modelPos = args[1] instanceof Vec3 m ? m : null;
                                 Vec3 localPos = args[2] instanceof Vec3 l ? l : null;
@@ -184,19 +198,13 @@ public final class Gecko5KeyframeBridge {
     }
 
     public static void captureLocatorPose(@Nullable Object geoLocator, @Nullable PoseStack poseStack, @Nullable Object renderPassInfo) {
-        if (geoLocator == null || poseStack == null || renderPassInfo == null) return;
-        if (!ensureReflection(geoLocator.getClass().getClassLoader())) return;
-        try {
-            String name = (String) geoLocatorNameMethod.invoke(geoLocator);
-            if (name == null || name.isBlank()) return;
-            Matrix4f pose = new Matrix4f(poseStack.last().pose());
-            Quaternionf rot = pose.getNormalizedRotation(new Quaternionf());
-            PASS_LOCATOR_ROTATIONS
-                    .computeIfAbsent(renderPassInfo, ignored -> Collections.synchronizedMap(new HashMap<>()))
-                    .put(name, rot);
-        } catch (Throwable error) {
-            LOGGER.debug("Failed to capture GeckoLib 5 locator rotation", error);
-        }
+        if (!(geoLocator instanceof NamedPose source) || !(renderPassInfo instanceof RenderRoot pass)
+                || poseStack == null) return;
+        Set<String> tracked = PASS_ATTACHED_LOCATORS.get(renderPassInfo);
+        if (tracked == null || !tracked.contains(source.name()) || IrisParticleRenderScope.isShadowPass()) return;
+        Quaternionf rotation = LocatorOrientation.relativeToRoot(pass.getPreRenderMatrixState(), poseStack.last().pose());
+        PASS_LOCATOR_ROTATIONS.computeIfAbsent(renderPassInfo, ignored -> Collections.synchronizedMap(new HashMap<>()))
+                .put(source.name(), rotation);
     }
 
     /**
@@ -437,9 +445,6 @@ public final class Gecko5KeyframeBridge {
                 try {
                     renderPassAddBoneListenerMethod = renderPassCls.getMethod("addBonePositionListener", String.class, bonePositionListenerInterface);
                 } catch (NoSuchMethodException ignored) { }
-
-                Class<?> geoLocatorCls = Class.forName("com.geckolib.cache.model.GeoLocator", false, loader);
-                geoLocatorNameMethod = geoLocatorCls.getMethod("name");
 
                 reflectionReady = true;
                 return true;

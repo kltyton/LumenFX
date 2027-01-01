@@ -1,0 +1,61 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "shockwave",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 320,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "radius": 0.025,
+        "range": 0.35,
+        "world_radius": 4,
+        "attraction": -4
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 1.5,
+      "loop": false,
+      "lifetime": 1.5,
+      "width": 0.04125,
+      "height": 0.04125,
+      "start_color": [
+        1,
+        0.44,
+        0.11,
+        1
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          0.2,
+          0.2,
+          0.2
+        ]
+      },
+      "start_speed": 1.2,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 320
+        }
+      ]
+    }
+  ]
+}

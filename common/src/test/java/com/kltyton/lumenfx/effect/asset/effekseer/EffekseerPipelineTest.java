@@ -437,6 +437,58 @@ class EffekseerPipelineTest {
         });
     }
 
+    @Test
+    void realMaterialLayoutSkipsIdAndRespectsParameterBoundaries() {
+        for (int version : List.of(3, 1703, 1800)) {
+            byte[] params = buildPayload(w -> {
+                w.writeInt32(1);
+                w.writeZeros(8);
+                w.writeInt32(1);
+                w.writeInt32(0);
+                if (version >= 1703) {
+                    w.writeInt32(1);
+                    w.writeInt32(3);
+                }
+                w.writeInt32(2);
+                for (String name : List.of("Body", "Glow")) {
+                    w.writeAsciiLenPrefixed(name);
+                    w.writeAsciiLenPrefixed("binding");
+                    w.writeAsciiLenPrefixed("body.png");
+                    w.writeZeros(20);
+                }
+                w.writeInt32(2);
+                for (String name : List.of("Gain", "Scale")) {
+                    w.writeAsciiLenPrefixed(name);
+                    w.writeAsciiLenPrefixed("uniform");
+                    w.writeZeros(28);
+                }
+                if (version >= 1703) w.writeZeros(8);
+            });
+            byte[] material = buildPayload(w -> {
+                w.writeAscii("EFKM");
+                w.writeInt32(version);
+                w.writeZeros(8);
+                w.writeAscii("DESC");
+                w.writeInt32(0);
+                w.writeAscii("PRM_");
+                w.writeInt32(params.length);
+                w.writeBytes(params);
+                w.writeAscii("DATA");
+                w.writeInt32(2);
+                w.writeAscii("{}");
+            });
+            var info = EffekseerMaterialInspector.inspect(material);
+            assertEquals(List.of("Body", "Glow"), info.textureNames());
+            assertEquals(List.of("Gain", "Scale"), info.uniformNames());
+            assertFalse(info.lit());
+            assertEquals(1, info.customData1Count());
+            // The final uniform must not be allowed to read into the DATA chunk.
+            ByteBuffer.wrap(material).order(ByteOrder.LITTLE_ENDIAN).putInt(28, params.length - 12);
+            assertThrows(IllegalArgumentException.class, () -> EffekseerMaterialInspector.inspect(material));
+        }
+        assertEquals(List.of("Intensity"), EffekseerMaterialInspector.inspect(buildSyntheticEfkMat()).uniformNames());
+    }
+
     private static byte[] buildSyntheticEfkMat() {
         byte[] prm = buildPayload(w -> {
             w.writeInt32(0); // Lit

@@ -1,6 +1,6 @@
-# LumenFX JSON v1 Schema & Cross-Version Compatibility Reference
+# LumenFX JSON v1/v2 Schema & Cross-Version Compatibility Reference
 
-> Source-verified against LumenFX `26.2 / 26.3` (`EffectJson.java`, `EffectEmitterJson.java`, `EffectJsonFields.java`, `EffectResources.java`, `MaterialDefinition.java`, `EmitterDefinition.java`, `MeshRendererJson.java`, `LightRendererJson.java`, `DecalRendererJson.java`, `VolumeRendererJson.java`) and `1.20.1–26.1.2` (`ProductionEffectParser.java`, `MaterialModel.java`, `UnityEmitterModel.java`).
+The shared loader uses `VfxSchemaVersion`, `EffectJson`, `EffectEmitterJson` and `LegacySceneEffectJson`. Consult [external creation](external-creation.md) for solver contracts and tool outputs.
 
 ---
 
@@ -10,7 +10,7 @@ For an effect ID `<namespace>:<path>` (e.g. `my_mod:magic/frost_step`):
 
 | Asset Type | Exact Resource Path | JSON Reference Form |
 | --- | --- | --- |
-| LumenFX JSON v1 | `assets/<ns>/lumenfx/effects/<path>.json` | Effect ID `<ns>:<path>` |
+| LumenFX JSON v1/v2 | `assets/<ns>/lumenfx/effects/<path>.json` | Effect ID `<ns>:<path>` |
 | Custom Fragment Shader | `assets/<ns>/shaders/<shader_path>.fsh` | `"fragment_shader": "<ns>:<shader_path>"` (e.g. `my_mod:vfx/ring`) |
 | Custom Vertex Material | `assets/<ns>/shaders/<shader_path>.vsh` | `"vertex_material": "<ns>:<shader_path>"` |
 | Texture | `assets/<ns>/textures/<tex_path>.png` | `"Sampler0": "<ns>:textures/<tex_path>.png"` |
@@ -22,20 +22,18 @@ For an effect ID `<namespace>:<path>` (e.g. `my_mod:magic/frost_step`):
 
 ---
 
-## 2. Two Runtime Parsers: 26.2/26.3 Strict vs 1.20.1–26.1.2 `opengl_direct`
+## 2. Shared schema and backend checks
 
-LumenFX ships two JSON parsers across its 10 targets. **Always author in the Cross-Version Safe Subset** unless explicitly targeting only `1.20.1–26.1.2`:
-
-| Feature | 26.2 / 26.3 (`EffectJson.java`) | 1.20.1–26.1.2 (`ProductionEffectParser.java`) | Cross-Version Safe Rule |
-| --- | --- | --- | --- |
-| `format_version` | **Required** integer `1` | Optional (checked `== 1` if present) | Always set `"format_version": 1` |
-| `materials` / `emitters` | **Required** JSON object / JSON array | Optional | Always include both `"materials": {}` and `"emitters": []` |
-| `color` / `start_color` | **Strictly** 4-element `[R, G, B, A]` array (or `{"components": [R,G,B,A]}` / `{"random_time": [R,G,B,A]}`). **`{"stops": [...]}` CRASHES!** | Accepts `[R,G,B,A]` AND `{"stops": [...]}` | **ALWAYS use `[R, G, B, A]`** with per-channel `{ "keys": [...] }` curves! |
-| `blend` | Strict enum: `add`, `additive`, `soft_additive`, `alpha`, `premultiplied`, `opaque`, `holdout`, `modulate`, `colored_transmittance`. **`"multiply"` CRASHES!** | Tolerates `"multiply"` as `MODULATE` | **ALWAYS use `"modulate"`** instead of `"multiply"` |
-| HDR / Bloom | `"render": { "hdr": true }` (root or per-material); top-level `hdr`/`emissive_scale`/`bloom_intensity` ignored | Reads top-level `hdr`, `emissive_scale`, `bloom_intensity` AND `render.hdr` | Set `"render": { "hdr": true }` (may optionally pair with `emissive_scale`/`bloom_intensity` if targeting both) |
-| Top-level `lights` / `volumes` / `decals` | Ignored at root (26.2 uses emitter-level `renderer: "light"|"volume"|"decal"` + settings blocks) | Parsed at root as convenience arrays | Use emitter-based renderers for 26.2/26.3; only use root arrays if targeting `opengl_direct` |
-| `mesh` emitter block | Use the full export profile in Section 6.2 | Accepts minimal `{ "entries": [{ "asset": "..." }] }` | Keep explicit fields for portability. All targets must use valid mesh enums. |
-| Custom `.fsh` shaders | Must be full `#version 330` using `effectUV`, `effectColor`, `EffectFrame`, `Sampler0` | Supports BOTH full `#version 330` (`effect*` + `EffectFrame`) AND headerless `vUv`/`uTime` snippets | **ALWAYS write full `#version 330`** with `effect*` varyings and `EffectFrame` UBO |
+| Field | Contract |
+| --- | --- |
+| `format_version` | Use integer 2. Version 1, versionless legacy input and `schema_version` are accepted. |
+| `materials` and `emitters` | Include both in authored particle effects. Legacy scenes may provide dedicated root sections. |
+| `color` and `start_color` | Use four components with scalar values or per-channel keys. |
+| `blend` | Use enum values such as `modulate` and `alpha`. Migration also recognizes `blend_mode`. |
+| HDR | Set `render.hdr` explicitly. Material `hdr` can supply a missing value. |
+| Scene arrays | The shared loader translates `lights`, `volumes`, `decals`, `splats` and `grooms`. Check the approximations in `LegacySceneEffectJson`. |
+| Shaders | Keep full shader files separate from snippets in `custom_glsl`. Check generated wrappers before distribution. |
+| `gpu_physics` | Use the [schema](gpu-physics.schema.json) and validate solver-specific topology with the CLI. Place `resolution`, `spacing`, `iso`, `phase_fraction` and related [medium fields](../../../examples/gpu-medium-pack/README.md) directly inside `gpu_physics`. Omit `resolution` for the original particle draw path. |
 
 ---
 
@@ -57,7 +55,7 @@ LumenFX ships two JSON parsers across its 10 targets. **Always author in the Cro
 }
 ```
 
-- `format_version` (required `int`): Must be `1`.
+- `format_version` accepts 1 or 2. Omitted versions follow the legacy migration path.
 - `render` (optional `object`):
   - `hdr` (`bool`, default `false`): Enables linear HDR particle target & bloom pipeline on 26.2/26.3.
   - `blend_color_space` (`string`, default `"linear"`): `"linear"` or `"unity_gamma"`.
@@ -150,7 +148,7 @@ Optional object wrapper (supported on 26.2/26.3):
   "components": [1.0, 0.8, 0.3, 1.0]
 }
 ```
-> **NEVER write `"color": { "stops": [...] }`** — that is a non-standard gradient shorthand rejected by `EffectJsonFields.color(...)` on 26.2/26.3!
+> A gradient object can contain a stops array. Each entry has a time (default 0) and a numeric color array of three or four components. Missing alpha defaults to one. The loader sorts by time.
 
 ### 5.3 Vectors
 
@@ -166,7 +164,7 @@ Optional object wrapper (supported on 26.2/26.3):
 | `name` | `string` (**required**) | — | Unique emitter name within the effect. |
 | `renderer` | `sprite`, `ribbon`, `beam`, `mesh`, `light`, `decal`, `volume`, `splat`, `component`, `simulation` (**required**) | — | Case-insensitive. |
 | `material` | `string` | `""` | Must match a key in root `materials` when `renderer` is `sprite`, `ribbon`, `beam`, `mesh`, `decal`, or `volume`. |
-| `local_space` | `bool` | `false` | `false` = world space (required for movement trails/sparks); `true` = attached to emitter pose (auras/cores). |
+| `local_space` | `bool` | `false` | `false` keeps simulation in world space. `true` uses owner space. Choose [facing](spatial-authoring.md#native-json-choices) independently. |
 | `delay` / `duration` / `loop` | `number` / `number` / `bool` | `0` / `1` / `true` | Seconds. Set `loop: false` for one-shot hits/bursts. |
 | `max_particles` | `int` | `4096` | **Always set an explicit tight cap** (e.g. `4–120`) to control memory & GPU upload size. |
 | `rate` | `ScalarFunction` | `0` | Particles per second. |
@@ -201,7 +199,11 @@ When using `"ribbon": { ... }`, note that several strings are **case-sensitive**
 - `tessellation_mode`: `"Automatic"`, `"Custom"`, `"Disabled"` (case-insensitive)
 - `uv0` / `uv1`: `distribution` (`length` / `index` / etc.), `leading_edge` & `trailing_edge` (`"Locked"` or `"SmoothTransition"` — case-sensitive!)
 
+For sprites, `unity_renderer.billboard.mode` selects `Billboard`, `Horizontal`, `Vertical` or `Stretched`. The ordinary `Billboard` mode accepts `alignment` values `view` (default), `facing`, `local`, `world` and `velocity`. `Vertical` can still rotate toward the camera.
+
 ### 6.2 Cross-version mesh export
+
+Set `unity_renderer.mesh_motion.alignment` separately from `mesh.facing_mode`. A mesh can still track the viewer. See [native field combinations and default bindings](spatial-authoring.md#native-json-choices).
 
 The validator's full export profile spells out the renderer and entry settings so different versions get the same values. The shared reader supplies defaults for omitted fields. Use `lod_level` for a fixed LOD. Other supported modes are `lod_bias`, `by_component_bounds`, `component_origin` and `per_particle`. A misspelled mode rejects the entire effect at resource load.
 ```json
@@ -239,7 +241,7 @@ The validator's full export profile spells out the renderer and entry settings s
 
 | Crash / Log Message | Root Cause | Exact Fix |
 | --- | --- | --- |
-| `JsonParseException: Expected four color components for color` | Used `"color": { "stops": [...] }` or 3-element `[R, G, B]` | Replace with 4-element `[R, G, B, A]` array using per-channel `{ "keys": [...] }`. |
+| Expected four color components | Bare three-channel array | Add alpha, or use a gradient with RGB or RGBA in each stop. |
 | `IllegalArgumentException: No enum constant MaterialDefinition.Blend.MULTIPLY` | Used `"blend": "multiply"` | Change to `"blend": "modulate"`. |
 | `IllegalArgumentException: Missing effect fragment shader ...` | File path mismatch or typo in `fragment_shader` | Place shader at `assets/<ns>/shaders/<path>.fsh` matching `"<ns>:<path>"`. |
 | `IllegalArgumentException: Missing effect texture ...` | Texture missing or omitted `textures/` prefix | Use full `<ns>:textures/<subpath>.png` and verify file exists. |
@@ -247,3 +249,17 @@ The validator's full export profile spells out the renderer and entry settings s
 | `JsonParseException: Emission burst mixes a count curve with a constant range` | Burst object has both `count` and `min`/`max` | Keep either `min`+`max` OR `count`, never both. |
 | `IllegalArgumentException: Vector field reference does not match noise mode` | Set `noise.field` without `mode: "vector_field"` (or vice versa) | Match `mode: "vector_field"` with `field`, or remove `field` for `"displacement"`. |
 | `No enum constant ...LodMode.EXPLICIT` | Invalid fixed LOD selector | Use `"lod_mode": "lod_level"` with `"lod_level": {"value": 0}`. Reload resources and check that the effect ID resolves. |
+
+## Optional dynamics in format 2
+
+Use the flat `gpu_physics` object. Keep the old two-phase fields for existing assets. For a phase table, start from [thermal_exchange](../../../examples/gpu-medium-pack/assets/lfx_lab/lumenfx/effects/thermal_exchange.json). Pair thermal thresholds with zero-based targets. Do not infer a permanent phase from slot number when temperature transitions are present. The runtime uses the full contour budget for transitioning media. Same-instance `interaction_group` is opt-in and requires world space. Smoke and fire share optical integration only. See [lit_plume](../../../examples/gpu-medium-pack/assets/lfx_lab/lumenfx/effects/lit_plume.json) for a matched pair. For reconstructed liquids only, `surface_steps` (0–32) enables shared smooth normals, pigment, view thickness and a scene-color request. Match the step count across the whole group. In the example liquid shader, `effectCustom.xyz` is the world normal and `effectParticle.x` is local thickness in blocks. For smoke or fire, `scatter_steps` (0–8) bounds secondary light samples along each of six axes. Keep optical settings identical across combined fields. Both controls default to zero.
+
+A positive `tear_ratio` belongs to rope or cloth constraints. Stream subscriptions, dynamic light overrides and session budgets are host APIs, never serialized editor data.
+
+### GPU transfer and topology
+
+- Start with [evaporation.lfxgraph](../../../tools/graph/examples/evaporation.lfxgraph) or [shared_plume.json](../../../examples/gpu-physics-pack/assets/lfx_lab/lumenfx/effects/shared_plume.json). `vapor.target` names a sibling world-space smoke or fire emitter. Initialize the grid even when `external_feed` disables its burner. `phase` is zero-based. Keep the original particle when no cell admits its mass.
+- For [condensation](../../../tools/graph/examples/condensation.lfxgraph), set `vapor.condense` to `{"phase":0,"below":82,"reserve":0.012}`. Return to a distinct defined phase. Each gas grid accepts up to four liquid return pools. Per step, each cell can restore one previously evaporated slot from each pool. The largest reserve is shared across the grid. Report the added batch pass with AssetKit. Match temperature units to the phase table.
+- Use `open_faces` bits in −X, +X, −Y, +Y, −Z, +Z order. Shallow water has no vertical outlets. `orient_grid` applies the pose to the volume. `scatter_orders` accepts 1–4 and needs positive `scatter_steps` above one. Bound the collision window for local volumetric shadows.
+- Use `cloth_surface` only with complete world-space cloth rows and a sprite input. A `tear_ratio` of zero disables tearing. A positive threshold starts at 1.01. Alpha cloth surfaces may request depth writes.
+- `on_event` supports at most eight edges and no cycles. Retire deeper levels first and propagate births forward. Use [cascade](../../../tools/graph/examples/cascade.lfxgraph) to author a chain. Matching group numbers alone never connect different effects. Explicit cross-effect contacts require the same Java `ParticleDomain`. For cross-effect events use `on_port` or `on_event.external=true` and the same host-owned `ParticleEventPorts.Port`. Wire one publisher and one or more subscribers in one world and submission. See [host API](../../../docs/development/gpu-runtime-upgrade/media-and-lifecycle.md).

@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface;
 
+import com.kltyton.lumenfx.client.compat.interop.ModelTextures;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrBindings;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrCrowd;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
@@ -620,11 +621,13 @@ public final class EntitySurfaceCoordinator {
             @Nullable String playerName,
             Identifier originalTexture,
             double distanceToCameraSq) {
-        ResolvedProfile resolved = EntitySurfaceProfileRegistry.resolve(entityTypeId, originalTexture, playerName, uuid);
+        Identifier materialBase = ModelTextures.base(entityId, uuid, null, originalTexture, frameCounter);
+        if (materialBase == null) return originalTexture;
+        ResolvedProfile resolved = EntitySurfaceProfileRegistry.resolve(entityTypeId, materialBase, playerName, uuid);
         if (resolved == null) {
             return originalTexture;
         }
-        ObservationKey observationKey = new ObservationKey(entityId, originalTexture);
+        ObservationKey observationKey = new ObservationKey(entityId, materialBase);
         ObservedEntity obs = OBSERVED.get(observationKey);
         if (obs == null) {
             obs = new ObservedEntity(observationKey, entityTypeId, playerName, distanceToCameraSq, frameCounter);
@@ -632,17 +635,17 @@ public final class EntitySurfaceCoordinator {
         } else {
             obs.entityTypeId = entityTypeId;
             obs.playerName = playerName;
-            obs.baseTexture = originalTexture;
+            obs.baseTexture = materialBase;
             obs.distanceToCameraSq = distanceToCameraSq;
             obs.lastSeenFrame = frameCounter;
         }
 
         obs.directSource = true;
         obs.universalWithoutNormal = resolved.profile().id().equals(EntitySurfaceProfileRegistry.UNIVERSAL_ID)
-                && resolved.profile().normalMapFor(originalTexture) == null;
+                && resolved.profile().normalMapFor(materialBase) == null;
         DynamicSurfaceSlot slot = ENTITY_SLOTS.get(observationKey);
         if (slot != null && slot.hasRenderedContent()
-                && slot.matchesBinding(resolved.profile().id(), originalTexture, EntitySurfaceProfileRegistry.generation())) {
+                && slot.matchesBinding(resolved.profile().id(), materialBase, EntitySurfaceProfileRegistry.generation())) {
             slot.touch(frameCounter);
             return slot.slotId();
         }

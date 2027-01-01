@@ -1,0 +1,53 @@
+{
+  "format_version": 2,
+  "render": {
+    "hdr": true
+  },
+  "emitters": [
+    {
+      "name": "focus",
+      "renderer": "simulation",
+      "local_space": true,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 6,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0, 0, 0],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "unity_renderer": {
+        "lights": {
+          "ratio": 1,
+          "maximum": 1,
+          "random_distribution": false,
+          "color": [1, 0.84, 0.7],
+          "radius": 16,
+          "intensity": 26,
+          "profile": {
+            "type": "spot",
+            "forward": [0, 0, -1],
+            "up": [0, 1, 0],
+            "inner_angle": 19,
+            "outer_angle": 42,
+            "shadows": "soft",
+            "shadow_strength": 0.9,
+            "shadow_bias": 0.05,
+            "shadow_normal_bias": 0.25,
+            "shadow_near": 0.08,
+            "shadow_resolution": 512
+          }
+        }
+      }
+    }
+  ]
+}

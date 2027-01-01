@@ -201,6 +201,8 @@ public final class EffekseerEffectMapper {
                 if (info.lit()) {
                     mat.addProperty("lit", true);
                 }
+            } else {
+                warnings.add("Missing or invalid Effekseer material: " + matPath);
             }
         }
 

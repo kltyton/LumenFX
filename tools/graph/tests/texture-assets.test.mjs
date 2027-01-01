@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,mkdtempSync,mkdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import {compile,attachTextures,materialTextures} from '../sdk.mjs';
+import {texturePanel} from '../texture-panel.mjs';
+const file=path=>fileURLToPath(new URL('../'+path,import.meta.url));
+const normal=readFileSync(file('../../common/src/main/resources/assets/lumenfx/textures/misc/flat_normal.png'));
+const id='study:textures/bump.png';
+const d=JSON.parse(readFileSync(file('examples/lens.lfxgraph')));
+d.nodes.find(n=>n.id==='lens').in.samplers.Sampler1=id;
+const r=compile(d);
+
+test('attachment SDK validates active dependencies and PNG framing and leaves the input independent',()=>{
+    assert.deepEqual(materialTextures(r),['lumenfx:textures/misc/white.png',id]);
+    assert.throws(()=>attachTextures(r,{'study:textures/other.png':normal}),{code:'TEXTURES'});
+    assert.throws(()=>attachTextures(r,{[id]:normal.subarray(0,50)}),{code:'PNG'});
+    const corrupt=Buffer.from(normal);
+    corrupt[45]^=128;
+    assert.throws(()=>attachTextures(r,{[id]:corrupt}),{code:'PNG'});
+    assert.throws(()=>attachTextures(r,{[id]:Buffer.concat([normal,Buffer.from('trailer')])}),{code:'PNG'});
+    const bytes=Buffer.from(normal),packed=attachTextures(r,{[id]:bytes});
+    bytes[0]=0;
+    assert.equal(r.assets,undefined);
+    assert.equal(packed.assets[0].path,'assets/study/textures/bump.png');
+    assert.deepEqual(Buffer.from(packed.assets[0].bytes),normal);
+    assert.deepEqual(packed.report.externalTextures,['lumenfx:textures/misc/white.png']);
+    assert.deepEqual(packed.report.attachedTextures,[{id,width:1,height:1,bytes:normal.length}]);
+    assert.throws(()=>attachTextures(packed,{[id]:normal}),{code:'TEXTURES'});
+});
+
+test('CLI bundles explicit PNG bytes under resource IDs and omits machine filenames',t=>{
+    const dir=mkdtempSync(join(tmpdir(),'lfx-layers-'));
+    const graph=join(dir,'layers.lfxgraph'),png=join(dir,'private-name.png'),pack=join(dir,'layers.zip');
+    writeFileSync(graph,JSON.stringify(d));
+    writeFileSync(png,normal);
+    const report=JSON.parse(execFileSync(process.execPath,[file('cli.mjs'),'bundle-textures',graph,pack,id+'='+png]));
+    assert.equal(report.attachedTextures[0].id,id);
+    const bytes=readFileSync(pack);
+    assert.ok(bytes.includes(Buffer.from('assets/study/textures/bump.png')));
+    assert.ok(!bytes.includes(Buffer.from('private-name.png')));
+    t.diagnostic(pack);
+});
+
+test('editor explicitly opts in per ID, clears stale files, and can remove or cancel a pending attachment',async t=>{
+    const pick={replaceChildren(...items){this.value=items[0]?.value;}},input={},remove={},save={},output={};
+    const panel={querySelector:name=>({select:pick,input,output})[name],querySelectorAll:()=>[remove,save]};
+    const results=[];
+    globalThis.Option=class{constructor(label,value){this.value=value;}};
+    t.after(()=>{delete globalThis.Option;});
+    const show=texturePanel(panel,(name,blob)=>results.push({name,blob}));
+    show(r);
+    assert.equal(save.disabled,true);
+    pick.value=id;
+    pick.onchange();
+    input.files=[{name:'only-local.png',size:normal.length,arrayBuffer:async()=>normal}];
+    input.onchange();
+    assert.equal(save.disabled,false);
+    await save.onclick();
+    assert.equal(results.length,1);
+    assert.ok(Buffer.from(await results[0].blob.arrayBuffer()).includes(normal));
+    remove.onclick();
+    assert.equal(save.disabled,true);
+    input.onchange();
+    const pending=save.onclick();
+    show(null);
+    await pending;
+    assert.equal(results.length,1);
+    assert.equal(panel.hidden,true);
+    show(r);
+    assert.equal(save.disabled,true);
+});
+
+test('bundle-local resolves active textures beside the project, requires each PNG and excludes neighbors',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'lfx-assets-'));
+    const graph=join(dir,'source.lfxgraph'),pack=join(dir,'source.zip');
+    const assets=join(dir,'assets','study','textures');
+    mkdirSync(assets,{recursive:true});
+    writeFileSync(graph,JSON.stringify(d));
+    const run=()=>execFileSync(process.execPath,[file('cli.mjs'),'bundle-local',graph,pack],{stdio:'pipe'});
+    assert.throws(run,e=>JSON.parse(e.stderr).path===id);
+    writeFileSync(join(assets,'bump.png'),normal);
+    writeFileSync(join(assets,'unused.png'),normal);
+    const output=JSON.parse(run());
+    assert.deepEqual(output.attachedTextures.map(x=>x.id),[id]);
+    assert.ok(!readFileSync(pack).includes(Buffer.from('unused.png')));
+    assert.throws(run,e=>JSON.parse(e.stderr).code==='EEXIST');
+});

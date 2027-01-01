@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "lumenfx_graph:signal",
+  "parameters": {
+    "hz": {"group":"Pulse","default":0.8,"min":0.05,"max":8}
+  },
+  "nodes": [
+    {"id":"signal","op":"emitter","at":[20,26],"in":{"rate":8,"capacity":32}},
+    {"id":"start","op":"initialize","at":[273,26],"in":{"source":{"ref":"signal"},"width":0.5,"height":0.5,"lifetime":1.4,"speed":1.5,"tint":[0.12,0.52,1,1]}},
+    {"id":"fall","op":"force","at":[520,26],"in":{"source":{"ref":"start"},"acceleration":[0,-2,0]}},
+    {"id":"clock","op":"channel","at":[20,400],"in":{"slot":"time"}},
+    {"id":"tempo","op":"expression","at":[273,400],"in":{"op":"multiply","a":{"ref":"clock"},"b":{"param":"hz"}}},
+    {"id":"phase","op":"channel","at":[273,594],"in":{"slot":"particle_y"}},
+    {"id":"pulse","op":"expression","at":[520,400],"in":{"op":"pulse","a":{"ref":"tempo"},"b":{"ref":"phase"}}},
+    {"id":"halo","op":"material","at":[779,160],"in":{"blend":"premultiplied","mask":"ring","softness":0.24,"gain":2,"alpha":{"ref":"pulse"},"emission":{"ref":"pulse"}}},
+    {"id":"flare","op":"render","at":[1040,26],"in":{"source":{"ref":"fall"},"material":{"ref":"halo"}}},
+    {"id":"fill","op":"light","at":[779,570],"in":{"position":[0,0.5,0],"color":[0.1,0.4,0.8],"intensity":1.4}}
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "rope",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 24,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "rope",
+        "radius": 0.05,
+        "range": 0.35,
+        "world_radius": 0,
+        "iterations": 8,
+        "compliance": 1e-05,
+        "wind": [
+          2,
+          0,
+          0.6
+        ],
+        "bend": 0.12,
+        "pin_end": true,
+        "self_collision": true
+      },
+      "acceleration": [
+        0,
+        -6,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.0825,
+      "height": 0.0825,
+      "start_color": [
+        1,
+        0.44,
+        0.11,
+        1
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 24
+        }
+      ]
+    }
+  ]
+}

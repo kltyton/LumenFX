@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.simulation.budget;
 
+import com.kltyton.lumenfx.api.client.physics.GpuPhysicsBudget;
 import com.kltyton.lumenfx.gpu.memory.LumenGpuMemoryTracker;
 import java.util.EnumMap;
 import java.util.Map;
@@ -53,6 +54,9 @@ public final class LumenGlobalFxBudget {
     private int culledThisFrame;
     private int culledLastFrame;
     private float combinedPressure;
+    private long pressureSince;
+    private int pressureDirection;
+    private volatile float physicsBirthScale = 1.0f;
 
     public LumenGlobalFxBudget(
             LumenGpuMemoryTracker memoryTracker,
@@ -102,6 +106,7 @@ public final class LumenGlobalFxBudget {
         };
         combinedPressure = Math.max(Math.max(particlePressure, Math.max(simPressure, renderPressure)), vramFactor);
 
+        updatePhysicsPressure(combinedPressure, System.nanoTime(), GpuPhysicsBudget.current().adaptive());
         frameIndex++;
         frameSimNanos = 0L;
         frameRenderNanos = 0L;
@@ -145,6 +150,25 @@ public final class LumenGlobalFxBudget {
         return Math.min(remaining, scaled);
     }
 
+    /** Hysteresis uses elapsed time so a fast renderer cannot accelerate the quality changes. */
+    void updatePhysicsPressure(float pressure, long now, boolean enabled) {
+        if (!enabled) {
+            physicsBirthScale = 1.0f;
+            pressureDirection = 0;
+            return;
+        }
+        int direction = pressure > 1.10f ? -1 : pressure < 0.75f ? 1 : 0;
+        if (direction != pressureDirection) {
+            pressureDirection = direction;
+            pressureSince = now;
+        }
+        if (direction == 0 || now - pressureSince < (direction < 0 ? 500_000_000L : 2_000_000_000L)) return;
+        physicsBirthScale = Math.max(0.25f, Math.min(1.0f, physicsBirthScale + 0.125f * direction));
+        pressureSince = now;
+    }
+
+    public float physicsBirthScale() { return physicsBirthScale; }
+
     public synchronized float combinedPressure() { return combinedPressure; }
     public synchronized long frameIndex() { return frameIndex; }
 
@@ -171,6 +195,8 @@ public final class LumenGlobalFxBudget {
         culledThisFrame = 0;
         culledLastFrame = 0;
         combinedPressure = 0f;
+        pressureDirection = 0;
+        physicsBirthScale = 1.0f;
         for (EngineKind kind : EngineKind.values()) currentParticles.put(kind, 0);
     }
 }

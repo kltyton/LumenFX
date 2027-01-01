@@ -1,0 +1,57 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "gust",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 700,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "environment": 1,
+        "world_radius": 3,
+        "radius": 0.024,
+        "restitution": 0.15,
+        "damping": 0.47
+      },
+      "acceleration": [
+        0,
+        -0.38,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 4,
+      "width": 0.055,
+      "height": 0.055,
+      "start_color": [
+        0.9,
+        0.7,
+        0.17,
+        0.85
+      ],
+      "shape": {
+        "type": "box",
+        "size": [
+          3,
+          1,
+          3
+        ]
+      },
+      "start_speed": 0,
+      "rate": 160
+    }
+  ]
+}

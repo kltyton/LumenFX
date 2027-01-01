@@ -2,6 +2,7 @@ package com.kltyton.lumenfx.client.simulation.niagara;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +44,8 @@ import com.kltyton.lumenfx.effect.niagara.VectorProgram;
 import com.kltyton.lumenfx.effect.niagara.channel.NiagaraDataChannelDefinition;
 import com.kltyton.lumenfx.effect.render.SpriteCoverage;
 import com.kltyton.lumenfx.effect.render.material.MaterialInstanceParameters;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
@@ -689,6 +692,15 @@ final class NiagaraSimulationAndBindingTest {
         assertEquals(0, remapped[3]);  // retained row 0 (< 2) stays accessible
     }
 
+    private static void awaitParticipation(CountDownLatch signal) {
+        try {
+            assertTrue(signal.await(10, TimeUnit.SECONDS), "worker and owner did not overlap");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
     @Test
     void frameExecutorWorkStealingOverlapsOwnerWorkAndPreservesSemantics() {
         var executor = VfxFrameExecutor.INSTANCE;
@@ -697,14 +709,22 @@ final class NiagaraSimulationAndBindingTest {
         var visited = new AtomicIntegerArray(itemCount);
         var callerThread = Thread.currentThread();
         var ownerRanOnCaller = new AtomicBoolean(false);
-        var callerParticipatedInStealing = new AtomicBoolean(false);
+        // With a tiny task the workers can legitimately drain the queue before the
+        // owner is scheduled. Give both sides work and check their actual overlap.
+        var workerStarted = new CountDownLatch(partitions > 1 ? 1 : 0);
+        var callerJoined = new CountDownLatch(1);
         executor.executeIndexed(itemCount, partitions, () -> {
             ownerRanOnCaller.set(Thread.currentThread() == callerThread);
+            awaitParticipation(workerStarted);
         }, (partition, index) -> {
             assertTrue(partition >= 0 && partition < partitions, "partition out of range: " + partition);
             if (partition == 0) {
                 assertSame(callerThread, Thread.currentThread());
-                callerParticipatedInStealing.set(true);
+                callerJoined.countDown();
+            } else {
+                assertNotSame(callerThread, Thread.currentThread());
+                workerStarted.countDown();
+                awaitParticipation(callerJoined);
             }
             assertEquals(0, visited.getAndIncrement(index), "duplicate work item index " + index);
         });
@@ -712,10 +732,7 @@ final class NiagaraSimulationAndBindingTest {
         for (int i = 0; i < itemCount; i++) {
             assertEquals(1, visited.get(i), "missing work item " + i);
         }
-        if (partitions > 1) {
-            assertTrue(callerParticipatedInStealing.get() || itemCount < partitions,
-                    "caller thread should participate in stealing when items remain");
-        }
+        assertEquals(0L, callerJoined.getCount(), "owner never joined the remaining work");
 
         // Verify executeRanges with OwnerRequests services caller reads without deadlock.
         int rangeCount = 64;

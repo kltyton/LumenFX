@@ -1,0 +1,64 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "shoal",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 256,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "boids",
+        "radius": 0.04,
+        "range": 0.35,
+        "world_radius": 0,
+        "attraction": 0.9,
+        "vortex": 1,
+        "cohesion": 2,
+        "alignment": 3
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.066,
+      "height": 0.066,
+      "start_color": [
+        0.16,
+        0.68,
+        1,
+        0.8
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "start_speed": 1.1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 256
+        }
+      ]
+    }
+  ]
+}

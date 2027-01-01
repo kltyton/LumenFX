@@ -1,0 +1,254 @@
+{
+  "format_version": 2,
+  "render": {
+    "hdr": true
+  },
+  "materials": {
+    "vapor": {
+      "fragment_shader": "lfx_lighting:core/vapor",
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "parameters": [0.9, 0.17, 0, 0]
+    }
+  },
+  "emitters": [
+    {
+      "name": "head_left",
+      "renderer": "simulation",
+      "local_space": true,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 6,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [-0.72, 0.69, -1.77],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "unity_renderer": {
+        "lights": {
+          "ratio": 1,
+          "maximum": 1,
+          "random_distribution": false,
+          "color": [0.79, 0.89, 1],
+          "radius": 17,
+          "intensity": 18,
+          "profile": {
+            "type": "spot",
+            "forward": [0, -0.085, -1],
+            "up": [0, 1, 0],
+            "inner_angle": 17,
+            "outer_angle": 39,
+            "shadows": "none"
+          }
+        }
+      }
+    },
+    {
+      "name": "head_right",
+      "renderer": "simulation",
+      "local_space": true,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 6,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0.72, 0.69, -1.77],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "unity_renderer": {
+        "lights": {
+          "ratio": 1,
+          "maximum": 1,
+          "random_distribution": false,
+          "color": [0.79, 0.89, 1],
+          "radius": 17,
+          "intensity": 18,
+          "profile": {
+            "type": "spot",
+            "forward": [0, -0.085, -1],
+            "up": [0, 1, 0],
+            "inner_angle": 17,
+            "outer_angle": 39,
+            "shadows": "none"
+          }
+        }
+      }
+    },
+    {
+      "name": "tail_left",
+      "renderer": "simulation",
+      "local_space": true,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 6,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [-0.68, 0.65, 1.84],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "unity_renderer": {
+        "lights": {
+          "ratio": 1,
+          "maximum": 1,
+          "random_distribution": false,
+          "color": [1, 0.009, 0.003],
+          "radius": 2.25,
+          "intensity": 0.87,
+          "profile": {
+            "type": "point"
+          }
+        }
+      }
+    },
+    {
+      "name": "tail_right",
+      "renderer": "simulation",
+      "local_space": true,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 1,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 6,
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0.68, 0.65, 1.84],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "unity_renderer": {
+        "lights": {
+          "ratio": 1,
+          "maximum": 1,
+          "random_distribution": false,
+          "color": [1, 0.009, 0.003],
+          "radius": 2.25,
+          "intensity": 0.87,
+          "profile": {
+            "type": "point"
+          }
+        }
+      }
+    },
+    {
+      "name": "exhaust",
+      "renderer": "sprite",
+      "material": "vapor",
+      "local_space": false,
+      "duration": 6,
+      "loop": true,
+      "max_particles": 48,
+      "rate": 21,
+      "lifetime": {
+        "min": 0.67,
+        "max": 1.15
+      },
+      "width": 0.47,
+      "height": 0.47,
+      "rotation": {
+        "min": 0,
+        "max": 6.283
+      },
+      "angular_velocity": {
+        "min": -1,
+        "max": 1
+      },
+      "shape": {
+        "type": "point",
+        "unity": {
+          "position": [0.55, 0.23, 1.98],
+          "rotation": [0, 0, 0, 1]
+        }
+      },
+      "velocity_min": [-0.12, 0.08, 0.55],
+      "velocity_max": [0.12, 0.23, 1.1],
+      "acceleration": [0, 0.4, 0],
+      "size_over_life": {
+        "keys": [
+          {
+            "time": 0,
+            "value": 0.18
+          },
+          {
+            "time": 0.25,
+            "value": 0.6
+          },
+          {
+            "time": 0.5,
+            "value": 1
+          },
+          {
+            "time": 0.75,
+            "value": 1.42
+          },
+          {
+            "time": 1,
+            "value": 1.79
+          }
+        ]
+      },
+      "color": [
+        0.67,
+        0.71,
+        0.74,
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 0.03
+            },
+            {
+              "time": 0.25,
+              "value": 0.37
+            },
+            {
+              "time": 0.5,
+              "value": 0.24
+            },
+            {
+              "time": 0.75,
+              "value": 0.09
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

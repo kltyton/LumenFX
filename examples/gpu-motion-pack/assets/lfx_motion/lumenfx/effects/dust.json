@@ -1,0 +1,90 @@
+{
+  "format_version": 2,
+  "render": {
+    "hdr": true
+  },
+  "materials": {
+    "clay": {
+      "fragment_shader": "lfx_motion:core/spray",
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "parameters": [0, 0.28, 2.2, 1]
+    }
+  },
+  "emitters": [
+    {
+      "name": "wake",
+      "renderer": "sprite",
+      "material": "clay",
+      "local_space": false,
+      "duration": 1,
+      "loop": true,
+      "max_particles": 64,
+      "distance_spacing": 0.125,
+      "movement_threshold": 3,
+      "velocity_min": [-0.72, 0.38, 0.55],
+      "velocity_max": [0.72, 1.75, 2.1],
+      "acceleration": [0, -0.48, 0],
+      "drag": 1.45,
+      "width": {
+        "min": 0.21,
+        "max": 0.46
+      },
+      "height": {
+        "min": 0.22,
+        "max": 0.44
+      },
+      "rotation": {
+        "min": 0,
+        "max": 6.28
+      },
+      "angular_velocity": {
+        "min": -1.8,
+        "max": 1.8
+      },
+      "lifetime": {
+        "min": 0.38,
+        "max": 0.79
+      },
+      "size_over_life": {
+        "keys": [
+          {
+            "time": 0,
+            "value": 0.55
+          },
+          {
+            "time": 0.6,
+            "value": 1.52
+          },
+          {
+            "time": 1,
+            "value": 2.2
+          }
+        ]
+      },
+      "start_color": [0.52, 0.36, 0.19, 0.47],
+      "color": [
+        1,
+        1,
+        1,
+        {
+          "keys": [
+            {
+              "time": 0,
+              "value": 1
+            },
+            {
+              "time": 0.44,
+              "value": 0.84
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

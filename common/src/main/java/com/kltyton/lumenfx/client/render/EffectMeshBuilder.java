@@ -32,7 +32,6 @@ import com.kltyton.lumenfx.effect.unity.UnityTrailTexture;
 import com.kltyton.lumenfx.effect.unity.UnityParticleTrail;
 import com.kltyton.lumenfx.effect.unity.UnityBillboard;
 import com.kltyton.lumenfx.effect.unity.UnityCustomData;
-import com.kltyton.lumenfx.effect.unity.UnityMeshMotion;
 import com.kltyton.lumenfx.effect.unity.UnityAtlasAnimation;
 import com.kltyton.lumenfx.effect.unity.UnityRendererBinding;
 import com.kltyton.lumenfx.effect.render.mesh.MeshBatchGeometry;
@@ -43,6 +42,7 @@ import com.kltyton.lumenfx.client.render.mesh.CpuMeshSceneInput;
 import com.kltyton.lumenfx.client.render.mesh.MeshView;
 import com.kltyton.lumenfx.api.client.parameter.NiagaraPlatforms;
 import com.kltyton.lumenfx.client.render.niagara.sort.NiagaraIndexSort;
+
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.ints.IntComparator;
 import java.util.ArrayList;
@@ -793,11 +793,18 @@ public final class EffectMeshBuilder {
         raw.ribbons[index] = particle.ribbon();
     }
 
-    private int samples(EmitterInstance.Snapshot snapshot) {
-        nativeOrdering = snapshot.nativeParticles() != null;
+    /** The scratch rows outlive each draw. Channel presence belongs to a single sample source. */
+    private void resetSampleChannels() {
+        nativeOrdering = false;
         ribbonHasDistance = ribbonHasU0 = ribbonHasU1 = ribbonHasV0 = ribbonHasV1 = ribbonHasFacing = ribbonHasTwist = false;
         ribbonHasBladeSegments = false;
-        dynamicMask = nativeOrdering ? snapshot.nativeParticles().dynamicParameterMask() : 15;
+        dynamicMask = 15;
+    }
+
+    private int samples(EmitterInstance.Snapshot snapshot) {
+        resetSampleChannels();
+        nativeOrdering = snapshot.nativeParticles() != null;
+        if (nativeOrdering) dynamicMask = snapshot.nativeParticles().dynamicParameterMask();
         if (snapshot.nativeParticles() != null) return nativeSamples(snapshot);
         int count = snapshot.particles().size();
         raw.reserve(count + 1);
@@ -1289,9 +1296,7 @@ public final class EffectMeshBuilder {
     }
 
     private int unityRibbonSamples(EmitterInstance.Snapshot snapshot, UnityParticleTrail trail) {
-        nativeOrdering = false;
-        ribbonHasDistance = ribbonHasU0 = ribbonHasU1 = ribbonHasV0 = ribbonHasV1 = ribbonHasFacing = ribbonHasTwist = false;
-        dynamicMask = 15;
+        resetSampleChannels();
         // Ribbon mode joins live particles. Particle trail history settings do not filter those nodes.
         var live = snapshot.particles();
         int capacity = live.size() + 1;
@@ -1333,7 +1338,7 @@ public final class EffectMeshBuilder {
         raw.reserve(count);
         if (order.length < count) order = Arrays.copyOf(order, Math.max(count, order.length * 2));
         var input = snapshot.input();
-        dynamicMask = 15;
+        resetSampleChannels();
         for (int i = 0; i < count; i++) {
             var vertex = vertices.get(i);
             int p = i * STRIDE;
@@ -1362,13 +1367,14 @@ public final class EffectMeshBuilder {
     }
 
     private void beam(EffectMesh mesh, EmitterInstance.Snapshot snapshot) {
-        dynamicMask = 15;
+        resetSampleChannels();
         if (!snapshot.emitting()) return;
         raw.reserve(2); raw.count = 2; order[0] = 0; order[1] = 1;
         var definition = snapshot.definition(); var input = snapshot.input();
         double age = LumenMath.clamp(snapshot.emitterAge() / definition.duration(), 0, 1);
         for (int i = 0; i < 2; i++) {
             int p = i * STRIDE;
+            Arrays.fill(raw.values, p, p + STRIDE, 0);
             var point = i == 0 ? input.pose().position() : input.beamEnd();
             raw.values[p] = point.x; raw.values[p + 1] = point.y; raw.values[p + 2] = point.z;
             raw.values[p + WIDTH] = definition.width().sample(age, 0) * input.pose().scale();
@@ -1379,8 +1385,6 @@ public final class EffectMeshBuilder {
             raw.values[p + COLOR + 3] = color.sampleChannel(3, age, 0, 0) * start.sampleChannel(3, age, 0, 0) * input.alpha();
             raw.values[p + AGE] = age; raw.values[p + RANDOM] = 0; raw.values[p + LIFE] = definition.duration(); raw.values[p + BORN] = 0;
             for (int field = 0; field < 4; field++) raw.values[p + CUSTOM + field] = definition.customData().get(field).sample(age, 0);
-            if (extraSlots != 0) Arrays.fill(raw.values, p + EXTRA, p + EXTRA + 12, 0);
-            if (ribbonParticleData) Arrays.fill(raw.values, p + RIBBON_VELOCITY, p + RIBBON_VELOCITY + 3, 0);
         }
         strip(mesh, 0, 2, definition);
         setDepth(mesh, 2);

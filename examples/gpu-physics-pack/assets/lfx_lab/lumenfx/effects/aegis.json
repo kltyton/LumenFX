@@ -1,0 +1,56 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "aegis",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 1100,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "damping": 0.25
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 8,
+      "width": 0.08,
+      "height": 0.08,
+      "start_color": [
+        0.37,
+        0.71,
+        1,
+        0.6
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 1.85,
+        "surface": true
+      },
+      "start_speed": 0,
+      "local_space": true,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1100
+        }
+      ]
+    }
+  ]
+}

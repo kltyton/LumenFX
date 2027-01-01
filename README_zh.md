@@ -12,6 +12,8 @@
   <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="https://github.com/kltyton/LumenFX/releases/tag/v0.4.9">0.4.9 更新日志</a> | <a href="https://github.com/kltyton/LumenFX/wiki/Home-zh">中文 Wiki</a> | <a href="examples/showcase-pack/README.md">示例特效包（27 组）</a> | <a href="examples/vanilla-entity-surfaces/README.md">原版实体材质包</a> | <a href="examples/riverlight-pack/README.md">江上星河</a> | <a href="docs/wiki/AI-Agent-Skill-zh.md">AI Skill</a>
 </p>
 
+**开发中** · [GPU 模拟与接口](docs/wiki/GPU-Runtime-zh.md) · [物理示例](examples/gpu-physics-pack/README.md) · [灯光示例](examples/gpu-lighting-pack/README.md) · [外部节点图](tools/graph/README.md) · [液面与烟火](examples/gpu-medium-pack/README.md) · [实时破碎](examples/gpu-fragment-pack/README.md) · [Blender](tools/blender/README.md) · [glTF](tools/gltf/README.md)
+
 ---
 
 ## 简介
@@ -183,6 +185,12 @@ HDR 等离子光柱、蓄能环、地面冲击波、延迟贴花焦痕、体积�
 26.2 使用 Iris 1.11.x 时，LumenFX 自动选择 OpenGL，保留手动指定的后端。26.3 使用 Iris 1.12 时支持 Vulkan 和 OpenGL。
 
 ---
+
+## 0.5.0 开发版的材质与兼容接口
+
+- 在 Unity 里先检查 [Shader Graph 节点与端口](tools/unity/ShaderGraphCoverage.md)，再按[导出指南](tools/unity/ShaderGraph.md)处理子图、纹理和插值器。使用 [Custom Function](tools/unity/CustomFunctions.md) 时，编译工具只需装在创作端。
+- 自有[材质图](tools/graph/README.md)可从[珠光示例](tools/graph/examples/pearl.lfxgraph)开始。JSON 和 Java 仍可直接使用。
+- [可选模组接口](docs/development/gpu-runtime-upgrade/interop.md)说明了模型挂点、移动结构、回放时钟和各自的独立开关。
 
 ## 开发者快速上手
 

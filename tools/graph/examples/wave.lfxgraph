@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "lumenfx_graph:wave",
+  "parameters": {
+    "speed": {"group":"Wave","min":0.01,"default":0.22,"max":0.45},
+    "retention": {"group":"Wave","min":0.5,"default":0.997,"max":1}
+  },
+  "nodes": [
+    {"id":"left","op":"read","at":[20,25],"in":{"slot":"x","offset":-1}},
+    {"id":"right","op":"read","at":[20,190],"in":{"slot":"x","offset":1}},
+    {"id":"head","op":"read","at":[20,355],"in":{"slot":"x"}},
+    {"id":"motion","op":"read","at":[20,520],"in":{"slot":"y"}},
+    {"id":"pressure","op":"compute","at":[260,25],"in":{"formula":"(a + b - 2*c) * d","a":{"ref":"left"},"b":{"ref":"right"},"c":{"ref":"head"},"d":{"param":"speed"}}},
+    {"id":"velocity","op":"compute","at":[500,220],"in":{"formula":"(a+b)*c","a":{"ref":"motion"},"b":{"ref":"pressure"},"c":{"param":"retention"}}},
+    {"id":"height","op":"compute","at":[740,25],"in":{"formula":"a + b","a":{"ref":"head"},"b":{"ref":"velocity"}}},
+    {"id":"wave","op":"kernel","at":[970,170],"in":{"count":128,"steps":2,"x":{"ref":"height"},"y":{"ref":"velocity"},"z":{"ref":"pressure"}}}
+  ]
+}

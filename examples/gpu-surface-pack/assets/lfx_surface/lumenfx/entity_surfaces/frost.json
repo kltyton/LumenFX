@@ -1,0 +1,33 @@
+{
+  "priority": 20,
+  "resolution": 512,
+  "crisp_pixel_albedo": true,
+  "droplet_style": "high_res_smooth",
+  "targets": {
+    "entities": [
+      "minecraft:iron_golem"
+    ]
+  },
+  "material": {
+    "native_labpbr": true,
+    "normal_filter": "linear",
+    "static_sheen_scale": 1
+  },
+  "wetness": {
+    "enabled": true,
+    "max_darkening": 0.11,
+    "saturation_boost": 0.03,
+    "wet_smoothness_target": 0.91,
+    "wet_f0": 0.065,
+    "droplet_scale": 42,
+    "droplet_strength": 0.83,
+    "droplet_speed": 0.82,
+    "micro_droplet_scale": 164,
+    "streak_strength": 0.59,
+    "droplet_refraction_darken": 0.17,
+    "stain_contrast": 0.14,
+    "normal_compensation": 1,
+    "body_projected_water": false,
+    "entity_space_pattern": false
+  }
+}

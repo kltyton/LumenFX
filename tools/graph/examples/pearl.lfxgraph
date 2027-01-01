@@ -1,0 +1,29 @@
+{
+  "version":1,"id":"lumenfx_graph:pearl",
+  "parameters":{
+    "spin":{"default":8,"min":-180,"max":180,"group":"流动"},
+    "bump":{"default":0.55,"min":0,"max":1,"group":"表面"}
+  },
+  "nodes":[
+    {"id":"source","op":"emitter","at":[20,16],"in":{"rate":2,"capacity":12}},
+    {"id":"sprite","op":"initialize","at":[245,16],"in":{"source":{"ref":"source"},"width":1.4,"height":1.4}},
+    {"id":"uv","op":"uv","at":[20,345]},
+    {"id":"time","op":"channel","at":[20,475],"in":{"slot":"time"}},
+    {"id":"degrees","op":"expression","at":[245,465],"in":{"a":{"ref":"time"},"b":{"param":"spin"}}},
+    {"id":"flow","op":"uv_transform","at":[485,360],"in":{"uv":{"ref":"uv"},"velocity":[0.02,0.09],"degrees":{"ref":"degrees"}}},
+    {"id":"ripple","op":"pattern","at":[720,100],"in":{"uv":{"ref":"flow"},"kind":"noise","repeat":[4.3,4.3]}},
+    {"id":"radial","op":"uv_polar","at":[720,410],"in":{"uv":{"ref":"flow"},"turns":3}},
+    {"id":"rays","op":"pattern","at":[965,412],"in":{"uv":{"ref":"radial"},"kind":"wave","repeat":[3,1]}},
+    {"id":"nx","op":"formula","at":[970,130],"in":{"formula":"2 * a - 1","a":{"ref":"ripple"}}},
+    {"id":"ny","op":"formula","at":[1200,405],"in":{"formula":"2 * a - 1","a":{"ref":"rays"}}},
+    {"id":"slopes","op":"float3","at":[1430,195],"in":{"x":{"ref":"nx"},"y":{"ref":"ny"},"z":1}},
+    {"id":"normal","op":"blend_normal","at":[1670,168],"in":{"detail":{"ref":"slopes"},"weight":{"param":"bump"}}},
+    {"id":"refract","op":"uv_warp","at":[1900,390],"in":{"uv":{"ref":"uv"},"direction":{"ref":"normal"},"strength":0.08}},
+    {"id":"image","op":"tex2d","at":[2130,393],"in":{"uv":{"ref":"refract"},"wrap":"mirror","decode":"srgb"}},
+    {"id":"spark","op":"facing","at":[1900,100],"in":{"normal":{"ref":"normal"},"direction":[0.35,-0.23,1],"power":12}},
+    {"id":"ink","op":"color_mix","at":[2130,100],"in":{"bottom":[0.036,0.09,0.32,0.72],"top":[0.51,1.2,1.05,0.97],"weight":{"ref":"spark"}}},
+    {"id":"film","op":"tint","at":[2360,235],"in":{"color":{"ref":"image"},"tint":{"ref":"ink"}}},
+    {"id":"pearl","op":"material","at":[2590,100],"in":{"base":{"ref":"film"},"base_mode":"replace_texture","blend":"premultiplied","softness":0.28,"gain":1.4,"hdr":true}},
+    {"id":"draw","op":"render","at":[2830,20],"in":{"source":{"ref":"sprite"},"material":{"ref":"pearl"}}}
+  ]
+}

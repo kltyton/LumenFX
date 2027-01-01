@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface;
 
+import com.kltyton.lumenfx.client.compat.interop.ModelTextures;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrBindings;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrCrowd;
 import com.kltyton.lumenfx.client.surface.nativepbr.NativePbrRuntime;
@@ -285,7 +286,9 @@ public class LegacyEntitySurfaceCoordinator {
             Identifier originalTexture, double distance, @Nullable Entity entity) {
         if (entityId < 0 || originalTexture == null || !isEnabled() || IrisSurfaceCompat.isRenderingShadowPass()
                 || isDynamicSlotTexture(originalTexture) || isSharedAtlasTexture(originalTexture)) return originalTexture;
-        ObservationKey key = new ObservationKey(entityId, originalTexture);
+        Identifier materialBase = ModelTextures.base(entityId, uuid, entity, originalTexture, frameCounter);
+        if (materialBase == null) return originalTexture;
+        ObservationKey key = new ObservationKey(entityId, materialBase);
         ObservedEntity observed = OBSERVED.get(key);
         if (observed == null) {
             observed = new ObservedEntity(key, typeId, uuid, playerName, distance, frameCounter);
@@ -298,11 +301,11 @@ public class LegacyEntitySurfaceCoordinator {
             observed.lastSeenFrame = frameCounter;
             observed.entity = entity;
         }
-        ResolvedProfile resolved = EntitySurfaceProfileRegistry.resolve(typeId, originalTexture, playerName, uuid);
+        ResolvedProfile resolved = EntitySurfaceProfileRegistry.resolve(typeId, materialBase, playerName, uuid);
         if (resolved == null) return originalTexture;
         DynamicSurfaceSlot slot = ENTITY_SLOTS.get(key);
         if (slot != null && slot.hasRenderedContent()
-                && slot.matchesBinding(resolved.profile().id(), originalTexture, EntitySurfaceProfileRegistry.generation())) {
+                && slot.matchesBinding(resolved.profile().id(), materialBase, EntitySurfaceProfileRegistry.generation())) {
             slot.touch(frameCounter);
             return slot.slotId();
         }

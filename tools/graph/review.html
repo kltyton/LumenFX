@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>LumenFX · 场景缓存审阅</title>
+    <link rel="stylesheet" href="./review.css">
+</head>
+<body>
+<header>
+    <a href="/">LumenFX</a>
+    <strong>场景缓存</strong>
+    <button id="open-a">打开 A</button><button id="open-b">打开 B</button>
+    <input id="file-a" type="file" accept=".json" hidden>
+    <input id="file-b" type="file" accept=".json" hidden>
+    <button id="swap" disabled>交换主轨</button><button id="clear-b" disabled>移除 B</button>
+    <output id="notice" role="status">仅在本地读取外部预览 JSON</output>
+</header>
+<main>
+    <section>
+        <nav>
+            <select id="view" aria-label="观察方向">
+                <option value="orbit">斜视</option><option value="front">正视</option>
+                <option value="side">侧视</option><option value="top">俯视</option>
+            </select>
+            <button id="fit">适应</button><button id="focus">聚焦粒子</button>
+            <label><input id="scene" type="checkbox" checked>场景</label>
+            <label><input id="track" type="checkbox" checked>轨迹</label>
+            <label><input id="hits" type="checkbox" checked>接触</label>
+            <label><input id="delta" type="checkbox" checked>偏差</label>
+        </nav>
+        <div id="stage">
+            <canvas id="world" aria-label="拖动旋转，Shift 拖动平移，滚轮缩放，单击跟踪粒子"></canvas>
+            <div id="empty">打开预览区间，或拖入一到两份缓存<small>主轨 A 显示实心点，对照轨 B 显示空心环。只对齐两份缓存共同采样的时刻。</small></div>
+            <div id="caption"></div>
+        </div>
+        <div id="timebar">
+            <div class="row">
+                <button id="back" aria-label="上一帧">◀</button>
+                <button id="play">播放</button>
+                <button id="next" aria-label="下一帧">▶</button>
+                <select id="speed" aria-label="播放速度">
+                    <option value="-1">倒放</option>
+                    <option value=".1">0.1×</option><option value=".25">0.25×</option>
+                    <option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option>
+                </select>
+                <output id="clock">—</output>
+            </div>
+            <canvas id="timeline" aria-label="主轨粒子数、事件、接触与位置误差时间线"></canvas>
+            <input id="seek" type="range" min="0" max="0" value="0" step="1" aria-label="主轨采样帧">
+            <small>空格播放 · 左右键单步 · 拖动画面旋转 · Shift 平移 · 滚轮缩放 · 点选跟踪</small>
+        </div>
+    </section>
+    <aside>
+        <h2>采样覆盖</h2>
+        <div id="a" class="lane">A　未载入</div>
+        <div id="b" class="lane">B　未载入</div>
+        <p id="stats"></p>
+        <div class="row"><button id="worst" disabled>最大位置偏差</button><button id="save" disabled>保存报告</button></div>
+        <h2>轨迹与事件</h2>
+        <select id="emitter" aria-label="发射器"><option value="">全部发射器</option></select>
+        <div class="row">
+            <select id="markers" aria-label="当前区间的接触或事件"></select>
+            <button id="jump">定位</button><button id="parent">父粒子</button>
+        </div>
+        <input type="search" id="filter" placeholder="筛选粒子 ID" aria-label="筛选粒子 ID">
+        <div id="rows"></div>
+        <div class="row"><strong id="picked">未选中粒子</strong><button id="unpin">取消跟踪</button></div>
+        <pre id="attributes"></pre>
+        <h2>提取主轨</h2>
+        <label><input type="checkbox" id="relative" checked>以当前宿主位置为原点</label>
+        <div class="row"><button id="bake">定格成图</button><button id="trail">轨迹成图</button><button id="anchors">场景成图</button></div>
+        <small>定格使用当前发射器的 1–64 条记录。轨迹使用选中粒子所在的连续区间。生成可编辑的静态点云。</small>
+        <div class="row"><button id="appearance">尺寸与颜色</button><button id="events">触发轨</button><button id="contacts">接触轨</button></div>
+        <small>提取选中粒子的外观动画，或保存区间内按发射器筛选的时序。触发按目标筛选，接触按来源筛选。</small>
+    </aside>
+</main>
+<script type="module" src="./review.mjs"></script>
+</body>
+</html>

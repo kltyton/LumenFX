@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "lumenfx_graph:impact",
+  "nodes": [
+    {"id":"drops","op":"emitter","at":[24,24],"in":{"rate":36,"capacity":96}},
+    {"id":"origin","op":"shape","at":[282,24],"in":{"kind":"box","size":[0.32,0.08,0.32],"source":{"ref":"drops"}}},
+    {"id":"fall","op":"force","at":[530,24],"in":{"source":{"ref":"origin"},"acceleration":[0,-9.81,0]}},
+    {"id":"solid","op":"physics","at":[780,24],"in":{"source":{"ref":"fall"},"world_radius":3,"solver":"ballistic","restitution":0.08}},
+    {"id":"water","op":"material","at":[1024,340],"in":{}},
+    {"id":"stream","op":"render","at":[1032,24],"in":{"source":{"ref":"solid"},"material":{"ref":"water"}}},
+    {"id":"pool","op":"emitter","at":[24,800],"in":{"rate":0,"capacity":128}},
+    {"id":"mist","op":"initialize","at":[286,800],"in":{"source":{"ref":"pool"},"lifetime":0.35,"speed":2,"width":0.055,"height":0.055,"tint":[0.48,0.84,1,0.8]}},
+    {"id":"gravity","op":"force","at":[530,800],"in":{"source":{"ref":"mist"},"acceleration":[0,-11,0]}},
+    {"id":"free","op":"physics","at":[782,800],"in":{"source":{"ref":"gravity"},"solver":"ballistic"}},
+    {"id":"hit","op":"on_event","at":[1284,420],"in":{"source":{"ref":"free"},"parent":{"ref":"stream"},"type":"collision","limit":32,"inherit_velocity":0.18,"min_speed":1.2}},
+    {"id":"splash","op":"render","at":[1540,420],"in":{"source":{"ref":"hit"},"material":{"ref":"water"}}}
+  ]
+}

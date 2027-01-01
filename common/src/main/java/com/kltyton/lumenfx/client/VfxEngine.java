@@ -88,6 +88,8 @@ import com.kltyton.lumenfx.client.concurrent.VfxFrameExecutor;
 import com.kltyton.lumenfx.client.component.lifecycle.ComponentWorlds;
 import com.kltyton.lumenfx.client.playback.EffectTeardown;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback;
+import com.kltyton.lumenfx.client.compat.interop.ReplaySources;
+import com.kltyton.lumenfx.client.playback.ReplayTimeline;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.FrameEffect;
 import com.kltyton.lumenfx.client.playback.WorldEffectPlayback.Scope;
 import com.kltyton.lumenfx.client.simulation.EffectInstance;
@@ -200,6 +202,7 @@ import java.util.function.IntFunction;
 import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import com.kltyton.lumenfx.client.render.compute.GlKernelPrewarm;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
@@ -585,7 +588,7 @@ public final class VfxEngine {
     private final WorldEffectPlayback playback = new WorldEffectPlayback();
     private final EffectGpuRenderer renderer = new EffectGpuRenderer();
     private final JsonGpuSimulationEngine jsonGpuEngine = new JsonGpuSimulationEngine();
-    private final JsonGpuSimulationEngine.SubmissionList frameJsonGpuSubmissions = new JsonGpuSimulationEngine.SubmissionList();
+    private final JsonGpuSimulationEngine.SubmissionList frameJsonGpuSubmissions = new JsonGpuSimulationEngine.SubmissionList(jsonGpuEngine);
     private volatile boolean jsonGpuPrewarmPending = true;
     private CompletableFuture<Void> materialReload = CompletableFuture.completedFuture(null);
     private volatile boolean renderPipelinesPrewarmPending = true;
@@ -659,6 +662,8 @@ public final class VfxEngine {
     private @Nullable Scope activeScope;
     private final AtomicLong pendingSequence = new AtomicLong();
     private long sceneRegistrationBoundary = Long.MAX_VALUE;
+    private final ReplayTimeline replayTimeline = new ReplayTimeline();
+    private long lastReplayBoundary;
     private ClientLevel clockLevel;
     private double simulationTime;
     private double gameClockStart;
@@ -1327,23 +1332,33 @@ public final class VfxEngine {
      * execution prewarm, external hooks and its generation-complete latch.
      */
     public CompletableFuture<Void> prewarmReloadMaterials(Executor render) {
+        return prewarmReloadMaterials(render, ForkJoinPool.commonPool());
+    }
+
+    public CompletableFuture<Void> prewarmReloadMaterials(Executor render, Executor background) {
         requireClientThread();
         LumenGpu.assertOnRenderThread();
         var snapshot = resources;
         var device = LumenGpu.tryGetDevice();
-        if (device == null || !device.supportsMaterialReloadPrewarm() || snapshot.definitions().isEmpty()) {
+        if (device == null || snapshot.definitions().isEmpty()) {
             materialReload = CompletableFuture.completedFuture(null);
+            return materialReload;
+        }
+        var compute = jsonGpuEngine.prewarmReloadKernels(snapshot.definitions().values(), render, background);
+        if (!device.supportsMaterialReloadPrewarm()) {
+            materialReload = compute;
             return materialReload;
         }
         var platform = NiagaraPlatforms.snapshot();
         boolean needsDecalDepth = snapshot.definitions().values().stream()
                 .anyMatch(effect -> (computeDefinitionCapabilities(effect, platform) & 2) != 0);
         var surfaceShaders = opaqueGBufferPriorities(snapshot, platform);
-        materialReload = renderer.prewarmReloadMaterials(render, snapshot.generation(), snapshot.definitions().values(),
+        var materials = renderer.prewarmReloadMaterials(render, snapshot.generation(), snapshot.definitions().values(),
                 isComputeSortingAvailable(snapshot, device), isComputeRibbonsAvailable(snapshot, device),
                 linearTargetPredicate(snapshot, platform), needsDecalDepth,
                 PrewarmPriorityRegistry.INSTANCE.resolveDecalDepthPriorities(snapshot.definitions()),
                 PrewarmPriorityRegistry.INSTANCE.resolveDecalPriorities(snapshot.definitions()), surfaceShaders);
+        materialReload = CompletableFuture.allOf(materials, compute);
         return materialReload;
     }
 
@@ -1788,7 +1803,7 @@ public final class VfxEngine {
         var declarations = PrewarmPriorityRegistry.INSTANCE.resourceDeclarations();
         var ids = new IdentityHashMap<EffectDefinition, Identifier>();
         snapshot.definitions().forEach((id, definition) -> ids.put(definition, id));
-        var warmupJsonSubmissions = new JsonGpuSimulationEngine.SubmissionList();
+        var warmupJsonSubmissions = new JsonGpuSimulationEngine.SubmissionList(jsonGpuEngine);
         var seenBatches = new HashSet<WarmupBatchKey>();
         var seenFormatMaterials = new HashSet<WarmupFormatMaterialKey>();
         int warmedDefinitions = 0;
@@ -2301,8 +2316,9 @@ public final class VfxEngine {
         lastBudgetFrameSequence = frameSequence;
         var budget = LumenGlobalFxBudget.INSTANCE;
         budget.beginFrame();
-        LumenGpuResourcePool.INSTANCE.reclaimIdle(
-                budget.frameIndex(), LumenGpuResourcePool.DEFAULT_MAX_IDLE_FRAMES);
+        long memoryFrame = budget.frameIndex();
+        if (LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) jsonGpuEngine.maintainBuffers(memoryFrame);
+        LumenGpuResourcePool.INSTANCE.reclaimIdle(memoryFrame, LumenGpuResourcePool.DEFAULT_MAX_IDLE_FRAMES);
         if (jsonGpuPrewarmPending && LumenGpu.isInstalled() && LumenGpu.isOnRenderThread()) {
             prewarmGpuEngine();
         }
@@ -2892,6 +2908,7 @@ public final class VfxEngine {
             clearHostSimulationFrame();
             host = null;
         }
+        if (host == null) synchronizeReplay(level);
         FrameClock clock = host != null ? host.clock() : advanceFrameClock(level, time);
         var window = Minecraft.getInstance().getWindow();
         Matrix4fc projection = camera.projectionMatrix;
@@ -2936,13 +2953,44 @@ public final class VfxEngine {
         return input;
     }
 
-    private FrameClock advanceFrameClock(ClientLevel level, double time) {
+    private void synchronizeReplay(ClientLevel level) {
+        if (clockLevel != level) replayTimeline.clear();
+        boolean cut = replayTimeline.advance(ReplaySources.current());
+        if (cut && clockLevel == level) {
+            if (earlyGpuFrame != null) endNativeGpuFrame(earlyGpuFrame.input());
+            clearHostSimulationFrame();
+            // Retire old instances, but preserve requests arriving since the last observed playhead.
+            pending.removeIf(item -> {
+                if (item.sequence() > lastReplayBoundary) return false;
+                item.handle().invalidate();
+                return true;
+            });
+            playback.discardFrameEffects();
+            if (activeScope != null) activeScope = new Scope(level, Long.MIN_VALUE, WorldEffectPlayback.worldResetEpoch());
+            NiagaraGpuParticleExportReadbacks.clear(level);
+            NiagaraParticleExportCallbacks.clear(level);
+            if (niagaraPrograms != null) niagaraPrograms.clearAsyncTraces(level);
+            previousGpuView = null;
+            gpuViewLevel = null;
+            gpuViewCutVersion = Long.MIN_VALUE;
+            WorldHdrCapture.INSTANCE.cameraCut();
+            resetReplayClock = true;
+        }
+        lastReplayBoundary = pendingSequence.get();
+    }
+
+    private boolean resetReplayClock;
+
+    private FrameClock advanceFrameClock(ClientLevel level, double sampledTime) {
+        double time = replayTimeline.position(sampledTime);
         worldSystemSimulation.advanceFrame();
         long monotonicTime = Util.getNanos();
         niagaraFxBudget.beginFrame(NiagaraPlatforms.snapshot(), monotonicTime * 1.0e-9);
-        float delta = clockLevel == level ? (float)Math.max(0, time - simulationTime) : 0;
-        float realDelta = clockLevel == level ? (float)((monotonicTime - realClockLast) * 1.0e-9) : 0;
-        if (clockLevel != level) {
+        boolean reset = clockLevel != level || resetReplayClock;
+        resetReplayClock = false;
+        float delta = reset ? 0 : (float)Math.max(0, time - simulationTime);
+        float realDelta = reset ? 0 : (float)((monotonicTime - realClockLast) * 1.0e-9);
+        if (reset) {
             if (clockLevel != null) clearDataChannelWorld(clockLevel);
             if (clockLevel != null) {
                 meshStreaming.clearResidency();
@@ -2972,17 +3020,19 @@ public final class VfxEngine {
         ComponentWorlds.advance(level, simulationTime - gameClockStart);
         drainPointLightRetirements();
         renderer.expirePointShadows(realSeconds);
-        return new FrameClock(resources.generation(), level, time, simulationTime, simulationTime - gameClockStart,
-                realSeconds, delta, realDelta);
+        return new FrameClock(resources.generation(), level, sampledTime, simulationTime, simulationTime - gameClockStart,
+                replayTimeline.active() ? simulationTime - gameClockStart : realSeconds,
+                delta, replayTimeline.active() ? delta : realDelta);
     }
 
     public void simulateBeforeCamera(ClientLevel level, Camera camera, double time) {
         requireClientThread();
         clearHostSimulationFrame();
         if (renderResourcesReleased) return;
+        synchronizeReplay(level);
         prepareInstances(level);
         if (!playback.hasFrameEffects() && pending.isEmpty()) {
-            if (ComponentWorlds.hasOwners(level)) advanceFrameClock(level, time);
+            if (ComponentWorlds.hasOwners(level) || resetReplayClock) advanceFrameClock(level, time);
             return;
         }
         flushMissedGpuFrames(level);
@@ -3838,7 +3888,7 @@ public final class VfxEngine {
                 && ComputeRuntime.supportsStorageBufferKernels(LumenGpu.getDevice());
         boolean particleMotionActive = WorldHdrCapture.INSTANCE.particleMotionActive();
         frameJsonGpuSubmissions.clear();
-        boolean useJsonGpu = !particleMotionActive && (frameCaps & 1) == 0 && jsonGpuEngine.isAvailable();
+        boolean useJsonGpu = !particleMotionActive && jsonGpuEngine.isAvailable();
         boolean hasCpuLate = false;
         if (useJsonGpu) {
             for (int i = 0, n = late.size(); i < n; i++) {
@@ -4085,7 +4135,7 @@ public final class VfxEngine {
                         gpuRibbons, gpuShadowCasters);
             }
             List<JsonGpuDrawBatch> jsonGpuBatches = List.of();
-            if (!frameJsonGpuSubmissions.isEmpty() || jsonGpuEngine.hasLiveEmitters()) {
+            if (!frameJsonGpuSubmissions.isEmpty() || frameJsonGpuSubmissions.rejected() != 0 || jsonGpuEngine.hasLiveEmitters()) {
                 if (encoder == null) encoder = LumenGpu.getDevice().createCommandEncoder();
                 Matrix4f jsonVp = null;
                 scratchProjection.zero();
@@ -4093,7 +4143,7 @@ public final class VfxEngine {
                 if (scratchProjection.m00() != 0f || scratchProjection.m11() != 0f) {
                     jsonVp = jsonGpuEngine.scratchViewProj().set(scratchProjection).mul(modelView);
                 }
-                jsonGpuBatches = jsonGpuEngine.stepAndEmit(encoder, frameJsonGpuSubmissions,
+                jsonGpuBatches = jsonGpuEngine.renderFrame(encoder, frameJsonGpuSubmissions,
                         view.time(), view.delta(), Minecraft.getInstance().isPaused(), cameraPosition, jsonVp);
             }
             frameJsonGpuSubmissions.clear();
@@ -4527,6 +4577,8 @@ public final class VfxEngine {
     }
 
     private void disconnectWorld() {
+        replayTimeline.clear();
+        resetReplayClock = false;
         WorldSurfaceOverlayRuntime.closeAndClear();
         NiagaraPhysicsFieldWorlds.clear();
         NiagaraWaterWorlds.clear();

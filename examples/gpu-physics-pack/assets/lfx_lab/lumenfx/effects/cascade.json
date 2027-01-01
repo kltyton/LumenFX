@@ -1,0 +1,120 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "cascade",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 1024,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "liquid",
+        "radius": 0.041,
+        "range": 0.22,
+        "world_radius": 4,
+        "strength": 8,
+        "rest_density": 5,
+        "cohesion": 0.75,
+        "restitution": 0.23,
+        "friction": 0.07
+      },
+      "acceleration": [
+        0,
+        -9,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 2.15,
+      "width": 0.09,
+      "height": 0.09,
+      "start_color": [
+        0.05,
+        0.63,
+        0.98,
+        0.72
+      ],
+      "shape": {
+        "type": "box",
+        "size": [
+          1.55,
+          0.13,
+          0.16
+        ]
+      },
+      "start_speed": 0,
+      "velocity_min": [
+        -0.12,
+        -0.7,
+        0.2
+      ],
+      "velocity_max": [
+        0.12,
+        -0.2,
+        0.65
+      ],
+      "rate": 440
+    },
+    {
+      "name": "spray",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 384,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "radius": 0.017,
+        "world_radius": 4,
+        "restitution": 0.49,
+        "friction": 0.14
+      },
+      "acceleration": [
+        0,
+        -9,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 1.8,
+      "width": 0.038,
+      "height": 0.038,
+      "start_color": [
+        0.79,
+        0.94,
+        1,
+        0.63
+      ],
+      "shape": {
+        "type": "box",
+        "size": [
+          1.5,
+          0.13,
+          0.17
+        ]
+      },
+      "start_speed": 0,
+      "velocity_min": [
+        -0.55,
+        -1,
+        0.03
+      ],
+      "velocity_max": [
+        0.55,
+        -0.5,
+        1
+      ],
+      "rate": 190
+    }
+  ]
+}

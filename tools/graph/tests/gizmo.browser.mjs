@@ -1,0 +1,140 @@
+// Optional Playwright check. Run from tools/graph. No network resources are needed.
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const server=spawn(process.execPath,['cli.mjs','serve'],{windowsHide:true});
+let browser;
+try {
+    const url=(await once(server.stdout,'data'))[0].toString().trim();
+    browser=await chromium.launch({headless:true,executablePath:process.env.LFX_BROWSER,
+        args:['--disable-background-networking','--disable-sync','--no-first-run','--disable-component-update',
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+    const page=await browser.newPage({viewport:{width:1536,height:1000},acceptDownloads:true});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.stack));
+    page.on('dialog',async d=>{errors.push(d.message());await d.dismiss();});
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort());
+    await page.goto(url);
+    const el=id=>page.locator('#'+id);
+    const download=async(id='compile')=>{
+        const ready=page.waitForEvent('download');
+        await el(id).click();
+        return JSON.parse(await readFile(await (await ready).path(),'utf8'));
+    };
+    async function drag(x,y,dx,dy,{snap=false,cancel=false,pan=false}={}) {
+        const [sx,sy,w,h]=await el('preview').evaluate(e=>{
+            const r=e.getBoundingClientRect();
+            return [r.left+e.clientLeft,r.top+e.clientTop,e.clientWidth/640,e.clientHeight/390];
+        });
+        if(snap)await page.keyboard.down('Control');
+        if(pan)await page.keyboard.down('Shift');
+        await page.mouse.move(sx+w*x,sy+h*y);
+        await page.mouse.down();
+        await page.mouse.move(sx+w*(x+dx),sy+h*(y+dy),{steps:8});
+        if(cancel)await page.keyboard.press('Escape');
+        await page.mouse.up();
+        if(snap)await page.keyboard.up('Control');
+        if(pan)await page.keyboard.up('Shift');
+    }
+    await page.waitForFunction(()=>document.getElementById('report').textContent.includes('128'));
+    await el('step').click();
+    await el('add-light').click();
+    await el('focus').click();
+    await el('view').selectOption('front');
+    const original=await download();
+    assert.deepEqual(original.lights[0].position,[0,1,0]);
+    await el('measure').selectOption(':origin');
+    assert.equal(await el('distance').textContent(),'1.000 格 · 半径内');
+    await drag(406,195,67,7,{snap:true});
+    assert.equal(await el('distance').textContent(),'1.250 格 · 半径内');
+    const moved=await download();
+    assert.deepEqual(moved.lights[0].position,[.75,1,0]);
+    assert.deepEqual(moved.emitters,original.emitters);
+    await el('undo').click();
+    assert.deepEqual(await download(),original);
+    await el('redo').click();
+    assert.deepEqual(await download(),moved);
+    await el('focus').click();
+    await el('view').selectOption('top');
+    await drag(320,273,0,46,{cancel:true});
+    assert.deepEqual(await download(),moved);
+    await drag(320,273,0,46,{snap:true});
+    const final=await download();
+    assert.deepEqual(final.lights[0].position,[.75,1,.5]);
+    const distance=await el('distance').textContent();
+    await drag(170,90,51,30,{pan:true});
+    await drag(134,104,77,32);
+    await page.mouse.wheel(0,105);
+    assert.deepEqual(await download(),final);
+    assert.equal(await el('distance').textContent(),distance);
+    await el('reset-view').click();
+    assert.deepEqual((await download('save')).nodes.find(n=>n.op==='light').in.position,[.75,1,.5]);
+    await el('focus').click();
+    await el('measure').selectOption(':track');
+    assert.equal(await el('distance').textContent(),'请先点选粒子');
+    await page.locator('#samples-table summary').click();
+    await page.locator('#particle-rows button').first().click();
+    assert.match(await el('distance').textContent(),/格 · 半径内/);
+    await el('clock').evaluate(e=>{e.value=9;e.dispatchEvent(new Event('input'));});
+    assert.equal(await el('distance').textContent(),'粒子不在寿命内');
+    await el('birth').click();
+    assert.match(await el('distance').textContent(),/格 · 半径内/);
+    await page.locator('#samples-table summary').click();
+    await el('preview').scrollIntoViewIfNeeded();
+    if(process.argv[2])await page.screenshot({path:process.argv[2]});
+    const pinned=await el('track-name').textContent();
+    await el('view').selectOption('front');
+    await drag(410,195,280,0,{snap:true});
+    assert.equal(await el('track-name').textContent(),pinned);
+    assert.match(await el('distance').textContent(),/格 · 半径外/);
+    const scene={version:1,id:'demo:objects',nodes:[
+        {op:'volume',id:'cloud',in:{position:{ref:'v'}}},
+        {op:'vector',id:'v',in:{x:1}},
+        {op:'decal',id:'halo'}, {op:'splat',id:'spot'}]};
+    await el('file').setInputFiles({name:'objects.lfxgraph',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(scene))});
+    await page.waitForFunction(()=>document.getElementById('coordinates').textContent.includes('来自 v'));
+    await el('focus').click();
+    await el('view').selectOption('front');
+    await drag(410,195,65,5);
+    assert.deepEqual((await download('save')).nodes[0].in.position,{ref:'v'});
+    await el('scene').selectOption('halo');
+    await el('measure').selectOption('cloud');
+    assert.equal(await el('distance').textContent(),'1.414 格');
+    await el('view').selectOption('side');
+    await el('focus').click();
+    await drag(320,115,8,-92,{snap:true});
+    const edited=await download();
+    assert.deepEqual(edited.volumes[0].position,[1,1,0]);
+    assert.deepEqual(edited.decals[0].position,[0,1,0]);
+    assert.deepEqual(edited.splats[0].position,[0,0,0]);
+    await el('samples').selectOption('impact');
+    await page.waitForFunction(()=>document.querySelector('#nodes h4')?.textContent.startsWith('drops'));
+    assert.equal((await download()).emitters.length,2);
+    await el('samples').selectOption('wave');
+    await page.waitForFunction(()=>document.getElementById('compile').textContent.includes('计算'));
+    assert.equal(await el('view-tools').isVisible(),false);
+    await el('samples').selectOption('whorl');
+    await page.waitForFunction(()=>document.getElementById('compile').textContent.includes('ZIP'));
+    await el('view').selectOption('orbit');
+    assert.match(await el('preview-note').textContent(),/力场/);
+    await el('clock').fill('1.7');
+    await el('clock').dispatchEvent('input');
+    await page.waitForFunction(()=>document.getElementById('time').textContent==='1.70s');
+    const ready=page.waitForEvent('download');
+    await el('compile').click();
+    const file=await ready;
+    assert.equal(file.suggestedFilename(),'whorl.zip');
+    const bytes=await readFile(await file.path());
+    assert.ok(bytes.includes(Buffer.from('whorl/flow.lfvf')));
+    if(process.argv[3])await file.saveAs(process.argv[3]);
+    if(process.argv[4])await page.screenshot({path:process.argv[4]});
+    assert.deepEqual(errors,[]);
+    console.log('PASS axis editing, camera isolation, snap, Escape, history, graph and effect exports, linked position, event and compute views');
+} finally {
+    await browser?.close();
+    server.kill();
+}

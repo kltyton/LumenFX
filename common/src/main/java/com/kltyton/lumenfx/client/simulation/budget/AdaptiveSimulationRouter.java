@@ -38,7 +38,11 @@ public final class AdaptiveSimulationRouter {
         if (input != null && input.hasBladeSegment()) {
             return new Decision(Backend.CPU_FALLBACK, "blade_segment_sweep");
         }
-        if (vramPressure == LumenGpuMemoryTracker.Pressure.CRITICAL && definition.maximumParticles() <= 64) {
+        if (definition.simulationPolicy() == EmitterDefinition.SimulationPolicy.CPU_COMPATIBLE) {
+            return new Decision(Backend.CPU_FALLBACK, "cpu_compatible");
+        }
+        if (definition.simulationPolicy() == EmitterDefinition.SimulationPolicy.AUTO && definition.gpuPhysics() == null
+                && vramPressure == LumenGpuMemoryTracker.Pressure.CRITICAL && definition.maximumParticles() <= 64) {
             return new Decision(Backend.CPU_FALLBACK, "vram_critical_small_emitter");
         }
         return new Decision(Backend.GPU_COMPUTE, "gpu_eligible");

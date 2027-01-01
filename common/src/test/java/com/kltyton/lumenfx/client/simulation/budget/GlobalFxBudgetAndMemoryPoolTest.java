@@ -81,7 +81,69 @@ class GlobalFxBudgetAndMemoryPoolTest {
         }
     }
 
-    private static final class StubBuffer implements LumenGpuBuffer {
+    @Test
+    void externalBuffersCloseExactlyOnceAndNeverCrossAccountingBoundaries() {
+        var tracker = new LumenGpuMemoryTracker(64L << 20);
+        var category = LumenGpuMemoryTracker.Category.STAGING;
+        tracker.onAllocate(category, 4096); // unrelated live memory must survive all evictions
+        var closed = new AtomicInteger();
+        try (var pool = new LumenGpuResourcePool(tracker, 1)) {
+            for (int i = 0; i < 4; i++) {
+                var external = pool.acquireTrackedExternally(category, 1, 500, bytes -> {
+                    tracker.onAllocate(category, bytes);
+                    return new StubBuffer(bytes, 1, closed) {
+                        @Override public void close() {
+                            if (!isClosed()) tracker.onRelease(category, bytes);
+                            super.close();
+                        }
+                    };
+                });
+                pool.releaseTrackedExternally(external, category, 1, i);
+                var managed = pool.acquire(category, 1, 500, bytes -> new StubBuffer(bytes, 1, closed));
+                assertNotSame(external, managed);
+                pool.release(managed, category, 1, i);
+                assertEquals(5120, tracker.liveBytes());
+                if (i == 0) continue; // next iteration exercises both kinds of cache hit
+                if (i == 2) external.close();
+                if (i < 3) {
+                    assertEquals(2, pool.reclaimIdle(201, 120));
+                    assertEquals(4096, tracker.liveBytes());
+                }
+            }
+            assertEquals(2, pool.hitCount());
+        }
+        assertEquals(6, closed.get());
+        assertEquals(6, tracker.snapshot().totalReleases());
+        assertEquals(4096, tracker.liveBytes(category));
+        assertEquals(4096, tracker.liveBytes());
+    }
+
+    @Test
+    void alignedAllocationsKeepActualSizesAndNeverSatisfyLargerRequests() {
+        var tracker = new LumenGpuMemoryTracker(64L << 20);
+        var category = LumenGpuMemoryTracker.Category.STAGING;
+        var closed = new AtomicInteger();
+        try (var pool = new LumenGpuResourcePool(tracker, 1)) {
+            var first = pool.acquire(category, 1, 500, bytes -> new StubBuffer(768, 1, closed));
+            var second = pool.acquire(category, 1, 500, bytes -> new StubBuffer(bytes, 1, closed));
+            pool.release(first, category, 1, 0);
+            assertEquals(768, pool.pooledBytes());
+            var large = pool.acquire(category, 1, 1024, bytes -> new StubBuffer(bytes, 1, closed));
+            assertEquals(1024, large.size());
+            pool.release(second, category, 1, 1);
+            assertTrue(first.isClosed());
+            pool.release(large, category, 1, 1);
+            assertEquals(1536, tracker.liveBytes());
+            assertEquals(1536, pool.pooledBytes());
+            assertThrows(IllegalStateException.class, () ->
+                    pool.acquire(category, 1, 2048, bytes -> new StubBuffer(1024, 1, closed)));
+            assertThrows(IllegalArgumentException.class, () -> LumenGpuResourcePool.bucketSize(Long.MAX_VALUE));
+        }
+        assertEquals(0, tracker.liveBytes());
+        assertEquals(4, closed.get());
+    }
+
+    private static class StubBuffer implements LumenGpuBuffer {
         private final long size;
         private final int usage;
         private final AtomicInteger closeCounter;

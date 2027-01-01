@@ -8,7 +8,7 @@ namespace LumenFx.UnityExport
     {
         private static Expr CompileParticleProvider(CompileContext ctx, Dictionary<string, object> node, int outputSlot)
         {
-            var provider = ParticleProviderData(node);
+            var provider = ProviderData(node, "ReflectedFunctionProvider");
             string key = provider != null ? GetString(provider, "m_providerKey") : "";
             string asset = provider != null ? AssetDatabase.GUIDToAssetPath(GetString(provider, "m_sourceAssetId")) : "";
             string nodeId = GetString(node, "m_ObjectId");
@@ -33,7 +33,7 @@ namespace LumenFx.UnityExport
             return new Expr("0.0", 1);
         }
 
-        private static Dictionary<string, object> ParticleProviderData(Dictionary<string, object> node)
+        private static Dictionary<string, object> ProviderData(Dictionary<string, object> node, string providerType)
         {
             if (!node.TryGetValue("m_provider", out object rawProvider) || !(rawProvider is Dictionary<string, object> provider)
                 || !provider.ContainsKey("rid") || !node.TryGetValue("references", out object rawReferences)
@@ -46,8 +46,9 @@ namespace LumenFx.UnityExport
             {
                 if (!(entry is Dictionary<string, object> reference) || GetString(reference, "rid") != id
                     || !reference.TryGetValue("type", out object rawType) || !(rawType is Dictionary<string, object> type)
-                    || GetString(type, "class") != "ReflectedFunctionProvider"
-                    || GetString(type, "ns") != "Unity.GraphAuthoring.Editor.ProviderSystem")
+                    || GetString(type, "class") != providerType
+                    || GetString(type, "ns") != "Unity.GraphAuthoring.Editor.ProviderSystem"
+                        && !(providerType == "ExpressionProvider" && GetString(type, "ns") == "UnityEditor.ShaderGraph.ProviderSystem"))
                     continue;
                 return reference.TryGetValue("data", out object data) ? data as Dictionary<string, object> : null;
             }

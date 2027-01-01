@@ -2,6 +2,7 @@
 
 **English**
 - [[Home]]
+- [[GPU simulation (development)|GPU-Runtime]]
 - [[Getting Started|Getting-Started]]
 - [[Entity Dynamic PBR Surface|Entity-Dynamic-PBR-Surface]]
 - [[UE Entity Material Baking|UE-Entity-Material-Baking]]
@@ -15,6 +16,7 @@
 
 **简体中文**
 - [[首页（中文）|Home-zh]]
+- [[GPU 模拟（开发中）|GPU-Runtime-zh]]
 - [[快速入门与 API|Getting-Started-zh]]
 - [[实体动态 PBR 与多材质表面|Entity-Dynamic-PBR-Surface-zh]]
 - [[UE 材质编辑器烘焙实体表面|UE-Entity-Material-Baking]]

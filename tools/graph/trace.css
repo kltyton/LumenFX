@@ -1,0 +1,30 @@
+* { box-sizing:border-box }
+:root { color-scheme:dark; font:15px/1.6 system-ui,sans-serif; background:#0b1016; color:#dfebf1; font-variant-numeric:tabular-nums; --a:#70e0bf }
+body { margin:0 }
+header,.row { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
+header { justify-content:flex-start; background:#17212c; padding:12px 5vw }
+strong { color:var(--a); font-size:20px }
+.open { position:relative; margin-left:auto; overflow:hidden; background:var(--a); color:#102324; font-weight:650 }
+#file { opacity:0; position:absolute; inset:0; width:100%; cursor:pointer }
+button,select,.open { font:inherit; border:1px solid #415263; border-radius:5px; padding:5px 12px; cursor:pointer }
+button,select { background:#1b2a38; color:inherit }
+button:hover:not(:disabled),.open:focus-within { border-color:var(--a) }
+button:disabled { opacity:.48; cursor:default }
+main { max-width:1220px; margin:24px auto; width:91% }
+h1,h2 { margin:0; font-size:17px; font-weight:600; overflow-wrap:anywhere }
+h1 { font-size:22px }
+#count,footer,#status { color:#a2b6c7 }
+#stats,#details { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:1px; margin:16px 0 22px; background:#253544; border:1px solid #253544 }
+#details { grid-template-columns:repeat(7,minmax(0,1fr)); margin-bottom:0 }
+#stats div,#details div { background:#141f2a; padding:11px 14px; font-size:13px; color:#a2b6c7 }
+b { display:block; color:#effaff; font-size:16px; font-weight:550 }
+#stats b { font-size:20px }
+#status.warn,#issue { color:#ffa18e; overflow-wrap:anywhere }
+#value,#count,#metric,#actions button:first-child { margin-left:auto }
+#value { color:var(--a); font-weight:600 }
+canvas { display:block; width:100%; height:225px; margin-top:15px; cursor:crosshair; background:#121b24 }
+#cursor { width:100%; margin:4px 0 15px; accent-color:var(--a) }
+footer { font-size:13px; margin-top:18px; border-top:1px solid #32404c; padding-top:12px }
+#details b { overflow-wrap:anywhere }
+@media (max-width:1160px) { #details { grid-template-columns:repeat(4,minmax(0,1fr)) } }
+@media (max-width:720px) { #details { grid-template-columns:repeat(2,minmax(0,1fr)) } }

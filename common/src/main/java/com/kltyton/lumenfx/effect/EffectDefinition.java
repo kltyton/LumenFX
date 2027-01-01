@@ -126,7 +126,71 @@ public record EffectDefinition(Map<String, MaterialDefinition> materials, List<E
         materialFonts = Map.copyOf(fonts);
         if (emitters.isEmpty() && niagara == null || emitters.size() > 256) throw new IllegalArgumentException("Invalid VFX emitter count");
         var names = new HashSet<String>();
+        var byName = new LinkedHashMap<String, EmitterDefinition>();
+        for (var input : emitters) byName.put(input.name(), input);
+        var domains = new LinkedHashMap<Integer, EmitterDefinition>();
+        var groupSizes = new LinkedHashMap<Integer, Integer>();
+        var coolingTargets = new LinkedHashMap<String, Integer>();
+        var liquidDomains = new LinkedHashMap<Integer, EmitterDefinition>();
         for (EmitterDefinition emitter : emitters) {
+            var p = emitter.gpuPhysics();
+            if (p != null && p.dynamics().interactionGroup() != 0) {
+                int key = p.dynamics().interactionGroup();
+                var first = domains.putIfAbsent(key, emitter);
+                int size = groupSizes.merge(key, 1, Integer::sum);
+                boolean gas = p.solver().code >= 9;
+                if (first != null) {
+                    var other = first.gpuPhysics();
+                    if (gas != (other.solver().code >= 9) || p.range() != other.range()
+                            || p.radius() != other.radius() || p.solverSteps() != other.solverSteps())
+                        throw new IllegalArgumentException("incompatible interaction group " + key);
+                    if (gas && (size > 4 || p.columns() != other.columns()
+                            || emitter.maximumParticles() != first.maximumParticles()
+                            || !p.medium().equals(other.medium()) || !p.dynamics().equals(other.dynamics())))
+                        throw new IllegalArgumentException("grouped gas needs at most four matching grids");
+                }
+                if (p.solver() == GpuPhysics.Solver.LIQUID) {
+                    first = liquidDomains.putIfAbsent(key, emitter);
+                    if (first != null && (!p.medium().equals(first.gpuPhysics().medium())
+                            || p.dynamics().surfaceSteps() != first.gpuPhysics().dynamics().surfaceSteps()
+                            || !p.dynamics().phases().equals(first.gpuPhysics().dynamics().phases())))
+                        throw new IllegalArgumentException("incompatible liquid group " + key);
+                }
+                if (first != null && p.medium().resolution() > 0 && (!emitter.material().equals(first.material())
+                        || emitter.sortOrder() != first.sortOrder()))
+                    throw new IllegalArgumentException("shared medium needs one material and sort order");
+            }
+            if (p != null && p.dynamics().vapor() != null) {
+                var vapor = p.dynamics().vapor();
+                if (vapor.condense() != null && coolingTargets.merge(vapor.target(), 1, Integer::sum) > GpuDynamics.Vapor.MAX_RETURNS)
+                    throw new IllegalArgumentException("Too many return routes for gas grid: " + vapor.target());
+                var sink = byName.get(vapor.target());
+                if (emitter.localSpace() || sink == null || sink.localSpace() || sink.gpuPhysics() == null
+                        || sink.gpuPhysics().solver().code < 9)
+                    throw new IllegalArgumentException("Vapor needs a sibling world-space gas grid: " + emitter.name());
+            }
+            if (p != null && p.onEvent() != null) {
+                var seen = new HashSet<String>();
+                seen.add(emitter.name());
+                var link = p.onEvent();
+                while (link != null) {
+                    if (link.external()) {
+                        if (seen.size() > GpuPhysics.MAX_EVENT_DEPTH)
+                            throw new IllegalArgumentException("GPU event chain too deep at " + emitter.name());
+                        break;
+                    }
+                    String name = link.source();
+                    if (!seen.add(name)) throw new IllegalArgumentException("GPU event cycle at " + name);
+                    if (seen.size() - 1 > GpuPhysics.MAX_EVENT_DEPTH)
+                        throw new IllegalArgumentException("GPU event chain too deep at " + emitter.name());
+                    var source = byName.get(name);
+                    var physics = source == null ? null : source.gpuPhysics();
+                    if (physics == null || source.localSpace() || physics.solver().code >= 8
+                            || link.type() == GpuPhysics.Trigger.COLLISION && physics.worldRadius() == 0)
+                        throw new IllegalArgumentException("Invalid world-space GPU event source or collision radius: " + name);
+                    link = physics.onEvent();
+                }
+            }
             if (!names.add(emitter.name())) throw new IllegalArgumentException("Duplicate emitter " + emitter.name());
             if (emitter.renderer() == EmitterDefinition.Renderer.MESH
                     && emitter.integration() == EmitterDefinition.Integration.ANALYTIC

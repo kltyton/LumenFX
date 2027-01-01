@@ -1,0 +1,53 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "surface",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 3840,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "ballistic",
+        "damping": 0
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 8,
+      "loop": false,
+      "lifetime": 4,
+      "width": 0.032,
+      "height": 0.032,
+      "start_color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "type": "point"
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 3840
+        }
+      ]
+    }
+  ]
+}

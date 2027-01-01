@@ -69,9 +69,15 @@ public final class EffectEmitterJson {
         if (customData != null) for (JsonElement field : customData) custom.add(scalar(field));
         else for (int i = 0; i < 4; i++) custom.add(ScalarFunction.constant(0));
         var shapeType = EmitterDefinition.ShapeType.valueOf(string(shape, "type", "point").toUpperCase(Locale.ROOT));
-        var shapeSize = shape.has("size")
-                ? vector(shape, "size", Vec3.ZERO)
-                : (shape.has("radius") ? new Vec3(Math.max(0.0, number(shape, "radius", 0.0)), 0.0, 0.0) : Vec3.ZERO);
+        Vec3 shapeSize = vector(shape, "size", Vec3.ZERO);
+        if (!shape.has("size") && shape.has("radius")) {
+            double r = Math.max(0, number(shape, "radius", 0));
+            shapeSize = switch (shapeType) {
+                case SPHERE, HEMISPHERE -> new Vec3(r, r, r);
+                case CIRCLE, CYLINDER -> new Vec3(r, 0, r);
+                default -> new Vec3(r, 0, 0);
+            };
+        }
         double rawShapeAngle = number(shape, "angle", 0);
         double shapeAngle = (shapeType == EmitterDefinition.ShapeType.CONE
                 && Math.abs(rawShapeAngle) >= Math.PI * 0.5 && Math.abs(rawShapeAngle) < 90.0)
@@ -111,7 +117,10 @@ public final class EffectEmitterJson {
                 bool(value, "cast_shadows", value.has("mesh") && value.get("mesh").isJsonObject()
                         ? bool(value.getAsJsonObject("mesh"), "cast_shadows", true) : true),
                 value.has("rate_over_distance") && !value.get("rate_over_distance").isJsonNull()
-                        ? scalar(value.get("rate_over_distance")) : null);
+                        ? scalar(value.get("rate_over_distance")) : null,
+                value.has("gpu_physics") ? GpuPhysicsJson.read(value) : null,
+                EmitterDefinition.SimulationPolicy.valueOf(string(value, "simulation_policy",
+                        value.has("gpu_physics") ? "gpu_required" : "auto").toUpperCase(Locale.ROOT)));
     }
 
     private static SpriteCutout spriteCutout(JsonObject value) {

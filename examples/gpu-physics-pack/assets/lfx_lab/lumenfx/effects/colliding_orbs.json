@@ -1,0 +1,62 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": false,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "vec2 d = vUv * 2.0 - 1.0;\nfloat fade = 1.0 - smoothstep(0.35, 1.0, dot(d,d));\nfragColor = vColor * texture(uTex, vUv);\nfragColor.a *= fade;"
+    }
+  },
+  "emitters": [
+    {
+      "name": "colliding_orbs",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 96,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "contact",
+        "radius": 0.095,
+        "range": 0.38,
+        "world_radius": 4,
+        "iterations": 4,
+        "restitution": 0.63
+      },
+      "acceleration": [
+        0,
+        -6,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.15675,
+      "height": 0.15675,
+      "start_color": [
+        0.35,
+        1,
+        0.7,
+        1
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 96
+        }
+      ]
+    }
+  ]
+}

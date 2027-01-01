@@ -49,8 +49,9 @@ try
     string? niagaraLifeCycleTrackPath = null;
     string? niagaraCacheTrackPath = null;
     string? shaderDirectoriesFile = null;
+    string? materialEngine = null;
     string? materialSourceConfig = null;
-    string materialIniPlatform = "Windows";
+    string? materialIniPlatform = null;
     int triangleOrder = 1;
     Dictionary<string, string> meshContentRoots = new(StringComparer.Ordinal);
     while (args.Length >= 3 && args[0] is "niagara" or "static-mesh" or "static-mesh-build" or "static-mesh-native" or "compile-material" or "cooked-skeletal-mesh") {
@@ -91,18 +92,24 @@ try
         } else if (args[0] == "niagara" && args[^2] == "--niagara-cache-track") {
             if (niagaraCacheTrackPath is not null) throw new ArgumentException("Select one Niagara Cache track");
             niagaraCacheTrackPath = args[^1]; args = args[..^2];
-        } else if (args[0] == "niagara" && args[^2] == "--shader-directories") {
+        } else if (args[0] == "compile-material" && args[^2] == "--material-engine-root") {
+            if (materialEngine is not null) throw new ArgumentException("Select one Unreal engine root");
+            materialEngine = Path.GetFullPath(args[^1]); args = args[..^2];
+            if (!Directory.Exists(Path.Combine(materialEngine, "Engine", "Config")) &&
+                !Directory.Exists(Path.Combine(materialEngine, "Config")))
+                throw new DirectoryNotFoundException("Missing engine Config directory under " + materialEngine);
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--shader-directories") {
             if (shaderDirectoriesFile is not null) throw new ArgumentException("Select one shader directory mappings file");
             shaderDirectoriesFile = args[^1]; args = args[..^2];
-        } else if (args[0] == "niagara" && args[^2] == "--material-source-config") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-source-config") {
             if (materialSourceConfig is not null) throw new ArgumentException("Select one Unreal source Config directory");
             materialSourceConfig = Path.GetFullPath(args[^1]); args = args[..^2];
             if (!Directory.Exists(materialSourceConfig)) throw new DirectoryNotFoundException(materialSourceConfig);
-        } else if (args[0] == "niagara" && args[^2] == "--material-ini-platform") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-ini-platform") {
             materialIniPlatform = args[^1]; args = args[..^2];
             if (materialIniPlatform.Length == 0 || !materialIniPlatform.All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
                 throw new ArgumentException("Invalid Unreal INI platform name");
-        } else if (args[0] == "niagara" && args[^2] == "--material-quality") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-quality") {
             materialPermutation = materialPermutation with { Quality = args[^1].ToLowerInvariant() switch {
                 "low" => MaterialQualityInput.Low, "medium" => MaterialQualityInput.Medium,
                 "high" => MaterialQualityInput.High, "epic" => MaterialQualityInput.Epic,
@@ -110,26 +117,26 @@ try
                 _ => throw new ArgumentException("Material quality must be low, medium, high, epic or default")
             } };
             args = args[..^2];
-        } else if (args[0] == "niagara" && args[^2] == "--material-feature-level") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-feature-level") {
             materialPermutation = materialPermutation with { FeatureLevel = args[^1].ToLowerInvariant() switch {
                 "es3_1" => MaterialFeatureInput.Es3_1, "sm5" => MaterialFeatureInput.Sm5, "sm6" => MaterialFeatureInput.Sm6,
                 _ => throw new ArgumentException("Material feature level must be es3_1, sm5 or sm6")
             } };
             args = args[..^2];
-        } else if (args[0] == "niagara" && args[^2] == "--material-shading-path") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-shading-path") {
             materialPermutation = materialPermutation with { ShadingPathOverride = args[^1].ToLowerInvariant() switch {
                 "deferred" => MaterialShadingInput.Deferred, "forward" => MaterialShadingInput.Forward,
                 "mobile" => MaterialShadingInput.Mobile,
                 _ => throw new ArgumentException("Material shading path must be deferred, forward or mobile")
             } };
             args = args[..^2];
-        } else if (args[0] == "niagara" && args[^2] == "--material-simulate-mobile-for-low-quality") {
+        } else if (args[0] is "niagara" or "compile-material" && args[^2] == "--material-simulate-mobile-for-low-quality") {
             materialPermutation = materialPermutation with { SimulateMobileForLowQuality = bool.Parse(args[^1]) };
             args = args[..^2];
-        } else if (args[0] == "niagara" && args.Length >= 4 && args[^3] == "--material-shader-platform-info") {
+        } else if (args[0] is "niagara" or "compile-material" && args.Length >= 4 && args[^3] == "--material-shader-platform-info") {
             materialPermutation = materialPermutation with { PlatformFlags = MaterialShaderPlatformFlags.Read(args[^2], args[^1]) };
             args = args[..^3];
-        } else if (args[0] == "niagara" && args.Length >= 4 && args[^3] == "--material-substrate-budget") {
+        } else if (args[0] is "niagara" or "compile-material" && args.Length >= 4 && args[^3] == "--material-substrate-budget") {
             if (!int.TryParse(args[^2], out int bytes) || bytes is < 20 or > 256
                     || !int.TryParse(args[^1], out int closures) || closures is < 1 or > 8)
                 throw new ArgumentException("The resolved Unreal Substrate budget requires 20–256 bytes and 1–8 closures");
@@ -249,14 +256,21 @@ try
     }
     if (args.Length >= 5 && args[0] == "compile-material")
     {
+        if (args.Skip(5).Any(value => value.StartsWith("--", StringComparison.Ordinal)))
+            throw new ArgumentException("Unknown or incomplete compile-material option");
+        if (materialEngine is null && (materialSourceConfig is not null || materialIniPlatform is not null))
+            throw new ArgumentException("Use --material-engine-root for material INI settings");
+        if (args.Length >= 6 && args[5] != "-" && !File.Exists(args[5]))
+            throw new FileNotFoundException("Missing material alias file", args[5]);
         var matDirs = new List<string> { Path.GetFullPath(args[1]) };
-        var matAliases = args.Length >= 6 && args[5] != "-" && File.Exists(args[5])
+        var matAliases = args.Length >= 6 && args[5] != "-"
             ? Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, string>>(File.ReadAllText(args[5]))
             : null;
         for (int extra = 6; extra < args.Length; extra++)
             matDirs.Add(Path.GetFullPath(args[extra]));
         var matLibrary = new AssetLibrary(matDirs.ToArray())
         {
+            MaterialPermutation = materialPermutation,
             CookedMaterials = cookedMaterialsDirs.Count == 0 ? null : CookedMaterialCatalog.Load(cookedMaterialsDirs)
         };
         MaterialVertexFactory vf = args[3].ToLowerInvariant() switch
@@ -270,13 +284,25 @@ try
             "volume" => MaterialVertexFactory.Volume,
             _ => throw new ArgumentException($"Unknown material vertex factory: {args[3]}")
         };
-        CompiledMaterial compiled = new MaterialCompiler(matLibrary, matAliases, vf).Compile(args[2]);
+        var matPrecision = materialEngine is null ? null
+            : MaterialProjectPrecision.Read(materialEngine, materialSourceConfig, materialIniPlatform ?? "Windows");
+        CompiledMaterial compiled = new MaterialCompiler(matLibrary, matAliases, vf, matPrecision)
+            .ConfigureShaderSources(materialEngine, ShaderDirectoryMappings.Read(shaderDirectoriesFile))
+            .Compile(args[2]);
         string outPath = Path.GetFullPath(args[4]);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
         var summary = new JObject
         {
             ["source_object"] = compiled.SourceObject,
             ["vertex_factory"] = vf.ToString(),
+            ["permutation"] = new JObject {
+                ["quality"] = materialPermutation.Quality.ToString(),
+                ["feature_level"] = materialPermutation.EffectiveFeatureLevel.ToString(),
+                ["shading_path"] = materialPermutation.ShadingPath.ToString(),
+                ["substrate_bytes"] = materialPermutation.SubstrateBytes,
+                ["substrate_closures"] = materialPermutation.SubstrateClosures
+            },
+            ["vertex"] = compiled.VertexMaterial?.Source,
             ["blend"] = compiled.Blend,
             ["cull"] = compiled.Cull,
             ["depth_test"] = compiled.DepthTest,
@@ -300,6 +326,7 @@ try
     if (args.Length is not (10 or 11 or 12) || args[0] != "niagara")
     {
         Console.Error.WriteLine("Usage: LumenFx.Compiler niagara <uasset-json-directory> </Game/package.object> <namespace:effect> <original-png-directory> <resources-directory> <texture-aliases.json> <render-profile.json> <vector-field-json-directory> <unreal-source-directory> [engine-function-json-directory] [engine-texture-json-directory]");
+        Console.Error.WriteLine("       LumenFx.Compiler compile-material <json-root> <package.object> <vertex-factory> <output.json> [aliases.json|-] [dependency-root ...] [--material-engine-root <ue-root>] [material options]");
         Console.Error.WriteLine("       LumenFx.Compiler graph <uasset-json-directory> <package.object> <output.json> [engine-function-json-directory]");
         Console.Error.WriteLine("       LumenFx.Compiler audio-scope-filter <unreal-source-directory> <unreal-commit> <resources-directory>");
         Console.Error.WriteLine("       LumenFx.Compiler texture-source <uasset-json-directory> <package.object> <output.raw> <absolute-oodle-data-library-or-dash>");
@@ -431,7 +458,7 @@ try
     var profile = args.Length >= 8 ? Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(args[7])) : null;
     string engineSource = Path.GetFullPath(args[9]);
     var sourcePrecision = MaterialProjectPrecision.Read(engineSource,
-        materialSourceConfig ?? MaterialProjectPrecision.ConfigFromGameMount(meshContentRoots), materialIniPlatform);
+        materialSourceConfig ?? MaterialProjectPrecision.ConfigFromGameMount(meshContentRoots), materialIniPlatform ?? "Windows");
     MaterialPrecisionSettings precision = MaterialPrecisionSettings.Read(profile?["material_precision"], sourcePrecision);
     profile?.Remove("material_precision");
     var niagaraProject = NiagaraProjectSettings.Read(profile?["niagara_settings"]);

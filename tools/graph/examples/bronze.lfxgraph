@@ -1,0 +1,11 @@
+{
+  "version":1,
+  "id":"lfx_lab:bronze",
+  "parameters":{"beads":{"group":"Water","default":1.05,"min":0,"max":2.5}},
+  "nodes":[
+    {"id":"copper","op":"surface_base","at":[35,85],"in":{"preset":"copper","normal_filter":"linear","shape_normal_lighting":true}},
+    {"id":"seams","op":"surface_merge","at":[290,145],"in":{"source":{"ref":"copper"},"scope":"same_bone","surface_curvature":0.22}},
+    {"id":"water","op":"surface_wet","at":[555,200],"in":{"source":{"ref":"seams"},"droplet_strength":{"param":"beads"},"max_darkening":0.14,"stain_contrast":0.24,"wet_smoothness_target":0.86}},
+    {"id":"profile","op":"entity_surface","at":[830,245],"in":{"source":{"ref":"water"},"entity":"minecraft:copper_golem","resolution":512}}
+  ]
+}

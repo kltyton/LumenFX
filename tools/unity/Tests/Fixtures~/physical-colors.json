@@ -1,0 +1,447 @@
+[
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-0",
+    "inputs": [],
+    "expected": [
+      0.56,
+      0.57,
+      0.58
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 0
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-1",
+    "inputs": [],
+    "expected": [
+      0.972,
+      0.96,
+      0.915
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 1
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-2",
+    "inputs": [],
+    "expected": [
+      0.913,
+      0.921,
+      0.925
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 2
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-3",
+    "inputs": [],
+    "expected": [
+      1.0,
+      0.766,
+      0.336
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 3
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-4",
+    "inputs": [],
+    "expected": [
+      0.955,
+      0.637,
+      0.538
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 4
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-5",
+    "inputs": [],
+    "expected": [
+      0.55,
+      0.556,
+      0.554
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 5
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-6",
+    "inputs": [],
+    "expected": [
+      0.66,
+      0.609,
+      0.526
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 6
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-7",
+    "inputs": [],
+    "expected": [
+      0.542,
+      0.497,
+      0.449
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 7
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-8",
+    "inputs": [],
+    "expected": [
+      0.662,
+      0.655,
+      0.634
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 8
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-9",
+    "inputs": [],
+    "expected": [
+      0.672,
+      0.637,
+      0.585
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": 9
+    },
+    "error": ""
+  },
+  {
+    "kind": "MetalReflectanceNode",
+    "name": "metal-unknown",
+    "inputs": [],
+    "expected": [],
+    "port": 0,
+    "fields": {
+      "m_Material": 10
+    },
+    "error": "Unknown metal"
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-0",
+    "inputs": [],
+    "expected": [
+      0.0375
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 0,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-1",
+    "inputs": [],
+    "expected": [
+      0.03
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 1,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-2",
+    "inputs": [],
+    "expected": [
+      0.02
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 2,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-3",
+    "inputs": [],
+    "expected": [
+      0.018
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 3,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-4",
+    "inputs": [],
+    "expected": [
+      0.04
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 4,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "dielectric-5",
+    "inputs": [],
+    "expected": [
+      0.17239492493416775
+    ],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 5,
+        "range": 0.25,
+        "indexOfRefraction": 2.42
+      }
+    },
+    "error": ""
+  },
+  {
+    "kind": "DielectricSpecularNode",
+    "name": "ior-invalid",
+    "inputs": [],
+    "expected": [],
+    "port": 0,
+    "fields": {
+      "m_Material": {
+        "type": 5,
+        "indexOfRefraction": 0
+      }
+    },
+    "error": "Refractive index"
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-0",
+    "inputs": [
+      0
+    ],
+    "expected": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-500",
+    "inputs": [
+      500
+    ],
+    "expected": [
+      0.5,
+      0.0,
+      0.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-1050",
+    "inputs": [
+      1050
+    ],
+    "expected": [
+      1.0,
+      0.28365806326620774,
+      0.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-2650",
+    "inputs": [
+      2650
+    ],
+    "expected": [
+      1.0,
+      0.6468501352736706,
+      0.32152121948073925
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-6500",
+    "inputs": [
+      6500
+    ],
+    "expected": [
+      1.0,
+      0.9988506975945417,
+      1.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-6501",
+    "inputs": [
+      6501
+    ],
+    "expected": [
+      1.0,
+      0.9849179672744233,
+      1.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "BlackbodyNode",
+    "name": "kelvin-13000",
+    "inputs": [
+      13000
+    ],
+    "expected": [
+      0.7288173601300885,
+      0.8146981667559802,
+      1.0
+    ],
+    "port": 1,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "WhiteBalanceNode",
+    "name": "d65-0",
+    "inputs": [
+      [
+        0.22,
+        0.78,
+        1.31
+      ],
+      0,
+      0
+    ],
+    "expected": [
+      0.22000012524805787,
+      0.7799990391869542,
+      1.3100104883141896
+    ],
+    "port": 3,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "WhiteBalanceNode",
+    "name": "d65--0.5",
+    "inputs": [
+      [
+        0.22,
+        0.78,
+        1.31
+      ],
+      -0.5,
+      0.35
+    ],
+    "expected": [
+      0.030799858483159942,
+      0.7898480956784173,
+      3.3534681747163004
+    ],
+    "port": 3,
+    "fields": {},
+    "error": ""
+  },
+  {
+    "kind": "WhiteBalanceNode",
+    "name": "d65-0.86",
+    "inputs": [
+      [
+        0.22,
+        0.78,
+        1.31
+      ],
+      0.86,
+      -0.34
+    ],
+    "expected": [
+      0.2758452996563801,
+      0.8764518449400299,
+      0.4868620653825749
+    ],
+    "port": 3,
+    "fields": {},
+    "error": ""
+  }
+]

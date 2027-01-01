@@ -12,6 +12,8 @@
   <strong>English</strong> | <a href="README_zh.md">简体中文</a> | <a href="https://github.com/kltyton/LumenFX/releases/tag/v0.4.9">0.4.9 Changelog</a> | <a href="https://github.com/kltyton/LumenFX/wiki">Wiki</a> | <a href="examples/showcase-pack/README.md">Showcase Pack (27)</a> | <a href="examples/vanilla-entity-surfaces/README.md">Vanilla Entity Materials</a> | <a href="examples/riverlight-pack/README.md">Riverlight</a> | <a href="docs/wiki/AI-Agent-Skill.md">AI Skill</a>
 </p>
 
+**Development build** · [GPU simulation and API](docs/wiki/GPU-Runtime.md) · [Physics examples](examples/gpu-physics-pack/README.md) · [Lighting](examples/gpu-lighting-pack/README.md) · [External graph](tools/graph/README.md) · [Liquid and smoke](examples/gpu-medium-pack/README.md) · [Runtime fracture](examples/gpu-fragment-pack/README.md) · [Blender](tools/blender/README.md) · [glTF](tools/gltf/README.md)
+
 ---
 
 ## Overview
@@ -183,6 +185,12 @@ These numbers are examples. A profile applies only during the dry run to effects
 Iris 1.11.x on 26.2 uses OpenGL when LumenFX selects the backend automatically. Explicit backend choices are preserved. On 26.3, Iris 1.12 supports both Vulkan and OpenGL.
 
 ---
+
+## Materials and optional integrations in the 0.5.0 development build
+
+- For Unity, check the [Shader Graph node and port inventory](tools/unity/ShaderGraphCoverage.md), then follow the [export guide](tools/unity/ShaderGraph.md) for subgraphs, texture inputs and interpolators. [Custom Function](tools/unity/CustomFunctions.md) compilation runs on the authoring machine.
+- Start a native [material graph](tools/graph/README.md) from the [pearl example](tools/graph/examples/pearl.lfxgraph). JSON and Java remain independent entry points.
+- See the [optional integration guide in Chinese](docs/development/gpu-runtime-upgrade/interop.md) for model sockets, moving structures, replay clocks and per-mod switches.
 
 ## Developer Quick Start
 

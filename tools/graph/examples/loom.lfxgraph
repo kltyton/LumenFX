@@ -1,0 +1,21 @@
+{
+  "version":1,
+  "id":"lfx_lab:loom",
+  "parameters":{"period":{"group":"Timing","default":2,"min":1,"max":10}},
+  "nodes":[
+    {"id":"clock","op":"system_clock","at":[18,35],"in":{"duration":{"param":"period"},"delay":0.25}},
+    {"id":"rise","op":"curve","at":[18,245],"in":{"keys":[{"time":0,"value":0},{"time":0.5,"value":1},{"time":1,"value":0}]}},
+    {"id":"envelope","op":"system_envelope","at":[254,35],"in":{"clock":{"ref":"clock"},"multiplier":{"ref":"rise"}}},
+    {"id":"source","op":"clocked_emitter","at":[492,35],"in":{"clock":{"ref":"envelope"},"rate":12,"capacity":64}},
+    {"id":"step","op":"distance_emit","at":[726,35],"in":{"source":{"ref":"source"},"distance_spacing":0.125,"movement_threshold":4}},
+    {"id":"born","op":"initialize","at":[960,35],"in":{"source":{"ref":"step"},"speed":0.45,"lifetime":2.0,"width":0.12,"height":0.12,"tint":[0.2,0.94,0.7,1]}},
+    {"id":"rope","op":"physics","at":[1198,35],"in":{"source":{"ref":"born"},"solver":"rope","wind":[0.35,0,0]}},
+    {"id":"walls","op":"world_contacts","at":[1198,300],"in":{"source":{"ref":"rope"},"world_radius":2,"friction":0.4}},
+    {"id":"pins","op":"lattice_constraints","at":[1198,550],"in":{"source":{"ref":"walls"},"bend":0.2,"pin_end":true,"iterations":3}},
+    {"id":"mist","op":"material","at":[708,390],"in":{"softness":0.9}},
+    {"id":"thread","op":"render","at":[1434,550],"in":{"source":{"ref":"pins"},"material":{"ref":"mist"}}},
+    {"id":"other","op":"clocked_emitter","at":[255,475],"in":{"clock":{"ref":"envelope"},"rate":6,"capacity":64}},
+    {"id":"spark","op":"initialize","at":[490,475],"in":{"source":{"ref":"other"},"direction":[0.55,1,0],"speed":1.2,"width":0.09,"height":0.09,"tint":[1,0.6,0.35,1]}},
+    {"id":"glow","op":"render","at":[950,475],"in":{"source":{"ref":"spark"},"material":{"ref":"mist"}}}
+  ]
+}

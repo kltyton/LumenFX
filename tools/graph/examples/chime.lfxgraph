@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "lfx_lab:chime",
+  "parameters": {
+    "rhythm": {"group":"Timing","default":1,"min":0.8,"max":2},
+    "pulse": {"group":"Animation","default":0.44,"min":0,"max":0.95}
+  },
+  "nodes": [
+    {"id":"beat","op":"timer","at":[25,25],"in":{"interval":0.5,"repeat":5,"count":16,"envelope":[{"time":0,"value":1},{"time":0.5,"value":0.3},{"time":1,"value":1}]}},
+    {"id":"echo","op":"remap_events","at":[270,25],"in":{"events":{"ref":"beat"},"offset":0.15,"chance":0.65}},
+    {"id":"both","op":"combine_events","at":[515,20],"in":{"a":{"ref":"beat"},"b":{"ref":"echo"}}},
+    {"id":"tempo","op":"remap_events","at":[750,20],"in":{"events":{"ref":"both"},"speed":{"param":"rhythm"}}},
+    {"id":"source","op":"emitter","at":[270,275],"in":{"rate":0,"capacity":160,"duration":3}},
+    {"id":"launch","op":"trigger","at":[750,260],"in":{"source":{"ref":"source"},"events":{"ref":"tempo"}}},
+    {"id":"shell","op":"shape","at":[515,325],"in":{"source":{"ref":"launch"},"kind":"sphere","size":[0.72,0.08,0.72],"surface":true}},
+    {"id":"born","op":"initialize","at":[750,470],"in":{"source":{"ref":"shell"},"speed":1.3,"width":0.14,"height":0.14,"lifetime":1.35}},
+    {"id":"breathe","op":"oscillator","at":[280,570],"in":{"cycles":3,"amplitude":{"param":"pulse"}}},
+    {"id":"fade","op":"gradient","at":[280,830],"in":{"stops":[{"time":0,"color":[1,0.8,0.25,1]},{"time":0.45,"color":[0.25,0.96,1,1]},{"time":1,"color":[0.25,0.3,1,0]}]}},
+    {"id":"life","op":"animate","at":[1000,560],"in":{"source":{"ref":"born"},"size":{"ref":"breathe"},"color":{"ref":"fade"}}},
+    {"id":"glow","op":"material","at":[1000,120],"in":{"mask":"disc","softness":0.92}},
+    {"id":"notes","op":"render","at":[1240,500],"in":{"source":{"ref":"life"},"material":{"ref":"glow"}}}
+  ]
+}

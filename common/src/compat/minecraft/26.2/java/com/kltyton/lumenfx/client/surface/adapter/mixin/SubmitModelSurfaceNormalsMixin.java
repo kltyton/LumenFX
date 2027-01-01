@@ -1,5 +1,6 @@
 package com.kltyton.lumenfx.client.surface.adapter.mixin;
 
+import com.kltyton.lumenfx.client.compat.interop.ModelTextures;
 import com.kltyton.lumenfx.client.surface.EntitySurfaceCoordinator;
 import com.kltyton.lumenfx.client.surface.adapter.EntitySurfaceRenderContext;
 import com.kltyton.lumenfx.client.surface.adapter.mixin.sprite.RenderSetupSurfaceAccess;
@@ -56,7 +57,8 @@ abstract class SubmitModelSurfaceNormalsMixin {
         if (isEmissive(renderType, drawTexture)) {
             return;
         }
-        Identifier base = EntitySurfaceCoordinator.universalModelBase(entityId, drawTexture);
+        Identifier override = ModelTextures.override(model.root());
+        Identifier base = EntitySurfaceCoordinator.universalModelBase(entityId, override == null ? drawTexture : override);
         if (base != null) {
             NativeModelSurfaceNormals.observe(entityId, base, model);
         }

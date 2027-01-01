@@ -1,6 +1,7 @@
 package com.kltyton.lumenfx.client.scene.physics.interop;
 
 import com.kltyton.lumenfx.api.client.parameter.NiagaraCollisionWorld;
+import com.kltyton.lumenfx.client.compat.interop.CreateStructures;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -28,8 +29,18 @@ public final class PhysicsModInterop {
             float massKg,
             AABB boundsMc,
             boolean vehicle,
-            String materialName
+            String materialName,
+            @Nullable MovingColliders colliders
     ) {
+        public RigidBodySample(String id, Vec3 centerMc, Vec3 linearVelocityMc, Vec3 angularVelocityRad,
+                float massKg, AABB boundsMc, boolean vehicle, String materialName) {
+            this(id, centerMc, linearVelocityMc, angularVelocityRad, massKg, boundsMc, vehicle, materialName, null);
+        }
+
+        public Vec3 velocityAt(Vec3 worldPoint) {
+            return linearVelocityMc.add(angularVelocityRad.cross(worldPoint.subtract(centerMc)));
+        }
+
         public RigidBodySample {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(centerMc, "centerMc");
@@ -131,6 +142,7 @@ public final class PhysicsModInterop {
             builtinsRegistered = true;
             PROVIDERS.add(new ValkyrienSkiesAdapter());
             PROVIDERS.add(new MachineMaxAdapter());
+            PROVIDERS.add(new CreateStructures());
         }
     }
 
@@ -204,6 +216,16 @@ public final class PhysicsModInterop {
         for (RigidBodySample body : bodies) {
             if (vehiclesOnly && !body.vehicle()) continue;
             AABB box = body.boundsMc();
+            if (body.colliders() != null) {
+                if (!box.contains(start) && intersectAabb(start, dir, box) == null) continue;
+                SlabResult hit = body.colliders().raycast(start, dir, bestT);
+                if (hit != null && hit.t() < bestT) {
+                    bestT = hit.t();
+                    bestHit = new NiagaraCollisionWorld.Hit(start.add(dir.scale(bestT)), hit.normal(),
+                            bestT == 0.0, 0.5f, 0.2f, 0);
+                }
+                continue;
+            }
             if (box.contains(start)) {
                 return new NiagaraCollisionWorld.Hit(start, safeNegDir(dir), true, 0.5f, 0.2f, 0);
             }
@@ -217,9 +239,9 @@ public final class PhysicsModInterop {
         return bestHit;
     }
 
-    private record SlabResult(double t, Vec3 normal) { }
+    record SlabResult(double t, Vec3 normal) { }
 
-    private static @Nullable SlabResult intersectAabb(Vec3 origin, Vec3 dir, AABB box) {
+    static @Nullable SlabResult intersectAabb(Vec3 origin, Vec3 dir, AABB box) {
         double tMin = 0.0;
         double tMax = 1.0;
         double nx = 0.0, ny = 0.0, nz = 0.0;

@@ -106,6 +106,23 @@ public final class GlComputeState {
             );
         }
 
+        boolean coversBuffers(CapturePlan required) {
+            return textureUnits.length == 0 && images.length == 0
+                    && required.textureUnits.length == 0 && required.images.length == 0
+                    && contains(uniformBuffers, required.uniformBuffers)
+                    && contains(storageBuffers, required.storageBuffers);
+        }
+
+        // Both lists are sorted, unique binding numbers. A count alone misses sparse layouts.
+        private static boolean contains(int[] available, int[] required) {
+            int cursor = 0;
+            for (int index : required) {
+                while (cursor < available.length && available[cursor] < index) cursor++;
+                if (cursor == available.length || available[cursor++] != index) return false;
+            }
+            return true;
+        }
+
         private static int[] toIntArray(TreeSet<Integer> set) {
             int[] out = new int[set.size()];
             int i = 0;

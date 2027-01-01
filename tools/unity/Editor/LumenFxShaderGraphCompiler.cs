@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -16,9 +17,10 @@ namespace LumenFx.UnityExport
         {
             public readonly string Code;
             public readonly int Width;
-            public readonly Gradient Ramp;
-            public Expr(string code, int width) { Code = code; Width = width; Ramp = null; }
-            public Expr(Gradient ramp) { Code = null; Width = 0; Ramp = ramp; }
+            public readonly GradientRamp Ramp;
+            public readonly int MatrixSize;
+            public Expr(string code, int width, int matrixSize = 0) { Code = code; Width = width; Ramp = null; MatrixSize = matrixSize; }
+            public Expr(GradientRamp ramp) { Code = null; Width = 0; Ramp = ramp; MatrixSize = 0; }
         }
 
         private enum UrpLitWorkflow { None = -1, Specular = 0, Metallic = 1 }
@@ -43,8 +45,27 @@ namespace LumenFx.UnityExport
             }
         }
 
-        private sealed class CompileContext
+        private sealed partial class CompileContext
         {
+            public string CustomPipeline = "";
+            public string HdrpPreExposure;
+            public readonly StringBuilder VertexTemporaries = new StringBuilder();
+            public readonly StringBuilder VertexAssignments = new StringBuilder();
+            public readonly StringBuilder FragmentAssignments = new StringBuilder();
+            public int TemporaryCount;
+            public string SourcePath;
+            public ColorSpace? WorkingColorSpace { get; set; }
+            public readonly List<string> FragmentFunctions = new List<string>();
+            public readonly List<string> VertexFunctions = new List<string>();
+            public readonly Dictionary<string, Dictionary<string, object>> InterpolatorSources =
+                new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            public readonly Dictionary<string, int> InterpolatorSlots = new Dictionary<string, int>(StringComparer.Ordinal);
+            public readonly List<Expr> Interpolators = new List<Expr>();
+            public void AddFunction(string source)
+            {
+                List<string> functions = InVertexStage ? VertexFunctions : FragmentFunctions;
+                if (!functions.Contains(source)) functions.Add(source);
+            }
             public readonly Dictionary<string, Dictionary<string, object>> ObjectsById =
                 new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
             public readonly Dictionary<string, Dictionary<string, object>> PropertiesById =
@@ -81,6 +102,7 @@ namespace LumenFx.UnityExport
             public bool InVertexStage;
             public bool CullFront;
             public UrpLitWorkflow LitWorkflow = UrpLitWorkflow.None;
+            public bool BasicUnlit;
             public bool PremultiplyLitDiffuse;
             public bool AlphaModulate;
             public bool NeedsVertexBasis;
@@ -90,6 +112,7 @@ namespace LumenFx.UnityExport
             public bool NeedsFragmentPosVS;
             public bool NeedsFragmentObjBasis;
             public bool FragmentNeedsModelView;
+            public bool FragmentNeedsProjection;
             public int MaterialView;
             public int FragmentUv4Mask;
             public int VertexUv4Mask;
@@ -114,7 +137,7 @@ namespace LumenFx.UnityExport
                 return hasVertexOffset || hasVertexNormal || hasVertexTangent
                     || NeedsVertexBasis || NeedsFragmentNormal || NeedsFragmentBasis
                     || NeedsFragmentPosOS || NeedsFragmentPosVS || NeedsFragmentObjBasis
-                    || VertexUv4Mask != 0;
+                    || VertexUv4Mask != 0 || Interpolators.Count != 0;
             }
         }
 
@@ -149,8 +172,12 @@ namespace LumenFx.UnityExport
             }
 
             var ctx = new CompileContext(material, new MaterialPlan { Id = id, RenderQueue = material.renderQueue }, outputNamespace, effectName,
-                usedTexturePaths, issues, context, forwardToUp, meshGpuInstancing);
+                usedTexturePaths, issues, context, forwardToUp, meshGpuInstancing) { SourcePath = assetPath };
+            return CompileDocuments(ctx, docs, shaderFileId, errorCountBefore);
+        }
 
+        private static Dictionary<string, object> IndexDocuments(CompileContext ctx, List<Dictionary<string, object>> docs)
+        {
             Dictionary<string, object> graphData = null;
             foreach (Dictionary<string, object> doc in docs)
             {
@@ -161,7 +188,7 @@ namespace LumenFx.UnityExport
             }
             if (graphData == null)
             {
-                issues.Add(new ExportIssue(context, "Shader Graph '" + assetPath + "' has no GraphData root"));
+                ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Shader Graph '" + ctx.SourcePath + "' has no GraphData root"));
                 return null;
             }
 
@@ -190,13 +217,30 @@ namespace LumenFx.UnityExport
                 }
             }
 
+            return graphData;
+        }
+
+        private static MaterialPlan CompileDocuments(CompileContext ctx, List<Dictionary<string, object>> docs,
+            string shaderFileId, int errorCountBefore)
+        {
+            string context = ctx.ContextLabel, outputNamespace = ctx.Namespace, effectName = ctx.EffectName;
+            var issues = ctx.Issues;
+            var graphData = IndexDocuments(ctx, docs);
+            if (graphData == null) return null;
             string surfaceType, alphaMode;
             bool alphaClip, twoSided;
             if (!ResolveActiveTarget(ctx, graphData, out var target, out surfaceType, out alphaMode, out alphaClip, out twoSided))
                 return null;
 
+            ctx.CustomPipeline = target == null ? "" : GetString(target, "m_Type") switch
+            {
+                "UnityEditor.Rendering.Universal.ShaderGraph.UniversalTarget" => "#define UNIVERSAL_PIPELINE_CORE_INCLUDED 1\n",
+                "UnityEditor.Rendering.BuiltIn.ShaderGraph.BuiltInTarget" => "#define BUILTIN_PIPELINE_CORE_INCLUDED 1\n",
+                "UnityEditor.Rendering.HighDefinition.ShaderGraph.HDTarget" => "#define UNITY_HEADER_HD_INCLUDED 1\n",
+                _ => ""
+            };
             ApplyRenderState(ctx, target, surfaceType, alphaMode, twoSided);
-            if (ctx.Plan.DefaultLitSurface) ctx.Plan.DefaultLitSurface = ctx.Plan.Blend == "opaque";
+            if (ctx.Plan.DefaultLitSurface) ctx.Plan.DefaultLitSurface = !ctx.BasicUnlit && ctx.Plan.Blend == "opaque";
             bool hasLitWorkflow = ctx.LitWorkflow != UrpLitWorkflow.None;
             if (hasLitWorkflow && ctx.Plan.Blend == "opaque") ctx.Plan.DefaultLitSurface = true;
             ctx.Plan.ForwardLitSurface = hasLitWorkflow && LumenFxMaterialBuilder.SupportsForwardLitBlend(ctx.Plan.Blend);
@@ -206,6 +250,13 @@ namespace LumenFx.UnityExport
             {
                 if (GetString(node, "m_Type") != "UnityEditor.ShaderGraph.BlockNode") continue;
                 string descriptor = GetString(node, "m_SerializedDescriptor");
+                if (RegisterInterpolator(ctx, node, descriptor)) continue;
+                // A multi-target graph serializes the union of the stacks. On URP/Built-in
+                // Unlit, adding HDRP Emission to BaseColor can double the same signal.
+                if (ctx.BasicUnlit && descriptor is "SurfaceDescription.Emission" or "SurfaceDescription.NormalTS"
+                    or "SurfaceDescription.Metallic" or "SurfaceDescription.Smoothness"
+                    or "SurfaceDescription.CoatMask" or "SurfaceDescription.CoatSmoothness") continue;
+                if ((ctx.BasicUnlit || hasLitWorkflow) && descriptor == "SurfaceDescription.TransmissionTint") continue;
                 if (!string.IsNullOrEmpty(descriptor)) blocks[descriptor] = node;
             }
 
@@ -230,9 +281,12 @@ namespace LumenFx.UnityExport
                 }
             }
 
-            Expr baseColor = CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.BaseColor", DefaultSrgbColor(0.5f, 0.5f, 0.5f), false);
+            Expr baseColor = CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.BaseColor",
+                ReferenceEquals(ctx.Material, null) && !ctx.WorkingColorSpace.HasValue
+                    ? VecLiteral(0.5f, 0.5f, 0.5f) : DefaultSrgbColor(ctx, 0.5f, 0.5f, 0.5f), false);
             Expr emission = CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.Emission", new Expr("vec3(0.0)", 3), false);
             Expr alpha = CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.Alpha", new Expr("1.0", 1), false);
+            if (ctx.UiTarget) alpha = new Expr($"(({alpha.Code}) * {ctx.UiCoverage.Code})", 1);
             Expr clipThreshold = alphaClip
                 ? CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.AlphaClipThreshold", new Expr("0.5", 1), false)
                 : new Expr("-1.0", 1);
@@ -352,7 +406,7 @@ namespace LumenFx.UnityExport
                 worldNormal = new Expr($"lfx_sg_safe_norm(lfx_sg_mc_to_unity_dir({normal.Code}), {vertexNormal.Code})", 3);
             }
             Expr reflectance = ctx.LitWorkflow == UrpLitWorkflow.Specular
-                ? CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.Specular", DefaultSrgbColor(0.5f, 0.5f, 0.5f), false)
+                ? CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.Specular", DefaultSrgbColor(ctx, 0.5f, 0.5f, 0.5f), false)
                 : CompileBlockOrDefault(ctx, blocks, "SurfaceDescription.Metallic", new Expr("0.0", 1), false);
             return new LitSurface(
                 reflectance,
@@ -379,15 +433,44 @@ namespace LumenFx.UnityExport
             return true;
         }
 
+        // Target selection affects the entire shader. A dangling reference must not
+        // behave like an omitted setting or fall back to the generic surface path.
+        private static bool ReadTargetRecords(CompileContext ctx, Dictionary<string, object> owner,
+            string key, out List<Dictionary<string, object>> records)
+        {
+            records = new List<Dictionary<string, object>>();
+            if (!owner.TryGetValue(key, out var raw)) return true;
+            if (raw is List<object> entries)
+            {
+                foreach (object entry in entries)
+                {
+                    if (!(entry is Dictionary<string, object> record)) break;
+                    if (record.TryGetValue("m_Id", out var id) &&
+                        (!(id is string value) || string.IsNullOrWhiteSpace(value) ||
+                         !ctx.ObjectsById.TryGetValue(value, out record))) break;
+                    if (!record.TryGetValue("m_Type", out var type) || !(type is string name) ||
+                        string.IsNullOrWhiteSpace(name)) break;
+                    records.Add(record);
+                }
+                if (entries.Count == records.Count) return true;
+            }
+            ctx.Issues.Add(new ExportIssue(ctx.ContextLabel,
+                $"Malformed or unresolved Shader Graph target record {key}[{records.Count}]"));
+            return false;
+        }
+
         private static bool ResolveActiveTarget(CompileContext ctx, Dictionary<string, object> graphData,
             out Dictionary<string, object> target, out string surfaceType, out string alphaMode, out bool alphaClip, out bool twoSided)
         {
             surfaceType = "Transparent";
             alphaMode = "Alpha";
-            alphaClip = ctx.Material.IsKeywordEnabled("_ALPHATEST_ON") || (ctx.Material.HasProperty("_AlphaClip") && ctx.Material.GetFloat("_AlphaClip") > 0.5f);
-            twoSided = ctx.Material.HasProperty("_Cull") && Mathf.RoundToInt(ctx.Material.GetFloat("_Cull")) == 0;
+            bool hasMaterial = !ReferenceEquals(ctx.Material, null);
+            alphaClip = hasMaterial && (ctx.Material.IsKeywordEnabled("_ALPHATEST_ON") ||
+                (ctx.Material.HasProperty("_AlphaClip") && ctx.Material.GetFloat("_AlphaClip") > 0.5f));
+            twoSided = hasMaterial && ctx.Material.HasProperty("_Cull") && Mathf.RoundToInt(ctx.Material.GetFloat("_Cull")) == 0;
 
-            List<Dictionary<string, object>> targets = ResolveRefList(ctx, graphData, "m_ActiveTargets");
+            target = null;
+            if (!ReadTargetRecords(ctx, graphData, "m_ActiveTargets", out var targets)) return false;
             target = targets.Count == 0 ? null : targets[0];
             if (targets.Count > 1)
             {
@@ -416,20 +499,42 @@ namespace LumenFx.UnityExport
             }
             if (target == null) return true;
 
-            string subTargetId = RefId(target, "m_ActiveSubTarget");
-            Dictionary<string, object> subTarget = !string.IsNullOrEmpty(subTargetId) && ctx.ObjectsById.ContainsKey(subTargetId)
-                ? ctx.ObjectsById[subTargetId] : null;
-            string subType = subTarget != null ? GetString(subTarget, "m_Type") : "";
-            if (!string.IsNullOrEmpty(subType)
-                && !subType.Contains("Unlit", StringComparison.OrdinalIgnoreCase)
-                && !subType.Contains("Lit", StringComparison.OrdinalIgnoreCase))
+            Dictionary<string, object> subTarget = null;
+            string subType = "";
+            if (target.TryGetValue("m_ActiveSubTarget", out var reference))
             {
-                ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Shader Graph active sub-target '" + subType + "' is not Unlit or Lit"));
+                if (!(reference is Dictionary<string, object> record) ||
+                    !record.TryGetValue("m_Id", out var raw) || !(raw is string id) || string.IsNullOrWhiteSpace(id) ||
+                    !ctx.ObjectsById.TryGetValue(id, out subTarget) ||
+                    !subTarget.TryGetValue("m_Type", out var type) || !(type is string name) || string.IsNullOrWhiteSpace(name))
+                {
+                    ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Unresolved Shader Graph active sub-target m_ActiveSubTarget"));
+                    return false;
+                }
+                subType = name;
+            }
+            bool ui = IsUniversalTarget(target) && subType == "UnityEditor.Rendering.Universal.ShaderGraph.UniversalUISubTarget";
+            bool customTexture = GetString(target, "m_Type") == "UnityEditor.Rendering.CustomRenderTexture.ShaderGraph.CustomRenderTextureTarget"
+                && subType == "UnityEditor.Rendering.CustomRenderTexture.ShaderGraph.CustomTextureSubTarget";
+            if (ui && !PrepareUiTarget(ctx, target)) return false;
+            // Terrain Lit and unrelated targets containing "Lit" have different
+            // master stacks. Keep the surface families with compatible ports.
+            string subName = subType.Substring(subType.LastIndexOf('.') + 1);
+            bool surface = subName is "LitSubTarget" or "UnlitSubTarget"
+                or "BuiltInLitSubTarget" or "BuiltInUnlitSubTarget" or "UniversalLitSubTarget" or "UniversalUnlitSubTarget"
+                or "UniversalSpriteLitSubTarget" or "UniversalSpriteCustomLitSubTarget" or "UniversalSpriteUnlitSubTarget"
+                or "HDLitSubTarget" or "HDUnlitSubTarget" or "StackLitSubTarget";
+            if (subType.Length != 0 && !ui && !customTexture && !surface)
+            {
+                ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Unsupported Shader Graph active sub-target '" + subType + "'"));
                 return false;
             }
 
             bool universal = IsUniversalTarget(target);
-            bool materialOverride = !universal || GetBool(target, "m_AllowMaterialOverride");
+            ctx.BasicUnlit = (universal && subType == "UnityEditor.Rendering.Universal.ShaderGraph.UniversalUnlitSubTarget")
+                || (GetString(target, "m_Type") == "UnityEditor.Rendering.BuiltIn.ShaderGraph.BuiltInTarget"
+                    && subType == "UnityEditor.Rendering.BuiltIn.ShaderGraph.BuiltInUnlitSubTarget");
+            bool materialOverride = !ui && hasMaterial && (!universal || GetBool(target, "m_AllowMaterialOverride"));
             if (universal && subType == "UnityEditor.Rendering.Universal.ShaderGraph.UniversalLitSubTarget")
             {
                 int mode = subTarget.ContainsKey("m_WorkflowMode") ? GetInt(subTarget, "m_WorkflowMode") : (int)UrpLitWorkflow.Metallic;
@@ -443,8 +548,9 @@ namespace LumenFx.UnityExport
             }
             if (universal || target.ContainsKey("m_SurfaceType"))
                 surfaceType = GetInt(target, "m_SurfaceType") == 0 ? "Opaque" : "Transparent";
-            if (!string.IsNullOrEmpty(subType) && subType.Contains("Lit", StringComparison.OrdinalIgnoreCase)
-                && !subType.Contains("Unlit", StringComparison.OrdinalIgnoreCase))
+            if (ui) surfaceType = "Transparent";
+            if (!string.IsNullOrEmpty(subType) && subType.IndexOf("Lit", StringComparison.OrdinalIgnoreCase) >= 0
+                && subType.IndexOf("Unlit", StringComparison.OrdinalIgnoreCase) < 0)
             {
                 ctx.Plan.DefaultLitSurface = surfaceType == "Opaque";
             }
@@ -475,7 +581,7 @@ namespace LumenFx.UnityExport
             Material material = ctx.Material;
             MaterialPlan plan = ctx.Plan;
             bool universal = IsUniversalTarget(target);
-            bool materialOverride = !universal || GetBool(target, "m_AllowMaterialOverride");
+            bool materialOverride = !ctx.UiTarget && !ReferenceEquals(material, null) && (!universal || GetBool(target, "m_AllowMaterialOverride"));
             if (materialOverride && material.HasProperty("_Surface"))
                 surfaceType = material.GetFloat("_Surface") < 0.5f ? "Opaque" : "Transparent";
             if (surfaceType == "Opaque")
@@ -506,11 +612,12 @@ namespace LumenFx.UnityExport
             int cull = twoSided ? 0 : 2;
             if (universal && target.ContainsKey("m_RenderFace")) cull = GetInt(target, "m_RenderFace");
             if (materialOverride && material.HasProperty("_Cull")) cull = Mathf.RoundToInt(material.GetFloat("_Cull"));
+            if (ctx.UiTarget) cull = 0;
             if (cull < 0 || cull > 2) ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Unknown cull mode: " + cull));
             plan.Cull = cull == 2;
             ctx.CullFront = cull == 1;
 
-            int zWrite = universal ? GetInt(target, "m_ZWriteControl") : 0;
+            int zWrite = ctx.UiTarget ? 2 : universal ? GetInt(target, "m_ZWriteControl") : 0;
             if (materialOverride && material.HasProperty("_ZWrite"))
                 plan.DepthWrite = material.GetFloat("_ZWrite") > 0.5f;
             else
@@ -551,7 +658,19 @@ namespace LumenFx.UnityExport
                     ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Missing Shader Graph node '" + edge.NodeId + "'"));
                     return new Expr("0.0", 1);
                 }
-                return CompileNodeSlot(ctx, targetNode, edge.SlotId);
+                Expr connected = CompileNodeSlot(ctx, targetNode, edge.SlotId);
+                if (connected.MatrixSize != 0)
+                {
+                    string type = GetString(node, "m_Type");
+                    if (!type.EndsWith(".MultiplyNode", StringComparison.Ordinal) &&
+                        !type.EndsWith(".MatrixTransposeNode", StringComparison.Ordinal) &&
+                        !type.EndsWith(".MatrixSplitNode", StringComparison.Ordinal) &&
+                        !type.EndsWith(".MatrixDeterminantNode", StringComparison.Ordinal) &&
+                        !type.EndsWith(".CustomFunctionNode", StringComparison.Ordinal) &&
+                        !type.EndsWith(".RedirectNodeData", StringComparison.Ordinal))
+                        return NodeError(ctx, node, slotId, "A matrix requires Matrix Split, Transpose, Determinant or Multiply before numeric use.");
+                }
+                return connected;
             }
             Dictionary<string, object> slot = FindSlot(ctx, node, slotId);
             if (slot != null) return ReadSlotDefault(ctx, slot);
@@ -600,19 +719,43 @@ namespace LumenFx.UnityExport
             var key = (nodeId, slotId, ctx.InVertexStage);
             Expr cached;
             if (ctx.CompiledSlots.TryGetValue(key, out cached)) return cached;
+            if (ctx.Visiting.Count >= 256)
+                return NodeError(ctx, node, slotId, "Expression dependency depth exceeds 256. Split the graph or bake a texture.");
             if (!ctx.Visiting.Add(key))
             {
-                ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Cyclic Shader Graph connection at node '" + GetString(node, "m_Name") + "'"));
-                return new Expr("0.0", 1);
+                return NodeError(ctx, node, slotId, "Cyclic Shader Graph connection. Break the feedback edge.");
             }
+            string previous = ctx.SourcePath;
+            if (ctx.GraphOwners.TryGetValue(nodeId, out var owner)) ctx.SourcePath = owner.Path;
+            else if (ctx.RootGraphPath != null) ctx.SourcePath = ctx.RootGraphPath;
             try
             {
                 Expr compiled = EvaluateNode(ctx, node, slotId);
+                if (compiled.Code != null && compiled.Code.Length > 262144)
+                    compiled = NodeError(ctx, node, slotId, "Expanded expression exceeds 256 KiB. Split the graph or bake a texture.");
+                // A cached graph expression can still expand exponentially when reused as text.
+                // Store large numeric results once, in dependency order, in the stage that owns them.
+                if (compiled.Code != null && compiled.Code.Length >= 8192 && compiled.MatrixSize == 0
+                    && compiled.Width >= 1 && compiled.Width <= 4)
+                {
+                    var assignments = ctx.InVertexStage ? ctx.VertexAssignments : ctx.FragmentAssignments;
+                    if (assignments.Length + compiled.Code.Length > 524288)
+                        return NodeError(ctx, node, slotId, "Stage temporary expressions exceed 512 KiB.");
+                    string name = "lfxSgTemp" + (ctx.TemporaryCount++).ToString(CultureInfo.InvariantCulture);
+                    string type = compiled.Width == 1 ? "float" : "vec" + compiled.Width;
+                    if (ctx.InVertexStage)
+                        ctx.VertexTemporaries.Append(type).Append(' ').Append(name).AppendLine(";");
+                    else
+                        assignments.Append("    ").Append(type).Append(' ');
+                    assignments.Append(name).Append(" = ").Append(compiled.Code).AppendLine(";");
+                    compiled = new Expr(name, compiled.Width);
+                }
                 ctx.CompiledSlots[key] = compiled;
                 return compiled;
             }
             finally
             {
+                ctx.SourcePath = previous;
                 ctx.Visiting.Remove(key);
             }
         }
@@ -620,9 +763,25 @@ namespace LumenFx.UnityExport
         private static Expr EvaluateNode(CompileContext ctx, Dictionary<string, object> node, int slotId)
         {
             string fullType = GetString(node, "m_Type");
-            string shortType = fullType.Contains('.') ? fullType.Substring(fullType.LastIndexOf('.') + 1) : fullType;
+            string shortType = fullType.IndexOf('.') >= 0 ? fullType.Substring(fullType.LastIndexOf('.') + 1) : fullType;
+            switch (fullType)
+            {
+                case "UnityEditor.ShaderGraph.NormalCreateNode": shortType = "NormalFromTextureNode"; break;
+                case "UnityEditor.ShaderGraph.BlendNormalRNM": shortType = "NormalBlendNode"; break;
+                case "UnityEditor.ShaderGraph.VoronoAbstractMaterialNode": shortType = "VoronoiNode"; break;
+                case "UnityEngine.MaterialGraph.WorldPosNode": shortType = "PositionNode"; break;
+                case "UnityEngine.MaterialGraph.NormalNode": shortType = "NormalVectorNode"; break;
+                case "UnityEditor.Rendering.HighDefinition.HDRefractNode": shortType = "RefractNode"; break;
+                case "UnityEditor.Rendering.HighDefinition.HDSceneDepthDifferenceNode": shortType = "SceneDepthDifferenceNode"; break;
+                case "UnityEditor.ShaderGraph.Texture2DNode": shortType = "SampleTexture2DNode"; break;
+            }
             switch (shortType)
             {
+                case "CustomFunctionNode": return CompileCustomFunction(ctx, node, slotId);
+                case "ExpressionNode": return CompileCustomFunction(ctx, node, slotId, true);
+                case "CustomInterpolatorNode": return CompileInterpolator(ctx, node, slotId);
+                case "SubGraphNode": return CompileSubgraph(ctx, node, slotId);
+                case "BranchOnInputConnectionNode": return InputConnectionBranch(ctx, node, slotId);
                 case "BlockNode":
                 case "PreviewNode":
                 case "RedirectNodeData":
@@ -637,7 +796,7 @@ namespace LumenFx.UnityExport
                     return CompileGradientSample(ctx, node);
                 case "FloatNode":
                 case "Vector1Node":
-                    return new Expr(Num(GetFloat(node, "m_Value")), 1);
+                    return Cast(Input(ctx, node, 1, VecLiteral(GetFloat(node, "m_Value"))), 1);
                 case "SliderNode":
                     return new Expr(Num(VecComponent(node, "m_Value", "x")), 1);
                 case "IntegerNode":
@@ -654,8 +813,11 @@ namespace LumenFx.UnityExport
                 {
                     var colorObj = node.ContainsKey("m_Color") ? node["m_Color"] as Dictionary<string, object> : null;
                     var col = colorObj != null && colorObj.ContainsKey("color") ? colorObj["color"] as Dictionary<string, object> : null;
-                    return col == null ? new Expr("vec4(0.0)", 4)
-                        : VecLiteral(GetFloat(col, "r"), GetFloat(col, "g"), GetFloat(col, "b"), GetFloat(col, "a", 1f));
+                    if (col == null) return new Expr("vec4(0.0)", 4);
+                    // Version zero used the sRGB picker for both modes.
+                    bool hdr = GetInt(node, "m_SGVersion") > 0 && GetInt(colorObj, "mode") == 1;
+                    return GraphColor(ctx, GetFloat(col, "r"), GetFloat(col, "g"), GetFloat(col, "b"),
+                        GetFloat(col, "a", 1f), hdr);
                 }
                 case "TimeNode":
                     return slotId switch
@@ -673,7 +835,7 @@ namespace LumenFx.UnityExport
                 case "PositionNode":
                     return EvaluatePosition(ctx, GetInt(node, "m_Space"));
                 case "ScreenPositionNode":
-                    return EvaluateScreenPosition(ctx);
+                    return EvaluateScreenPosition(ctx, GetInt(node, "m_ScreenSpaceType"));
                 case "NormalVectorNode":
                 case "TangentVectorNode":
                 case "BitangentVectorNode":
@@ -787,7 +949,8 @@ namespace LumenFx.UnityExport
                     Expr vec = Input(ctx, node, 0);
                     string lane = slotId switch { 1 => "x", 2 => "y", 3 => "z", _ => "w" };
                     int index = slotId - 1;
-                    return index < vec.Width ? new Expr($"({vec.Code}).{lane}", 1) : new Expr("0.0", 1);
+                    if (vec.Width == 1 && index == 0) return vec;
+                    return index >= 0 && index < vec.Width ? new Expr($"({vec.Code}).{lane}", 1) : new Expr("0.0", 1);
                 }
                 case "CombineNode":
                 {
@@ -818,16 +981,12 @@ namespace LumenFx.UnityExport
                 }
                 case "ChannelMaskNode":
                 {
-                    Expr src = Input(ctx, node, 1);
-                    int mask = GetInt(node, "m_ChannelMask");
-                    var parts = new List<string>();
-                    if ((mask & 1) != 0) parts.Add("x");
-                    if ((mask & 2) != 0) parts.Add("y");
-                    if ((mask & 4) != 0) parts.Add("z");
-                    if ((mask & 8) != 0) parts.Add("w");
-                    if (parts.Count == 0) parts.Add("x");
-                    Expr four = Cast(src, 4);
-                    return new Expr($"({four.Code}).{string.Concat(parts)}", parts.Count);
+                    Expr src = Input(ctx, node, ResolveInputSlotId(ctx, node, "In", 0));
+                    int mask = node.ContainsKey("m_ChannelMask") ? GetInt(node, "m_ChannelMask") : -1;
+                    if (mask == -1) return src;
+                    var factors = new float[src.Width];
+                    for (int i = 0; i < factors.Length; i++) factors[i] = (mask & (1 << i)) != 0 ? 1 : 0;
+                    return new Expr($"(({src.Code}) * {VecLiteral(factors).Code})", src.Width);
                 }
                 case "AppendNode":
                 {
@@ -838,7 +997,7 @@ namespace LumenFx.UnityExport
                 }
                 case "AddNode": return Binary(ctx, node, 0, 1, "+");
                 case "SubtractNode": return Binary(ctx, node, 0, 1, "-");
-                case "MultiplyNode": return Binary(ctx, node, 0, 1, "*");
+                case "MultiplyNode": return Multiply(ctx, node, slotId);
                 case "DivideNode": return Binary(ctx, node, 0, 1, "/");
                 case "PowerNode": return BinaryFn(ctx, node, 0, 1, "pow");
                 case "ModuloNode":
@@ -862,8 +1021,13 @@ namespace LumenFx.UnityExport
                 case "ArcsineNode": return UnaryFn(ctx, node, 0, "asin");
                 case "ArccosineNode": return UnaryFn(ctx, node, 0, "acos");
                 case "ArctangentNode": return UnaryFn(ctx, node, 0, "atan");
-                case "ExponentialNode": return UnaryFn(ctx, node, 0, GetInt(node, "m_Base") == 1 ? "exp2" : "exp");
-                case "LogNode": return UnaryFn(ctx, node, 0, GetInt(node, "m_Base") == 1 ? "log2" : "log");
+                case "ExponentialNode": return UnaryFn(ctx, node, 0, GetInt(node, node.ContainsKey("m_ExponentialBase") ? "m_ExponentialBase" : "m_Base") == 1 ? "exp2" : "exp");
+                case "LogNode":
+                {
+                    int basis = GetInt(node, node.ContainsKey("m_LogBase") ? "m_LogBase" : "m_Base");
+                    Expr x = UnaryFn(ctx, node, 0, basis == 1 ? "log2" : "log");
+                    return basis == 2 ? new Expr($"({x.Code} / log(10.0))", x.Width) : x;
+                }
                 case "OneMinusNode":
                 {
                     Expr v = Input(ctx, node, 0);
@@ -890,14 +1054,14 @@ namespace LumenFx.UnityExport
                 {
                     Expr a = Input(ctx, node, 0);
                     Expr b = Input(ctx, node, 1);
-                    int w = Math.Max(a.Width, b.Width);
+                    int w = DynamicWidth(a.Width, b.Width);
                     return new Expr($"distance({Cast(a, w).Code}, {Cast(b, w).Code})", 1);
                 }
                 case "DotProductNode":
                 {
                     Expr a = Input(ctx, node, 0);
                     Expr b = Input(ctx, node, 1);
-                    int w = Math.Max(a.Width, b.Width);
+                    int w = DynamicWidth(a.Width, b.Width);
                     return new Expr($"dot({Cast(a, w).Code}, {Cast(b, w).Code})", 1);
                 }
                 case "CrossProductNode":
@@ -905,16 +1069,16 @@ namespace LumenFx.UnityExport
                 case "ClampNode":
                 {
                     Expr v = Input(ctx, node, 0);
-                    Expr min = Cast(Input(ctx, node, 1), v.Width);
-                    Expr max = Cast(Input(ctx, node, 2), v.Width);
-                    return new Expr($"clamp({v.Code}, {min.Code}, {max.Code})", v.Width);
+                    Expr min = Input(ctx, node, 1), max = Input(ctx, node, 2);
+                    int w = DynamicWidth(v.Width, DynamicWidth(min.Width, max.Width));
+                    return new Expr($"clamp({Cast(v, w).Code}, {Cast(min, w).Code}, {Cast(max, w).Code})", w);
                 }
                 case "LerpNode":
                 {
                     Expr a = Input(ctx, node, 0);
                     Expr b = Input(ctx, node, 1);
                     Expr t = Input(ctx, node, 2);
-                    int w = Math.Max(a.Width, Math.Max(b.Width, t.Width));
+                    int w = DynamicWidth(a.Width, DynamicWidth(b.Width, t.Width));
                     return new Expr($"mix({Cast(a, w).Code}, {Cast(b, w).Code}, {Cast(t, w).Code})", w);
                 }
                 case "InverseLerpNode":
@@ -922,7 +1086,7 @@ namespace LumenFx.UnityExport
                     Expr a = Input(ctx, node, 0);
                     Expr b = Input(ctx, node, 1);
                     Expr v = Input(ctx, node, 2);
-                    int w = Math.Max(a.Width, Math.Max(b.Width, v.Width));
+                    int w = DynamicWidth(a.Width, DynamicWidth(b.Width, v.Width));
                     return new Expr($"(({Cast(v, w).Code} - {Cast(a, w).Code}) / ({Cast(b, w).Code} - {Cast(a, w).Code}))", w);
                 }
                 case "SmoothstepNode":
@@ -930,7 +1094,7 @@ namespace LumenFx.UnityExport
                     Expr a = Input(ctx, node, 0);
                     Expr b = Input(ctx, node, 1);
                     Expr x = Input(ctx, node, 2);
-                    int w = Math.Max(a.Width, Math.Max(b.Width, x.Width));
+                    int w = DynamicWidth(a.Width, DynamicWidth(b.Width, x.Width));
                     return new Expr($"smoothstep({Cast(a, w).Code}, {Cast(b, w).Code}, {Cast(x, w).Code})", w);
                 }
                 case "RemapNode":
@@ -967,26 +1131,29 @@ namespace LumenFx.UnityExport
                     ctx.AddHelper("colorspace");
                     int fromMode = GetConversionMode(node, "from", "m_From");
                     int toMode = GetConversionMode(node, "to", "m_To");
-                    return new Expr($"lfx_sg_convert_color({InputByName(ctx, node, "In", 1, 3).Code}, {fromMode}, {toMode})", 3);
+                    return new Expr($"lfx_sg_convert_color({InputByName(ctx, node, "In", 0, 3).Code}, {fromMode}, {toMode})", 3);
                 }
                 case "SaturationNode":
                 {
-                    Expr col = InputWidth(ctx, node, 1, 3);
-                    Expr sat = InputWidth(ctx, node, 2, 1);
+                    Expr col = InputByName(ctx, node, "In", 0, 3);
+                    Expr sat = InputByName(ctx, node, "Saturation", 1, 1);
                     return new Expr($"mix(vec3(dot({col.Code}, vec3(0.2126729, 0.7151522, 0.0721750))), {col.Code}, {sat.Code})", 3);
                 }
                 case "ContrastNode":
                 {
-                    Expr col = InputWidth(ctx, node, 1, 3);
-                    Expr contrast = InputWidth(ctx, node, 2, 1);
+                    Expr col = InputByName(ctx, node, "In", 0, 3);
+                    Expr contrast = InputByName(ctx, node, "Contrast", 1, 1);
                     return new Expr($"((({col.Code}) - exp2(-2.226681)) * ({contrast.Code}) + exp2(-2.226681))", 3);
                 }
                 case "HueNode":
+                {
                     ctx.AddHelper("colorspace");
-                    return new Expr($"lfx_sg_hue({InputWidth(ctx, node, 1, 3).Code}, {InputWidth(ctx, node, 2, 1).Code}, {(GetInt(node, "m_HueOffsetType") == 0 ? "1.0 / 360.0" : "1.0")})", 3);
+                    int mode = GetInt(node, node.ContainsKey("m_HueMode") ? "m_HueMode" : "m_HueOffsetType");
+                    return new Expr($"lfx_sg_hue({InputByName(ctx, node, "In", 0, 3).Code}, {InputByName(ctx, node, "Offset", 1, 1).Code}, {(mode == 0 ? "1.0 / 360.0" : "1.0")})", 3);
+                }
                 case "InvertColorsNode":
                 {
-                    Expr v = Input(ctx, node, 1);
+                    Expr v = Input(ctx, node, ResolveInputSlotId(ctx, node, "In", 0));
                     bool r = GetBool(node, "m_RedChannel");
                     bool g = GetBool(node, "m_GreenChannel");
                     bool b = GetBool(node, "m_BlueChannel");
@@ -1013,18 +1180,34 @@ namespace LumenFx.UnityExport
                     Expr pred = InputWidth(ctx, node, 0, 1);
                     Expr t = Input(ctx, node, 1);
                     Expr f = Input(ctx, node, 2);
-                    int w = Math.Max(t.Width, f.Width);
+                    int w = DynamicWidth(t.Width, f.Width);
                     return new Expr($"(({pred.Code}) != 0.0 ? {Cast(t, w).Code} : {Cast(f, w).Code})", w);
                 }
                 default:
-                    ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Unsupported Shader Graph node type '" + shortType + "'"));
-                    return new Expr("0.0", 1);
+                    return EvaluateExtended(ctx, node, slotId, shortType)
+                        ?? NodeError(ctx, node, slotId, "Unsupported Shader Graph node. Bake its output or expose it as a material property.");
             }
+        }
+
+        private static Expr NodeError(CompileContext ctx, Dictionary<string, object> node, int slotId, string message)
+        {
+            var slot = FindSlot(ctx, node, slotId);
+            string port = slot == null ? "" : " " + GetString(slot, "m_ShaderOutputName");
+            string where = "";
+            if (node.TryGetValue("m_DrawState", out object raw) && raw is Dictionary<string, object> draw &&
+                draw.ContainsKey("m_Position"))
+                where = $" at ({Num(VecComponent(draw, "m_Position", "x"))}, {Num(VecComponent(draw, "m_Position", "y"))})";
+            ctx.Issues.Add(new ExportIssue(ctx.ContextLabel,
+                $"{ctx.SourcePath} [{(ctx.InVertexStage ? "vertex" : "fragment")}] {GetString(node, "m_Type")} " +
+                $"{GetString(node, "m_ObjectId")}{where}, slot {slotId}{port}: {message}"));
+            return new Expr("0.0", 1);
         }
 
         private static Expr EvaluateProperty(CompileContext ctx, Dictionary<string, object> node)
         {
             string propId = RefId(node, "m_Property");
+            if (ctx.GraphInputs.TryGetValue(propId, out var binding))
+                return SubgraphValue(ctx, binding.Owner, binding.Port, FindSlot(ctx, binding.Owner, binding.Port));
             Dictionary<string, object> prop;
             if (string.IsNullOrEmpty(propId) || !ctx.PropertiesById.TryGetValue(propId, out prop))
             {
@@ -1032,10 +1215,10 @@ namespace LumenFx.UnityExport
                 return new Expr("0.0", 1);
             }
             string propType = GetString(prop, "m_Type");
-            string shortType = propType.Contains('.') ? propType.Substring(propType.LastIndexOf('.') + 1) : propType;
+            string shortType = propType.IndexOf('.') >= 0 ? propType.Substring(propType.LastIndexOf('.') + 1) : propType;
             string refName = GetString(prop, "m_OverrideReferenceName");
             if (string.IsNullOrEmpty(refName)) refName = GetString(prop, "m_DefaultReferenceName");
-            bool hasMat = !string.IsNullOrEmpty(refName) && ctx.Material.HasProperty(refName);
+            bool hasMat = !ReferenceEquals(ctx.Material, null) && !string.IsNullOrEmpty(refName) && ctx.Material.HasProperty(refName);
 
             switch (shortType)
             {
@@ -1044,9 +1227,13 @@ namespace LumenFx.UnityExport
                 case "Vector1ShaderProperty":
                 case "BooleanShaderProperty":
                 {
-                    float v = hasMat ? ctx.Material.GetFloat(refName) : GetFloat(prop, "m_Value");
+                    float v = hasMat ? ctx.Material.GetFloat(refName) : GetFloat(prop, "m_Value", GetBool(prop, "m_Value") ? 1f : 0f);
                     return new Expr(Num(v), 1);
                 }
+                case "Matrix2ShaderProperty":
+                case "Matrix3ShaderProperty":
+                case "Matrix4ShaderProperty":
+                    return MatrixLiteral(prop, shortType[6] - '0', true);
                 case "Vector2ShaderProperty":
                 {
                     Vector4 v = hasMat ? ctx.Material.GetVector(refName) : new Vector4(VecComponent(prop, "m_Value", "x"), VecComponent(prop, "m_Value", "y"), 0, 0);
@@ -1065,7 +1252,10 @@ namespace LumenFx.UnityExport
                 case "ColorShaderProperty":
                 {
                     Color c = hasMat ? ctx.Material.GetColor(refName) : new Color(VecComponent(prop, "m_Value", "r"), VecComponent(prop, "m_Value", "g"), VecComponent(prop, "m_Value", "b"), VecComponent(prop, "m_Value", "a", 1f));
-                    return VecLiteral(c.r, c.g, c.b, c.a);
+                    bool hdr = GetInt(prop, "m_ColorMode") == 1;
+                    // HDR properties in versions 0 and 2 pass through even in Gamma projects.
+                    if (hdr && (GetInt(prop, "m_SGVersion") & 1) == 0) return VecLiteral(c.r, c.g, c.b, c.a);
+                    return GraphColor(ctx, c.r, c.g, c.b, c.a, hdr);
                 }
                 case "Texture2DShaderProperty":
                 {
@@ -1126,7 +1316,7 @@ namespace LumenFx.UnityExport
                 if (LumenFxMaterialBuilder.RegisterExportedTexture(
                     ctx.Plan, ctx.Material, slot, tex2d,
                     ctx.Namespace, ctx.EffectName, ctx.UsedTexturePaths, ctx.ContextLabel + " (" + refName + ")", ctx.Issues,
-                    isPrimary: isFirstSlot, nameSuffix: isFirstSlot ? "" : "_" + slot))
+                    isPrimary: isFirstSlot, nameSuffix: isFirstSlot ? "" : "_" + slot, sampleInGamma: !LinearProject(ctx)))
                 {
                     ctx.TextureResourceByPropId[propId] = ctx.Plan.Textures[slot];
                     ctx.Plan.TextureSamplers[slot] = sampler;
@@ -1274,12 +1464,33 @@ namespace LumenFx.UnityExport
 
         private static string PropertyIdOfInput(CompileContext ctx, Dictionary<string, object> node, int slotId)
         {
-            (string SrcNode, int SrcSlot) edge;
-            if (!ctx.IncomingEdges.TryGetValue((GetString(node, "m_ObjectId"), slotId), out edge)) return "";
-            Dictionary<string, object> src;
-            if (!ctx.ObjectsById.TryGetValue(edge.SrcNode, out src)) return "";
-            if (!GetString(src, "m_Type").EndsWith(".PropertyNode", StringComparison.Ordinal)) return "";
-            return RefId(src, "m_Property");
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            while (ctx.IncomingEdges.TryGetValue((GetString(node, "m_ObjectId"), slotId), out var edge))
+            {
+                if (!visited.Add(edge.NodeId))
+                {
+                    NodeError(ctx, node, slotId, "Cyclic texture binding.");
+                    return "";
+                }
+                if (!ctx.ObjectsById.TryGetValue(edge.NodeId, out var src)) return "";
+                string type = GetString(src, "m_Type");
+                if (type.EndsWith(".PropertyNode", StringComparison.Ordinal))
+                {
+                    string property = RefId(src, "m_Property");
+                    if (!ctx.GraphInputs.TryGetValue(property, out var binding)) return property;
+                    node = binding.Owner;
+                    slotId = binding.Port;
+                    continue;
+                }
+                if (TryHostTexture(ctx, src, edge.SlotId, out string hostId)) return hostId;
+                if (type.EndsWith(".Texture2DAssetNode", StringComparison.Ordinal)) return TextureAssetId(ctx, src);
+                if (!(type.EndsWith(".SplitTextureTransformNode", StringComparison.Ordinal) && edge.SlotId == 3)
+                    && !type.EndsWith(".RedirectNodeData", StringComparison.Ordinal)) return "";
+                node = src;
+                slotId = 0;
+            }
+            var slot = FindSlot(ctx, node, slotId);
+            return slot == null ? "" : TextureAssetId(ctx, slot);
         }
 
         private static string GetPropertyRefName(CompileContext ctx, string propId)
@@ -1297,6 +1508,8 @@ namespace LumenFx.UnityExport
             sb.AppendLine("#version 330");
             if (ctx.FragmentNeedsModelView)
                 sb.AppendLine("#moj_import <minecraft:dynamictransforms.glsl>");
+            if (ctx.FragmentNeedsProjection)
+                sb.AppendLine("#moj_import <minecraft:projection.glsl>");
             sb.AppendLine("#moj_import <lumenfx:material_fog.glsl>");
             if (litSurface.HasValue) sb.AppendLine("#moj_import <lumenfx:lighting/default_lit_surface.glsl>");
             if (ctx.Plan.ForwardLitSurface) sb.AppendLine("#moj_import <lumenfx:lighting/unity_metallic_forward.glsl>");
@@ -1305,7 +1518,14 @@ namespace LumenFx.UnityExport
             foreach (string decl in ctx.SamplerDeclarations) sb.AppendLine(decl);
             sb.AppendLine("layout(std140) uniform EffectFrame { vec4 EffectClock; vec4 MaterialParameters; vec4 EffectTimeData; };");
             if (ctx.FragmentHelpers.Contains("screen_uv"))
-                sb.AppendLine("layout(std140) uniform EffectView { vec4 CameraRight; vec4 CameraUp; vec4 Geometry; };");
+            {
+                sb.AppendLine("layout(std140) uniform EffectView { vec4 CameraRight; vec4 CameraUp; vec4 Geometry;");
+                sb.AppendLine("#if LFX_MACRO_UV\n    vec4 MacroUV;\n#endif");
+                if (ctx.Plan.DepthProjection) sb.AppendLine("    vec4 DepthTransform;");
+                sb.AppendLine("};");
+            }
+            if (ctx.Plan.SceneDepth) sb.AppendLine("uniform sampler2D SceneDepthSampler;");
+            if (ctx.Plan.SceneColor) sb.AppendLine("#moj_import <lumenfx:material_scene_color.glsl>");
             sb.AppendLine("in vec2 effectUV;");
             sb.AppendLine("in vec2 effectUV1;");
             for (int c = 0; c < 8; c++)
@@ -1313,6 +1533,7 @@ namespace LumenFx.UnityExport
             sb.AppendLine("in vec4 effectColor;");
             sb.AppendLine("in vec4 effectParticle;");
             sb.AppendLine("in vec4 effectCustom;");
+            AppendInterpolators(ctx, sb, "in");
             bool fragNeedsNormal = ctx.NeedsFragmentNormal || ctx.NeedsFragmentBasis;
             if (fragNeedsNormal)
                 sb.AppendLine("in vec3 effectMaterialVertexNormal;");
@@ -1360,8 +1581,10 @@ namespace LumenFx.UnityExport
             sb.AppendLine("#endif");
             AppendUsedHelpers(sb, ctx.FragmentHelpers);
             AppendGradientFunctions(sb, ctx.FragmentGradientFunctions);
+            foreach (string function in ctx.FragmentFunctions) sb.AppendLine(function);
             sb.AppendLine("void main() {");
             if (ctx.CullFront) sb.AppendLine("    if (gl_FrontFacing) discard;");
+            sb.Append(ctx.FragmentAssignments);
             sb.AppendLine($"    float sgAlpha = {alpha.Code};");
             if (alphaClip) sb.AppendLine($"    if (sgAlpha < {clipThreshold.Code}) discard;");
             bool multiply = ctx.Plan.Blend == "modulate";
@@ -1444,6 +1667,7 @@ namespace LumenFx.UnityExport
             sb.AppendLine("layout(std140) uniform EffectFrame { vec4 EffectClock; vec4 MaterialParameters; vec4 EffectTimeData; };");
             sb.AppendLine("vec3 lfxVertexMaterialPosition; vec3 lfxVertexMaterialParticleCenter;");
             sb.AppendLine("vec3 lfxVertexPreSkinnedPosition;");
+            AppendInterpolators(ctx, sb, "out");
             sb.AppendLine("#ifdef LFX_MESH_PARTICLE");
             sb.AppendLine("mat3 lfxVertexInstanceLinear; vec3 lfxVertexInstanceCenter; vec3 lfxVertexInstanceInverseScale;");
             sb.AppendLine("#endif");
@@ -1505,9 +1729,12 @@ namespace LumenFx.UnityExport
                 sb.AppendLine("vec3 lfx_sg_world_to_tangent(vec3 dirMC) { return vec3(dot(dirMC, lfxVertexMaterialTangent.xzy), dot(dirMC, lfxVertexMaterialBinormal.xzy), dot(dirMC, lfxVertexMaterialNormal.xzy)); }");
             AppendUsedHelpers(sb, ctx.VertexHelpers);
             AppendGradientFunctions(sb, ctx.VertexGradientFunctions);
+            foreach (string function in ctx.VertexFunctions) sb.AppendLine(function);
+            sb.Append(ctx.VertexTemporaries);
             sb.AppendLine("vec3 lfx_sg_compute_vertex_offset(vec3 position, vec3 particleCenter, out vec3 outPosOS) {");
             sb.AppendLine("    lfxVertexMaterialPosition = position; lfxVertexMaterialParticleCenter = particleCenter;");
             sb.AppendLine("    vec3 origPosOS = lfx_sg_vertex_pos_os();");
+            sb.Append(ctx.VertexAssignments);
             if (vertexPosition.HasValue)
             {
                 sb.AppendLine($"    vec3 sgPos = {vertexPosition.Value.Code};");
@@ -1523,6 +1750,8 @@ namespace LumenFx.UnityExport
             sb.AppendLine("vec3 lfx_material_vertex_current(vec3 position, vec3 particleCenter) {");
             sb.AppendLine("    vec3 outPosOS;");
             sb.AppendLine("    vec3 dispMC = lfx_sg_compute_vertex_offset(position, particleCenter, outPosOS);");
+            for (int i = 0; i < ctx.Interpolators.Count; i++)
+                sb.AppendLine($"    lfxSgInterp{i} = {ctx.Interpolators[i].Code};");
             if (ctx.NeedsFragmentPosOS)
                 sb.AppendLine("    lfxSgFragPosOS = outPosOS;");
             if (ctx.NeedsFragmentPosVS)
@@ -1642,7 +1871,7 @@ namespace LumenFx.UnityExport
         {
             Expr a = Input(ctx, node, aSlot);
             Expr b = Input(ctx, node, bSlot);
-            int w = Math.Max(a.Width, b.Width);
+            int w = DynamicWidth(a.Width, b.Width);
             return new Expr($"({Cast(a, w).Code} {op} {Cast(b, w).Code})", w);
         }
 
@@ -1650,7 +1879,7 @@ namespace LumenFx.UnityExport
         {
             Expr a = Input(ctx, node, aSlot);
             Expr b = Input(ctx, node, bSlot);
-            int w = Math.Max(a.Width, b.Width);
+            int w = DynamicWidth(a.Width, b.Width);
             return new Expr($"{fn}({Cast(a, w).Code}, {Cast(b, w).Code})", w);
         }
 
@@ -1737,7 +1966,7 @@ namespace LumenFx.UnityExport
             }
         }
 
-        private static Expr EvaluateScreenPosition(CompileContext ctx)
+        private static Expr EvaluateScreenPosition(CompileContext ctx, int mode = 0)
         {
             if (ctx.InVertexStage)
             {
@@ -1745,7 +1974,19 @@ namespace LumenFx.UnityExport
                 return new Expr("vec4(0.0)", 4);
             }
             ctx.AddHelper("screen_uv");
-            return new Expr("vec4(lfx_sg_screen_uv(), gl_FragCoord.z, gl_FragCoord.w)", 4);
+            const string centered = "(lfx_sg_screen_uv() * 2.0 - 1.0)";
+            switch (mode)
+            {
+                case 0: return new Expr("vec4(lfx_sg_screen_uv(), 0.0, 0.0)", 4);
+                case 1: return new Expr("(vec4(lfx_sg_screen_uv(), gl_FragCoord.z, 1.0) / gl_FragCoord.w)", 4);
+                case 2: return new Expr($"vec4({centered}, 0.0, 0.0)", 4);
+                case 3: return new Expr($"vec4(fract({centered} * vec2(CameraUp.w / Geometry.w, 1.0)), 0.0, 0.0)", 4);
+                case 4: return new Expr("vec4(lfx_sg_screen_uv() / vec2(Geometry.w, CameraUp.w), 0.0, 0.0)", 4);
+                case 5: return new Expr($"vec4({centered} / gl_FragCoord.w, 0.0, 0.0)", 4);
+                default:
+                    ctx.Issues.Add(new ExportIssue(ctx.ContextLabel, "Unknown screen position mode " + mode));
+                    return new Expr("vec4(0.0)", 4);
+            }
         }
 
         private static Expr EvaluateNormalKind(CompileContext ctx, int kind, int space)
@@ -1793,7 +2034,7 @@ namespace LumenFx.UnityExport
         {
             if (ctx.InVertexStage)
             {
-                if (space is 0 or 3) ctx.NeedsVertexBasis = true;
+                if (space == 0 || space == 3) ctx.NeedsVertexBasis = true;
                 return space switch
                 {
                     0 => new Expr("normalize(lfx_sg_mc_dir_to_object(-lfxVertexMaterialPosition))", 3),
@@ -1841,20 +2082,28 @@ namespace LumenFx.UnityExport
             string type = GetString(slot, "m_Type");
             if (type.EndsWith(".GradientInputMaterialSlot", StringComparison.Ordinal)) return new Expr(ReadGradientValue(ctx, slot));
             if (type.Contains("UVMaterialSlot")) return EvaluateUV(ctx, GetInt(slot, "m_Channel"));
+            if (type.Contains("ScreenPositionMaterialSlot")) return EvaluateScreenPosition(ctx);
             if (type.Contains("PositionMaterialSlot")) return EvaluatePosition(ctx, GetInt(slot, "m_Space"));
             if (type.Contains("NormalMaterialSlot")) return EvaluateNormalKind(ctx, 2, GetInt(slot, "m_Space"));
             if (type.Contains("TangentMaterialSlot")) return EvaluateNormalKind(ctx, 0, GetInt(slot, "m_Space"));
             if (type.Contains("BitangentMaterialSlot")) return EvaluateNormalKind(ctx, 1, GetInt(slot, "m_Space"));
             if (type.Contains("ViewDirectionMaterialSlot")) return EvaluateViewDirection(ctx, GetInt(slot, "m_Space"));
-            if (type.Contains("ScreenPositionMaterialSlot")) return EvaluateScreenPosition(ctx);
             if (type.Contains("VertexColorMaterialSlot")) return new Expr("effectColor", 4);
+            if (type.EndsWith(".ColorRGBAMaterialSlot", StringComparison.Ordinal))
+                return GraphColor(ctx, VecComponent(slot, "m_Value", "x"), VecComponent(slot, "m_Value", "y"),
+                    VecComponent(slot, "m_Value", "z"), VecComponent(slot, "m_Value", "w"), false);
             if (type.EndsWith(".ColorRGBMaterialSlot", StringComparison.Ordinal))
             {
                 float red = VecComponent(slot, "m_Value", "x");
                 float green = VecComponent(slot, "m_Value", "y");
                 float blue = VecComponent(slot, "m_Value", "z");
-                return GetInt(slot, "m_ColorMode") == 0 ? DefaultSrgbColor(red, green, blue) : VecLiteral(red, green, blue);
+                return GetInt(slot, "m_ColorMode") == 0 ? DefaultSrgbColor(ctx, red, green, blue) : VecLiteral(red, green, blue);
             }
+            if (type.Contains("DynamicMatrix")) return MatrixLiteral(slot, 2, true);
+            if (type.Contains("DynamicVector")) return VecLiteral(VecComponent(slot, "m_Value", "x"));
+            if (type.Contains("DynamicValue")) return VecLiteral(VecComponent(slot, "m_Value", "e00", VecComponent(slot, "m_Value", "m00")));
+            if (type.Contains("Boolean") && slot.TryGetValue("m_Value", out object raw) && raw is bool state)
+                return VecLiteral(state ? 1f : 0f);
             if (type.Contains("Vector1") || type.Contains("Boolean")) return new Expr(Num(GetFloat(slot, "m_Value")), 1);
             if (type.Contains("Vector2")) return VecLiteral(VecComponent(slot, "m_Value", "x"), VecComponent(slot, "m_Value", "y"));
             if (type.Contains("Vector3")) return VecLiteral(VecComponent(slot, "m_Value", "x"), VecComponent(slot, "m_Value", "y"), VecComponent(slot, "m_Value", "z"));
@@ -1863,12 +2112,32 @@ namespace LumenFx.UnityExport
             return new Expr("0.0", 1);
         }
 
-        private static Expr DefaultSrgbColor(float red, float green, float blue)
+        // Keep the native editor lookup out of the managed probe when its color space is supplied.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ColorSpace ActiveEditorColorSpace() => QualitySettings.activeColorSpace;
+
+        // Graph constants and Material.GetColor are authored values. Apply the transfer once, at export.
+        // Standalone managed probes may lack a live Unity object and an active native graphics context.
+        private static bool LinearProject(CompileContext ctx) =>
+            (ctx.WorkingColorSpace ?? (ReferenceEquals(ctx.Material, null) ? ColorSpace.Gamma : ActiveEditorColorSpace()))
+                == ColorSpace.Linear;
+
+        private static float DecodeSrgb(float channel) => channel <= 0.04045f
+            ? channel / 12.92f : (float)Math.Pow((channel + 0.055) / 1.055, 2.4);
+
+        private static float EncodeSrgb(float channel) => channel <= 0.0031308f
+            ? channel * 12.9232102f : (float)(1.055 * Math.Pow(channel, 1.0 / 2.4) - 0.055);
+
+        private static Expr GraphColor(CompileContext ctx, float red, float green, float blue, float alpha, bool hdr)
         {
-            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return VecLiteral(red, green, blue);
-            Color linear = new Color(red, green, blue).linear;
-            return VecLiteral(linear.r, linear.g, linear.b);
+            if (hdr == LinearProject(ctx)) return VecLiteral(red, green, blue, alpha);
+            return hdr
+                ? VecLiteral(EncodeSrgb(red), EncodeSrgb(green), EncodeSrgb(blue), alpha)
+                : VecLiteral(DecodeSrgb(red), DecodeSrgb(green), DecodeSrgb(blue), alpha);
         }
+
+        private static Expr DefaultSrgbColor(CompileContext ctx, float red, float green, float blue) =>
+            LinearProject(ctx) ? VecLiteral(DecodeSrgb(red), DecodeSrgb(green), DecodeSrgb(blue)) : VecLiteral(red, green, blue);
 
         private static Dictionary<string, object> FindSlot(CompileContext ctx, Dictionary<string, object> node, int slotId)
         {

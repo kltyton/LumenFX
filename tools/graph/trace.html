@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumenFX · 实机调度记录</title>
+<link rel="stylesheet" href="./trace.css">
+<header><strong>LumenFX</strong><span>实机调度记录</span>
+    <label class="open">打开记录<input id="file" type="file" accept=".tsv,.lftr"></label>
+</header>
+<main>
+    <div class="row"><h1 id="name">选择本机的 .trace.tsv 或 .lftr</h1><span id="count"></span></div>
+    <p id="status" role="status">从宿主导出一次物理提交记录。文件仅在本页内读取。</p>
+    <section id="body" hidden>
+        <div id="stats"></div>
+        <div class="row"><h2>提交序列</h2>
+            <select id="metric" aria-label="纵轴">
+                <option value="recordingNanos">CPU 提交耗时 · ms</option>
+                <option value="worldScanNanos">世界采样 · ms</option>
+                <option value="dispatches">计算调度次数</option>
+                <option value="workgroups">工作组数</option>
+                <option value="trackedBytes">已跟踪分配 · MiB</option>
+                <option value="jsonBufferBytes">JSON 缓冲 · MiB</option>
+                <option value="stagingUploadBytes">暂存上传 · KiB</option>
+                <option value="solverBudgetUsed">求解槽计费</option>
+                <option value="birthScale">出生倍率</option>
+            </select>
+            <button id="alert">下一处异常</button><button id="peak">定位峰值</button>
+        </div>
+        <canvas id="chart" aria-label="提交折线与异常位置"></canvas>
+        <input id="cursor" type="range" min="0" aria-label="定位提交记录">
+        <div class="row"><h2 id="position"></h2><span id="value"></span><button id="back">上一条</button><button id="forward">下一条</button></div>
+        <div id="details"></div>
+        <p id="issue" role="status"></p>
+        <div class="row" id="actions">导出整段记录<button id="json">JSON</button><button id="csv">CSV</button><button id="binary">LFTR 快照</button></div>
+    </section>
+    <footer>横轴按提交顺序排列。红线标记序号缺失、拒绝、截断或内存计数异常。CPU 提交耗时包含世界采样。缓冲区分配量与系统测得的显存驻留量应分别查看。</footer>
+</main>
+<script type="module" src="./trace-view.mjs"></script>
+</html>

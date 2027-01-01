@@ -1,0 +1,68 @@
+{
+  "format_version": 2,
+  "materials": {
+    "particle": {
+      "blend": "alpha",
+      "depth_write": true,
+      "depth_test": true,
+      "textures": {
+        "Sampler0": "lumenfx:textures/misc/white.png"
+      },
+      "custom_glsl": "fragColor = vColor * texture(uTex, vUv);"
+    }
+  },
+  "emitters": [
+    {
+      "name": "liquid_shell",
+      "renderer": "sprite",
+      "material": "particle",
+      "max_particles": 512,
+      "simulation_policy": "gpu_required",
+      "gpu_physics": {
+        "solver": "liquid",
+        "radius": 0.044,
+        "range": 0.35,
+        "world_radius": 0,
+        "strength": 18,
+        "rest_density": 4,
+        "cohesion": 1.2,
+        "alignment": 1,
+        "attraction": 2.8,
+        "resolution": 32,
+        "spacing": 0.1,
+        "iso": 0.63
+      },
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "duration": 7,
+      "loop": false,
+      "lifetime": 7,
+      "width": 0.0726,
+      "height": 0.0726,
+      "start_color": [
+        0.16,
+        0.68,
+        1,
+        1
+      ],
+      "shape": {
+        "type": "sphere",
+        "size": [
+          0.55,
+          0.55,
+          0.55
+        ]
+      },
+      "start_speed": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 512
+        }
+      ]
+    }
+  ]
+}
